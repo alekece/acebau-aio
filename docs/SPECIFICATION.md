@@ -145,7 +145,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
 ### Filaments tab
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
-  cost differently. Fields: brand, type, colour name, shade, shown as a swatch next to the colour, and an optional description.
+  cost differently. Fields: brand, type, colour name, shade, shown as a swatch next to the colour, and an optional
+  description.
 - Columns: brand, type, colour, best price per kilogram and number of offers.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
 
