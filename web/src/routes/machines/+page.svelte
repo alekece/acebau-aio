@@ -367,7 +367,7 @@
 					<Table.Body>
 						{#each views.models.rows as model (model.name)}
 							<Table.Row>
-								<Table.Cell>{model.brand}</Table.Cell>
+								<Table.Cell class="font-medium">{model.brand}</Table.Cell>
 								<Table.Cell class="font-medium">{model.name}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{model.power}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
