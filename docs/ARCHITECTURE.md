@@ -39,7 +39,8 @@ exposing the same operations as the REST API.
 
 SvelteKit in single-page mode with `adapter-static`. In production the API serves the built files and falls back
 to `index.html` for every page; in development Vite serves the app and proxies `/api` to the API. Server-side
-rendering is not used: the app has one user and no public pages.
+rendering is not used: the app has one user and no public pages. Printed pieces are previewed in 3D with
+[three.js](https://threejs.org) and its 3MF loader.
 
 ## Data
 
@@ -50,6 +51,8 @@ rendering is not used: the app has one user and no public pages.
 - A priced item stores its current price, and every price change, including the first, appends a dated row to
   its price history.
 - Migrations run at startup and only add to the schema; destructive changes need an explicit command.
+- Files, such as the 3MF projects of printed pieces, are stored on disk in a directory set in the configuration (a
+  Docker volume in production), with their metadata in the database. The API serves them.
 
 ## Configuration and deployment
 

@@ -20,7 +20,7 @@ agreed its design; until then, this document only records the product's directio
 Planned in this order, each one building on the previous ones:
 
 1. **Machines and environments.** Printer models, the physical machines bought, and the environments they run in.
-2. **Printed pieces, materials and filaments.** The parts and supplies a product is made of, with their prices.
+2. **Components.** The printed pieces, materials and filaments a product is made of, and the suppliers selling them.
 3. **Product sheet.** Products, their variants and recipes, and the calculated cost, prices and margins.
 
 Later: stock, production, orders, resellers, finance and product user manuals.
@@ -55,6 +55,8 @@ Each screen's design refines these rules.
   Its cost is the filament's mass times its price per kilogram times the loss factor, plus the printing time times
   the machine's hourly cost.
 - A product uses one default filament; a printed piece can override it.
+- A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
+  among the places selling it. The stock will later record what each purchase actually cost.
 - The **manufacturing cost** of a product is its materials, its printed pieces (filament and machine time
   included), and its manual labour at the labour rate of the environment it is made in.
 - The **shipping cost** is its packaging, the carrier's price and the sales channel's fees.
@@ -66,8 +68,8 @@ Each screen's design refines these rules.
 ## Machines screen
 
 One page, **Machines**, with three tabs: Machines, Models and Environments. Each tab is a table with a button to add
-an item and, on each row, actions to edit and delete it. Adding and editing happen in a dialog; a deletion asks for
-confirmation first and is permanent.
+an item, a search field and, on each row, actions to edit and delete it. Clicking a column header sorts the table
+by it. Adding and editing happen in a dialog; a deletion asks for confirmation first and is permanent.
 
 ### Machines tab
 
@@ -101,11 +103,63 @@ confirmation first and is permanent.
 - Changing a price or a rate updates the hourly cost of every machine it affects.
 - A confirmation listing many machines scrolls within the dialog.
 
+## Components screen
+
+One page, **Components**, with four tabs: Printed pieces, Materials, Filaments and Suppliers. Each tab is a table
+like the Machines screen's: search, sorting by column, a button to add an item, and actions to edit and delete each
+row. Clicking a printed piece, a material or a filament opens a side panel with what belongs to it; the row's edit
+action only changes its own fields. On a small screen the panel takes the whole width.
+
+### Printed pieces tab
+
+- A printed piece has a name and a unique reference saying which product it belongs to, such as `ONDRA-SOCLE`.
+  References are shown in a monospaced font, as every reference in the application will be.
+- Columns: reference, name, current version, number of profiles, and the printing time and filament of its best
+  profile: the best rated one, then the fastest.
+- Fields: name and reference, and the 3MF file of its first version when the piece is created.
+- A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
+  customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
+  version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
+- Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
+  mass, how many pieces fit on a plate (one by default; the time and mass are for the whole plate) and a quality
+  rating from one to five stars. A machine can print the piece only with a profile for its model and nozzle; among
+  available machines, the best rated profile wins. A new version starts with the previous version's profiles.
+- Deleting a piece deletes its versions, their files and their profiles.
+
+### Materials tab
+
+- A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name and
+  category. Categories form a list that grows by typing a new one.
+- Columns: name, category, best unit price and number of offers.
+- An **offer** says where to buy it: supplier, brand, lot price excluding VAT, units per lot and link. The unit
+  price is the lot price over the units per lot. The panel lists the offers, each with its link and its actions.
+- Deleting a material deletes its offers. Once products exist, the confirmation will also list the products using
+  it.
+
+### Filaments tab
+
+- A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
+  cost differently. Fields: brand, type, colour name and shade, shown as a swatch next to the colour.
+- Columns: brand, type, colour, best price per kilogram and number of offers.
+- An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
+
+### Suppliers tab
+
+- Fields: name, website, email, phone and note. The email and phone are checked once the field is left; the phone
+  is grouped as it is typed and read as French without a country prefix.
+- An offer can create a supplier by typing a new name.
+- Deleting a supplier deletes its offers; the confirmation lists the materials and filaments they belonged to.
+
+### Acceptance
+
+- A piece's file is a 3MF project and keeps its name; a new version never replaces an older one's file.
+- Sorting and searching work on every table of the Machines and Components screens.
+
 ## Not planned yet
 
 - Authentication: added when the application is hosted outside the local network.
-- Machine maintenance tracking (including carbon filters), cumulated printing hours, and a page per machine with
-  its maintenance history and planning.
+- Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
+  machine with its maintenance history and planning.
 - A page per model, with its photo and its machines, and a page per environment.
 - Pagination of the machines table; a workshop has few machines.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
