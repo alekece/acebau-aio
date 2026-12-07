@@ -26,6 +26,11 @@
 
 	const DECIMAL = /^-?\d+(?:[.,]\d+)?$/;
 
+	/** Decimals for display, rounded once to the digits shown. */
+	const Displayed = Big();
+
+	Displayed.DP = 6;
+
 	const number = new Intl.NumberFormat(getLocale(), {
 		maximumFractionDigits: 6,
 		useGrouping: false
@@ -38,7 +43,7 @@
 
 	/** Reads the typed decimal in the selected unit; anything else has no quantity. */
 	function parse(typed: string) {
-		const amount = typed.replace(/\s/g, '');
+		const amount = typed.trim();
 
 		if (!DECIMAL.test(amount)) return undefined;
 
@@ -47,7 +52,9 @@
 
 	/** Shows the quantity in the selected unit, rounded for display only. */
 	function show(quantity: string) {
-		return number.format(new Big(quantity).div(unit.factor).toFixed() as Intl.StringNumericLiteral);
+		return number.format(
+			new Displayed(quantity).div(unit.factor).toFixed() as Intl.StringNumericLiteral
+		);
 	}
 
 	// Rewrites the text only when it no longer matches the quantity, so typing is never reformatted.
