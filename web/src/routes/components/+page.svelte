@@ -49,6 +49,7 @@
 		{
 			name: 'Socle',
 			reference: 'ONDRA-SOCLE',
+			description: 'Base lestée de la lampe Ondra, qui cache le câble.',
 			versions: [
 				{ number: 1, file: 'socle-v1.3mf', size: '2,1 Mo', added: '15/08/2025' },
 				{ number: 2, file: 'socle-v2.3mf', size: '2,4 Mo', added: '02/11/2026' }
@@ -64,6 +65,7 @@
 		{
 			name: 'Couvercle',
 			reference: 'ONDRA-COUVERCLE',
+			description: '',
 			versions: [{ number: 1, file: 'couvercle.3mf', size: '0,8 Mo', added: '15/08/2025' }],
 			current: 1,
 			best: { minutes: 24, grams: 10 },
@@ -74,6 +76,7 @@
 		{
 			name: 'Abat-jour',
 			reference: 'ONDRA-ABAT-JOUR',
+			description: '',
 			versions: [
 				{ number: 1, file: 'abat-jour-v1.3mf', size: '5,2 Mo', added: '15/08/2025' },
 				{ number: 2, file: 'abat-jour-v2.3mf', size: '5,6 Mo', added: '20/01/2026' },
@@ -88,6 +91,7 @@
 		{
 			name: 'Cache douille',
 			reference: 'ONDRA-CACHE-DOUILLE',
+			description: '',
 			versions: [{ number: 1, file: 'cache-douille.3mf', size: '0,6 Mo', added: '15/08/2025' }],
 			current: 1,
 			best: null,
@@ -122,16 +126,25 @@
 		{ name: 'Weldom', site: 'weldom.fr', email: '', phone: '', note: '' }
 	]);
 
-	const materials: { name: string; category: string; unitPrice: number; offers: Offer[] }[] = [
+	const materials: {
+		name: string;
+		category: string;
+		description: string;
+		unitPrice: number;
+		offers: Offer[];
+	}[] = [
 		{
 			name: 'Monture électrique Strala',
 			category: 'Électrique',
+			description: '',
 			unitPrice: 5,
 			offers: [{ supplier: 'Ikea', brand: 'Ikea', link: 'ikea.com', price: 5, perLot: 1 }]
 		},
 		{
 			name: 'Douille E14',
 			category: 'Électrique',
+			description:
+				'Douille à vis en thermoplastique blanc, pour les ampoules LED E14 des lampes Ondra.',
 			unitPrice: 1.99,
 			offers: [
 				{
@@ -147,6 +160,7 @@
 		{
 			name: 'Domino Wago 4 entrées',
 			category: 'Électrique',
+			description: '',
 			unitPrice: 0.199,
 			offers: [
 				{
@@ -162,6 +176,7 @@
 		{
 			name: 'Carton simple 30×20×20',
 			category: 'Emballage expédition',
+			description: '',
 			unitPrice: 0.45,
 			offers: [{ supplier: 'Packhelp', link: 'packhelp.fr', price: 45, perLot: 100 }]
 		}
@@ -173,6 +188,7 @@
 		color: string;
 		// The filament's own colour, stored with it, not a colour of the interface.
 		swatch: string;
+		description: string;
 		price: number;
 		offers: Offer[];
 	}[] = [
@@ -181,6 +197,7 @@
 			type: 'PLA Matte',
 			color: 'Café',
 			swatch: 'rgb(111 78 55)',
+			description: '',
 			price: 14.39,
 			offers: [
 				{ supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 },
@@ -192,6 +209,7 @@
 			type: 'PLA Matte',
 			color: 'Blé',
 			swatch: 'rgb(222 196 140)',
+			description: '',
 			price: 14.39,
 			offers: [{ supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 }]
 		},
@@ -200,6 +218,7 @@
 			type: 'PLA Silk',
 			color: 'Or',
 			swatch: 'rgb(212 175 55)',
+			description: '',
 			price: 21.99,
 			offers: [{ supplier: 'Amazon', link: 'amazon.fr', price: 21.99 }]
 		},
@@ -208,6 +227,7 @@
 			type: 'PLA Eco',
 			color: 'Lin',
 			swatch: 'rgb(238 228 208)',
+			description: '',
 			price: 39.99,
 			offers: [{ supplier: 'Amazon', link: 'amazon.fr', price: 39.99 }]
 		}
@@ -722,10 +742,11 @@
 >
 	{#if detail?.kind === 'piece'}
 		{@const piece = detail.piece}
+		{#if piece.description}<p class="text-sm">{piece.description}</p>{/if}
 		{@const shown = piece.versions.find((item) => String(item.number) === version)}
 		<section class="flex flex-col gap-3">
-			{@render sectionTitle(m.piece_version(), m.piece_version_add(), () => add('version'))}
 			<div class="flex items-center gap-3">
+				<h2 class="text-sm font-medium">{m.piece_version()}</h2>
 				<Select.Root
 					type="single"
 					value={version}
@@ -742,6 +763,9 @@
 						{/each}
 					</Select.Content>
 				</Select.Root>
+				<Button variant="outline" size="sm" class="ml-auto" onclick={() => add('version')}>
+					<PlusIcon />{m.piece_version_add()}
+				</Button>
 			</div>
 			{#if shown}
 				<div class="flex items-center gap-3 rounded-lg border p-3">
@@ -833,6 +857,7 @@
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'material'}
+		{#if detail.material.description}<p class="text-sm">{detail.material.description}</p>{/if}
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
 			{@render offerTable(detail.material.offers, true)}
@@ -847,6 +872,7 @@
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'filament'}
+		{#if detail.filament.description}<p class="text-sm">{detail.filament.description}</p>{/if}
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
 			{@render offerTable(detail.filament.offers, false)}
@@ -884,6 +910,13 @@
 				/>
 				<Input id="piece-reference" class="font-mono" value="ONDRA-SOCLE" />
 			</Field.Field>
+			<Field.Field>
+				<Field.Label for="piece-description">{m.description()}</Field.Label>
+				<Textarea
+					id="piece-description"
+					value="Base lestée de la lampe Ondra, qui cache le câble."
+				/>
+			</Field.Field>
 			{#if !editor?.editing}
 				<Field.Field>
 					<Field.Label for="piece-file">{m.piece_file()}</Field.Label>
@@ -913,10 +946,7 @@
 			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Checkbox id="version-profiles" checked />
-				<Field.Content>
-					<Field.Label for="version-profiles">{m.piece_version_copy_profiles()}</Field.Label>
-					<Field.Description>{m.piece_version_copy_profiles_hint()}</Field.Description>
-				</Field.Content>
+				<Field.Label for="version-profiles">{m.piece_version_copy_profiles()}</Field.Label>
 			</Field.Field>
 		</Field.Group>
 		{@render footer(m.piece_version_saved())}
@@ -1025,6 +1055,13 @@
 					oncreate={(name: string) => categories.push(name)}
 				/>
 			</Field.Field>
+			<Field.Field>
+				<Field.Label for="material-description">{m.description()}</Field.Label>
+				<Textarea
+					id="material-description"
+					value="Douille à vis en thermoplastique blanc, pour les ampoules LED E14 des lampes Ondra."
+				/>
+			</Field.Field>
 		</Field.Group>
 		{@render footer(m.material_saved())}
 	</Dialog.Content>
@@ -1059,6 +1096,10 @@
 						bind:value={draft.swatch}
 					/>
 				</div>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="filament-description">{m.description()}</Field.Label>
+				<Textarea id="filament-description" value="" />
 			</Field.Field>
 		</Field.Group>
 		{@render footer(m.filament_saved())}

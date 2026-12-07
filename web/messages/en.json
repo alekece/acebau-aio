@@ -198,5 +198,5 @@
 	"piece_version_saved": "New version added",
 	"search_clear": "Clear the search",
 	"piece_version_copy_profiles": "Start from the previous version's profiles",
-	"piece_version_copy_profiles_hint": "Untick if the printing time or material change: the profiles will have to be entered again."
+	"description": "Description"
 }

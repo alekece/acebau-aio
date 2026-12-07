@@ -116,7 +116,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
   References are shown in a monospaced font, as every reference in the application will be.
 - Columns: reference, name, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
-- Fields: name and reference, and the 3MF file of its first version when the piece is created.
+- Fields: name, reference, an optional description, and the 3MF file of its first version when the piece is
+  created. The panel shows the description.
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
   customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
   version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
@@ -130,8 +131,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
 
 ### Materials tab
 
-- A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name and
-  category. Categories form a list that grows by typing a new one.
+- A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category
+  and an optional description, shown in its panel. Categories form a list that grows by typing a new one.
 - Columns: name, category, best unit price and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, units per lot and link. The unit
   price is the lot price over the units per lot; the offer keeps both, so a cost multiplies by the quantity before
@@ -144,7 +145,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
 ### Filaments tab
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
-  cost differently. Fields: brand, type, colour name and shade, shown as a swatch next to the colour.
+  cost differently. Fields: brand, type, colour name, shade, shown as a swatch next to the colour, and an optional description.
 - Columns: brand, type, colour, best price per kilogram and number of offers.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
 

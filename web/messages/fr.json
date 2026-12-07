@@ -198,5 +198,5 @@
 	"piece_version_saved": "Nouvelle version ajoutée",
 	"search_clear": "Effacer la recherche",
 	"piece_version_copy_profiles": "Reprendre les profils de la version précédente",
-	"piece_version_copy_profiles_hint": "Décochez si le temps d'impression ou la matière changent : les profils seront à ressaisir."
+	"description": "Description"
 }
