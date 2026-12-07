@@ -31,13 +31,21 @@ Each screen's design refines these rules.
 
 ### Machines and environments
 
-- A **machine model** is described once: brand, name, average power and expected lifetime.
+- A **machine model** is described once: brand, name, average power, expected lifetime and yearly maintenance.
 - A **machine** is one physical printer of a model, with its own purchase price, since the same model can be
-  bought at different prices.
+  bought at different prices, and the additional parts it needed to start, such as a build plate or nozzles. Its
+  nozzle diameter matters because some pieces can only be printed with a given nozzle.
 - An **environment** is a place machines run in, such as the home workshop or a future factory. It sets the
-  electricity price and the utilization rate: the share of time its machines are expected to print.
-- A machine's hourly cost is its electricity consumption at the environment's price, plus its purchase and
-  maintenance spread over its expected printing hours, multiplied by an overhead factor for unexpected expenses.
+  electricity price, the utilization rate (the share of time its machines are expected to print), its fixed
+  costs such as rent, and the labour rate of the people who work there.
+- A machine's expected printing hours per year are the hours in a year times its environment's utilization rate.
+- A machine's hourly cost adds up:
+  - its electricity: its model's average power at the environment's electricity price;
+  - its amortization: its purchase price, additional parts and maintenance over its lifetime, spread over its expected
+    printing hours over that lifetime;
+  - both multiplied by the overhead factor for unexpected expenses;
+  - its share of the environment's fixed costs: the yearly fixed costs spread over the expected printing hours of
+    the environment's machines.
 
 ### Products
 
@@ -46,16 +54,57 @@ Each screen's design refines these rules.
   the machine's hourly cost.
 - A product uses one default filament; a printed piece can override it.
 - The **manufacturing cost** of a product is its materials, its printed pieces (filament and machine time
-  included), and its manual labour at the hourly labour rate.
+  included), and its manual labour at the labour rate of the environment it is made in.
 - The **shipping cost** is its packaging, the carrier's price and the sales channel's fees.
 - The retail price is set on the product and may be overridden by a variant. The reseller price is the retail
   price excluding VAT divided by a divider, 2.2 by default and adjustable per product.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
-- The loss factor, the overhead factor and the labour rate are global settings.
+- The loss factor and the overhead factor are global settings.
+
+## Machines screen
+
+One page, **Machines**, with three tabs: Machines, Models and Environments. Each tab is a table with a button to add
+an item and, on each row, actions to edit and delete it. Adding and editing happen in a dialog; a deletion asks for
+confirmation first and is permanent.
+
+### Machines tab
+
+- Columns: nickname, model, nozzle, environment, state, hourly cost and lifetime used.
+- Fields: nickname, model, environment, purchase price, additional parts, nozzle diameter and purchase date.
+- A machine is available, in maintenance or broken. A new machine is available; clicking the state in the table
+  changes it. Only an available machine can be used for production, but every machine shares its environment's
+  fixed costs.
+- The lifetime used is the time since the purchase date over the model's lifetime, as a percentage that can pass
+  100 %. It turns to a warning from a threshold set in the configuration, 80 % by default, and to an alert from
+  100 %.
+
+### Models tab
+
+- Columns: brand, name, average power, lifetime and number of machines.
+- Fields: brand, name, average power (W or kW), lifetime in years and yearly maintenance.
+- Deleting a model deletes the machines that use it; the confirmation says so and lists them.
+
+### Environments tab
+
+- Columns: name, electricity price, utilization rate, fixed costs, labour rate and number of machines.
+- Fields: name, electricity price per kWh, utilization rate, fixed costs (per month or per year) and labour rate per
+  hour. Fixed costs default to zero.
+- Deleting an environment deletes the machines in it; the confirmation says so and lists them.
+
+### Acceptance
+
+- Prices are entered and shown excluding VAT.
+- A quantity can be entered in any unit its field offers and is kept exactly; switching the unit only changes how
+  it is shown.
+- Changing a price or a rate updates the hourly cost of every machine it affects.
+- A confirmation listing many machines scrolls within the dialog.
 
 ## Not planned yet
 
 - Authentication: added when the application is hosted outside the local network.
-- Machine maintenance tracking.
+- Machine maintenance tracking (including carbon filters), cumulated printing hours, and a page per machine with
+  its maintenance history and planning.
+- A page per model, with its photo and its machines, and a page per environment.
+- Pagination of the machines table; a workshop has few machines.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
 - Marketplace integrations.
