@@ -36,7 +36,15 @@ on docs.
 - Title a PR as a conventional commit, such as `feat: add the machines screen`, with the type `feat`, `fix`,
   `docs`, `chore` or `refactor`. The squash merge makes the title the commit on `main`, from which the changelog
   is generated. Issue titles are plain sentences.
-- The maintainer squash-merges. Merging `main` dismisses an approval, so merge it only to resolve a conflict.
+- A pull request is ready once the `code-review` skill reviewed its latest commit with no finding left, its checks
+  pass and every thread is resolved. Then run the `approvals` skill on it, which reads
+  [the approval policy](.claude/approvals.yml) from `main`:
+  - when the policy needs no person, enable auto-merge with `gh pr merge --squash --auto`;
+  - otherwise, add the `needs-attention` label and comment what the maintainer needs to decide or check. The
+    maintainer squash-merges it.
+
+  Never merge directly, and disable auto-merge (`gh pr merge --disable-auto`) before pushing again. Merging `main`
+  into a branch dismisses an approval, so do it only to resolve a conflict.
 - The Rust CI jobs take several minutes; wait for `Required checks` instead of pushing again.
 - On a Dependabot PR, comment `@dependabot rebase` for a conflict and leave anything else to the maintainer.
 - Propose a new rule in an `AGENTS.md` or in [REVIEW.md](REVIEW.md) only when the same feedback repeats on two PRs

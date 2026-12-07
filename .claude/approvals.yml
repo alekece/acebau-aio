@@ -1,23 +1,31 @@
-# Observe mode: reports what each pull request would need and enforces nothing. No rule reads a classifier or
-# Claude's review, so evaluating it starts no billed run. GitHub branch rules and CODEOWNERS still decide merges.
+# Observe mode: the agents' own skills read this policy and act on it, since Claude Approvals itself is not active.
+# A pull request that needs no person is merged automatically once it is reviewed and its checks pass; anything
+# else waits for the maintainer with the `needs-attention` label.
 version: 1
 mode: observe
 rules:
-  - purpose: "Documentation needs a person, unless only trusted authors wrote it."
-    paths: ["README.md", "docs/**"]
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
-    override:
-      - { if: "ALL pr/authors = ['alekece', bot:alekece-worker]", verdict: { claude: comments, seats: 0 } }
+  - purpose: "Application code, migrations, tests and ordinary documentation merge without a person."
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "docs/**"
+      - "README.md"
+      - "config.example.toml"
+      - "**/.gitignore"
+      - "!**/Cargo.toml"
+      - "!web/package.json"
+      - "!web/pnpm-lock.yaml"
+      - "!**/AGENTS.md"
+      - "!**/CLAUDE.md"
+      - "!docs/SPECIFICATION.md"
+      - "!docs/ARCHITECTURE.md"
+    verdict: { claude: comments, seats: 0 }
 
-  - purpose: "Application code and database migrations need a person who didn't open the PR."
-    paths: ["**", "!README.md", "!docs/**"]
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
-
-  - purpose: "Product specification and architecture need a person who didn't open the PR."
+  - purpose: "The specification and the architecture are the maintainer's decisions."
     paths: ["docs/SPECIFICATION.md", "docs/ARCHITECTURE.md"]
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
 
-  - purpose: "CI, dependencies, build settings and agent rules always need a person who didn't open the PR."
+  - purpose: "CI, dependencies, build settings and agent rules always need the maintainer."
     paths:
       - ".github/**"
       - "**/.agents/**"
@@ -28,11 +36,14 @@ rules:
       - ".mcp.json"
       - ".cargo/**"
       - "rust-toolchain*"
+      - "rustfmt.toml"
+      - "clippy.toml"
       - "**/Cargo.toml"
       - "Cargo.lock"
       - "web/package.json"
       - "web/pnpm-lock.yaml"
       - "Dockerfile"
+      - ".dockerignore"
       - "compose.yaml"
     nested: inherit
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
