@@ -1,12 +1,11 @@
 <script lang="ts">
-	import MailIcon from '@lucide/svelte/icons/mail';
-	import PhoneIcon from '@lucide/svelte/icons/phone';
+	import { AsYouType, isValidPhoneNumber } from 'libphonenumber-js';
 
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	/** Phone numbers with an optional country prefix and the usual separators. */
-	const PHONE = '\\+?[0-9][0-9 .()\\-]{5,19}';
+	/** Numbers without a country prefix are read as French. */
+	const COUNTRY = 'FR';
 
 	let {
 		id,
@@ -23,30 +22,36 @@
 
 	const errorId = $derived(`${id}-error`);
 
-	// The browser decides validity; it is shown only once the person has left the field, as :user-invalid does.
+	// The error shows only once the field is left, and clears as soon as the value is fixed.
 	function check() {
-		invalid = field !== null && !field.validity.valid;
+		if (!field) return;
+
+		const valid =
+			kind === 'email' ? field.validity.valid : value === '' || isValidPhoneNumber(value, COUNTRY);
+
+		invalid = !valid;
+	}
+
+	function typed(text: string) {
+		// Keeps only what a phone number holds and groups the digits as they are typed.
+		value = kind === 'phone' ? new AsYouType(COUNTRY).input(text.replace(/[^\d+]/g, '')) : text;
+
+		if (invalid) check();
 	}
 </script>
 
-<div class="group/contact flex flex-col gap-1.5">
-	<InputGroup.Root>
-		<InputGroup.Addon>
-			{#if kind === 'email'}<MailIcon />{:else}<PhoneIcon />{/if}
-		</InputGroup.Addon>
-		<InputGroup.Input
-			{id}
-			bind:ref={field}
-			bind:value
-			type={kind === 'email' ? 'email' : 'tel'}
-			autocomplete={kind === 'email' ? 'email' : 'tel'}
-			pattern={kind === 'phone' ? PHONE : undefined}
-			aria-invalid={invalid}
-			aria-describedby={invalid ? errorId : undefined}
-			onblur={check}
-			oninput={() => invalid && check()}
-		/>
-	</InputGroup.Root>
+<div class="flex flex-col gap-1.5">
+	<Input
+		{id}
+		bind:ref={field}
+		bind:value={() => value, typed}
+		type={kind === 'email' ? 'email' : 'tel'}
+		inputmode={kind === 'email' ? 'email' : 'tel'}
+		autocomplete={kind === 'email' ? 'email' : 'tel'}
+		aria-invalid={invalid}
+		aria-describedby={invalid ? errorId : undefined}
+		onblur={check}
+	/>
 	{#if invalid}
 		<p id={errorId} class="text-sm text-destructive">
 			{kind === 'email' ? m.contact_email_invalid() : m.contact_phone_invalid()}

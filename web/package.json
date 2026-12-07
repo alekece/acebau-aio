@@ -58,6 +58,7 @@
 	},
 	"dependencies": {
 		"big.js": "^7.0.1",
+		"libphonenumber-js": "^1.13.18",
 		"openapi-fetch": "^0.17.0"
 	},
 	"packageManager": "pnpm@10.13.1"

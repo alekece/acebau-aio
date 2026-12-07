@@ -1,7 +1,7 @@
 <script lang="ts">
 	import StarIcon from '@lucide/svelte/icons/star';
 
-	import { Button } from '#lib/components/ui/button/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** The most stars a rating can have. */
@@ -24,20 +24,25 @@
 </script>
 
 {#if editable}
-	<div {id} class="flex gap-0.5" role="radiogroup" aria-label={m.profile_quality()}>
+	<!-- Bordered like the other fields: each star is a choice, and the stars up to the chosen one light up. -->
+	<ToggleGroup.Root
+		{id}
+		type="single"
+		variant="outline"
+		class="w-full"
+		aria-label={m.profile_quality()}
+		bind:value={() => String(value), (chosen) => chosen && (value = Number(chosen))}
+	>
 		{#each { length: MAXIMUM }, index (index)}
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				role="radio"
-				aria-checked={index + 1 === value}
+			<ToggleGroup.Item
+				value={String(index + 1)}
+				class="flex-1 data-[state=on]:bg-transparent"
 				aria-label={m.quality_rating({ value: index + 1, maximum: MAXIMUM })}
-				onclick={() => (value = index + 1)}
 			>
-				<StarIcon class="size-5 {starClass(index)}" />
-			</Button>
+				<StarIcon class={starClass(index)} />
+			</ToggleGroup.Item>
 		{/each}
-	</div>
+	</ToggleGroup.Root>
 {:else}
 	<span
 		class="inline-flex gap-0.5"

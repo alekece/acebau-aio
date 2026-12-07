@@ -1,7 +1,9 @@
 <script lang="ts">
 	import DownloadIcon from '@lucide/svelte/icons/download';
+	import EyeIcon from '@lucide/svelte/icons/eye';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import FileBoxIcon from '@lucide/svelte/icons/file-box';
+	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
 
@@ -14,6 +16,8 @@
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowActions from '#lib/components/RowActions.svelte';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import SortableHead from '#lib/components/SortableHead.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -26,6 +30,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { TableView } from '#lib/table-view.svelte.js';
 
 	type Tab = 'pieces' | 'materials' | 'filaments' | 'suppliers';
 	type Editor = Tab | 'profile' | 'offer';
@@ -35,11 +40,10 @@
 		link: string;
 		price: number;
 		perLot?: number;
-		reference?: boolean;
 	};
 
 	// Example data to validate the style; the real screen reads it from the API, which also calculates every price
-	// and picks each piece's best profile. Costs use each material's and filament's reference offer.
+	// and picks each piece's best profile. The best price is the cheapest offer.
 	const pieces = [
 		{
 			name: 'Socle',
@@ -122,9 +126,7 @@
 			name: 'Monture électrique Strala',
 			category: 'Électrique',
 			unitPrice: 5,
-			offers: [
-				{ reference: true, supplier: 'Ikea', brand: 'Ikea', link: 'ikea.com', price: 5, perLot: 1 }
-			]
+			offers: [{ supplier: 'Ikea', brand: 'Ikea', link: 'ikea.com', price: 5, perLot: 1 }]
 		},
 		{
 			name: 'Douille E14',
@@ -132,7 +134,6 @@
 			unitPrice: 1.99,
 			offers: [
 				{
-					reference: true,
 					supplier: 'Leroy Merlin',
 					brand: 'Lexman',
 					link: 'leroymerlin.fr',
@@ -148,7 +149,6 @@
 			unitPrice: 0.199,
 			offers: [
 				{
-					reference: true,
 					supplier: 'Leroy Merlin',
 					brand: 'Wago',
 					link: 'leroymerlin.fr',
@@ -162,9 +162,7 @@
 			name: 'Carton simple 30×20×20',
 			category: 'Emballage expédition',
 			unitPrice: 0.45,
-			offers: [
-				{ reference: true, supplier: 'Packhelp', link: 'packhelp.fr', price: 45, perLot: 100 }
-			]
+			offers: [{ supplier: 'Packhelp', link: 'packhelp.fr', price: 45, perLot: 100 }]
 		}
 	];
 
@@ -172,6 +170,8 @@
 		brand: string;
 		type: string;
 		color: string;
+		// The filament's own colour, stored with it, not a colour of the interface.
+		swatch: string;
 		price: number;
 		offers: Offer[];
 	}[] = [
@@ -179,9 +179,10 @@
 			brand: 'Elegoo',
 			type: 'PLA Matte',
 			color: 'Café',
+			swatch: 'rgb(111 78 55)',
 			price: 14.39,
 			offers: [
-				{ reference: true, supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 },
+				{ supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 },
 				{ supplier: 'Amazon', link: 'amazon.fr', price: 16.99 }
 			]
 		},
@@ -189,22 +190,25 @@
 			brand: 'Elegoo',
 			type: 'PLA Matte',
 			color: 'Blé',
+			swatch: 'rgb(222 196 140)',
 			price: 14.39,
-			offers: [{ reference: true, supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 }]
+			offers: [{ supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 }]
 		},
 		{
 			brand: 'Sunlu',
 			type: 'PLA Silk',
 			color: 'Or',
+			swatch: 'rgb(212 175 55)',
 			price: 21.99,
-			offers: [{ reference: true, supplier: 'Amazon', link: 'amazon.fr', price: 21.99 }]
+			offers: [{ supplier: 'Amazon', link: 'amazon.fr', price: 21.99 }]
 		},
 		{
 			brand: 'Francofil',
 			type: 'PLA Eco',
 			color: 'Lin',
+			swatch: 'rgb(238 228 208)',
 			price: 39.99,
-			offers: [{ reference: true, supplier: 'Amazon', link: 'amazon.fr', price: 39.99 }]
+			offers: [{ supplier: 'Amazon', link: 'amazon.fr', price: 39.99 }]
 		}
 	];
 
@@ -232,6 +236,7 @@
 		| null
 	>(null);
 	let version = $state('');
+	let previewing = $state(false);
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -245,8 +250,40 @@
 		quality: 4,
 		supplier: 'Leroy Merlin',
 		email: '',
-		phone: '02 97 00 00 00'
+		phone: '02 97 00 00 00',
+		swatch: ''
 	});
+
+	const views = {
+		pieces: new TableView(() => pieces, {
+			reference: (piece) => piece.reference,
+			name: (piece) => piece.name,
+			version: (piece) => piece.current,
+			profiles: (piece) => piece.profiles.length,
+			time: (piece) => piece.best?.minutes ?? Infinity,
+			filament: (piece) => piece.best?.grams ?? Infinity
+		}),
+		materials: new TableView(() => materials, {
+			name: (material) => material.name,
+			category: (material) => material.category,
+			price: (material) => material.unitPrice,
+			offers: (material) => material.offers.length
+		}),
+		filaments: new TableView(() => filaments, {
+			brand: (filament) => filament.brand,
+			type: (filament) => filament.type,
+			color: (filament) => filament.color,
+			price: (filament) => filament.price,
+			offers: (filament) => filament.offers.length
+		}),
+		suppliers: new TableView(() => suppliers, {
+			name: (supplier) => supplier.name,
+			site: (supplier) => supplier.site,
+			email: (supplier) => supplier.email,
+			phone: (supplier) => supplier.phone,
+			note: (supplier) => supplier.note
+		})
+	};
 
 	const addLabels: Record<Tab, () => string> = {
 		pieces: m.piece_add,
@@ -301,11 +338,6 @@
 		if (target) toast.success(target.done);
 	}
 
-	function useForCosts(offers: Offer[], chosen: Offer) {
-		offers.forEach((offer) => (offer.reference = offer === chosen));
-		toast.success(m.offer_made_reference({ supplier: chosen.supplier }));
-	}
-
 	function usersOf(supplier: string) {
 		const supplies = (offers: Offer[]) => offers.some((offer) => offer.supplier === supplier);
 
@@ -334,7 +366,10 @@
 				<Tabs.Trigger value="filaments">{m.components_tab_filaments()}</Tabs.Trigger>
 				<Tabs.Trigger value="suppliers">{m.components_tab_suppliers()}</Tabs.Trigger>
 			</Tabs.List>
-			<Button onclick={() => add(tab)}><PlusIcon />{addLabels[tab]()}</Button>
+			<div class="flex items-center gap-2">
+				<SearchInput bind:value={views[tab].search} />
+				<Button onclick={() => add(tab)}><PlusIcon />{addLabels[tab]()}</Button>
+			</div>
 		</div>
 
 		<Tabs.Content value="pieces" class="mt-4">
@@ -342,19 +377,47 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head class="w-56">{m.piece_reference()}</Table.Head>
-							<Table.Head>{m.piece_name()}</Table.Head>
-							<Table.Head class="w-28">{m.piece_version()}</Table.Head>
-							<Table.Head class="w-24 text-right">{m.piece_profiles()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.piece_best_time()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.piece_filament()}</Table.Head>
+							<SortableHead
+								view={views.pieces}
+								column="reference"
+								label={m.piece_reference()}
+								class="w-56"
+							/>
+							<SortableHead view={views.pieces} column="name" label={m.piece_name()} />
+							<SortableHead
+								view={views.pieces}
+								column="version"
+								label={m.piece_version()}
+								class="w-28"
+							/>
+							<SortableHead
+								view={views.pieces}
+								column="profiles"
+								label={m.piece_profiles()}
+								class="w-24"
+								end
+							/>
+							<SortableHead
+								view={views.pieces}
+								column="time"
+								label={m.piece_best_time()}
+								class="w-28"
+								end
+							/>
+							<SortableHead
+								view={views.pieces}
+								column="filament"
+								label={m.piece_filament()}
+								class="w-28"
+								end
+							/>
 							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each pieces as piece (piece.reference)}
+						{#each views.pieces.rows as piece (piece.reference)}
 							<Table.Row class="cursor-pointer" onclick={() => openPiece(piece)}>
-								<Table.Cell class="font-mono text-xs">{piece.reference}</Table.Cell>
+								<Table.Cell>{piece.reference}</Table.Cell>
 								<Table.Cell class="font-medium">{piece.name}</Table.Cell>
 								<Table.Cell>
 									<Badge variant="secondary">v{piece.current}</Badge>
@@ -389,15 +452,32 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.material_name()}</Table.Head>
-							<Table.Head class="w-48">{m.material_category()}</Table.Head>
-							<Table.Head class="w-32 text-right">{m.material_unit_price()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.offers()}</Table.Head>
+							<SortableHead view={views.materials} column="name" label={m.material_name()} />
+							<SortableHead
+								view={views.materials}
+								column="category"
+								label={m.material_category()}
+								class="w-48"
+							/>
+							<SortableHead
+								view={views.materials}
+								column="price"
+								label={m.material_best_price()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.materials}
+								column="offers"
+								label={m.offers()}
+								class="w-28"
+								end
+							/>
 							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each materials as material (material.name)}
+						{#each views.materials.rows as material (material.name)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={() => (detail = { kind: 'material', material })}
@@ -431,23 +511,43 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.filament_brand()}</Table.Head>
-							<Table.Head>{m.filament_type()}</Table.Head>
-							<Table.Head>{m.filament_color()}</Table.Head>
-							<Table.Head class="w-32 text-right">{m.filament_price()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.offers()}</Table.Head>
+							<SortableHead view={views.filaments} column="brand" label={m.filament_brand()} />
+							<SortableHead view={views.filaments} column="type" label={m.filament_type()} />
+							<SortableHead view={views.filaments} column="color" label={m.filament_color()} />
+							<SortableHead
+								view={views.filaments}
+								column="price"
+								label={m.filament_best_price()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.filaments}
+								column="offers"
+								label={m.offers()}
+								class="w-28"
+								end
+							/>
 							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each filaments as filament (filamentName(filament))}
+						{#each views.filaments.rows as filament (filamentName(filament))}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={() => (detail = { kind: 'filament', filament })}
 							>
 								<Table.Cell>{filament.brand}</Table.Cell>
 								<Table.Cell>{filament.type}</Table.Cell>
-								<Table.Cell class="font-medium">{filament.color}</Table.Cell>
+								<Table.Cell class="font-medium">
+									<span class="flex items-center gap-2">
+										<span
+											class="size-3 shrink-0 rounded-full border"
+											style:background-color={filament.swatch}
+										></span>
+										{filament.color}
+									</span>
+								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(filament.price)}{m.per_kilogram()}
 								</Table.Cell>
@@ -475,16 +575,16 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.supplier_name()}</Table.Head>
-							<Table.Head>{m.supplier_site()}</Table.Head>
-							<Table.Head>{m.supplier_email()}</Table.Head>
-							<Table.Head>{m.supplier_phone()}</Table.Head>
-							<Table.Head>{m.supplier_note()}</Table.Head>
+							<SortableHead view={views.suppliers} column="name" label={m.supplier_name()} />
+							<SortableHead view={views.suppliers} column="site" label={m.supplier_site()} />
+							<SortableHead view={views.suppliers} column="email" label={m.supplier_email()} />
+							<SortableHead view={views.suppliers} column="phone" label={m.supplier_phone()} />
+							<SortableHead view={views.suppliers} column="note" label={m.supplier_note()} />
 							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each suppliers as supplier (supplier.name)}
+						{#each views.suppliers.rows as supplier (supplier.name)}
 							<Table.Row>
 								<Table.Cell class="font-medium">{supplier.name}</Table.Cell>
 								<Table.Cell>{supplier.site || '—'}</Table.Cell>
@@ -540,7 +640,6 @@
 						{:else}
 							<Table.Head class="text-right">{m.filament_price()}</Table.Head>
 						{/if}
-						<Table.Head>{m.offer_for_costs()}</Table.Head>
 						<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 					</Table.Row>
 				</Table.Header>
@@ -557,20 +656,6 @@
 									{euro.format(offer.price)}{m.per_kilogram()}
 								</Table.Cell>
 							{/if}
-							<Table.Cell>
-								{#if offer.reference}
-									<Badge variant="success">{m.offer_reference()}</Badge>
-								{:else}
-									<Button
-										variant="ghost"
-										size="xs"
-										class="-ml-2"
-										onclick={() => useForCosts(offers, offer)}
-									>
-										{m.offer_make_reference()}
-									</Button>
-								{/if}
-							</Table.Cell>
 							<Table.Cell>
 								<div class="flex justify-end gap-1">
 									<Button variant="ghost" size="icon-sm" aria-label={m.offer_open()}>
@@ -611,35 +696,22 @@
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.piece_version(), m.piece_version_add(), () => {})}
 			<div class="flex items-center gap-3">
-				<Select.Root type="single" bind:value={version}>
-					<Select.Trigger class="w-48">
-						v{version}
-						{#if version === String(piece.current)}
-							<Badge variant="success">{m.piece_version_current()}</Badge>
-						{/if}
-					</Select.Trigger>
+				<Select.Root
+					type="single"
+					value={version}
+					onValueChange={(chosen: string) => {
+						version = chosen;
+						toast.success(m.piece_version_made_current({ version: `v${chosen}` }));
+					}}
+				>
+					<Select.Trigger class="w-32">v{version}</Select.Trigger>
 					<Select.Content>
 						{#each piece.versions.toReversed() as item (item.number)}
-							<Select.Item value={String(item.number)} label={`v${item.number}`}>
-								v{item.number}
-								{#if item.number === piece.current}
-									<Badge variant="success">{m.piece_version_current()}</Badge>
-								{/if}
-							</Select.Item>
+							<Select.Item value={String(item.number)} label={`v${item.number}`} />
 						{/each}
 					</Select.Content>
 				</Select.Root>
-				{#if version !== String(piece.current)}
-					<ActionButton
-						variant="outline"
-						action={async () => {
-							await new Promise((resolve) => setTimeout(resolve, 800));
-							toast.success(m.piece_version_made_current({ version: `v${version}` }));
-						}}
-					>
-						{m.piece_version_make_current()}
-					</ActionButton>
-				{/if}
+				<span class="text-sm text-muted-foreground">{m.piece_version_hint()}</span>
 			</div>
 			{#if shown}
 				<div class="flex items-center gap-3 rounded-lg border p-3">
@@ -650,6 +722,14 @@
 							{m.piece_file_details({ size: shown.size, date: shown.added })}
 						</span>
 					</div>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label={m.piece_preview()}
+						onclick={() => (previewing = true)}
+					>
+						<EyeIcon />
+					</Button>
 					<Button variant="ghost" size="icon-sm" aria-label={m.download()}>
 						<DownloadIcon />
 					</Button>
@@ -762,20 +842,18 @@
 			<Dialog.Description>{m.piece_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			<div class="grid grid-cols-2 gap-4">
-				<Field.Field>
-					<Field.Label for="piece-name">{m.piece_name()}</Field.Label>
-					<Input id="piece-name" value="Socle" />
-				</Field.Field>
-				<Field.Field>
-					<HintedLabel
-						for="piece-reference"
-						label={m.piece_reference()}
-						hint={m.piece_reference_hint()}
-					/>
-					<Input id="piece-reference" class="font-mono" value="ONDRA-SOCLE" />
-				</Field.Field>
-			</div>
+			<Field.Field>
+				<Field.Label for="piece-name">{m.piece_name()}</Field.Label>
+				<Input id="piece-name" value="Socle" />
+			</Field.Field>
+			<Field.Field>
+				<HintedLabel
+					for="piece-reference"
+					label={m.piece_reference()}
+					hint={m.piece_reference_hint()}
+				/>
+				<Input id="piece-reference" value="ONDRA-SOCLE" />
+			</Field.Field>
 			{#if !editor?.editing}
 				<Field.Field>
 					<Field.Label for="piece-file">{m.piece_file()}</Field.Label>
@@ -905,20 +983,26 @@
 			<Dialog.Description>{m.filament_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			<div class="grid grid-cols-3 gap-4">
-				<Field.Field>
-					<Field.Label for="filament-brand">{m.filament_brand()}</Field.Label>
-					<Input id="filament-brand" value="Elegoo" />
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="filament-type">{m.filament_type()}</Field.Label>
-					<Input id="filament-type" value="PLA Matte" />
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="filament-color">{m.filament_color()}</Field.Label>
+			<Field.Field>
+				<Field.Label for="filament-brand">{m.filament_brand()}</Field.Label>
+				<Input id="filament-brand" value="Elegoo" />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="filament-type">{m.filament_type()}</Field.Label>
+				<Input id="filament-type" value="PLA Matte" />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="filament-color">{m.filament_color()}</Field.Label>
+				<div class="flex gap-2">
 					<Input id="filament-color" value="Café" />
-				</Field.Field>
-			</div>
+					<Input
+						type="color"
+						class="w-12 shrink-0 cursor-pointer p-1"
+						aria-label={m.filament_swatch()}
+						bind:value={draft.swatch}
+					/>
+				</div>
+			</Field.Field>
 		</Field.Group>
 		{@render footer(m.filament_saved())}
 	</Dialog.Content>
@@ -997,32 +1081,47 @@
 			<Dialog.Description>{m.supplier_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			<div class="grid grid-cols-2 gap-4">
-				<Field.Field>
-					<Field.Label for="supplier-name">{m.supplier_name()}</Field.Label>
-					<Input id="supplier-name" value="Leroy Merlin" />
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
-					<Input id="supplier-site" type="url" value="https://www.leroymerlin.fr" />
-				</Field.Field>
-			</div>
-			<div class="grid grid-cols-2 gap-4">
-				<Field.Field>
-					<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>
-					<ContactInput id="supplier-email" kind="email" bind:value={draft.email} />
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="supplier-phone">{m.supplier_phone()}</Field.Label>
-					<ContactInput id="supplier-phone" kind="phone" bind:value={draft.phone} />
-				</Field.Field>
-			</div>
+			<Field.Field>
+				<Field.Label for="supplier-name">{m.supplier_name()}</Field.Label>
+				<Input id="supplier-name" value="Leroy Merlin" />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
+				<Input id="supplier-site" type="url" value="https://www.leroymerlin.fr" />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>
+				<ContactInput id="supplier-email" kind="email" bind:value={draft.email} />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="supplier-phone">{m.supplier_phone()}</Field.Label>
+				<ContactInput id="supplier-phone" kind="phone" bind:value={draft.phone} />
+			</Field.Field>
 			<Field.Field>
 				<Field.Label for="supplier-note">{m.supplier_note()}</Field.Label>
 				<Textarea id="supplier-note" value="Magasin de Lanester" />
 			</Field.Field>
 		</Field.Group>
 		{@render footer(m.supplier_saved())}
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={previewing}>
+	<Dialog.Content class="sm:max-w-3xl">
+		<Dialog.Header>
+			<Dialog.Title>
+				{detail?.kind === 'piece' ? `${detail.piece.name} · v${version}` : ''}
+			</Dialog.Title>
+			<Dialog.Description>{m.piece_preview_description()}</Dialog.Description>
+		</Dialog.Header>
+		<div
+			class="grid aspect-video place-items-center rounded-lg border border-dashed bg-muted text-sm text-muted-foreground"
+		>
+			<div class="flex flex-col items-center gap-2">
+				<RotateCwIcon class="size-6" />
+				{m.piece_preview_placeholder()}
+			</div>
+		</div>
 	</Dialog.Content>
 </Dialog.Root>
 
