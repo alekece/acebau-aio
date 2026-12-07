@@ -21,8 +21,8 @@ touches the database. They need PostgreSQL: `docker compose up -d --wait databas
 
 1. Start the stack once: the database, `pnpm --dir web install`, the API with
    `set -a; . ./.env; set +a; cargo run --bin acebau-api -- serve` (copy `.env.example` to `.env` first if it is
-   missing) and the web app with `pnpm --dir web dev`. The web app reloads on save; restart the API after each
-   Rust change, which rebuilds incrementally in seconds. Never build the Docker image to verify a change. If
+   missing) and the web app with `pnpm --dir web dev`. The web app reloads on save; restart the API with the same
+   command after each Rust or configuration change, which rebuilds incrementally in seconds. Never build the Docker image to verify a change. If
    another worktree holds a port, pick another with `ACEBAU_PORT`, `--port` and `API_URL`.
 2. Drive the issue's scenario with a headless Playwright script against the web app, and check how the interface
    responds. Keep a scenario that covers lasting behavior as an end-to-end test.
