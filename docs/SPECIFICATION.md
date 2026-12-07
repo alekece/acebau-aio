@@ -31,18 +31,20 @@ Each screen's design refines these rules.
 
 ### Machines and environments
 
-- A **machine model** is described once: brand, name, average power, expected lifetime and yearly maintenance.
+- A **machine model** is described once: brand, name, average power, lifetime in printing hours and yearly
+  maintenance.
 - A **machine** is one physical printer of a model, with its own purchase price, since the same model can be
   bought at different prices, and the additional parts it needed to start, such as a build plate or nozzles. Its
-  nozzle diameter matters because some pieces can only be printed with a given nozzle.
+  nozzle diameter matters because some pieces can only be printed with a given nozzle. It counts the hours it has
+  printed, read from the printer until production records them.
 - An **environment** is a place machines run in, such as the home workshop or a future factory. It sets the
   electricity price, the utilization rate (the share of time its machines are expected to print), its fixed
   costs such as rent, and the labour rate of the people who work there.
 - A machine's expected printing hours per year are the hours in a year times its environment's utilization rate.
 - A machine's hourly cost adds up:
   - its electricity: its model's average power at the environment's electricity price;
-  - its amortization: its purchase price, additional parts and maintenance over its lifetime, spread over its expected
-    printing hours over that lifetime;
+  - its amortization: its purchase price and additional parts over its model's lifetime in printing hours, plus its
+    model's yearly maintenance over its expected printing hours per year;
   - both multiplied by the overhead factor for unexpected expenses;
   - its share of the environment's fixed costs: the yearly fixed costs spread over the expected printing hours of
     the environment's machines.
@@ -70,18 +72,18 @@ confirmation first and is permanent.
 ### Machines tab
 
 - Columns: nickname, model, nozzle, environment, state, hourly cost and lifetime used.
-- Fields: nickname, model, environment, purchase price, additional parts, nozzle diameter and purchase date.
+- Fields: nickname, model, environment, purchase price, additional parts, nozzle diameter, purchase date and printed
+  hours.
 - A machine is available, in maintenance or broken. A new machine is available; clicking the state in the table
   changes it. Only an available machine can be used for production, but every machine shares its environment's
   fixed costs.
-- The lifetime used is the time since the purchase date over the model's lifetime, as a percentage that can pass
-  100 %. It turns to a warning from a threshold set in the configuration, 80 % by default, and to an alert from
-  100 %.
+- The lifetime used is the machine's printed hours over its model's lifetime, as a percentage that can pass 100 %.
+  It turns to a warning from a threshold set in the configuration, 80 % by default, and to an alert from 100 %.
 
 ### Models tab
 
 - Columns: brand, name, average power, lifetime and number of machines.
-- Fields: brand, name, average power (W or kW), lifetime in years and yearly maintenance.
+- Fields: brand, name, average power (W or kW), lifetime in printing hours and yearly maintenance.
 - Deleting a model deletes the machines that use it; the confirmation says so and lists them.
 
 ### Environments tab
