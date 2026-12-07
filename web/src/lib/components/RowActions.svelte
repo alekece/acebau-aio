@@ -9,7 +9,14 @@
 	/** How long the pointer rests on an action before its label appears. */
 	const TOOLTIP_DELAY = 600;
 
-	let { onedit, ondelete }: { onedit: () => void; ondelete: () => void } = $props();
+	let {
+		onedit,
+		ondelete
+	}: {
+		onedit: () => void;
+		/** Without it, the row offers no deletion. */
+		ondelete?: () => void;
+	} = $props();
 </script>
 
 <Tooltip.Provider delayDuration={TOOLTIP_DELAY}>
@@ -24,22 +31,24 @@
 			</Tooltip.Trigger>
 			<Tooltip.Content>{m.edit()}</Tooltip.Content>
 		</Tooltip.Root>
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="ghost"
-						size="icon-sm"
-						class="hover:text-destructive"
-						aria-label={m.delete()}
-						onclick={ondelete}
-					>
-						<Trash2Icon />
-					</Button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content>{m.delete()}</Tooltip.Content>
-		</Tooltip.Root>
+		{#if ondelete}
+			<Tooltip.Root>
+				<Tooltip.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="icon-sm"
+							class="hover:text-destructive"
+							aria-label={m.delete()}
+							onclick={ondelete}
+						>
+							<Trash2Icon />
+						</Button>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content>{m.delete()}</Tooltip.Content>
+			</Tooltip.Root>
+		{/if}
 	</div>
 </Tooltip.Provider>

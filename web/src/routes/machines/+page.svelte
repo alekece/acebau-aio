@@ -19,6 +19,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -102,6 +103,7 @@
 	let editor = $state<{ tab: Tab; editing: boolean } | null>(null);
 	let deletion = $state<{ title: string; description: string; done: string } | null>(null);
 	let deleting = $state(false);
+	let draft = $state({ model: 'Bambu Lab P1S', environment: 'Atelier maison', state: 'available' });
 
 	const addLabels: Record<Tab, () => string> = {
 		machines: m.machines_add,
@@ -229,15 +231,7 @@
 									</div>
 								</Table.Cell>
 								<Table.Cell>
-									<RowActions
-										onedit={() => (editor = { tab: 'machines', editing: true })}
-										ondelete={() =>
-											askDeletion({
-												title: m.delete_title({ name: machine.name }),
-												description: m.machine_delete_description(),
-												done: m.machine_deleted()
-											})}
-									/>
+									<RowActions onedit={() => (editor = { tab: 'machines', editing: true })} />
 								</Table.Cell>
 							</Table.Row>
 						{/each}
@@ -347,6 +341,31 @@
 			</Field.Field>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
+					<Field.Label for="model">{m.machine_model()}</Field.Label>
+					<Select.Root type="single" bind:value={draft.model}>
+						<Select.Trigger id="model" class="w-full">{draft.model}</Select.Trigger>
+						<Select.Content>
+							{#each models as model (model.name)}
+								{@const name = `${model.brand} ${model.name}`}
+								<Select.Item value={name} label={name} />
+							{/each}
+						</Select.Content>
+					</Select.Root>
+				</Field.Field>
+				<Field.Field>
+					<Field.Label for="environment">{m.machine_environment()}</Field.Label>
+					<Select.Root type="single" bind:value={draft.environment}>
+						<Select.Trigger id="environment" class="w-full">{draft.environment}</Select.Trigger>
+						<Select.Content>
+							{#each environments as environment (environment.name)}
+								<Select.Item value={environment.name} label={environment.name} />
+							{/each}
+						</Select.Content>
+					</Select.Root>
+				</Field.Field>
+			</div>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
 					<Field.Label for="price">{m.machine_purchase_price()}</Field.Label>
 					<QuantityInput
 						id="price"
@@ -366,6 +385,22 @@
 			<Field.Field>
 				<Field.Label for="date">{m.machine_purchase_date()}</Field.Label>
 				<Input id="date" type="date" value="2026-11-02" />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="state">{m.machine_state()}</Field.Label>
+				<Select.Root type="single" bind:value={draft.state}>
+					<Select.Trigger id="state" class="w-full">
+						{@const state = states[draft.state as State]}
+						<state.icon />{state.label()}
+					</Select.Trigger>
+					<Select.Content>
+						{#each Object.entries(states) as [key, option] (key)}
+							<Select.Item value={key} label={option.label()}>
+								<option.icon />{option.label()}
+							</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
 			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
@@ -482,6 +517,18 @@
 						{ label: m.unit_excluding_vat_month(), factor: 1 },
 						{ label: m.unit_excluding_vat_year(), factor: 1 / 12 }
 					]}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<HintedLabel
+					for="labour-rate"
+					label={m.environment_labour_rate()}
+					hint={m.environment_labour_rate_hint()}
+				/>
+				<QuantityInput
+					id="labour-rate"
+					value={20}
+					units={[{ label: m.unit_excluding_vat_hour(), factor: 1 }]}
 				/>
 			</Field.Field>
 		</Field.Group>
