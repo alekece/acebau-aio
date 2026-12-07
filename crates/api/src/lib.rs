@@ -67,14 +67,14 @@ impl Api {
         let database = Database::connect(&database_url).await?;
 
         let address = SocketAddr::new(config.host, config.port);
+
         let listener = TcpListener::bind(address)
             .await
             .map_err(|source| ApiError::Bind { address, source })?;
 
-        let router = Self::router(database);
         let router = match config.web_dir {
-            Some(web_dir) => Self::with_web_app(router, &web_dir),
-            None => router,
+            Some(web_dir) => Self::with_web_app(Self::router(database), &web_dir),
+            None => Self::router(database),
         };
 
         Ok(Self { listener, router })
@@ -83,6 +83,7 @@ impl Api {
     /// Serves requests until the process is asked to stop, then lets running requests finish.
     pub async fn run(self) -> Result<(), ApiError> {
         let mut terminate = signal(SignalKind::terminate()).map_err(ApiError::Signal)?;
+
         let shutdown = async move {
             tokio::select! {
                 _ = signal::ctrl_c() => {}
