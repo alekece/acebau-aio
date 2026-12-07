@@ -65,7 +65,6 @@ impl Api {
     pub async fn init(config: ApiConfig) -> Result<Self, ApiError> {
         let database_url = Url::parse(&config.database_url).map_err(ApiError::DatabaseUrl)?;
         let database = Database::connect(&database_url).await?;
-
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
