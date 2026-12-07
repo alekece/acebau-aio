@@ -5,7 +5,11 @@
 
 	let { color, label }: { color: string; label: string } = $props();
 
+	/** Colours this light, such as white, would vanish on the page without an edge. */
+	const PALE = 0.85;
+
 	let dark = $state(false);
+	let pale = $state(false);
 
 	/** Relative luminance of an sRGB channel, as WCAG defines it. */
 	function linear(channel: number) {
@@ -25,11 +29,16 @@
 		const luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 
 		dark = (luminance + 0.05) / 0.05 > 1.05 / (luminance + 0.05);
+		pale = luminance > PALE;
 	};
 </script>
 
 <span {@attach measure} style:background-color={color} class="inline-flex rounded-4xl">
-	<Badge class="bg-transparent {dark ? 'text-swatch-ink-dark' : 'text-swatch-ink-light'}">
+	<Badge
+		class="bg-transparent {dark ? 'text-swatch-ink-dark' : 'text-swatch-ink-light'} {pale
+			? 'border-border'
+			: ''}"
+	>
 		{label}
 	</Badge>
 </span>

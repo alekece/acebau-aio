@@ -272,6 +272,15 @@
 			description: '',
 			price: 39.99,
 			offers: [{ supplier: 'Amazon', link: 'amazon.fr', price: 39.99 }]
+		},
+		{
+			brand: 'Elegoo',
+			type: 'PLA Matte',
+			color: 'Blanc',
+			swatch: 'rgb(250 250 248)',
+			description: '',
+			price: 14.39,
+			offers: [{ supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 }]
 		}
 	];
 
@@ -593,7 +602,7 @@
 										{material.name}
 									</Button>
 								</Table.Cell>
-								<Table.Cell><Badge variant="outline">{material.category}</Badge></Table.Cell>
+								<Table.Cell>{material.category}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{preciseEuro.format(material.unitPrice)}{units[material.unit].per()}
 								</Table.Cell>
