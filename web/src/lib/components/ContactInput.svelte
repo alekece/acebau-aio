@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AsYouType, isValidPhoneNumber } from 'libphonenumber-js';
+	import { AsYouType, isValidPhoneNumber, validatePhoneNumberLength } from 'libphonenumber-js';
 
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -33,8 +33,18 @@
 	}
 
 	function typed(text: string) {
-		// Keeps only what a phone number holds and groups the digits as they are typed.
-		value = kind === 'phone' ? new AsYouType(COUNTRY).input(text.replace(/[^\d+]/g, '')) : text;
+		if (kind === 'email') {
+			value = text;
+		} else {
+			// Keeps only what a phone number holds, refuses digits past its length and groups them as they are typed.
+			const digits = text.replace(/[^\d+]/g, '');
+
+			if (validatePhoneNumberLength(digits, COUNTRY) !== 'TOO_LONG') {
+				value = new AsYouType(COUNTRY).input(digits);
+			}
+
+			if (field) field.value = value;
+		}
 
 		if (invalid) check();
 	}

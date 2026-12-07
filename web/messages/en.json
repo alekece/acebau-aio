@@ -195,5 +195,6 @@
 	"filament_best_price": "Best price per kg",
 	"filament_swatch": "Shade",
 	"piece_version_add_description": "The new file becomes the next version and the current one; its profiles start from the previous version's.",
-	"piece_version_saved": "New version added"
+	"piece_version_saved": "New version added",
+	"search_clear": "Clear the search"
 }

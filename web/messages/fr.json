@@ -195,5 +195,6 @@
 	"filament_best_price": "Meilleur prix au kg",
 	"filament_swatch": "Teinte",
 	"piece_version_add_description": "Le nouveau fichier devient la version suivante et la version courante ; ses profils partent de ceux de la version précédente.",
-	"piece_version_saved": "Nouvelle version ajoutée"
+	"piece_version_saved": "Nouvelle version ajoutée",
+	"search_clear": "Effacer la recherche"
 }
