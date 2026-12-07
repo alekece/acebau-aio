@@ -112,12 +112,14 @@ action only changes its own fields. On a small screen the panel takes the whole 
 
 ### Printed pieces tab
 
-- A printed piece has a name and a unique reference saying which product it belongs to, such as `ONDRA-SOCLE`.
-  References are shown in a monospaced font, as every reference in the application will be.
-- Columns: reference, name, current version, number of profiles, and the printing time and filament of its best
+- A printed piece is known by a unique reference made of the product, the piece and the size, such as
+  `ONDRA-SOCLE-L`. Each size is its own piece, with its own file, versions and profiles; searching `ONDRA-SOCLE`
+  finds every size.
+- Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
-- Fields: name, reference, an optional description, and the 3MF file of its first version when the piece is
-  created. The panel shows the description under the versions, with a button to edit it.
+- Fields: reference, 3MF file and an optional description. Creating a piece makes its file the first version;
+  editing it can replace the current version's file, for instance after a wrong upload. The panel shows the
+  description above the versions; everything is edited from the table's row action.
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
   customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
   version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
@@ -162,6 +164,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
 
 - A piece's file is the 3MF model exported from the modelling software and keeps its name; a new version never
   replaces an older one's file.
+- Descriptions are edited from the table's row action, never from a panel.
 - Sorting and searching work on the table of every tab of the Machines and Components screens.
 
 ## Not planned yet

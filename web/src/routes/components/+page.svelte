@@ -4,7 +4,6 @@
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import FileBoxIcon from '@lucide/svelte/icons/file-box';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
 
@@ -48,8 +47,17 @@
 	// and picks each piece's best profile. The best price is the cheapest offer.
 	const pieces = $state([
 		{
-			name: 'Socle',
-			reference: 'ONDRA-SOCLE',
+			reference: 'ONDRA-SOCLE-L',
+			description: '',
+			versions: [{ number: 1, file: 'socle-l.3mf', size: '3,2 Mo', added: '20/01/2026' }],
+			current: 1,
+			best: { minutes: 131, grams: 118 },
+			profiles: [
+				{ model: 'Bambu Lab P1S', nozzle: 0.4, minutes: 131, grams: 118, perPlate: 1, quality: 5 }
+			]
+		},
+		{
+			reference: 'ONDRA-SOCLE-M',
 			description: 'Base lestée de la lampe Ondra, qui cache le câble.',
 			versions: [
 				{ number: 1, file: 'socle-v1.3mf', size: '2,1 Mo', added: '15/08/2025' },
@@ -64,8 +72,7 @@
 			]
 		},
 		{
-			name: 'Couvercle',
-			reference: 'ONDRA-COUVERCLE',
+			reference: 'ONDRA-COUVERCLE-M',
 			description: '',
 			versions: [{ number: 1, file: 'couvercle.3mf', size: '0,8 Mo', added: '15/08/2025' }],
 			current: 1,
@@ -75,8 +82,7 @@
 			]
 		},
 		{
-			name: 'Abat-jour',
-			reference: 'ONDRA-ABAT-JOUR',
+			reference: 'ONDRA-ABAT-JOUR-M',
 			description: '',
 			versions: [
 				{ number: 1, file: 'abat-jour-v1.3mf', size: '5,2 Mo', added: '15/08/2025' },
@@ -90,7 +96,6 @@
 			]
 		},
 		{
-			name: 'Cache douille',
 			reference: 'ONDRA-CACHE-DOUILLE',
 			description: '',
 			versions: [{ number: 1, file: 'cache-douille.3mf', size: '0,6 Mo', added: '15/08/2025' }],
@@ -279,7 +284,6 @@
 	const views = {
 		pieces: new TableView(() => pieces, {
 			reference: (piece) => piece.reference,
-			name: (piece) => piece.name,
 			version: (piece) => piece.current,
 			profiles: (piece) => piece.profiles.length,
 			time: (piece) => piece.best?.minutes ?? Infinity,
@@ -399,13 +403,7 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<SortableHead
-								view={views.pieces}
-								column="reference"
-								label={m.piece_reference()}
-								class="w-56"
-							/>
-							<SortableHead view={views.pieces} column="name" label={m.piece_name()} />
+							<SortableHead view={views.pieces} column="reference" label={m.piece_reference()} />
 							<SortableHead
 								view={views.pieces}
 								column="version"
@@ -439,14 +437,13 @@
 					<Table.Body>
 						{#each views.pieces.rows as piece (piece.reference)}
 							<Table.Row class="cursor-pointer" onclick={() => openPiece(piece)}>
-								<Table.Cell class="font-mono text-xs">{piece.reference}</Table.Cell>
 								<Table.Cell>
 									<Button
 										variant="link"
 										class="h-auto p-0 font-medium text-foreground hover:no-underline"
 										onclick={() => openPiece(piece)}
 									>
-										{piece.name}
+										{piece.reference}
 									</Button>
 								</Table.Cell>
 								<Table.Cell>
@@ -464,7 +461,7 @@
 										onedit={() => edit('pieces')}
 										ondelete={() =>
 											askDeletion({
-												title: m.delete_title({ name: piece.name }),
+												title: m.delete_title({ name: piece.reference }),
 												description: m.piece_delete_description(),
 												done: m.piece_deleted()
 											})}
@@ -663,15 +660,10 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-{#snippet describe(text: string, onedit: () => void)}
+{#snippet describe(text: string)}
 	{#if text}
 		<section class="flex flex-col gap-1">
-			<div class="flex items-center justify-between gap-4">
-				<h2 class="text-sm font-medium">{m.description()}</h2>
-				<Button variant="ghost" size="icon-sm" aria-label={m.edit()} onclick={onedit}>
-					<PencilIcon />
-				</Button>
-			</div>
+			<h2 class="text-sm font-medium">{m.description()}</h2>
 			<p class="text-sm whitespace-pre-line text-muted-foreground">{text}</p>
 		</section>
 	{/if}
@@ -751,12 +743,12 @@
 
 <DetailSheet
 	open={detail?.kind === 'piece'}
-	title={detail?.kind === 'piece' ? detail.piece.name : ''}
-	description={detail?.kind === 'piece' ? detail.piece.reference : ''}
+	title={detail?.kind === 'piece' ? detail.piece.reference : ''}
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'piece'}
 		{@const piece = detail.piece}
+		{@render describe(piece.description)}
 		{@const shown = piece.versions.find((item) => String(item.number) === version)}
 		<section class="flex flex-col gap-3">
 			<div class="flex items-center gap-3">
@@ -804,8 +796,6 @@
 				</div>
 			{/if}
 		</section>
-
-		{@render describe(piece.description, () => edit('pieces'))}
 
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => add('profile'))}
@@ -873,7 +863,7 @@
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'material'}
-		{@render describe(detail.material.description, () => edit('materials'))}
+		{@render describe(detail.material.description)}
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
 			{@render offerTable(detail.material.offers, true)}
@@ -884,10 +874,11 @@
 <DetailSheet
 	open={detail?.kind === 'filament'}
 	title={detail?.kind === 'filament' ? filamentName(detail.filament) : ''}
+	swatch={detail?.kind === 'filament' ? detail.filament.swatch : undefined}
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'filament'}
-		{@render describe(detail.filament.description, () => edit('filaments'))}
+		{@render describe(detail.filament.description)}
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
 			{@render offerTable(detail.filament.offers, false)}
@@ -914,16 +905,20 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<Field.Label for="piece-name">{m.piece_name()}</Field.Label>
-				<Input id="piece-name" value="Socle" />
-			</Field.Field>
-			<Field.Field>
 				<HintedLabel
 					for="piece-reference"
 					label={m.piece_reference()}
 					hint={m.piece_reference_hint()}
 				/>
-				<Input id="piece-reference" class="font-mono" value="ONDRA-SOCLE" />
+				<Input id="piece-reference" value="ONDRA-SOCLE-M" />
+			</Field.Field>
+			<Field.Field>
+				<HintedLabel
+					for="piece-file"
+					label={m.piece_file()}
+					hint={editor?.editing ? m.piece_file_replace_hint() : m.piece_file_hint()}
+				/>
+				<Input id="piece-file" type="file" accept=".3mf" />
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="piece-description">{m.description()}</Field.Label>
@@ -932,12 +927,6 @@
 					value="Base lestée de la lampe Ondra, qui cache le câble."
 				/>
 			</Field.Field>
-			{#if !editor?.editing}
-				<Field.Field>
-					<HintedLabel for="piece-file" label={m.piece_file()} hint={m.piece_file_hint()} />
-					<Input id="piece-file" type="file" accept=".3mf" />
-				</Field.Field>
-			{/if}
 		</Field.Group>
 		{@render footer(m.piece_saved())}
 	</Dialog.Content>
@@ -1221,7 +1210,7 @@
 	<Dialog.Content class="sm:max-w-3xl">
 		<Dialog.Header>
 			<Dialog.Title>
-				{detail?.kind === 'piece' ? `${detail.piece.name} · v${version}` : ''}
+				{detail?.kind === 'piece' ? `${detail.piece.reference} · v${version}` : ''}
 			</Dialog.Title>
 			<Dialog.Description>{m.piece_preview_description()}</Dialog.Description>
 		</Dialog.Header>

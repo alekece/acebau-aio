@@ -99,7 +99,6 @@
 	"piece_add": "New piece",
 	"piece_edit": "Edit piece",
 	"piece_add_description": "A 3D-printed piece.",
-	"piece_name": "Name",
 	"piece_file": "3MF file",
 	"piece_file_hint": "The 3D model exported from the modelling software.",
 	"piece_version": "Version",
@@ -178,7 +177,7 @@
 	"create_named": "Create “{name}”",
 	"download": "Download",
 	"piece_reference": "Reference",
-	"piece_reference_hint": "A unique code saying which product the piece belongs to, such as ONDRA-SOCLE.",
+	"piece_reference_hint": "The product, the piece and the size, such as ONDRA-SOCLE-L.",
 	"offer_edit": "Edit offer",
 	"offer_add_description": "Where to buy it and at what price.",
 	"offer_delete_title": "Delete the {supplier} offer?",
@@ -197,5 +196,6 @@
 	"piece_version_saved": "New version added",
 	"search_clear": "Clear the search",
 	"piece_version_copy_profiles": "Start from the previous version's profiles",
-	"description": "Description"
+	"description": "Description",
+	"piece_file_replace_hint": "Replaces the current version's file, for instance after a wrong upload."
 }

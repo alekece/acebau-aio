@@ -99,7 +99,6 @@
 	"piece_add": "Nouvelle pièce",
 	"piece_edit": "Modifier la pièce",
 	"piece_add_description": "Une pièce imprimée en 3D.",
-	"piece_name": "Nom",
 	"piece_file": "Fichier 3MF",
 	"piece_file_hint": "Le modèle 3D exporté du logiciel de modélisation.",
 	"piece_version": "Version",
@@ -178,7 +177,7 @@
 	"create_named": "Créer « {name} »",
 	"download": "Télécharger",
 	"piece_reference": "Référence",
-	"piece_reference_hint": "Un code unique qui dit à quel produit la pièce appartient, par exemple ONDRA-SOCLE.",
+	"piece_reference_hint": "Le produit, la pièce et la taille, par exemple ONDRA-SOCLE-L.",
 	"offer_edit": "Modifier l'offre",
 	"offer_add_description": "Où l'acheter et à quel prix.",
 	"offer_delete_title": "Supprimer l'offre {supplier} ?",
@@ -197,5 +196,6 @@
 	"piece_version_saved": "Nouvelle version ajoutée",
 	"search_clear": "Effacer la recherche",
 	"piece_version_copy_profiles": "Reprendre les profils de la version précédente",
-	"description": "Description"
+	"description": "Description",
+	"piece_file_replace_hint": "Remplace le fichier de la version courante, par exemple après une erreur d'envoi."
 }

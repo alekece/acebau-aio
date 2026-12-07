@@ -8,6 +8,7 @@
 		open,
 		title,
 		badge,
+		swatch,
 		description,
 		onclose,
 		children
@@ -16,6 +17,8 @@
 		title: string;
 		/** A short label shown beside the title, such as a category. */
 		badge?: string;
+		/** A colour of the item itself, such as a filament's shade, shown before the title. */
+		swatch?: string;
 		description?: string;
 		onclose: () => void;
 		children: Snippet;
@@ -27,6 +30,9 @@
 	<Sheet.Content class="w-full gap-0 data-[side=right]:sm:max-w-3xl">
 		<Sheet.Header class="border-b">
 			<Sheet.Title class="flex items-center gap-2 text-lg">
+				{#if swatch}
+					<span class="size-4 shrink-0 rounded-full border" style:background-color={swatch}></span>
+				{/if}
 				{title}
 				{#if badge}<Badge variant="outline">{badge}</Badge>{/if}
 			</Sheet.Title>
