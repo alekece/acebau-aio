@@ -20,6 +20,7 @@
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -909,6 +910,13 @@
 				<Field.Label for="version-file">{m.piece_file()}</Field.Label>
 				<Input id="version-file" type="file" accept=".3mf" />
 				<Field.Description>{m.piece_file_hint()}</Field.Description>
+			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Checkbox id="version-profiles" checked />
+				<Field.Content>
+					<Field.Label for="version-profiles">{m.piece_version_copy_profiles()}</Field.Label>
+					<Field.Description>{m.piece_version_copy_profiles_hint()}</Field.Description>
+				</Field.Content>
 			</Field.Field>
 		</Field.Group>
 		{@render footer(m.piece_version_saved())}

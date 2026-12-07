@@ -124,7 +124,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
   mass, how many pieces fit on a plate (one by default; the time and mass are for the whole plate) and a quality
   rating from one to five stars. One piece takes the plate's time and filament divided by the pieces per plate. A
   machine can print the piece only with a profile for its model and nozzle; among available machines, the best
-  rated profile wins. A new version starts with the previous version's profiles.
+  rated profile wins. Adding a version offers, ticked by default, to start from the previous version's
+  profiles; unticked, its profiles are entered again.
 - Deleting a piece deletes its versions, their files and their profiles.
 
 ### Materials tab

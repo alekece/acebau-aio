@@ -194,7 +194,9 @@
 	"material_best_price": "Best unit price",
 	"filament_best_price": "Best price per kg",
 	"filament_swatch": "Shade",
-	"piece_version_add_description": "The new file becomes the next version and the current one; its profiles start from the previous version's.",
+	"piece_version_add_description": "The new file becomes the next version and the current one.",
 	"piece_version_saved": "New version added",
-	"search_clear": "Clear the search"
+	"search_clear": "Clear the search",
+	"piece_version_copy_profiles": "Start from the previous version's profiles",
+	"piece_version_copy_profiles_hint": "Untick if the printing time or material change: the profiles will have to be entered again."
 }
