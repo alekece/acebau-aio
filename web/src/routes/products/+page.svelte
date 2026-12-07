@@ -23,6 +23,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { isRowClick } from '#lib/row-click.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
@@ -35,12 +36,12 @@
 	});
 
 	let collections = $state(['Ondra', 'Vela']);
-	let categories = $state(['Lampe', 'Suspension', 'Applique']);
+	let categories = $state(['Luminaire', 'Décoration']);
 	let opened = $state<Product | null>(null);
 	let editing = $state<boolean | null>(null);
 	let deletion = $state<Product | null>(null);
 	let deleting = $state(false);
-	let draft = $state({ collection: 'Ondra', category: 'Lampe' });
+	let draft = $state({ collection: 'Ondra', category: 'Luminaire' });
 
 	const view = new TableView(() => products, {
 		name: (product) => product.name,
@@ -93,7 +94,10 @@
 			</Table.Header>
 			<Table.Body>
 				{#each view.rows as product (product.slug)}
-					<Table.Row class="cursor-pointer" onclick={() => (opened = product)}>
+					<Table.Row
+						class="cursor-pointer"
+						onclick={(event: MouseEvent) => isRowClick(event) && (opened = product)}
+					>
 						<Table.Cell>
 							<Button
 								variant="link"
@@ -110,7 +114,7 @@
 							{currentVersion(product).variants.length}
 						</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">{euro.format(product.price)}</Table.Cell>
-						<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
+						<Table.Cell>
 							<RowActions
 								href={resolve('/products/[slug]', { slug: product.slug })}
 								onedit={() => (editing = true)}
@@ -138,12 +142,6 @@
 >
 	{#if opened}
 		{@const version = currentVersion(opened)}
-		{#if opened.description}
-			<section class="flex flex-col gap-1">
-				<h2 class="text-sm font-medium">{m.description()}</h2>
-				<p class="text-sm text-muted-foreground">{opened.description}</p>
-			</section>
-		{/if}
 
 		<section class="grid grid-cols-3 gap-3">
 			<div class="flex flex-col gap-1 rounded-lg border p-3">
@@ -159,6 +157,13 @@
 				<span class="text-lg font-medium">v{opened.current}</span>
 			</div>
 		</section>
+
+		{#if opened.description}
+			<section class="flex flex-col gap-1">
+				<h2 class="text-sm font-medium">{m.description()}</h2>
+				<p class="text-sm text-muted-foreground">{opened.description}</p>
+			</section>
+		{/if}
 
 		<section class="flex flex-col gap-3">
 			<div class="flex items-center justify-between gap-4">
@@ -263,14 +268,6 @@
 					hint={m.product_divider_hint()}
 				/>
 				<Input id="product-divider" required type="number" step="any" value="2.2" />
-			</Field.Field>
-			<Field.Field>
-				<HintedLabel
-					for="product-manual"
-					label={m.product_manual()}
-					hint={m.product_manual_hint()}
-				/>
-				<Input id="product-manual" type="file" accept=".pdf" />
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="product-description">{m.description()}</Field.Label>

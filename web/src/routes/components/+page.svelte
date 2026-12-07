@@ -32,6 +32,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { isRowClick } from '#lib/row-click.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
@@ -513,7 +514,10 @@
 					</Table.Header>
 					<Table.Body>
 						{#each views.pieces.rows as piece (piece.reference)}
-							<Table.Row class="cursor-pointer" onclick={() => openPiece(piece)}>
+							<Table.Row
+								class="cursor-pointer"
+								onclick={(event: MouseEvent) => isRowClick(event) && openPiece(piece)}
+							>
 								<Table.Cell>
 									<Button
 										variant="link"
@@ -533,7 +537,7 @@
 								<Table.Cell class="text-right tabular-nums">
 									{piece.best ? gram.format(piece.best.grams) : '—'}
 								</Table.Cell>
-								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
+								<Table.Cell>
 									<RowActions
 										warning={piece.profiles.length
 											? undefined
@@ -591,7 +595,8 @@
 						{#each views.materials.rows as material (material.name)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={() => (detail = { kind: 'material', material })}
+								onclick={(event: MouseEvent) =>
+									isRowClick(event) && (detail = { kind: 'material', material })}
 							>
 								<Table.Cell>
 									<Button
@@ -607,7 +612,7 @@
 									{preciseEuro.format(material.unitPrice)}{units[material.unit].per()}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{material.offers.length}</Table.Cell>
-								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
+								<Table.Cell>
 									<RowActions
 										onedit={() => edit('materials')}
 										ondelete={() =>
@@ -655,7 +660,8 @@
 						{#each views.filaments.rows as filament (filamentName(filament))}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={() => (detail = { kind: 'filament', filament })}
+								onclick={(event: MouseEvent) =>
+									isRowClick(event) && (detail = { kind: 'filament', filament })}
 							>
 								<Table.Cell>{filament.brand}</Table.Cell>
 								<Table.Cell>{filament.type}</Table.Cell>
@@ -672,7 +678,7 @@
 									{euro.format(filament.price)}{m.per_kilogram()}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{filament.offers.length}</Table.Cell>
-								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
+								<Table.Cell>
 									<RowActions
 										onedit={() => edit('filaments')}
 										ondelete={() =>

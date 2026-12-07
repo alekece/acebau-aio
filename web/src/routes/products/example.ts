@@ -43,7 +43,7 @@ export type Product = {
 	collection: string;
 	category: string;
 	description: string;
-	manual?: { file: string; size: string };
+	files: { name: string; kind: string; size: string; added: string }[];
 	price: number;
 	divider: number;
 	resellerPrice: number;
@@ -204,9 +204,13 @@ export const products: Product[] = [
 		slug: 'lampe-ondra',
 		name: 'Lampe Ondra',
 		collection: 'Ondra',
-		category: 'Lampe',
+		category: 'Luminaire',
 		description: 'Lampe à poser aux ondulations imprimées en 3D, livrée avec son ampoule LED E14.',
-		manual: { file: 'notice-lampe-ondra.pdf', size: '1,2 Mo' },
+		files: [
+			{ name: 'notice-lampe-ondra.pdf', kind: 'Notice', size: '1,2 Mo', added: '17/06/2026' },
+			{ name: 'lampe-ondra-cafe.jpg', kind: 'Visuel', size: '3,4 Mo', added: '20/06/2026' },
+			{ name: 'etiquette-ondra.pdf', kind: 'Étiquette', size: '0,2 Mo', added: '17/06/2026' }
+		],
 		price: 157.5,
 		divider: 2.2,
 		resellerPrice: 71.59,
@@ -239,8 +243,9 @@ export const products: Product[] = [
 		slug: 'suspension-ondra',
 		name: 'Suspension Ondra',
 		collection: 'Ondra',
-		category: 'Suspension',
+		category: 'Luminaire',
 		description: 'Suspension à trois abat-jour, en trois tailles.',
+		files: [],
 		price: 241.67,
 		divider: 2.2,
 		resellerPrice: 109.85,
@@ -258,8 +263,9 @@ export const products: Product[] = [
 		slug: 'applique-vela',
 		name: 'Applique Vela',
 		collection: 'Vela',
-		category: 'Applique',
+		category: 'Luminaire',
 		description: '',
+		files: [],
 		price: 129,
 		divider: 2.2,
 		resellerPrice: 58.64,

@@ -2,12 +2,14 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { toast } from 'svelte-sonner';
 
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CostRange from '#lib/components/CostRange.svelte';
+	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import DetailSheet from '#lib/components/DetailSheet.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
@@ -25,11 +27,12 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { isRowClick } from '#lib/row-click.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	import { products, type RecipeLine, type Variant } from '../example.js';
 
-	type Editor = 'option' | 'variant' | 'line' | 'version';
+	type Editor = 'option' | 'variant' | 'version' | 'file';
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 	const percent = new Intl.NumberFormat(getLocale(), {
@@ -46,7 +49,9 @@
 	let editor = $state<{ kind: Editor; editing: boolean } | null>(null);
 	let deletion = $state<{ title: string; description: string; done: string } | null>(null);
 	let deleting = $state(false);
-	let lineKind = $state<RecipeLine['kind']>('piece');
+	let recipe = $state<RecipeLine[]>([]);
+	let fileKinds = $state(['Notice', 'Visuel', 'Étiquette']);
+	let fileKind = $state('Notice');
 
 	const versionNumber = $derived(chosen ?? product.current);
 	const version = $derived(
@@ -58,6 +63,43 @@
 		{ kind: 'material', title: m.components_tab_materials },
 		{ kind: 'packaging', title: m.recipe_packaging }
 	];
+
+	// Example choices for the recipe; the real screen lists the components.
+	const catalogue = {
+		pieces: [
+			'ONDRA-SOCLE-M',
+			'ONDRA-SOCLE-L',
+			'ONDRA-ABAT-JOUR-M',
+			'ONDRA-ABAT-JOUR-L',
+			'ONDRA-COUVERCLE-M'
+		],
+		filaments: {
+			'Francofil PLA Eco Lin': 'rgb(238 228 208)',
+			'Francofil PLA Eco Café': 'rgb(111 78 55)',
+			'Elegoo PLA Matte Blé': 'rgb(222 196 140)'
+		} as Record<string, string>,
+		materials: {
+			'Douille E14': 'pièce',
+			'Câble textile 2×0,75 mm²': 'm',
+			'Interrupteur bipolaire': 'pièce',
+			'Carton simple 30×20×20': 'pièce'
+		} as Record<string, string>
+	};
+
+	function openVariant(variant: Variant) {
+		opened = variant;
+		recipe = variant.recipe.map((line) => ({ ...line }));
+	}
+
+	function addLine(kind: RecipeLine['kind']) {
+		const cost = { lowest: 0, median: 0, highest: 0 };
+
+		recipe.push(
+			kind === 'piece'
+				? { kind, reference: '', filament: '', swatch: '', quantity: 1, cost }
+				: { kind, name: '', quantity: 1, unit: '', cost: 0 }
+		);
+	}
 
 	function open(kind: Editor, editing = false) {
 		editor = { kind, editing };
@@ -108,33 +150,34 @@
 <main class="flex flex-col gap-8 p-6">
 	<div class="flex flex-wrap items-start justify-between gap-4">
 		<div class="flex flex-col gap-1">
-			<h1 class="text-xl font-semibold tracking-tight">{product.name}</h1>
+			<div class="flex items-center gap-3">
+				<h1 class="text-xl font-semibold tracking-tight">{product.name}</h1>
+				<Select.Root
+					type="single"
+					value={String(versionNumber)}
+					onValueChange={(value: string) => {
+						chosen = Number(value);
+						toast.success(m.piece_version_made_current({ version: `v${value}` }));
+					}}
+				>
+					<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
+						v{versionNumber}
+					</Select.Trigger>
+					<Select.Content>
+						{#each product.versions.toReversed() as item (item.number)}
+							<Select.Item value={String(item.number)} label={`v${item.number}`} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</div>
 			<p class="text-sm text-muted-foreground">{product.collection} · {product.category}</p>
 		</div>
-		<div class="flex items-center gap-2">
-			<Select.Root
-				type="single"
-				value={String(versionNumber)}
-				onValueChange={(value: string) => {
-					chosen = Number(value);
-					product.current = Number(value);
-					toast.success(m.piece_version_made_current({ version: `v${value}` }));
-				}}
-			>
-				<Select.Trigger class="w-24">v{versionNumber}</Select.Trigger>
-				<Select.Content>
-					{#each product.versions.toReversed() as item (item.number)}
-						<Select.Item value={String(item.number)} label={`v${item.number}`} />
-					{/each}
-				</Select.Content>
-			</Select.Root>
-			<Button variant="outline" onclick={() => open('version')}>
-				<PlusIcon />{m.piece_version_add()}
-			</Button>
-		</div>
+		<Button variant="outline" onclick={() => open('version')}>
+			<PlusIcon />{m.piece_version_add()}
+		</Button>
 	</div>
 
-	<section class="grid gap-3 sm:grid-cols-3">
+	<section class="grid gap-3 sm:grid-cols-2">
 		<div class="flex flex-col gap-1 rounded-lg border p-4">
 			<span class="text-xs text-muted-foreground">{m.product_price()}</span>
 			<span class="text-xl font-medium tabular-nums">{euro.format(product.price)}</span>
@@ -145,20 +188,6 @@
 			</span>
 			<span class="text-xl font-medium tabular-nums">{euro.format(product.resellerPrice)}</span>
 		</div>
-		<div class="flex flex-col gap-1 rounded-lg border p-4">
-			<span class="text-xs text-muted-foreground">{m.product_manual()}</span>
-			{#if product.manual}
-				<div class="flex items-center gap-2">
-					<FileTextIcon class="size-4 text-muted-foreground" />
-					<span class="min-w-0 flex-1 truncate text-sm font-medium">{product.manual.file}</span>
-					<Button variant="ghost" size="icon-sm" aria-label={m.download()}>
-						<DownloadIcon />
-					</Button>
-				</div>
-			{:else}
-				<span class="text-sm text-muted-foreground">—</span>
-			{/if}
-		</div>
 	</section>
 
 	{#if product.description}
@@ -167,6 +196,55 @@
 			<p class="text-sm text-muted-foreground">{product.description}</p>
 		</section>
 	{/if}
+
+	<section class="flex flex-col gap-3">
+		<div class="flex items-center justify-between gap-4">
+			<h2 class="text-sm font-medium">{m.product_files()}</h2>
+			<Button variant="outline" size="sm" onclick={() => open('file')}>
+				<PlusIcon />{m.product_file_add()}
+			</Button>
+		</div>
+		{#if product.files.length}
+			<div class="rounded-lg border">
+				<Table.Root>
+					<Table.Body>
+						{#each product.files as file (file.name)}
+							<Table.Row>
+								<Table.Cell class="w-8">
+									<FileTextIcon class="size-4 text-muted-foreground" />
+								</Table.Cell>
+								<Table.Cell class="font-medium">{file.name}</Table.Cell>
+								<Table.Cell>{file.kind}</Table.Cell>
+								<Table.Cell class="text-muted-foreground">
+									{m.piece_file_details({ size: file.size, date: file.added })}
+								</Table.Cell>
+								<Table.Cell class="w-36">
+									<div class="flex justify-end gap-1">
+										<Button variant="ghost" size="icon-sm" aria-label={m.download()}>
+											<DownloadIcon />
+										</Button>
+										<RowActions
+											onedit={() => open('file', true)}
+											ondelete={() =>
+												askDeletion({
+													title: m.delete_title({ name: file.name }),
+													description: m.product_file_delete_description(),
+													done: m.product_file_deleted()
+												})}
+										/>
+									</div>
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</div>
+		{:else}
+			<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+				{m.product_no_file()}
+			</p>
+		{/if}
+	</section>
 
 	<section class="flex flex-col gap-3">
 		<div class="flex items-center justify-between gap-4">
@@ -228,12 +306,15 @@
 					</Table.Header>
 					<Table.Body>
 						{#each version.variants as variant (variant.sku)}
-							<Table.Row class="cursor-pointer" onclick={() => (opened = variant)}>
+							<Table.Row
+								class="cursor-pointer"
+								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
+							>
 								<Table.Cell>
 									<Button
 										variant="link"
 										class="h-auto p-0 font-medium text-foreground hover:no-underline"
-										onclick={() => (opened = variant)}
+										onclick={() => openVariant(variant)}
 									>
 										{variant.sku}
 									</Button>
@@ -258,7 +339,7 @@
 								<Table.Cell class="text-right tabular-nums">
 									{percent.format(variant.margins.reseller)}
 								</Table.Cell>
-								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
+								<Table.Cell>
 									<RowActions
 										onedit={() => open('variant', true)}
 										ondelete={() =>
@@ -322,57 +403,104 @@
 		</section>
 
 		{#each sections as section (section.kind)}
-			{@const lines = opened.recipe.filter((line) => line.kind === section.kind)}
+			{@const lines = recipe.filter((line) => line.kind === section.kind)}
 			<section class="flex flex-col gap-3">
 				<div class="flex items-center justify-between gap-4">
 					<h2 class="text-sm font-medium">{section.title()}</h2>
-					<Button
-						variant="outline"
-						size="sm"
-						onclick={() => {
-							lineKind = section.kind;
-							open('line');
-						}}
-					>
+					<Button variant="outline" size="sm" onclick={() => addLine(section.kind)}>
 						<PlusIcon />{m.recipe_add()}
 					</Button>
 				</div>
 				{#if lines.length}
+					<!-- Each line is edited in place; the API saves it and returns its cost. -->
 					<div class="rounded-lg border">
 						<Table.Root>
 							<Table.Body>
 								{#each lines as line, index (index)}
 									<Table.Row>
 										{#if line.kind === 'piece'}
-											<Table.Cell class="font-medium">{line.reference}</Table.Cell>
 											<Table.Cell>
-												<SwatchBadge color={line.swatch} label={line.filament} />
+												<Select.Root type="single" bind:value={line.reference}>
+													<Select.Trigger size="sm" class="w-full" aria-label={m.piece_reference()}>
+														{line.reference || m.recipe_choose()}
+													</Select.Trigger>
+													<Select.Content>
+														{#each catalogue.pieces as reference (reference)}
+															<Select.Item value={reference} label={reference} />
+														{/each}
+													</Select.Content>
+												</Select.Root>
 											</Table.Cell>
-											<Table.Cell class="text-right tabular-nums">× {line.quantity}</Table.Cell>
-											<Table.Cell class="text-right"><CostRange {...line.cost} /></Table.Cell>
+											<Table.Cell>
+												<Select.Root
+													type="single"
+													value={line.filament}
+													onValueChange={(name: string) => {
+														line.filament = name;
+														line.swatch = catalogue.filaments[name];
+													}}
+												>
+													<Select.Trigger size="sm" class="w-full" aria-label={m.piece_filament()}>
+														{#if line.filament}
+															<SwatchBadge color={line.swatch} label={line.filament} />
+														{:else}
+															{m.recipe_choose()}
+														{/if}
+													</Select.Trigger>
+													<Select.Content>
+														{#each Object.entries(catalogue.filaments) as [name, swatch] (name)}
+															<Select.Item value={name} label={name}>
+																<SwatchBadge color={swatch} label={name} />
+															</Select.Item>
+														{/each}
+													</Select.Content>
+												</Select.Root>
+											</Table.Cell>
 										{:else}
-											<Table.Cell class="font-medium" colspan={2}>{line.name}</Table.Cell>
-											<Table.Cell class="text-right tabular-nums">
-												{number.format(line.quantity)}
-												{line.unit}
-											</Table.Cell>
-											<Table.Cell class="text-right tabular-nums">
-												{euro.format(line.cost)}
+											<Table.Cell colspan={2}>
+												<Select.Root
+													type="single"
+													value={line.name}
+													onValueChange={(name: string) => {
+														line.name = name;
+														line.unit = catalogue.materials[name];
+													}}
+												>
+													<Select.Trigger size="sm" class="w-full" aria-label={m.material_name()}>
+														{line.name || m.recipe_choose()}
+													</Select.Trigger>
+													<Select.Content>
+														{#each Object.keys(catalogue.materials) as name (name)}
+															<Select.Item value={name} label={name} />
+														{/each}
+													</Select.Content>
+												</Select.Root>
 											</Table.Cell>
 										{/if}
-										<Table.Cell class="w-24">
-											<RowActions
-												onedit={() => {
-													lineKind = line.kind;
-													open('line', true);
-												}}
-												ondelete={() =>
-													askDeletion({
-														title: m.recipe_delete_title(),
-														description: m.recipe_delete_description(),
-														done: m.recipe_deleted()
-													})}
+										<Table.Cell class="w-32">
+											<QuantityInput
+												id={`line-${section.kind}-${index}`}
+												value={String(line.quantity)}
+												units={[{ label: line.kind === 'piece' ? '×' : line.unit, factor: 1 }]}
 											/>
+										</Table.Cell>
+										<Table.Cell class="w-28 text-right">
+											{#if line.kind === 'piece'}
+												<CostRange {...line.cost} />
+											{:else}
+												<span class="tabular-nums">{euro.format(line.cost)}</span>
+											{/if}
+										</Table.Cell>
+										<Table.Cell class="w-12">
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												class="hover:text-destructive"
+												aria-label={m.recipe_remove()}
+												onclick={() => recipe.splice(recipe.indexOf(line), 1)}
+											>
+												<Trash2Icon />
+											</Button>
 										</Table.Cell>
 									</Table.Row>
 								{/each}
@@ -528,66 +656,30 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root open={editor?.kind === 'line'} onOpenChange={(isOpen) => !isOpen && (editor = null)}>
+<Dialog.Root open={editor?.kind === 'file'} onOpenChange={(isOpen) => !isOpen && (editor = null)}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{editor?.editing ? m.recipe_edit() : m.recipe_add()}</Dialog.Title>
-			<Dialog.Description>{m.recipe_add_description()}</Dialog.Description>
+			<Dialog.Title>{editor?.editing ? m.product_file_edit() : m.product_file_add()}</Dialog.Title>
+			<Dialog.Description>{m.product_file_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			{#if lineKind === 'piece'}
-				<Field.Field>
-					<Field.Label for="line-piece" required>{m.piece_reference()}</Field.Label>
-					<Select.Root type="single" value="ONDRA-SOCLE-L">
-						<Select.Trigger id="line-piece" aria-required="true" class="w-full">
-							ONDRA-SOCLE-L
-						</Select.Trigger>
-						<Select.Content>
-							{#each ['ONDRA-SOCLE-M', 'ONDRA-SOCLE-L', 'ONDRA-ABAT-JOUR-M', 'ONDRA-ABAT-JOUR-L'] as reference (reference)}
-								<Select.Item value={reference} label={reference} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="line-filament" required>{m.piece_filament()}</Field.Label>
-					<Select.Root type="single" value="Francofil PLA Eco Lin">
-						<Select.Trigger id="line-filament" aria-required="true" class="w-full">
-							Francofil PLA Eco Lin
-						</Select.Trigger>
-						<Select.Content>
-							{#each ['Elegoo PLA Matte Café', 'Elegoo PLA Matte Blé', 'Francofil PLA Eco Lin'] as filament (filament)}
-								<Select.Item value={filament} label={filament} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				</Field.Field>
-			{:else}
-				<Field.Field>
-					<Field.Label for="line-material" required>{m.material_name()}</Field.Label>
-					<Select.Root type="single" value="Douille E14">
-						<Select.Trigger id="line-material" aria-required="true" class="w-full">
-							Douille E14
-						</Select.Trigger>
-						<Select.Content>
-							{#each ['Douille E14', 'Câble textile 2×0,75 mm²', 'Carton simple 30×20×20'] as material (material)}
-								<Select.Item value={material} label={material} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				</Field.Field>
-			{/if}
 			<Field.Field>
-				<Field.Label for="line-quantity" required>{m.recipe_quantity()}</Field.Label>
-				<QuantityInput
-					id="line-quantity"
+				<Field.Label for="file-input" required={!editor?.editing}>{m.product_file()}</Field.Label>
+				<Input id="file-input" type="file" required={!editor?.editing} />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="file-kind" required>{m.product_file_kind()}</Field.Label>
+				<CreatableCombobox
 					required
-					value="1"
-					units={[{ label: m.unit_piece(), factor: 1 }]}
+					id="file-kind"
+					bind:value={fileKind}
+					options={fileKinds}
+					placeholder={m.product_file_kind_choose()}
+					oncreate={(name: string) => fileKinds.push(name)}
 				/>
 			</Field.Field>
 		</Field.Group>
-		{@render footer(m.recipe_saved())}
+		{@render footer(m.product_file_saved())}
 	</Dialog.Content>
 </Dialog.Root>
 
