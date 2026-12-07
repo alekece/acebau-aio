@@ -14,17 +14,18 @@ report the steps you ran and what you saw; never report success without them.
 ## 1. Rules and API behavior: a Rust test
 
 For calculations, validation, persistence or a route's response, write the scenario as a test and run
-`cargo test --workspace --locked <test-name>` with the database running (`just database`). Use `#[sqlx::test]`
-for anything that touches the database: it gives each test its own fresh database. Send requests to the router
-with `tower::ServiceExt::oneshot`, as the existing API tests do. The passing test is the evidence; don't open the
-app too.
+`cargo test --workspace --locked <test-name>` with the database running (`docker compose up -d --wait database`).
+Use `#[sqlx::test]` for anything that touches the database: it gives each test its own fresh database. Send
+requests to the router with `tower::ServiceExt::oneshot`, as the existing API tests do. The passing test is the
+evidence; don't open the app too.
 
 ## 2. What the user sees or does: the running app
 
 Only for screens, forms and interactions. Exercise the scenario and the nearby behavior it could break, nothing
 more.
 
-- Run `just api` and `just web` in the background, then open <http://localhost:5173> in the browser tool.
+- Run `cargo run --bin acebau-api` and `pnpm --dir web dev` in the background, then open
+  <http://localhost:5173> in the browser tool.
 - To check the production build instead, run `docker compose -p <worktree-folder> up --build -d`, open
   <http://localhost:8080>, then stop it with `docker compose -p <worktree-folder> down`.
 

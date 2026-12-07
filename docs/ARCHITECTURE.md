@@ -24,10 +24,11 @@ exposing the same operations as the REST API.
 ## API
 
 - REST with JSON under `/api`. [utoipa](https://github.com/juhaku/utoipa) describes every route from the Rust code.
-- The OpenAPI document is committed as `web/src/lib/api/openapi.json`. The web app's client types are generated
-  from it with [openapi-typescript](https://openapi-ts.dev/) and called through
-  [openapi-fetch](https://openapi-ts.dev/openapi-fetch/). `just openapi` regenerates both; a test and CI reject
-  stale files, so the Rust code stays the single source of the API's shape.
+- The API serves its OpenAPI document at `/api/openapi.json`, and a copy is committed as
+  `web/src/lib/api/openapi.json`. The web app's client types are generated from it with
+  [openapi-typescript](https://openapi-ts.dev/) and called through
+  [openapi-fetch](https://openapi-ts.dev/openapi-fetch/). `pnpm --dir web openapi` regenerates both; a test and CI
+  reject stale files, so the Rust code stays the single source of the API's shape.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
 

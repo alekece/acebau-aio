@@ -2,7 +2,6 @@ use std::{net::IpAddr, path::PathBuf};
 
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
-use url::Url;
 
 /// How the API listens and where it finds its database and the built web app.
 ///
@@ -18,8 +17,9 @@ pub struct ApiConfig {
     pub port: u16,
 
     /// PostgreSQL connection URL.
-    #[arg(long, env = "DATABASE_URL")]
-    pub database_url: Url,
+    // Parsed at startup rather than by clap, whose errors would print it with its password.
+    #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
+    pub database_url: String,
 
     /// Directory of the built web app. Without it, only the API is served.
     #[arg(long, env = "ACEBAU_WEB_DIR")]

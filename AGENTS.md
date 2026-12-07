@@ -12,16 +12,13 @@ screen's section of the specification with the maintainer before building it.
 
 ## Commands
 
-- Setup: copy `.env.example` to `.env`. `just database` starts PostgreSQL; `just api` and `just web` run the API
-  and the web app at `localhost:5173`. `docker compose up --build` runs the whole app at `localhost:8080`.
 - Format: `cargo +nightly fmt --all` (nightly is required for import grouping) and `pnpm --dir web format`.
 - Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings` and `pnpm --dir web lint`.
-- Test: `cargo test --workspace --locked <filter>` with the database running, where the filter is the affected
-  module or test; drop it for shared code. `pnpm --dir web verify` checks the web app's format, lint, types and
-  build.
-- After changing an API route or type, run `just openapi` and commit the regenerated `openapi.json` and
+- Test: `cargo test --workspace --locked <filter>`, where the filter is the affected module or test; drop it for
+  shared code. It needs PostgreSQL (`docker compose up -d --wait database`) and `DATABASE_URL` from `.env.example`.
+  `pnpm --dir web verify` checks the web app's format, lint, types and build.
+- After changing an API route or type, run `pnpm --dir web openapi` and commit the regenerated `openapi.json` and
   `schema.d.ts`; a test and CI reject stale ones.
-- `just check` runs everything CI runs.
 
 CI's `Required checks` runs all of them on changes outside Markdown and `docs/`, and a whitespace check on docs.
 

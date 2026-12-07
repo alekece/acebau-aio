@@ -14,17 +14,24 @@ answer. Screens come next, one at a time, in the order of the [specification](do
 
 ## Run
 
-Needs Docker, Rust, Node 24 with pnpm, and [just](https://github.com/casey/just).
+The whole app runs in Docker:
 
 ```sh
-cp .env.example .env
-just database   # PostgreSQL in Docker
-just api        # API on http://127.0.0.1:8080
-just web        # web app on http://localhost:5173
+docker compose up --build
 ```
 
-`docker compose up --build` instead runs the whole app at [localhost:8080](http://localhost:8080).
-`just check` runs every check CI runs.
+Then open [localhost:8080](http://localhost:8080).
+
+To develop, you also need Rust and Node 24 with pnpm. Copy `.env.example` to `.env` and load it into your shell,
+for example with `set -a; . ./.env; set +a`. Then, each in its own terminal:
+
+```sh
+docker compose up -d --wait database        # PostgreSQL
+cargo run --bin acebau-api                  # API on http://127.0.0.1:8080
+pnpm --dir web install && pnpm --dir web dev   # web app on http://localhost:5173, reloads on save
+```
+
+The API's description is served at `/api/openapi.json`.
 
 ## Documentation
 

@@ -23,12 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.scope.outputs.code }}
-      image: ${{ steps.scope.outputs.image }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Check documentation and decide which checks apply
+      - name: Check documentation and decide whether code checks apply
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -36,10 +35,7 @@ jobs:
           git diff --check "$BASE" HEAD -- '*.md' docs/
           # Count both sides of renames: moving code under docs/ is still a code change.
           code_files=$(git diff --no-renames --name-only "$BASE" HEAD -- . ':(exclude)*.md' ':(exclude)docs/')
-          image_files=$(git diff --no-renames --name-only "$BASE" HEAD -- Dockerfile .dockerignore \
-            rust-toolchain.toml Cargo.lock web/pnpm-lock.yaml .github/workflows/ci.yml)
           echo "code=$([[ -n "$code_files" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "image=$([[ -n "$image_files" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   fmt:
     name: Rust format
@@ -119,7 +115,7 @@ jobs:
   image:
     name: Docker image
     needs: changes
-    if: needs.changes.outputs.image == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -135,19 +131,14 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           RUN_CODE: ${{ needs.changes.outputs.code }}
-          RUN_IMAGE: ${{ needs.changes.outputs.image }}
-          CODE_RESULTS: ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.test.result }} ${{ needs.web.result }}
-          IMAGE_RESULT: ${{ needs.image.result }}
+          RESULTS: >-
+            ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.test.result }} ${{ needs.web.result }}
+            ${{ needs.image.result }}
         run: |
-          echo "Scope: $CHANGES; code: $RUN_CODE ($CODE_RESULTS); image: $RUN_IMAGE ($IMAGE_RESULT)"
+          echo "Scope: $CHANGES; code checks required: $RUN_CODE; format/clippy/test/web/image: $RESULTS"
           test "$CHANGES" = success
           case "$RUN_CODE" in
-            true)  test "$CODE_RESULTS" = 'success success success success' ;;
-            false) test "$CODE_RESULTS" = 'skipped skipped skipped skipped' ;;
-            *) exit 1 ;;
-          esac
-          case "$RUN_IMAGE" in
-            true)  test "$IMAGE_RESULT" = success ;;
-            false) test "$IMAGE_RESULT" = skipped ;;
+            true)  test "$RESULTS" = 'success success success success success' ;;
+            false) test "$RESULTS" = 'skipped skipped skipped skipped skipped' ;;
             *) exit 1 ;;
           esac

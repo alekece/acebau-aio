@@ -47,8 +47,8 @@ These rules come from the spreadsheets being replaced and are refined by each sc
   Its cost is the filament's mass times its price per kilogram times the loss factor, plus the printing time times
   the machine's hourly cost.
 - A product uses one default filament; a printed piece can override it.
-- The **manufacturing cost** of a product is its materials, its printed pieces, its manual labour at the hourly
-  labour rate, and its machine time.
+- The **manufacturing cost** of a product is its materials, its printed pieces (filament and machine time
+  included), and its manual labour at the hourly labour rate.
 - The **shipping cost** is its packaging, the carrier's price and the sales channel's fees.
 - The retail price is set on the product and may be overridden by a variant. The reseller price is the retail
   price excluding VAT divided by a divider, 2.2 by default and adjustable per product.

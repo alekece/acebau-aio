@@ -7,7 +7,11 @@ mod health;
 use std::{io, net::SocketAddr, path::Path};
 
 use acebau_database::{Database, DatabaseError};
-use axum::{Router, http::StatusCode, routing::any};
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    routing::{any, get},
+};
 use thiserror::Error;
 use tokio::{
     net::TcpListener,
@@ -20,6 +24,7 @@ use tower_http::{
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
+use url::Url;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -28,6 +33,9 @@ pub use crate::config::ApiConfig;
 /// The API failed to start or stopped on an error.
 #[derive(Debug, Error)]
 pub enum ApiError {
+    /// The URL's own text is left out: it may hold the database password.
+    #[error("invalid database URL")]
+    DatabaseUrl(#[source] url::ParseError),
     #[error("cannot open the database")]
     Database(#[from] DatabaseError),
     #[error("cannot listen on {address}")]
@@ -55,7 +63,8 @@ pub struct Api {
 impl Api {
     /// Connects to the database and starts listening.
     pub async fn init(config: ApiConfig) -> Result<Self, ApiError> {
-        let database = Database::connect(&config.database_url).await?;
+        let database_url = Url::parse(&config.database_url).map_err(ApiError::DatabaseUrl)?;
+        let database = Database::connect(&database_url).await?;
         let address = SocketAddr::new(config.host, config.port);
         let listener = TcpListener::bind(address)
             .await
@@ -98,26 +107,33 @@ impl Api {
         OpenApiRouter::with_openapi(ApiDoc::openapi()).routes(routes!(health::health))
     }
 
+    /// The API's routes, including `/api/openapi.json`, which serves the OpenAPI document.
     fn router(database: Database) -> Router {
-        let (router, _) = Self::routes().split_for_parts();
+        let (router, openapi) = Self::routes().split_for_parts();
 
-        router.layer(TraceLayer::new_for_http()).with_state(database)
+        router
+            .route("/api/openapi.json", get(|| async { Json(openapi) }))
+            .layer(TraceLayer::new_for_http())
+            .with_state(database)
     }
 
     /// Serves the built web app next to the API. Unknown pages fall back to `index.html` so the app's own router
     /// can resolve them; unknown API routes still answer 404.
     fn with_web_app(router: Router, web_dir: &Path) -> Router {
         let web_app = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+        let not_found = any(|| async { StatusCode::NOT_FOUND });
 
         router
-            .route("/api/{*path}", any(|| async { StatusCode::NOT_FOUND }))
+            .route("/api", not_found.clone())
+            .route("/api/", not_found.clone())
+            .route("/api/{*path}", not_found)
             .fallback_service(web_app)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::PathBuf};
+    use std::{error::Error, fs, path::PathBuf};
 
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt;
@@ -170,10 +186,51 @@ mod tests {
             .oneshot(Request::get("/machines").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        let (api_status, _) = Api::get(router, "/api/unknown").await;
 
         assert_eq!(page.status(), StatusCode::OK);
-        assert_eq!(api_status, StatusCode::NOT_FOUND);
+
+        for uri in ["/api", "/api/", "/api/unknown"] {
+            let (status, _) = Api::get(router.clone(), uri).await;
+
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn openapi_document_is_served() {
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        let router = Api::router(Database::from(pool));
+
+        let (status, body) = Api::get(router, "/api/openapi.json").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, serde_json::to_value(Api::openapi()).unwrap());
+    }
+
+    #[tokio::test]
+    async fn invalid_database_url_errors_never_show_the_url() {
+        let config = ApiConfig {
+            host: [127, 0, 0, 1].into(),
+            port: 0,
+            database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
+            web_dir: None,
+        };
+
+        let Err(error) = Api::init(config).await else {
+            panic!("an invalid database URL must be rejected");
+        };
+        let mut messages = vec![error.to_string()];
+        let mut source = error.source();
+
+        while let Some(cause) = source {
+            messages.push(cause.to_string());
+            source = cause.source();
+        }
+
+        assert!(
+            messages.iter().all(|message| !message.contains("secret-password")),
+            "{messages:?}"
+        );
     }
 
     #[test]
@@ -184,7 +241,7 @@ mod tests {
 
         assert!(
             committed == current,
-            "{} is outdated: run `just openapi`",
+            "{} is outdated: run `pnpm --dir web openapi`",
             path.display()
         );
     }
