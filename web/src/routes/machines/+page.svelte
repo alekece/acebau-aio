@@ -9,6 +9,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import ActionButton from '#lib/components/ActionButton.svelte';
+	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -87,6 +88,15 @@
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
 
+	// Example models to validate the style.
+	const models = [
+		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: '5 ans' },
+		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: '5 ans' },
+		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: '6 ans' }
+	];
+
+	let tab = $state('machines');
+	let modelEditorOpen = $state(false);
 	let editing = $state<Machine | null>(null);
 	let editorOpen = $state(false);
 	let deleting = $state<Machine | null>(null);
@@ -100,6 +110,12 @@
 		await new Promise((resolve) => setTimeout(resolve, 800));
 		toast.success(m.machine_saved());
 		setTimeout(() => (editorOpen = false), 700);
+	}
+
+	async function saveModel() {
+		await new Promise((resolve) => setTimeout(resolve, 800));
+		toast.success(m.model_saved());
+		setTimeout(() => (modelEditorOpen = false), 700);
 	}
 
 	function remove() {
@@ -118,14 +134,18 @@
 </header>
 
 <main class="flex flex-col gap-4 p-6">
-	<Tabs.Root value="machines">
+	<Tabs.Root bind:value={tab}>
 		<div class="flex items-center justify-between gap-4">
 			<Tabs.List>
 				<Tabs.Trigger value="machines">{m.machines_tab_machines()}</Tabs.Trigger>
 				<Tabs.Trigger value="models">{m.machines_tab_models()}</Tabs.Trigger>
 				<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
 			</Tabs.List>
-			<Button onclick={() => openEditor(null)}><PlusIcon />{m.machines_add()}</Button>
+			{#if tab === 'models'}
+				<Button onclick={() => (modelEditorOpen = true)}><PlusIcon />{m.model_add()}</Button>
+			{:else}
+				<Button onclick={() => openEditor(null)}><PlusIcon />{m.machines_add()}</Button>
+			{/if}
 		</div>
 
 		<Tabs.Content value="machines" class="mt-4">
@@ -220,6 +240,31 @@
 			</div>
 			<p class="mt-2 text-xs text-muted-foreground">{m.example_data()}</p>
 		</Tabs.Content>
+
+		<Tabs.Content value="models" class="mt-4">
+			<div class="rounded-lg border">
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.model_brand()}</Table.Head>
+							<Table.Head>{m.model_name()}</Table.Head>
+							<Table.Head class="text-right">{m.model_power()}</Table.Head>
+							<Table.Head class="text-right">{m.model_lifetime()}</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each models as model (model.name)}
+							<Table.Row>
+								<Table.Cell>{model.brand}</Table.Cell>
+								<Table.Cell class="font-medium">{model.name}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{model.power}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{model.lifetime}</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</div>
+		</Tabs.Content>
 	</Tabs.Root>
 </main>
 
@@ -237,11 +282,11 @@
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="price">{m.machine_purchase_price()}</Field.Label>
-					<Input id="price" inputmode="decimal" value="549,00" />
+					<QuantityInput id="price" value="549,00" units={['€ HT']} />
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="parts">{m.machine_setup_parts()}</Field.Label>
-					<Input id="parts" inputmode="decimal" value="45,00" />
+					<QuantityInput id="parts" value="45,00" units={['€ HT']} />
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -279,3 +324,46 @@
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
+
+<Dialog.Root bind:open={modelEditorOpen}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{m.model_add()}</Dialog.Title>
+			<Dialog.Description>{m.model_add_description()}</Dialog.Description>
+		</Dialog.Header>
+		<Field.Group>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
+					<Field.Label for="brand">{m.model_brand()}</Field.Label>
+					<Input id="brand" value="Bambu Lab" />
+				</Field.Field>
+				<Field.Field>
+					<Field.Label for="model-name">{m.model_name()}</Field.Label>
+					<Input id="model-name" value="H2D" />
+				</Field.Field>
+			</div>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
+					<Field.Label for="power">{m.model_power()}</Field.Label>
+					<QuantityInput id="power" value="200" units={['W', 'kW']} />
+				</Field.Field>
+				<Field.Field>
+					<Field.Label for="lifetime">{m.model_lifetime()}</Field.Label>
+					<QuantityInput id="lifetime" value="5" units={[m.unit_year(), m.unit_hour()]} />
+				</Field.Field>
+			</div>
+			<Field.Field>
+				<Field.Label for="maintenance">{m.model_maintenance()}</Field.Label>
+				<QuantityInput id="maintenance" value="165,00" units={['€ HT/an']} />
+			</Field.Field>
+		</Field.Group>
+		<Dialog.Footer>
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button variant="outline" {...props}>{m.cancel()}</Button>
+				{/snippet}
+			</Dialog.Close>
+			<ActionButton action={saveModel}>{m.save()}</ActionButton>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
