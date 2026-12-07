@@ -188,11 +188,12 @@
 	"offer_saved": "Offre enregistrée",
 	"contact_email_invalid": "Saisissez une adresse e-mail au format nom@exemple.fr.",
 	"contact_phone_invalid": "Saisissez un numéro de téléphone, par exemple 02 97 00 00 00.",
-	"piece_version_hint": "Choisir une version la rend courante pour les coûts et la production.",
 	"piece_preview": "Voir en 3D",
 	"piece_preview_description": "Tourner, zoomer et déplacer la pièce pour la vérifier.",
 	"piece_preview_placeholder": "L'aperçu 3D du fichier 3MF s'affichera ici.",
 	"material_best_price": "Meilleur prix unitaire",
 	"filament_best_price": "Meilleur prix au kg",
-	"filament_swatch": "Teinte"
+	"filament_swatch": "Teinte",
+	"piece_version_add_description": "Le nouveau fichier devient la version suivante et la version courante ; ses profils partent de ceux de la version précédente.",
+	"piece_version_saved": "Nouvelle version ajoutée"
 }

@@ -11,6 +11,8 @@
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowActions from '#lib/components/RowActions.svelte';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import SortableHead from '#lib/components/SortableHead.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -24,6 +26,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { TableView } from '#lib/table-view.svelte.js';
 
 	type Tab = 'machines' | 'models' | 'environments';
 
@@ -119,6 +122,35 @@
 	let deleting = $state(false);
 	let draft = $state({ model: 'Bambu Lab P1S', environment: 'Atelier maison' });
 
+	const views = {
+		machines: new TableView(() => machines, {
+			name: (machine) => machine.name,
+			model: (machine) => machine.model,
+			nozzle: (machine) => machine.nozzle,
+			environment: (machine) => machine.environment,
+			state: (machine) => states[machine.state].label(),
+			cost: (machine) => machine.cost,
+			lifetime: (machine) => machine.lifetimeUsed
+		}),
+		models: new TableView(() => models, {
+			brand: (model) => model.brand,
+			name: (model) => model.name,
+			power: (model) => model.power,
+			lifetime: (model) => model.lifetime,
+			machines: (model) =>
+				machinesOf((machine) => machine.model === `${model.brand} ${model.name}`).length
+		}),
+		environments: new TableView(() => environments, {
+			name: (environment) => environment.name,
+			electricity: (environment) => environment.electricity,
+			utilization: (environment) => environment.utilization,
+			fixedCosts: (environment) => environment.fixedCosts,
+			labourRate: (environment) => environment.labourRate,
+			machines: (environment) =>
+				machinesOf((machine) => machine.environment === environment.name).length
+		})
+	};
+
 	const addLabels: Record<Tab, () => string> = {
 		machines: m.machines_add,
 		models: m.model_add,
@@ -181,9 +213,12 @@
 				<Tabs.Trigger value="models">{m.machines_tab_models()}</Tabs.Trigger>
 				<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
 			</Tabs.List>
-			<Button onclick={() => (editor = { tab, editing: false })}>
-				<PlusIcon />{addLabels[tab]()}
-			</Button>
+			<div class="flex items-center gap-2">
+				<SearchInput bind:value={views[tab].search} />
+				<Button onclick={() => (editor = { tab, editing: false })}>
+					<PlusIcon />{addLabels[tab]()}
+				</Button>
+			</div>
 		</div>
 
 		<Tabs.Content value="machines" class="mt-4">
@@ -191,18 +226,44 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.machine_name()}</Table.Head>
-							<Table.Head>{m.machine_model()}</Table.Head>
-							<Table.Head class="w-20 text-right">{m.machine_nozzle()}</Table.Head>
-							<Table.Head>{m.machine_environment()}</Table.Head>
-							<Table.Head class="w-40">{m.machine_state()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.machine_hourly_cost()}</Table.Head>
-							<Table.Head class="w-56 pl-8">{m.machine_lifetime()}</Table.Head>
-							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<SortableHead view={views.machines} column="name" label={m.machine_name()} />
+							<SortableHead view={views.machines} column="model" label={m.machine_model()} />
+							<SortableHead
+								view={views.machines}
+								column="nozzle"
+								label={m.machine_nozzle()}
+								class="w-24"
+								end
+							/>
+							<SortableHead
+								view={views.machines}
+								column="environment"
+								label={m.machine_environment()}
+							/>
+							<SortableHead
+								view={views.machines}
+								column="state"
+								label={m.machine_state()}
+								class="w-40"
+							/>
+							<SortableHead
+								view={views.machines}
+								column="cost"
+								label={m.machine_hourly_cost()}
+								class="w-32"
+								end
+							/>
+							<SortableHead
+								view={views.machines}
+								column="lifetime"
+								label={m.machine_lifetime()}
+								class="w-56 pl-8"
+							/>
+							<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each machines as machine (machine.name)}
+						{#each views.machines.rows as machine (machine.name)}
 							{@const state = states[machine.state]}
 							{@const tone = lifetimeTone(machine.lifetimeUsed)}
 							<Table.Row>
@@ -275,16 +336,34 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.model_brand()}</Table.Head>
-							<Table.Head>{m.model_name()}</Table.Head>
-							<Table.Head class="w-40 text-right">{m.model_power()}</Table.Head>
-							<Table.Head class="w-40 text-right">{m.model_lifetime()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.environment_machines()}</Table.Head>
-							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<SortableHead view={views.models} column="brand" label={m.model_brand()} />
+							<SortableHead view={views.models} column="name" label={m.model_name()} />
+							<SortableHead
+								view={views.models}
+								column="power"
+								label={m.model_power()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.models}
+								column="lifetime"
+								label={m.model_lifetime()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.models}
+								column="machines"
+								label={m.environment_machines()}
+								class="w-28"
+								end
+							/>
+							<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each models as model (model.name)}
+						{#each views.models.rows as model (model.name)}
 							<Table.Row>
 								<Table.Cell>{model.brand}</Table.Cell>
 								<Table.Cell class="font-medium">{model.name}</Table.Cell>
@@ -326,17 +405,47 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.environment_name()}</Table.Head>
-							<Table.Head class="w-40 text-right">{m.environment_electricity()}</Table.Head>
-							<Table.Head class="w-40 text-right">{m.environment_utilization()}</Table.Head>
-							<Table.Head class="w-40 text-right">{m.environment_fixed_costs()}</Table.Head>
-							<Table.Head class="w-36 text-right">{m.environment_labour_rate()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.environment_machines()}</Table.Head>
-							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<SortableHead view={views.environments} column="name" label={m.environment_name()} />
+							<SortableHead
+								view={views.environments}
+								column="electricity"
+								label={m.environment_electricity()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.environments}
+								column="utilization"
+								label={m.environment_utilization()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.environments}
+								column="fixedCosts"
+								label={m.environment_fixed_costs()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.environments}
+								column="labourRate"
+								label={m.environment_labour_rate()}
+								class="w-40"
+								end
+							/>
+							<SortableHead
+								view={views.environments}
+								column="machines"
+								label={m.environment_machines()}
+								class="w-28"
+								end
+							/>
+							<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each environments as environment (environment.name)}
+						{#each views.environments.rows as environment (environment.name)}
 							<Table.Row>
 								<Table.Cell class="font-medium">{environment.name}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">

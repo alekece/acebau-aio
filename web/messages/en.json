@@ -188,11 +188,12 @@
 	"offer_saved": "Offer saved",
 	"contact_email_invalid": "Enter an email address in the format name@example.com.",
 	"contact_phone_invalid": "Enter a phone number, such as +44 20 7946 0000.",
-	"piece_version_hint": "Choosing a version makes it current for costs and production.",
 	"piece_preview": "View in 3D",
 	"piece_preview_description": "Rotate, zoom and pan the piece to check it.",
 	"piece_preview_placeholder": "The 3D preview of the 3MF file will show here.",
 	"material_best_price": "Best unit price",
 	"filament_best_price": "Best price per kg",
-	"filament_swatch": "Shade"
+	"filament_swatch": "Shade",
+	"piece_version_add_description": "The new file becomes the next version and the current one; its profiles start from the previous version's.",
+	"piece_version_saved": "New version added"
 }

@@ -33,7 +33,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	type Tab = 'pieces' | 'materials' | 'filaments' | 'suppliers';
-	type Editor = Tab | 'profile' | 'offer';
+	type Editor = Tab | 'profile' | 'offer' | 'version';
 	type Offer = {
 		supplier: string;
 		brand?: string;
@@ -411,13 +411,13 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
 						{#each views.pieces.rows as piece (piece.reference)}
 							<Table.Row class="cursor-pointer" onclick={() => openPiece(piece)}>
-								<Table.Cell>{piece.reference}</Table.Cell>
+								<Table.Cell class="font-mono text-xs">{piece.reference}</Table.Cell>
 								<Table.Cell class="font-medium">{piece.name}</Table.Cell>
 								<Table.Cell>
 									<Badge variant="secondary">v{piece.current}</Badge>
@@ -473,7 +473,7 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -528,7 +528,7 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -580,15 +580,15 @@
 							<SortableHead view={views.suppliers} column="email" label={m.supplier_email()} />
 							<SortableHead view={views.suppliers} column="phone" label={m.supplier_phone()} />
 							<SortableHead view={views.suppliers} column="note" label={m.supplier_note()} />
-							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
 						{#each views.suppliers.rows as supplier (supplier.name)}
 							<Table.Row>
 								<Table.Cell class="font-medium">{supplier.name}</Table.Cell>
-								<Table.Cell>{supplier.site || '—'}</Table.Cell>
-								<Table.Cell>{supplier.email || '—'}</Table.Cell>
+								<Table.Cell class="max-w-48 truncate">{supplier.site || '—'}</Table.Cell>
+								<Table.Cell class="max-w-56 truncate">{supplier.email || '—'}</Table.Cell>
 								<Table.Cell class="tabular-nums">{supplier.phone || '—'}</Table.Cell>
 								<Table.Cell class="max-w-64 truncate">{supplier.note || '—'}</Table.Cell>
 								<Table.Cell>
@@ -640,7 +640,7 @@
 						{:else}
 							<Table.Head class="text-right">{m.filament_price()}</Table.Head>
 						{/if}
-						<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+						<Table.Head class="w-40"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
@@ -694,7 +694,7 @@
 		{@const piece = detail.piece}
 		{@const shown = piece.versions.find((item) => String(item.number) === version)}
 		<section class="flex flex-col gap-3">
-			{@render sectionTitle(m.piece_version(), m.piece_version_add(), () => {})}
+			{@render sectionTitle(m.piece_version(), m.piece_version_add(), () => add('version'))}
 			<div class="flex items-center gap-3">
 				<Select.Root
 					type="single"
@@ -711,7 +711,6 @@
 						{/each}
 					</Select.Content>
 				</Select.Root>
-				<span class="text-sm text-muted-foreground">{m.piece_version_hint()}</span>
 			</div>
 			{#if shown}
 				<div class="flex items-center gap-3 rounded-lg border p-3">
@@ -750,7 +749,7 @@
 								<Table.Head class="text-right">{m.piece_filament()}</Table.Head>
 								<Table.Head class="text-right">{m.profile_per_plate()}</Table.Head>
 								<Table.Head>{m.profile_quality()}</Table.Head>
-								<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+								<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
@@ -852,7 +851,7 @@
 					label={m.piece_reference()}
 					hint={m.piece_reference_hint()}
 				/>
-				<Input id="piece-reference" value="ONDRA-SOCLE" />
+				<Input id="piece-reference" class="font-mono" value="ONDRA-SOCLE" />
 			</Field.Field>
 			{#if !editor?.editing}
 				<Field.Field>
@@ -863,6 +862,26 @@
 			{/if}
 		</Field.Group>
 		{@render footer(m.piece_saved())}
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root
+	open={editor?.kind === 'version'}
+	onOpenChange={(isOpen) => !isOpen && (editor = null)}
+>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{m.piece_version_add()}</Dialog.Title>
+			<Dialog.Description>{m.piece_version_add_description()}</Dialog.Description>
+		</Dialog.Header>
+		<Field.Group>
+			<Field.Field>
+				<Field.Label for="version-file">{m.piece_file()}</Field.Label>
+				<Input id="version-file" type="file" accept=".3mf" />
+				<Field.Description>{m.piece_file_hint()}</Field.Description>
+			</Field.Field>
+		</Field.Group>
+		{@render footer(m.piece_version_saved())}
 	</Dialog.Content>
 </Dialog.Root>
 
