@@ -1,5 +1,6 @@
 <script lang="ts">
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
+	import LampIcon from '@lucide/svelte/icons/lamp';
 	import LanguagesIcon from '@lucide/svelte/icons/languages';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
@@ -17,7 +18,8 @@
 
 	const navigation = [
 		{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon },
-		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon }
+		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon },
+		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon }
 	];
 	const languageNames: Record<string, string> = { fr: 'Français', en: 'English' };
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EyeIcon from '@lucide/svelte/icons/eye';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -12,11 +13,14 @@
 
 	let {
 		warning,
+		href,
 		onedit,
 		ondelete
 	}: {
 		/** Something the row lacks, shown before the actions; clicking it starts fixing it. */
 		warning?: { label: string; onclick: () => void };
+		/** The item's own page, opened before the other actions. */
+		href?: string;
 		onedit: () => void;
 		/** Without it, the row offers no deletion. */
 		ondelete?: () => void;
@@ -41,6 +45,18 @@
 					{/snippet}
 				</Tooltip.Trigger>
 				<Tooltip.Content>{warning.label}</Tooltip.Content>
+			</Tooltip.Root>
+		{/if}
+		{#if href}
+			<Tooltip.Root>
+				<Tooltip.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} variant="ghost" size="icon-sm" {href} aria-label={m.open()}>
+							<EyeIcon />
+						</Button>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content>{m.open()}</Tooltip.Content>
 			</Tooltip.Root>
 		{/if}
 		<Tooltip.Root>
