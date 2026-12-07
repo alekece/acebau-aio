@@ -13,6 +13,7 @@
 	import RowActions from '#lib/components/RowActions.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -328,6 +329,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={views.machines} />
 			</div>
 		</Tabs.Content>
 
@@ -397,6 +399,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={views.models} />
 			</div>
 		</Tabs.Content>
 
@@ -486,6 +489,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={views.environments} />
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>

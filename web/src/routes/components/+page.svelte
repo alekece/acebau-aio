@@ -18,6 +18,7 @@
 	import RowActions from '#lib/components/RowActions.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -185,7 +186,25 @@
 			description: '',
 			unitPrice: 0.45,
 			offers: [{ supplier: 'Packhelp', link: 'packhelp.fr', price: 45, perLot: 100 }]
-		}
+		},
+		// Enough screws to fill several pages.
+		...[6, 8, 10, 12, 16, 20].flatMap((length) =>
+			['M2', 'M2.5', 'M3', 'M4', 'M5', 'M6'].map((size, index) => ({
+				name: `Vis tête fraisée ${size}×${length}`,
+				category: 'Quincaillerie',
+				description: '',
+				unitPrice: 0.04 + index * 0.01 + length / 1000,
+				offers: [
+					{
+						supplier: 'Amazon',
+						brand: 'Bossard',
+						link: 'amazon.fr',
+						price: (0.04 + index * 0.01 + length / 1000) * 100,
+						perLot: 100
+					}
+				]
+			}))
+		)
 	];
 
 	const filaments: {
@@ -471,6 +490,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={views.pieces} />
 			</div>
 		</Tabs.Content>
 
@@ -538,6 +558,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={views.materials} />
 			</div>
 		</Tabs.Content>
 
@@ -608,6 +629,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={views.filaments} />
 			</div>
 		</Tabs.Content>
 
@@ -653,6 +675,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={views.suppliers} />
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>

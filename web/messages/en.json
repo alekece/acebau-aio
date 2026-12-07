@@ -197,5 +197,12 @@
 	"search_clear": "Clear the search",
 	"piece_version_copy_profiles": "Start from the previous version's profiles",
 	"description": "Description",
-	"piece_file_replace_hint": "Replaces the current version's file, for instance after a wrong upload."
+	"piece_file_replace_hint": "Replaces the current version's file, for instance after a wrong upload.",
+	"pagination": "Pagination",
+	"pagination_previous": "Previous page",
+	"pagination_previous_short": "Previous",
+	"pagination_next": "Next page",
+	"pagination_next_short": "Next",
+	"pagination_range": "{first}–{last} of {count}",
+	"pagination_more": "More pages"
 }

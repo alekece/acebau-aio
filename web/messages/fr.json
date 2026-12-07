@@ -197,5 +197,12 @@
 	"search_clear": "Effacer la recherche",
 	"piece_version_copy_profiles": "Reprendre les profils de la version précédente",
 	"description": "Description",
-	"piece_file_replace_hint": "Remplace le fichier de la version courante, par exemple après une erreur d'envoi."
+	"piece_file_replace_hint": "Remplace le fichier de la version courante, par exemple après une erreur d'envoi.",
+	"pagination": "Pagination",
+	"pagination_previous": "Page précédente",
+	"pagination_previous_short": "Précédente",
+	"pagination_next": "Page suivante",
+	"pagination_next_short": "Suivante",
+	"pagination_range": "{first}–{last} sur {count}",
+	"pagination_more": "Autres pages"
 }

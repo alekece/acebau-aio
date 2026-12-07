@@ -1,10 +1,17 @@
 /** A column's value, used to sort the rows. */
 type Value = string | number;
 
-/** Rows narrowed by a search and ordered by a column, as a table shows them. */
+/** How many rows a table shows at once. */
+const PAGE_SIZE = 20;
+
+/** Rows narrowed by a search, ordered by a column and shown a page at a time, as a table shows them. */
 export class TableView<Row> {
-	search = $state('');
+	readonly perPage = PAGE_SIZE;
+
 	sort = $state<{ column: string; descending: boolean } | null>(null);
+	page = $state(1);
+
+	#search = $state('');
 
 	readonly #rows: () => readonly Row[];
 	readonly #columns: Record<string, (row: Row) => Value>;
@@ -15,8 +22,19 @@ export class TableView<Row> {
 		this.#columns = columns;
 	}
 
-	get rows() {
-		const words = this.search.trim().toLocaleLowerCase();
+	get search() {
+		return this.#search;
+	}
+
+	/** A new search starts again from the first page. */
+	set search(text: string) {
+		this.#search = text;
+		this.page = 1;
+	}
+
+	/** Every row the search keeps, in the chosen order. */
+	get matching() {
+		const words = this.#search.trim().toLocaleLowerCase();
 		const matching = this.#rows().filter(
 			(row) =>
 				!words ||
@@ -40,6 +58,13 @@ export class TableView<Row> {
 
 			return descending ? -order : order;
 		});
+	}
+
+	/** The rows of the current page. */
+	get rows() {
+		const start = (this.page - 1) * this.perPage;
+
+		return this.matching.slice(start, start + this.perPage);
 	}
 
 	/** Sorts by the column, ascending first, then descending, then back to the original order. */

@@ -69,7 +69,8 @@ Each screen's design refines these rules.
 
 One page, **Machines**, with three tabs: Machines, Models and Environments. Each tab is a table with a button to add
 an item, a search field and, on each row, actions to edit and delete it. Clicking a column header sorts the table
-by it. Adding and editing happen in a dialog; a deletion asks for confirmation first and is permanent.
+by it, and a table longer than 20 rows is shown a page at a time. Adding and editing happen in a dialog; a
+deletion asks for confirmation first and is permanent.
 
 ### Machines tab
 
@@ -166,7 +167,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
 - A piece's file is the 3MF model exported from the modelling software and keeps its name; a new version never
   replaces an older one's file.
 - Descriptions are edited from the table's row action, never from a panel.
-- Sorting and searching work on the table of every tab of the Machines and Components screens.
+- Sorting, searching and pagination work on the table of every tab of the Machines and Components screens.
 - In every dialog, a required field is marked with an asterisk; the others are optional.
 
 ## Not planned yet
@@ -175,6 +176,5 @@ action only changes its own fields. On a small screen the panel takes the whole 
 - Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
   machine with its maintenance history and planning.
 - A page per model, with its photo and its machines, and a page per environment.
-- Pagination of the machines table; a workshop has few machines.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
 - Marketplace integrations.
