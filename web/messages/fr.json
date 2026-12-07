@@ -115,7 +115,7 @@
 	"piece_delete_description": "La pièce est supprimée définitivement, avec ses versions, leurs fichiers et ses profils.",
 	"profile_add": "Nouveau profil",
 	"profile_edit": "Modifier le profil",
-	"profile_add_description": "Comment cette version s'imprime sur un modèle de machine avec une buse donnée.",
+	"profile_add_description": "Comment la version courante s'imprime sur un modèle de machine avec une buse donnée.",
 	"profile_model": "Modèle",
 	"profile_time": "Temps d'impression",
 	"profile_per_plate": "Par plateau",

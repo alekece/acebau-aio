@@ -330,7 +330,6 @@
 	>(null);
 	let version = $state('');
 	let previewing = $state(false);
-	let profileVersion = $state(1);
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -400,11 +399,6 @@
 	function openPiece(piece: (typeof pieces)[number]) {
 		detail = { kind: 'piece', piece };
 		version = String(piece.current);
-	}
-
-	function addProfile(version: number) {
-		profileVersion = version;
-		add('profile');
 	}
 
 	function edit(kind: Editor) {
@@ -535,7 +529,7 @@
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),
-													onclick: () => addProfile(piece.current)
+													onclick: () => add('profile')
 												}}
 										onedit={() => edit('pieces')}
 										ondelete={() =>
@@ -886,7 +880,7 @@
 		</section>
 
 		<section class="flex flex-col gap-3">
-			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => addProfile(piece.current))}
+			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => add('profile'))}
 			{#if piece.profiles.length}
 				<div class="rounded-lg border">
 					<Table.Root>
@@ -918,10 +912,7 @@
 									<Table.Cell><QualityRating value={profile.quality} /></Table.Cell>
 									<Table.Cell>
 										<RowActions
-											onedit={() => {
-												profileVersion = piece.current;
-												edit('profile');
-											}}
+											onedit={() => edit('profile')}
 											ondelete={() =>
 												askDeletion({
 													title: m.profile_delete_title({
@@ -1059,10 +1050,7 @@
 >
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title class="flex items-center gap-2">
-				{editor?.editing ? m.profile_edit() : m.profile_add()}
-				<Badge variant="secondary">v{profileVersion}</Badge>
-			</Dialog.Title>
+			<Dialog.Title>{editor?.editing ? m.profile_edit() : m.profile_add()}</Dialog.Title>
 			<Dialog.Description>{m.profile_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
