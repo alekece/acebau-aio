@@ -1,0 +1,65 @@
+# Architecture
+
+A modular monolith: one Rust API process, one PostgreSQL database and one Svelte web app, shipped as one container
+image. This document records the decisions that shape the code; the [specification](SPECIFICATION.md) says what
+the application does.
+
+```text
+Browser ── Svelte app ──┐
+                        ├── REST + OpenAPI ── acebau-api ── acebau-database ── PostgreSQL
+AI assistant ── MCP ────┘
+```
+
+## Crates
+
+All Rust code lives under `crates/` in one Cargo workspace. A crate is added when a screen needs it, not ahead.
+
+- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description, configuration and the serving of the
+  built web app. It is the only crate that knows HTTP.
+- `acebau-database`: the connection pool, migrations and queries. It is the only crate that uses SQLx.
+
+Planned: a crate of typed units for quantities and money, domain crates as screens need them, and an MCP server
+exposing the same operations as the REST API.
+
+## API
+
+- REST with JSON under `/api`. [utoipa](https://github.com/juhaku/utoipa) describes every route from the Rust code.
+- The OpenAPI document is committed as `web/src/lib/api/openapi.json`. The web app's client types are generated
+  from it with [openapi-typescript](https://openapi-ts.dev/) and called through
+  [openapi-fetch](https://openapi-ts.dev/openapi-fetch/). `just openapi` regenerates both; a test and CI reject
+  stale files, so the Rust code stays the single source of the API's shape.
+- Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
+  will reuse.
+
+## Web app
+
+SvelteKit in single-page mode with `adapter-static`. In production the API serves the built files and falls back
+to `index.html` for every page; in development Vite serves the app and proxies `/api` to the API. Server-side
+rendering is not used: the app has one user and no public pages.
+
+## Data
+
+- PostgreSQL 17, accessed through SQLx.
+- Money and quantities are exact `NUMERIC` values. The unit is carried by the Rust type, not the column name.
+  A quantity is stored in the smallest unit of its dimension; a ratio uses the smallest numerator unit over the
+  largest denominator unit (€/kg, €/h, €/kWh), so converting an input only ever multiplies.
+- A priced item stores its current price, and every price change, including the first, appends a dated row to
+  its price history.
+- Migrations run at startup and only add to the schema; destructive changes need an explicit command.
+
+## Configuration and deployment
+
+- Settings come from flags, environment variables or a TOML file through
+  [clap-config-fallback](https://crates.io/crates/clap-config-fallback), in that order of precedence.
+- The API listens on the loopback address by default. Authentication comes before any hosting outside the local
+  network.
+- The `Dockerfile` builds one image with the API and the web app; `compose.yaml` runs it with PostgreSQL.
+  Continuous deployment will reuse the photo-proofing project's pipeline once the application is hosted.
+
+## Rejected for now
+
+- GraphQL: REST routes described by OpenAPI are simpler, and map directly to MCP tools.
+- A generic CRUD macro generating persistence and API code: business operations are not CRUD, and the generated
+  code hid the rules.
+- Modules enabled by Cargo features, and installations serving several activities: one brand uses this
+  application.
