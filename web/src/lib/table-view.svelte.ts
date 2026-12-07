@@ -1,7 +1,7 @@
 /** A column's value, used to sort the rows. */
 type Value = string | number;
 
-/** How many rows a table shows at once. */
+/** How many rows a table shows at once; the API will provide it from its configuration. */
 const PAGE_SIZE = 15;
 
 /** Rows narrowed by a search, ordered by a column and shown a page at a time, as a table shows them. */
