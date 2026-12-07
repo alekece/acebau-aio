@@ -1127,11 +1127,10 @@
 				<Field.Field>
 					<HintedLabel
 						for="profile-quality"
-						required
 						label={m.profile_quality()}
 						hint={m.profile_quality_hint()}
 					/>
-					<QualityRating id="profile-quality" editable required bind:value={draft.quality} />
+					<QualityRating id="profile-quality" editable bind:value={draft.quality} />
 				</Field.Field>
 			</div>
 		</Field.Group>

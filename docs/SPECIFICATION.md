@@ -11,9 +11,11 @@ agreed its design; until then, this document only records the product's directio
 - **Real costs.** Every cost is calculated from current prices and exact quantities, so margins can be trusted.
   Production costs exclude VAT: the brand recovers VAT on what it buys to produce.
 - **Prices change.** Suppliers' prices move with promotions. Each priced item keeps its current price, used by
-  every calculation, and a dated history of every price it has had, starting with its first.
-- **Exact numbers.** Quantities and money are stored exactly with their unit and are only rounded for display. A
-  division that does not end, such as 10 € for 3, keeps ten decimal places until the result is displayed.
+  every calculation, and a dated history of every price it has had, starting with its first. A value derived from
+  prices, such as a material's best offer, is calculated when needed and has no history of its own; the stock will
+  record what each purchase actually cost.
+- **Exact numbers.** Quantities and money are stored exactly with their unit. A division that does not end, such as
+  10 € for 3, is carried to ten decimal places; apart from that, values are rounded only for display.
 - **The server decides.** Calculations and rules run in the API, so the web app and AI assistants always agree.
 
 ## Screens

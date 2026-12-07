@@ -19,6 +19,7 @@
 
 	let field = $state<HTMLInputElement | null>(null);
 	let invalid = $state(false);
+	let rejected = $state(false);
 
 	const errorId = $derived(`${id}-error`);
 
@@ -29,7 +30,7 @@
 		const valid =
 			kind === 'email' ? field.validity.valid : value === '' || isValidPhoneNumber(value, COUNTRY);
 
-		invalid = !valid;
+		invalid = rejected || !valid;
 	}
 
 	function typed(text: string) {
@@ -40,7 +41,9 @@
 			const digits = text.replace(/[^\d+]/g, '');
 
 			// A number too long to be valid, such as a pasted one, is refused and said so.
-			if (validatePhoneNumberLength(digits, COUNTRY) === 'TOO_LONG') {
+			rejected = validatePhoneNumberLength(digits, COUNTRY) === 'TOO_LONG';
+
+			if (rejected) {
 				invalid = true;
 				if (field) field.value = value;
 
