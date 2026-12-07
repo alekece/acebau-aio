@@ -501,12 +501,12 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<Field.Label for="name">{m.machine_name()}</Field.Label>
-				<Input id="name" value="Bambi 2" />
+				<Field.Label for="name" required>{m.machine_name()}</Field.Label>
+				<Input id="name" required value="Bambi 2" />
 			</Field.Field>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="model">{m.machine_model()}</Field.Label>
+					<Field.Label for="model" required>{m.machine_model()}</Field.Label>
 					<Select.Root type="single" bind:value={draft.model}>
 						<Select.Trigger id="model" class="w-full">{draft.model}</Select.Trigger>
 						<Select.Content>
@@ -518,7 +518,7 @@
 					</Select.Root>
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="environment">{m.machine_environment()}</Field.Label>
+					<Field.Label for="environment" required>{m.machine_environment()}</Field.Label>
 					<Select.Root type="single" bind:value={draft.environment}>
 						<Select.Trigger id="environment" class="w-full">{draft.environment}</Select.Trigger>
 						<Select.Content>
@@ -531,9 +531,10 @@
 			</div>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="price">{m.machine_purchase_price()}</Field.Label>
+					<Field.Label for="price" required>{m.machine_purchase_price()}</Field.Label>
 					<QuantityInput
 						id="price"
+						required
 						value="549"
 						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 					/>
@@ -549,8 +550,8 @@
 			</div>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="nozzle">{m.machine_nozzle()}</Field.Label>
-					<QuantityInput id="nozzle" value="0.4" units={[{ label: 'mm', factor: 1 }]} />
+					<Field.Label for="nozzle" required>{m.machine_nozzle()}</Field.Label>
+					<QuantityInput id="nozzle" required value="0.4" units={[{ label: 'mm', factor: 1 }]} />
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="date">{m.machine_purchase_date()}</Field.Label>
@@ -560,11 +561,13 @@
 			<Field.Field>
 				<HintedLabel
 					for="printed-hours"
+					required
 					label={m.machine_printed_hours()}
 					hint={m.machine_printed_hours_hint()}
 				/>
 				<QuantityInput
 					id="printed-hours"
+					required
 					value="7008"
 					units={[{ label: m.unit_hour(), factor: 1 }]}
 				/>
@@ -590,19 +593,20 @@
 		<Field.Group>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="brand">{m.model_brand()}</Field.Label>
-					<Input id="brand" value="Bambu Lab" />
+					<Field.Label for="brand" required>{m.model_brand()}</Field.Label>
+					<Input id="brand" required value="Bambu Lab" />
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="model-name">{m.model_name()}</Field.Label>
-					<Input id="model-name" value="H2D" />
+					<Field.Label for="model-name" required>{m.model_name()}</Field.Label>
+					<Input id="model-name" required value="H2D" />
 				</Field.Field>
 			</div>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="power">{m.model_power()}</Field.Label>
+					<Field.Label for="power" required>{m.model_power()}</Field.Label>
 					<QuantityInput
 						id="power"
+						required
 						value="200"
 						units={[
 							{ label: 'W', factor: 1 },
@@ -611,9 +615,15 @@
 					/>
 				</Field.Field>
 				<Field.Field>
-					<HintedLabel for="lifetime" label={m.model_lifetime()} hint={m.model_lifetime_hint()} />
+					<HintedLabel
+						for="lifetime"
+						required
+						label={m.model_lifetime()}
+						hint={m.model_lifetime_hint()}
+					/>
 					<QuantityInput
 						id="lifetime"
+						required
 						value="21900"
 						units={[{ label: m.unit_hour(), factor: 1 }]}
 					/>
@@ -650,14 +660,15 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<Field.Label for="environment-name">{m.environment_name()}</Field.Label>
-				<Input id="environment-name" value="Local Lorient" />
+				<Field.Label for="environment-name" required>{m.environment_name()}</Field.Label>
+				<Input id="environment-name" required value="Local Lorient" />
 			</Field.Field>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="electricity">{m.environment_electricity()}</Field.Label>
+					<Field.Label for="electricity" required>{m.environment_electricity()}</Field.Label>
 					<QuantityInput
 						id="electricity"
+						required
 						value="0.21"
 						units={[{ label: m.unit_excluding_vat_kwh(), factor: 1 }]}
 					/>
@@ -665,11 +676,13 @@
 				<Field.Field>
 					<HintedLabel
 						for="utilization"
+						required
 						label={m.environment_utilization()}
 						hint={m.environment_utilization_hint()}
 					/>
 					<QuantityInput
 						id="utilization"
+						required
 						value="35"
 						units={[{ label: m.unit_percent(), factor: 1 }]}
 					/>
@@ -693,11 +706,13 @@
 			<Field.Field>
 				<HintedLabel
 					for="labour-rate"
+					required
 					label={m.environment_labour_rate()}
 					hint={m.environment_labour_rate_hint()}
 				/>
 				<QuantityInput
 					id="labour-rate"
+					required
 					value="20"
 					units={[{ label: m.unit_excluding_vat_hour(), factor: 1 }]}
 				/>

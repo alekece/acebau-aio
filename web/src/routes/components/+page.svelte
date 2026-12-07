@@ -907,18 +907,20 @@
 			<Field.Field>
 				<HintedLabel
 					for="piece-reference"
+					required
 					label={m.piece_reference()}
 					hint={m.piece_reference_hint()}
 				/>
-				<Input id="piece-reference" value="ONDRA-SOCLE-M" />
+				<Input id="piece-reference" required value="ONDRA-SOCLE-M" />
 			</Field.Field>
 			<Field.Field>
 				<HintedLabel
 					for="piece-file"
+					required={!editor?.editing}
 					label={m.piece_file()}
 					hint={editor?.editing ? m.piece_file_replace_hint() : m.piece_file_hint()}
 				/>
-				<Input id="piece-file" type="file" accept=".3mf" />
+				<Input id="piece-file" required={!editor?.editing} type="file" accept=".3mf" />
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="piece-description">{m.description()}</Field.Label>
@@ -943,8 +945,13 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<HintedLabel for="version-file" label={m.piece_file()} hint={m.piece_file_hint()} />
-				<Input id="version-file" type="file" accept=".3mf" />
+				<HintedLabel
+					for="version-file"
+					required
+					label={m.piece_file()}
+					hint={m.piece_file_hint()}
+				/>
+				<Input id="version-file" required type="file" accept=".3mf" />
 			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Checkbox id="version-profiles" checked />
@@ -967,7 +974,7 @@
 		<Field.Group>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="profile-model">{m.profile_model()}</Field.Label>
+					<Field.Label for="profile-model" required>{m.profile_model()}</Field.Label>
 					<Select.Root type="single" bind:value={draft.model}>
 						<Select.Trigger id="profile-model" class="w-full">{draft.model}</Select.Trigger>
 						<Select.Content>
@@ -978,15 +985,21 @@
 					</Select.Root>
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="profile-nozzle">{m.machine_nozzle()}</Field.Label>
-					<QuantityInput id="profile-nozzle" value="0.4" units={[{ label: 'mm', factor: 1 }]} />
+					<Field.Label for="profile-nozzle" required>{m.machine_nozzle()}</Field.Label>
+					<QuantityInput
+						id="profile-nozzle"
+						required
+						value="0.4"
+						units={[{ label: 'mm', factor: 1 }]}
+					/>
 				</Field.Field>
 			</div>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="profile-time">{m.profile_time()}</Field.Label>
+					<Field.Label for="profile-time" required>{m.profile_time()}</Field.Label>
 					<QuantityInput
 						id="profile-time"
+						required
 						value="84"
 						units={[
 							{ label: m.unit_minute(), factor: 1 },
@@ -995,9 +1008,10 @@
 					/>
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="profile-grams">{m.piece_filament()}</Field.Label>
+					<Field.Label for="profile-grams" required>{m.piece_filament()}</Field.Label>
 					<QuantityInput
 						id="profile-grams"
+						required
 						value="70"
 						units={[
 							{ label: 'g', factor: 1 },
@@ -1010,11 +1024,13 @@
 				<Field.Field>
 					<HintedLabel
 						for="profile-per-plate"
+						required
 						label={m.profile_per_plate()}
 						hint={m.profile_per_plate_hint()}
 					/>
 					<QuantityInput
 						id="profile-per-plate"
+						required
 						value="1"
 						units={[{ label: m.unit_piece(), factor: 1 }]}
 					/>
@@ -1022,6 +1038,7 @@
 				<Field.Field>
 					<HintedLabel
 						for="profile-quality"
+						required
 						label={m.profile_quality()}
 						hint={m.profile_quality_hint()}
 					/>
@@ -1044,11 +1061,11 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<Field.Label for="material-name">{m.material_name()}</Field.Label>
-				<Input id="material-name" value="Douille E14" />
+				<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
+				<Input id="material-name" required value="Douille E14" />
 			</Field.Field>
 			<Field.Field>
-				<Field.Label for="material-category">{m.material_category()}</Field.Label>
+				<Field.Label for="material-category" required>{m.material_category()}</Field.Label>
 				<CreatableCombobox
 					id="material-category"
 					bind:value={draft.category}
@@ -1080,17 +1097,17 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<Field.Label for="filament-brand">{m.filament_brand()}</Field.Label>
-				<Input id="filament-brand" value="Elegoo" />
+				<Field.Label for="filament-brand" required>{m.filament_brand()}</Field.Label>
+				<Input id="filament-brand" required value="Elegoo" />
 			</Field.Field>
 			<Field.Field>
-				<Field.Label for="filament-type">{m.filament_type()}</Field.Label>
-				<Input id="filament-type" value="PLA Matte" />
+				<Field.Label for="filament-type" required>{m.filament_type()}</Field.Label>
+				<Input id="filament-type" required value="PLA Matte" />
 			</Field.Field>
 			<Field.Field>
-				<Field.Label for="filament-color">{m.filament_color()}</Field.Label>
+				<Field.Label for="filament-color" required>{m.filament_color()}</Field.Label>
 				<div class="flex gap-2">
-					<Input id="filament-color" value="Café" />
+					<Input id="filament-color" required value="Café" />
 					<Input
 						type="color"
 						class="w-12 shrink-0 cursor-pointer p-1"
@@ -1118,7 +1135,7 @@
 		<Field.Group>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="offer-supplier">{m.offer_supplier()}</Field.Label>
+					<Field.Label for="offer-supplier" required>{m.offer_supplier()}</Field.Label>
 					<CreatableCombobox
 						id="offer-supplier"
 						bind:value={draft.supplier}
@@ -1137,11 +1154,12 @@
 			</div>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
-					<Field.Label for="offer-price">
+					<Field.Label for="offer-price" required>
 						{withLot ? m.offer_lot_price() : m.filament_price()}
 					</Field.Label>
 					<QuantityInput
 						id="offer-price"
+						required
 						value={withLot ? '1.99' : '14.39'}
 						units={[
 							{
@@ -1153,9 +1171,10 @@
 				</Field.Field>
 				{#if withLot}
 					<Field.Field>
-						<Field.Label for="offer-lot">{m.offer_per_lot()}</Field.Label>
+						<Field.Label for="offer-lot" required>{m.offer_per_lot()}</Field.Label>
 						<QuantityInput
 							id="offer-lot"
+							required
 							value="1"
 							units={[{ label: m.unit_piece(), factor: 1 }]}
 						/>
@@ -1182,8 +1201,8 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<Field.Label for="supplier-name">{m.supplier_name()}</Field.Label>
-				<Input id="supplier-name" value="Leroy Merlin" />
+				<Field.Label for="supplier-name" required>{m.supplier_name()}</Field.Label>
+				<Input id="supplier-name" required value="Leroy Merlin" />
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
