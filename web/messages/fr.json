@@ -27,7 +27,6 @@
 	"machine_environment": "Environnement",
 	"machine_state": "État",
 	"machine_hourly_cost": "Coût horaire",
-	"machine_remaining_life": "Vie restante",
 	"machine_purchase_price": "Prix d'achat HT",
 	"machine_purchase_date": "Date d'achat",
 	"machine_add_description": "Une imprimante physique, rattachée à un modèle et à l'environnement où elle tourne.",
@@ -36,6 +35,15 @@
 	"state_maintenance": "En maintenance",
 	"state_broken": "En panne",
 	"state_retired": "Retirée",
-	"years_left": "{years} ans",
-	"example_data": "Données d'exemple pour valider le style."
+	"example_data": "Données d'exemple pour valider le style.",
+	"machine_lifetime": "Durée de vie",
+	"machine_lifetime_used": "{percent} de la durée de vie utilisée",
+	"machine_setup_parts": "Pièces de mise en service HT",
+	"machine_edit": "Modifier la machine",
+	"machine_delete_title": "Supprimer {name} ?",
+	"machine_delete_description": "La machine disparaît de la liste. Une machine déjà utilisée en production se retire plutôt qu'elle ne se supprime.",
+	"machine_deleted": "Machine supprimée",
+	"edit": "Modifier",
+	"delete": "Supprimer",
+	"row_actions": "Actions"
 }
