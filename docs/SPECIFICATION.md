@@ -86,7 +86,7 @@ confirmation first and is permanent.
 
 ### Environments tab
 
-- Columns: name, electricity price, utilization rate, fixed costs and number of machines.
+- Columns: name, electricity price, utilization rate, fixed costs, labour rate and number of machines.
 - Fields: name, electricity price per kWh, utilization rate, fixed costs (per month or per year) and labour rate per
   hour. Fixed costs default to zero.
 - Deleting an environment deletes the machines in it; the confirmation says so and lists them.
