@@ -14,9 +14,11 @@
 	let {
 		id,
 		value = $bindable(),
-		units
+		units,
+		required = false
 	}: {
 		id: string;
+		required?: boolean;
 		/** The exact decimal quantity in its own unit, whichever unit it is shown in. */
 		value?: string;
 		/** The units the quantity can be shown in; with a single one, the unit cannot change. */
@@ -62,6 +64,7 @@
 <InputGroup.Root>
 	<InputGroup.Input
 		{id}
+		{required}
 		type="number"
 		step="any"
 		class="[appearance:textfield] tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"

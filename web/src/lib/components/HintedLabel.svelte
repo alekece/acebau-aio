@@ -8,13 +8,19 @@
 	/** How long the pointer rests on the icon before the hint appears. */
 	const HINT_DELAY = 300;
 
-	let { for: target, label, hint }: { for: string; label: string; hint: string } = $props();
+	let {
+		for: target,
+		label,
+		hint,
+		required = false
+	}: { for: string; label: string; hint: string; required?: boolean } = $props();
 </script>
 
 <div class="flex items-center gap-1.5">
-	<Field.Label for={target}>{label}</Field.Label>
+	<Field.Label for={target} {required}>{label}</Field.Label>
 	<Tooltip.Provider delayDuration={HINT_DELAY}>
-		<Tooltip.Root>
+		<!-- A dialog focuses its first field on opening; that focus alone must not pop the hint open. -->
+		<Tooltip.Root ignoreNonKeyboardFocus>
 			<Tooltip.Trigger
 				type="button"
 				class="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
