@@ -167,6 +167,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
   replaces an older one's file.
 - Descriptions are edited from the table's row action, never from a panel.
 - Sorting and searching work on the table of every tab of the Machines and Components screens.
+- In every dialog, a required field is marked with an asterisk; the others are optional.
 
 ## Not planned yet
 
