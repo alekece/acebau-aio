@@ -1,6 +1,7 @@
-# Enforced: a pull request that needs no person merges once it is reviewed and its checks pass; anything else waits
-# for the maintainer. Add `mode: observe` to only report what each pull request would need.
+# Observe mode: the approvals report says which pull requests would merge without a person, but nothing merges on
+# its own. Remove the `mode` line to merge them automatically once reviewed and green.
 version: 1
+mode: observe
 rules:
   - purpose: "Application source, migrations, tests and ordinary documentation merge without a person."
     paths:
