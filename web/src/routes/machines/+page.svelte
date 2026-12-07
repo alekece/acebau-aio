@@ -369,7 +369,7 @@
 					<Field.Label for="price">{m.machine_purchase_price()}</Field.Label>
 					<QuantityInput
 						id="price"
-						value={549}
+						value="549"
 						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 					/>
 				</Field.Field>
@@ -377,7 +377,7 @@
 					<Field.Label for="parts">{m.machine_setup_parts()}</Field.Label>
 					<QuantityInput
 						id="parts"
-						value={45}
+						value="45"
 						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 					/>
 				</Field.Field>
@@ -436,7 +436,7 @@
 					<Field.Label for="power">{m.model_power()}</Field.Label>
 					<QuantityInput
 						id="power"
-						value={200}
+						value="200"
 						units={[
 							{ label: 'W', factor: 1 },
 							{ label: 'kW', factor: 1000 }
@@ -445,14 +445,14 @@
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="lifetime">{m.model_lifetime()}</Field.Label>
-					<QuantityInput id="lifetime" value={5} units={[{ label: m.unit_year(), factor: 1 }]} />
+					<QuantityInput id="lifetime" value="5" units={[{ label: m.unit_year(), factor: 1 }]} />
 				</Field.Field>
 			</div>
 			<Field.Field>
 				<Field.Label for="maintenance">{m.model_maintenance()}</Field.Label>
 				<QuantityInput
 					id="maintenance"
-					value={165}
+					value="165"
 					units={[{ label: m.unit_excluding_vat_year(), factor: 1 }]}
 				/>
 			</Field.Field>
@@ -487,7 +487,7 @@
 					<Field.Label for="electricity">{m.environment_electricity()}</Field.Label>
 					<QuantityInput
 						id="electricity"
-						value={0.21}
+						value="0.21"
 						units={[{ label: m.unit_excluding_vat_kwh(), factor: 1 }]}
 					/>
 				</Field.Field>
@@ -499,7 +499,7 @@
 					/>
 					<QuantityInput
 						id="utilization"
-						value={35}
+						value="35"
 						units={[{ label: m.unit_percent(), factor: 1 }]}
 					/>
 				</Field.Field>
@@ -512,10 +512,10 @@
 				/>
 				<QuantityInput
 					id="fixed-costs"
-					value={450}
+					value="5400"
 					units={[
-						{ label: m.unit_excluding_vat_month(), factor: 1 },
-						{ label: m.unit_excluding_vat_year(), factor: 1 / 12 }
+						{ label: m.unit_excluding_vat_month(), factor: 12 },
+						{ label: m.unit_excluding_vat_year(), factor: 1 }
 					]}
 				/>
 			</Field.Field>
@@ -527,7 +527,7 @@
 				/>
 				<QuantityInput
 					id="labour-rate"
-					value={20}
+					value="20"
 					units={[{ label: m.unit_excluding_vat_hour(), factor: 1 }]}
 				/>
 			</Field.Field>

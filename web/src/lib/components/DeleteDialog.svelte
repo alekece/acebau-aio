@@ -20,16 +20,22 @@
 	} = $props();
 
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
+	let session = 0;
 
-	// A dialog closed by hand never gets closed again by the timer of an earlier confirmation.
+	// Closing the dialog ends its session, so a deletion that finishes later never closes the next confirmation.
 	$effect(() => {
-		if (!open) clearTimeout(closeTimer);
+		if (open) return;
+
+		clearTimeout(closeTimer);
+		session += 1;
 	});
 
 	async function confirm() {
+		const started = session;
+
 		await action();
 
-		if (open) closeTimer = setTimeout(() => (open = false), CLOSE_DELAY);
+		if (started === session) closeTimer = setTimeout(() => (open = false), CLOSE_DELAY);
 	}
 </script>
 

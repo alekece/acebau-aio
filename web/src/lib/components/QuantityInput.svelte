@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import Big from 'big.js';
 
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
@@ -7,7 +8,7 @@
 
 	type Unit = {
 		label: string;
-		/** How many of the quantity's own unit one of this unit is worth. */
+		/** How many of the quantity's own unit one of this unit is worth, a whole number so conversions stay exact. */
 		factor: number;
 	};
 
@@ -17,11 +18,13 @@
 		units
 	}: {
 		id: string;
-		/** The quantity in its own unit, whichever unit it is shown in. */
-		value?: number;
+		/** The exact decimal quantity in its own unit, whichever unit it is shown in. */
+		value?: string;
 		/** The units the quantity can be shown in; with a single one, the unit cannot change. */
 		units: readonly Unit[];
 	} = $props();
+
+	const DECIMAL = /^-?\d+(?:[.,]\d+)?$/;
 
 	const number = new Intl.NumberFormat(getLocale(), {
 		maximumFractionDigits: 6,
@@ -33,17 +36,23 @@
 
 	const unit = $derived(units[selected] ?? units[0]);
 
-	/** Reads the typed text in the selected unit; empty or invalid text has no quantity. */
+	/** Reads the typed decimal in the selected unit; anything else has no quantity. */
 	function parse(typed: string) {
-		const amount = Number(typed.replace(',', '.').replace(/\s/g, ''));
-		const quantity = amount * unit.factor;
+		const amount = typed.replace(/\s/g, '');
 
-		return typed.trim() === '' || !Number.isFinite(quantity) ? undefined : quantity;
+		if (!DECIMAL.test(amount)) return undefined;
+
+		return new Big(amount.replace(',', '.')).times(unit.factor).toFixed();
+	}
+
+	/** Shows the quantity in the selected unit, rounded for display only. */
+	function show(quantity: string) {
+		return number.format(new Big(quantity).div(unit.factor).toFixed() as Intl.StringNumericLiteral);
 	}
 
 	// Rewrites the text only when it no longer matches the quantity, so typing is never reformatted.
 	$effect.pre(() => {
-		if (parse(text) !== value) text = value === undefined ? '' : number.format(value / unit.factor);
+		if (parse(text) !== value) text = value === undefined ? '' : show(value);
 	});
 </script>
 
