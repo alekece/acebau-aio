@@ -192,7 +192,7 @@
 												<state.icon />{state.label()}<ChevronDownIcon />
 											</Badge>
 										</DropdownMenu.Trigger>
-										<DropdownMenu.Content align="start">
+										<DropdownMenu.Content align="start" class="w-auto">
 											<DropdownMenu.RadioGroup
 												value={machine.state}
 												onValueChange={(value) => changeState(machine, value as State)}

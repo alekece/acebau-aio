@@ -7,7 +7,7 @@
 		ref = $bindable(null),
 		class: className,
 		children: childrenProp,
-		closeOnSelect = false,
+		closeOnSelect = true,
 		...restProps
 	}: WithoutChild<DropdownMenuPrimitive.RadioItemProps> = $props();
 </script>

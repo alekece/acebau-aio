@@ -66,7 +66,7 @@
 						</InputGroup.Button>
 					{/snippet}
 				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="end">
+				<DropdownMenu.Content align="end" class="w-auto">
 					<DropdownMenu.RadioGroup
 						value={String(selected)}
 						onValueChange={(index) => (selected = Number(index))}
