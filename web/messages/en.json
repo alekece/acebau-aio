@@ -205,5 +205,5 @@
 	"pagination_next_short": "Next",
 	"pagination_range": "{first}–{last} of {count}",
 	"pagination_more": "More pages",
-	"piece_no_profile_short": "No print profile: add one"
+	"piece_no_profile_short": "No print profile"
 }

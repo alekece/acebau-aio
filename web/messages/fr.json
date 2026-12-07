@@ -205,5 +205,5 @@
 	"pagination_next_short": "Suivante",
 	"pagination_range": "{first}–{last} sur {count}",
 	"pagination_more": "Autres pages",
-	"piece_no_profile_short": "Aucun profil d'impression : en ajouter un"
+	"piece_no_profile_short": "Aucun profil d'impression"
 }
