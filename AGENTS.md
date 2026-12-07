@@ -10,43 +10,25 @@ existing abstractions; don't introduce speculative ones. A clear issue needs no 
 plan approval: ask only when a missing decision would change the outcome. Screens are the exception: agree a
 screen's section of the specification with the maintainer before building it.
 
+This file holds the rules shared by the whole repository. [`crates/AGENTS.md`](crates/AGENTS.md) adds the Rust
+commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web app.
+
 ## Commands
 
-- Format: `cargo +nightly fmt --all` (nightly is required for import grouping) and `pnpm --dir web format`.
-- Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings` and `pnpm --dir web lint`.
-- Test: `cargo test --workspace --locked <filter>`, where the filter is the affected module or test; drop it for
-  shared code. It needs PostgreSQL (`docker compose up -d --wait database`) and `DATABASE_URL` from `.env.example`.
-  `pnpm --dir web verify` checks the web app's format, lint, types and build.
+- The tests and the API need PostgreSQL: `docker compose up -d --wait database`, with the variables from
+  `.env.example`.
 - After changing an API route or type, run `pnpm --dir web openapi` and commit the regenerated `openapi.json` and
   `schema.d.ts`; a test and CI reject stale ones.
 
-CI's `Required checks` runs all of them on changes outside Markdown and `docs/`, and a whitespace check on docs.
+CI's `Required checks` runs the Rust and web checks on changes outside Markdown and `docs/`, and a whitespace check
+on docs.
 
 ## Principles
 
-- Business rules live in Rust types and run on the server. Route handlers, the MCP server and the web app are
-  thin adapters over the same operations; the web app displays costs, prices and stock, it never computes them.
-- Model invariants in types and validate external input at its boundary. Money and quantities use `Decimal`,
-  never floating point.
-- A quantity carries its unit in its type, never in a name (`duration`, not `duration_ms`). Store it exactly, in
-  the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
-  numerator unit over the largest denominator unit (€/kg, €/h, €/kWh). Round only for display.
-- Run every multi-step change in one database transaction. Keep SQLx inside `acebau-database`; only `acebau-api`
-  knows HTTP. Ask before editing a migration that is already on `main`; add a new one instead.
+- Business rules run on the server. Route handlers, the MCP server and the web app are thin adapters over the same
+  operations; the web app displays costs, prices and stock, it never computes them.
+- Numbers are exact: money and quantities never use floating point, and are rounded only for display.
 - Never lose data implicitly: no destructive migration, startup step or command without explicit intent.
-
-### Rust conventions in this repository
-
-- Use free functions only where a framework requires them (`main`, Axum handlers) and in tests. Put behavior on
-  the type that owns the data, a trait or an extension trait.
-- Name variables for the values they hold. Group related statements; use blank lines around control flow, after
-  `let` groups and before return expressions, except when the expression stands alone.
-- Within a file: constants, errors, types, traits, implementations, then handlers. Keep each type's impls under
-  it. Prefer a widely used crate over hand-written boilerplate.
-
-### Web conventions in this repository
-
-- The interface is in French. API types come only from the generated `schema.d.ts`; never write them by hand.
 
 ## Pull requests
 
@@ -56,5 +38,5 @@ CI's `Required checks` runs all of them on changes outside Markdown and `docs/`,
 - The Rust CI jobs take several minutes; wait for `Required checks` instead of pushing again.
 - On a Dependabot PR, comment `@dependabot rebase` for a conflict and leave anything else to the maintainer.
 - Once no build or test is running, run `cargo clean` in your own worktree only.
-- Propose a new rule here or in [REVIEW.md](REVIEW.md) only when the same feedback repeats on two PRs and can be
-  spotted from a diff; the maintainer approves it. Remove rules that no longer catch anything.
+- Propose a new rule in an `AGENTS.md` or in [REVIEW.md](REVIEW.md) only when the same feedback repeats on two PRs
+  and can be spotted from a diff; the maintainer approves it. Remove rules that no longer catch anything.

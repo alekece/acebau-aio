@@ -21,7 +21,8 @@ Style and naming are Nit at most.
 - A behavior change comes with a test that fails without it, and a bug fix addresses the root cause with a
   regression test. Docs, configuration and purely visual changes are exempt; a visual change needs a screenshot or
   clip instead.
-- The [principles](AGENTS.md#principles): rules on the server, units in types, exact storage, transactions.
+- The principles of the [repository](AGENTS.md#principles) and of the area it touches, [Rust](crates/AGENTS.md#principles)
+  or [web](web/AGENTS.md#conventions): rules on the server, units in types, exact storage, transactions.
 - A screen matches its section of the specification.
 
 ## Keep it quiet
