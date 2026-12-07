@@ -19,10 +19,11 @@ touches the database. They need PostgreSQL: `docker compose up -d --wait databas
 
 ## What a user sees or does
 
-1. Start the stack once and keep it running while you iterate: the database, the API with
-   `cargo run --bin acebau-api -- serve` and the web app with `pnpm --dir web dev`. Their incremental builds take
-   seconds; never build the Docker image to verify a change. If another worktree holds a port, pick another with
-   `ACEBAU_PORT`, `--port` and `API_URL`.
+1. Start the stack once: the database, `pnpm --dir web install`, the API with
+   `set -a; . ./.env; set +a; cargo run --bin acebau-api -- serve` (copy `.env.example` to `.env` first if it is
+   missing) and the web app with `pnpm --dir web dev`. The web app reloads on save; restart the API after each
+   Rust change, which rebuilds incrementally in seconds. Never build the Docker image to verify a change. If
+   another worktree holds a port, pick another with `ACEBAU_PORT`, `--port` and `API_URL`.
 2. Drive the issue's scenario with a headless Playwright script against the web app, and check how the interface
    responds. Keep a scenario that covers lasting behavior as an end-to-end test.
 3. Take a screenshot only when a step fails, or when the screen has a design to compare against.
