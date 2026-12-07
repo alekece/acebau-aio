@@ -4,6 +4,7 @@
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import FileBoxIcon from '@lucide/svelte/icons/file-box';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
 
@@ -662,6 +663,20 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
+{#snippet describe(text: string, onedit: () => void)}
+	{#if text}
+		<section class="flex flex-col gap-1">
+			<div class="flex items-center justify-between gap-4">
+				<h2 class="text-sm font-medium">{m.description()}</h2>
+				<Button variant="ghost" size="icon-sm" aria-label={m.edit()} onclick={onedit}>
+					<PencilIcon />
+				</Button>
+			</div>
+			<p class="text-sm whitespace-pre-line text-muted-foreground">{text}</p>
+		</section>
+	{/if}
+{/snippet}
+
 {#snippet sectionTitle(title: string, action: string, onclick: () => void)}
 	<div class="flex items-center justify-between gap-4">
 		<h2 class="text-sm font-medium">{title}</h2>
@@ -742,7 +757,6 @@
 >
 	{#if detail?.kind === 'piece'}
 		{@const piece = detail.piece}
-		{#if piece.description}<p class="text-sm">{piece.description}</p>{/if}
 		{@const shown = piece.versions.find((item) => String(item.number) === version)}
 		<section class="flex flex-col gap-3">
 			<div class="flex items-center gap-3">
@@ -790,6 +804,8 @@
 				</div>
 			{/if}
 		</section>
+
+		{@render describe(piece.description, () => edit('pieces'))}
 
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => add('profile'))}
@@ -853,11 +869,11 @@
 <DetailSheet
 	open={detail?.kind === 'material'}
 	title={detail?.kind === 'material' ? detail.material.name : ''}
-	description={detail?.kind === 'material' ? detail.material.category : ''}
+	badge={detail?.kind === 'material' ? detail.material.category : undefined}
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'material'}
-		{#if detail.material.description}<p class="text-sm">{detail.material.description}</p>{/if}
+		{@render describe(detail.material.description, () => edit('materials'))}
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
 			{@render offerTable(detail.material.offers, true)}
@@ -868,11 +884,10 @@
 <DetailSheet
 	open={detail?.kind === 'filament'}
 	title={detail?.kind === 'filament' ? filamentName(detail.filament) : ''}
-	description={m.filament_sheet_description()}
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'filament'}
-		{#if detail.filament.description}<p class="text-sm">{detail.filament.description}</p>{/if}
+		{@render describe(detail.filament.description, () => edit('filaments'))}
 		<section class="flex flex-col gap-3">
 			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
 			{@render offerTable(detail.filament.offers, false)}
@@ -919,9 +934,8 @@
 			</Field.Field>
 			{#if !editor?.editing}
 				<Field.Field>
-					<Field.Label for="piece-file">{m.piece_file()}</Field.Label>
+					<HintedLabel for="piece-file" label={m.piece_file()} hint={m.piece_file_hint()} />
 					<Input id="piece-file" type="file" accept=".3mf" />
-					<Field.Description>{m.piece_file_hint()}</Field.Description>
 				</Field.Field>
 			{/if}
 		</Field.Group>
@@ -940,9 +954,8 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
-				<Field.Label for="version-file">{m.piece_file()}</Field.Label>
+				<HintedLabel for="version-file" label={m.piece_file()} hint={m.piece_file_hint()} />
 				<Input id="version-file" type="file" accept=".3mf" />
-				<Field.Description>{m.piece_file_hint()}</Field.Description>
 			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Checkbox id="version-profiles" checked />

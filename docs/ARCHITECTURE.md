@@ -51,7 +51,7 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
 - A priced item stores its current price, and every price change, including the first, appends a dated row to
   its price history.
 - Migrations run at startup and only add to the schema; destructive changes need an explicit command.
-- Files, such as the 3MF projects of printed pieces, are stored on disk in a directory set in the configuration (a
+- Files, such as the 3MF models of printed pieces, are stored on disk in a directory set in the configuration (a
   Docker volume in production), with their metadata in the database. The API serves them.
 
 ## Configuration and deployment

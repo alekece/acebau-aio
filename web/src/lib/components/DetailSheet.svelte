@@ -1,18 +1,22 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 
 	let {
 		open,
 		title,
+		badge,
 		description,
 		onclose,
 		children
 	}: {
 		open: boolean;
 		title: string;
-		description: string;
+		/** A short label shown beside the title, such as a category. */
+		badge?: string;
+		description?: string;
 		onclose: () => void;
 		children: Snippet;
 	} = $props();
@@ -22,8 +26,11 @@
 <Sheet.Root {open} onOpenChange={(isOpen) => !isOpen && onclose()}>
 	<Sheet.Content class="w-full gap-0 data-[side=right]:sm:max-w-3xl">
 		<Sheet.Header class="border-b">
-			<Sheet.Title class="text-lg">{title}</Sheet.Title>
-			<Sheet.Description>{description}</Sheet.Description>
+			<Sheet.Title class="flex items-center gap-2 text-lg">
+				{title}
+				{#if badge}<Badge variant="outline">{badge}</Badge>{/if}
+			</Sheet.Title>
+			{#if description}<Sheet.Description>{description}</Sheet.Description>{/if}
 		</Sheet.Header>
 		<div class="flex flex-col gap-6 overflow-y-auto p-4">
 			{@render children()}

@@ -117,7 +117,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
 - Columns: reference, name, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
 - Fields: name, reference, an optional description, and the 3MF file of its first version when the piece is
-  created. The panel shows the description.
+  created. The panel shows the description under the versions, with a button to edit it.
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
   customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
   version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
@@ -132,7 +132,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
 ### Materials tab
 
 - A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category
-  and an optional description, shown in its panel. Categories form a list that grows by typing a new one.
+  and an optional description. Its panel shows the category beside its name. Categories form a list that grows by
+  typing a new one.
 - Columns: name, category, best unit price and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, units per lot and link. The unit
   price is the lot price over the units per lot; the offer keeps both, so a cost multiplies by the quantity before
@@ -159,7 +160,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
 
 ### Acceptance
 
-- A piece's file is a 3MF project and keeps its name; a new version never replaces an older one's file.
+- A piece's file is the 3MF model exported from the modelling software and keeps its name; a new version never
+  replaces an older one's file.
 - Sorting and searching work on the table of every tab of the Machines and Components screens.
 
 ## Not planned yet
