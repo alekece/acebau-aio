@@ -36,8 +36,9 @@
 	/** Reads the typed text in the selected unit; empty or invalid text has no quantity. */
 	function parse(typed: string) {
 		const amount = Number(typed.replace(',', '.').replace(/\s/g, ''));
+		const quantity = amount * unit.factor;
 
-		return typed.trim() === '' || Number.isNaN(amount) ? undefined : amount * unit.factor;
+		return typed.trim() === '' || !Number.isFinite(quantity) ? undefined : quantity;
 	}
 
 	// Rewrites the text only when it no longer matches the quantity, so typing is never reformatted.
@@ -51,8 +52,13 @@
 		{id}
 		inputmode="decimal"
 		class="tabular-nums"
-		bind:value={text}
-		oninput={() => (value = parse(text))}
+		bind:value={
+			() => text,
+			(next) => {
+				text = next;
+				value = parse(next);
+			}
+		}
 	/>
 	<InputGroup.Addon align="inline-end" class="self-stretch border-l pl-2">
 		{#if units.length === 1}

@@ -19,9 +19,29 @@
 		action: () => Promise<unknown>;
 	} = $props();
 
+	let closeTimer: ReturnType<typeof setTimeout> | undefined;
+	let generation = 0;
+
+	$effect(() => {
+		if (open) return;
+
+		generation += 1;
+
+		if (closeTimer) {
+			clearTimeout(closeTimer);
+			closeTimer = undefined;
+		}
+	});
+
 	async function confirm() {
+		const confirmation = generation;
+
 		await action();
-		setTimeout(() => (open = false), CLOSE_DELAY);
+		if (!open || confirmation !== generation) return;
+
+		closeTimer = setTimeout(() => {
+			if (open && confirmation === generation) open = false;
+		}, CLOSE_DELAY);
 	}
 </script>
 

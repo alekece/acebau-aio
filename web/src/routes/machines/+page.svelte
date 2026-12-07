@@ -85,9 +85,9 @@
 	]);
 
 	const models = [
-		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: '5 ans' },
-		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: '5 ans' },
-		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: '6 ans' }
+		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: 5 },
+		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: 5 },
+		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: 6 }
 	];
 
 	const environments = [
@@ -117,9 +117,13 @@
 	}
 
 	async function save(message: string) {
+		const target = editor;
+
 		await new Promise((resolve) => setTimeout(resolve, 800));
 		toast.success(message);
-		setTimeout(() => (editor = null), 700);
+		setTimeout(() => {
+			if (editor === target) editor = null;
+		}, 700);
 	}
 
 	function changeState(machine: (typeof machines)[number], state: State) {
@@ -133,8 +137,10 @@
 	}
 
 	async function remove() {
+		const target = deletion;
+
 		await new Promise((resolve) => setTimeout(resolve, 800));
-		if (deletion) toast.success(deletion.done);
+		if (target) toast.success(target.done);
 	}
 </script>
 
@@ -258,7 +264,9 @@
 								<Table.Cell>{model.brand}</Table.Cell>
 								<Table.Cell class="font-medium">{model.name}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{model.power}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{model.lifetime}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{m.model_lifetime_value({ years: model.lifetime })}
+								</Table.Cell>
 								<Table.Cell>
 									<RowActions
 										onedit={() => (editor = { tab: 'models', editing: true })}
@@ -340,11 +348,19 @@
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="price">{m.machine_purchase_price()}</Field.Label>
-					<QuantityInput id="price" value={549} units={[{ label: 'HT', factor: 1 }]} />
+					<QuantityInput
+						id="price"
+						value={549}
+						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+					/>
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="parts">{m.machine_setup_parts()}</Field.Label>
-					<QuantityInput id="parts" value={45} units={[{ label: 'HT', factor: 1 }]} />
+					<QuantityInput
+						id="parts"
+						value={45}
+						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+					/>
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -399,7 +415,11 @@
 			</div>
 			<Field.Field>
 				<Field.Label for="maintenance">{m.model_maintenance()}</Field.Label>
-				<QuantityInput id="maintenance" value={165} units={[{ label: 'HT/an', factor: 1 }]} />
+				<QuantityInput
+					id="maintenance"
+					value={165}
+					units={[{ label: m.unit_excluding_vat_year(), factor: 1 }]}
+				/>
 			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
@@ -430,7 +450,11 @@
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="electricity">{m.environment_electricity()}</Field.Label>
-					<QuantityInput id="electricity" value={0.21} units={[{ label: 'HT/kWh', factor: 1 }]} />
+					<QuantityInput
+						id="electricity"
+						value={0.21}
+						units={[{ label: m.unit_excluding_vat_kwh(), factor: 1 }]}
+					/>
 				</Field.Field>
 				<Field.Field>
 					<HintedLabel
@@ -438,7 +462,11 @@
 						label={m.environment_utilization()}
 						hint={m.environment_utilization_hint()}
 					/>
-					<QuantityInput id="utilization" value={35} units={[{ label: '%', factor: 1 }]} />
+					<QuantityInput
+						id="utilization"
+						value={35}
+						units={[{ label: m.unit_percent(), factor: 1 }]}
+					/>
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -451,8 +479,8 @@
 					id="fixed-costs"
 					value={450}
 					units={[
-						{ label: 'HT/mois', factor: 1 },
-						{ label: 'HT/an', factor: 1 / 12 }
+						{ label: m.unit_excluding_vat_month(), factor: 1 },
+						{ label: m.unit_excluding_vat_year(), factor: 1 / 12 }
 					]}
 				/>
 			</Field.Field>

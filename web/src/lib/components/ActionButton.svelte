@@ -26,6 +26,8 @@
 	let outcome = $state<Outcome>('idle');
 
 	async function run() {
+		if (outcome !== 'idle') return;
+
 		outcome = 'pending';
 
 		try {
@@ -42,7 +44,7 @@
 <!-- The label stays in place, hidden while an icon shows the outcome, so the button never changes width. -->
 <Button
 	{variant}
-	disabled={outcome === 'pending'}
+	disabled={outcome !== 'idle'}
 	data-outcome={outcome}
 	class="data-[outcome=done]:bg-success data-[outcome=done]:text-success-foreground data-[outcome=failed]:bg-destructive data-[outcome=failed]:text-destructive-foreground"
 	onclick={run}
