@@ -27,6 +27,11 @@
 	let open = $state(false);
 	let search = $state('');
 
+	const matching = $derived(
+		options.filter((option) =>
+			option.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+		)
+	);
 	const exists = $derived(
 		options.some((option) => option.toLocaleLowerCase() === search.trim().toLocaleLowerCase())
 	);
@@ -62,18 +67,19 @@
 		{/snippet}
 	</Popover.Trigger>
 	<Popover.Content class="w-(--bits-popover-anchor-width) p-0" align="start">
-		<Command.Root>
+		<!-- Filters here rather than in the command, which would also hide the action creating a new choice. -->
+		<Command.Root shouldFilter={false}>
 			<Command.Input placeholder={m.search()} bind:value={search} />
 			<Command.List>
 				<Command.Group>
-					{#each options as option (option)}
+					{#each matching as option (option)}
 						<Command.Item value={option} onSelect={() => choose(option)}>
 							<CheckIcon class={option === value ? '' : 'invisible'} />
 							{option}
 						</Command.Item>
 					{/each}
 					{#if search.trim() && !exists}
-						<Command.Item value={`+ ${search}`} onSelect={create} forceMount>
+						<Command.Item value={`+ ${search}`} onSelect={create}>
 							<PlusIcon />
 							{m.create_named({ name: search.trim() })}
 						</Command.Item>

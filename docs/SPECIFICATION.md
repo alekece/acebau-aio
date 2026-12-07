@@ -122,8 +122,9 @@ action only changes its own fields. On a small screen the panel takes the whole 
   version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass, how many pieces fit on a plate (one by default; the time and mass are for the whole plate) and a quality
-  rating from one to five stars. A machine can print the piece only with a profile for its model and nozzle; among
-  available machines, the best rated profile wins. A new version starts with the previous version's profiles.
+  rating from one to five stars. One piece takes the plate's time and filament divided by the pieces per plate. A
+  machine can print the piece only with a profile for its model and nozzle; among available machines, the best
+  rated profile wins. A new version starts with the previous version's profiles.
 - Deleting a piece deletes its versions, their files and their profiles.
 
 ### Materials tab
@@ -132,7 +133,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
   category. Categories form a list that grows by typing a new one.
 - Columns: name, category, best unit price and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, units per lot and link. The unit
-  price is the lot price over the units per lot. The panel lists the offers, each with its link and its actions.
+  price is the lot price over the units per lot; the offer keeps both, so a cost multiplies by the quantity before
+  dividing and stays exact. The panel lists the offers, each with its link and its actions.
 - Deleting a material deletes its offers. Once products exist, the confirmation will also list the products using
   it.
 
@@ -153,7 +155,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
 ### Acceptance
 
 - A piece's file is a 3MF project and keeps its name; a new version never replaces an older one's file.
-- Sorting and searching work on every table of the Machines and Components screens.
+- Sorting and searching work on the table of every tab of the Machines and Components screens.
 
 ## Not planned yet
 

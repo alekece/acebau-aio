@@ -44,7 +44,7 @@
 
 	// Example data to validate the style; the real screen reads it from the API, which also calculates every price
 	// and picks each piece's best profile. The best price is the cheapest offer.
-	const pieces = [
+	const pieces = $state([
 		{
 			name: 'Socle',
 			reference: 'ONDRA-SOCLE',
@@ -92,7 +92,7 @@
 			best: null,
 			profiles: []
 		}
-	];
+	]);
 
 	let categories = $state([
 		'Électrique',
@@ -418,7 +418,15 @@
 						{#each views.pieces.rows as piece (piece.reference)}
 							<Table.Row class="cursor-pointer" onclick={() => openPiece(piece)}>
 								<Table.Cell class="font-mono text-xs">{piece.reference}</Table.Cell>
-								<Table.Cell class="font-medium">{piece.name}</Table.Cell>
+								<Table.Cell>
+									<Button
+										variant="link"
+										class="h-auto p-0 font-medium text-foreground"
+										onclick={() => openPiece(piece)}
+									>
+										{piece.name}
+									</Button>
+								</Table.Cell>
 								<Table.Cell>
 									<Badge variant="secondary">v{piece.current}</Badge>
 								</Table.Cell>
@@ -482,7 +490,15 @@
 								class="cursor-pointer"
 								onclick={() => (detail = { kind: 'material', material })}
 							>
-								<Table.Cell class="font-medium">{material.name}</Table.Cell>
+								<Table.Cell>
+									<Button
+										variant="link"
+										class="h-auto p-0 font-medium text-foreground"
+										onclick={() => (detail = { kind: 'material', material })}
+									>
+										{material.name}
+									</Button>
+								</Table.Cell>
 								<Table.Cell><Badge variant="outline">{material.category}</Badge></Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{preciseEuro.format(material.unitPrice)}
@@ -545,7 +561,13 @@
 											class="size-3 shrink-0 rounded-full border"
 											style:background-color={filament.swatch}
 										></span>
-										{filament.color}
+										<Button
+											variant="link"
+											class="h-auto p-0 font-medium text-foreground"
+											onclick={() => (detail = { kind: 'filament', filament })}
+										>
+											{filament.color}
+										</Button>
 									</span>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
@@ -658,7 +680,14 @@
 							{/if}
 							<Table.Cell>
 								<div class="flex justify-end gap-1">
-									<Button variant="ghost" size="icon-sm" aria-label={m.offer_open()}>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										href={`https://${offer.link}`}
+										target="_blank"
+										rel="noreferrer"
+										aria-label={m.offer_open()}
+									>
 										<ExternalLinkIcon />
 									</Button>
 									<RowActions
@@ -701,6 +730,7 @@
 					value={version}
 					onValueChange={(chosen: string) => {
 						version = chosen;
+						piece.current = Number(chosen);
 						toast.success(m.piece_version_made_current({ version: `v${chosen}` }));
 					}}
 				>
