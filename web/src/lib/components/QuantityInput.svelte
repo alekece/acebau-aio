@@ -28,7 +28,7 @@
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>
 					{#snippet child({ props })}
-						<InputGroup.Button {...props} variant="ghost">
+						<InputGroup.Button {...props} variant="ghost" class="text-foreground">
 							{unit}<ChevronDownIcon />
 						</InputGroup.Button>
 					{/snippet}

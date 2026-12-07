@@ -160,7 +160,7 @@
 
 /* Every control answers a press: buttons shrink slightly, then a ripple spreads from the pointer. */
 @layer components {
-	[data-slot='button'] {
+	[data-ripple] {
 		position: relative;
 		overflow: hidden;
 

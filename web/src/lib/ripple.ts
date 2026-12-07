@@ -19,6 +19,7 @@ export const ripple: Attachment<HTMLElement> = (element) => {
 		element.append(wave);
 	};
 
+	element.dataset.ripple = '';
 	element.addEventListener('pointerdown', spread);
 
 	return () => element.removeEventListener('pointerdown', spread);
