@@ -52,6 +52,9 @@ rendering is not used: the app has one user and no public pages.
 
 - Settings come from flags, environment variables or a TOML file through
   [clap-config-fallback](https://crates.io/crates/clap-config-fallback), in that order of precedence.
+- Every environment variable the application reads starts with `ACEBAU_`, so a variable set for another project
+  can never change it. Only external tools keep their standard names: `DATABASE_URL` for sqlx's test harness and
+  `RUST_LOG` for logging.
 - The API listens on the loopback address by default. Authentication comes before any hosting outside the local
   network.
 - The `Dockerfile` builds one image with the API and the web app; `compose.yaml` runs it with PostgreSQL.

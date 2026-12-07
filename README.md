@@ -28,7 +28,7 @@ To develop, you also need Rust and Node 24 with pnpm. Copy `.env.example` to `.e
 docker compose up -d --wait database
 ```
 
-Then run the API, which reads `DATABASE_URL` from `.env`, and the web app, each in its own terminal:
+Then run the API, which reads `ACEBAU_DATABASE_URL` from `.env`, and the web app, each in its own terminal:
 
 ```sh
 set -a; . ./.env; set +a; cargo run --bin acebau-api   # API on http://127.0.0.1:8080

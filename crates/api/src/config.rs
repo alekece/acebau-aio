@@ -18,7 +18,7 @@ pub struct ApiConfig {
 
     /// PostgreSQL connection URL.
     // Parsed at startup rather than by clap, whose errors would print it with its password.
-    #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
+    #[arg(long, env = "ACEBAU_DATABASE_URL", hide_env_values = true)]
     pub database_url: String,
 
     /// Directory of the built web app. Without it, only the API is served.

@@ -20,7 +20,7 @@ services:
   app:
     build: .
     environment:
-      DATABASE_URL: postgres://acebau:acebau-local-only@database:5432/acebau
+      ACEBAU_DATABASE_URL: postgres://acebau:acebau-local-only@database:5432/acebau
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
