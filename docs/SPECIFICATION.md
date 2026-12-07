@@ -151,6 +151,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
   cost differently. Fields: brand, type, colour name, shade, shown as a swatch next to the colour, and an optional
   description.
 - Columns: brand, type, colour, best price per kilogram and number of offers.
+- Its panel shows the shade beside its name.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
 
 ### Suppliers tab
