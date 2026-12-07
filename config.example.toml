@@ -1,0 +1,9 @@
+# Copy to `config.toml`, which Git ignores, then run `cargo run --bin acebau-api -- --config config.toml serve`.
+# A flag or an environment variable overrides a value set here. Local-only synthetic credentials.
+
+[command.serve]
+host = "127.0.0.1"
+port = 8080
+database_url = "postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau"
+# Serve the built web app too, after `pnpm --dir web build`.
+# web_dir = "web/build"

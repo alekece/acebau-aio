@@ -53,9 +53,10 @@ rendering is not used: the app has one user and no public pages.
 
 ## Configuration and deployment
 
-- Settings come from flags, environment variables or a TOML file through
-  [clap-config-fallback](https://crates.io/crates/clap-config-fallback), in that order of precedence. In the
-  file, the settings of `acebau-api serve` go under a `[command.serve]` table.
+- Settings come from a TOML file read through
+  [clap-config-fallback](https://crates.io/crates/clap-config-fallback); `config.example.toml` shows every one, under
+  a `[command.serve]` table for `acebau-api serve`. A flag overrides the file, and so does an environment
+  variable, which exists but is not the recommended way.
 - Every environment variable the application reads starts with `ACEBAU_`, so a variable set for another project
   can never change it. Only external tools keep their standard names: `DATABASE_URL` for sqlx's test harness and
   `RUST_LOG` for logging.

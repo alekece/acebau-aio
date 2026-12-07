@@ -4,4 +4,4 @@ web/.svelte-kit
 web/build
 .git
 .worktrees
-.env
+config.toml

@@ -15,16 +15,17 @@ what is already built and running rather than rebuilding.
 ## Rules, calculations and API routes
 
 Run the affected tests with `cargo test --workspace --locked <filter>`, using `#[sqlx::test]` for anything that
-touches the database. They need PostgreSQL: `docker compose up -d --wait database`.
+touches the database. They need PostgreSQL (`docker compose up -d --wait database`) and its URL in
+`DATABASE_URL`, as in [`crates/AGENTS.md`](../../../crates/AGENTS.md).
 
 ## What a user sees or does
 
 1. Start the stack once: the database, `pnpm --dir web install`, the API with
-   `set -a; . ./.env; set +a; cargo run --bin acebau-api -- serve` (copy `.env.example` to `.env` first if it is
-   missing) and the web app with `pnpm --dir web dev`. The web app reloads on save; restart the API with the same
-   command after each Rust or configuration change, which rebuilds incrementally in seconds. Never build the
-   Docker image to verify a change. If another worktree holds a port, pick another with `ACEBAU_PORT`, `--port`
-   and `API_URL`.
+   `cargo run --bin acebau-api -- --config config.toml serve` (copy `config.example.toml` to `config.toml` first if
+   it is missing) and the web app with `pnpm --dir web dev`. The web app reloads on save; restart the API after
+   each Rust or configuration change, which rebuilds incrementally in seconds. Never build the Docker image to
+   verify a change. If another worktree holds a port, pick another with the API's `serve --port` flag, and Vite's
+   `--port` with `API_URL` pointing at the API.
 2. Drive the issue's scenario with a headless Playwright script against the web app, and check how the interface
    responds. Keep a scenario that covers lasting behavior as an end-to-end test.
 3. Take a screenshot only when a step fails, or when the screen has a design to compare against.

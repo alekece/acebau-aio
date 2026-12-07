@@ -6,8 +6,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 
 - Format: `cargo +nightly fmt --all` (nightly is required for import grouping).
 - Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- Test: `cargo test --workspace --locked <filter>`, where the filter is the affected module or test; drop it for
-  shared code. `#[sqlx::test]` reads `DATABASE_URL`; the API reads `ACEBAU_DATABASE_URL`.
+- Test: `DATABASE_URL=postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau cargo test --workspace --locked
+  <filter>`, where the filter is the affected module or test; drop it for shared code. `#[sqlx::test]` only reads
+  the database from `DATABASE_URL`.
 
 ## Principles
 

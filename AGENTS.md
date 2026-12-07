@@ -14,8 +14,8 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 
 ## Commands
 
-- The tests and the API need PostgreSQL: `docker compose up -d --wait database`, with the variables from
-  `.env.example`.
+- The tests and the API need PostgreSQL: `docker compose up -d --wait database`. The API reads its settings from
+  `config.toml`, a copy of `config.example.toml`.
 - After changing an API route or type, run `pnpm --dir web openapi` and commit the regenerated `openapi.json` and
   `schema.d.ts`; a test and CI reject stale ones.
 

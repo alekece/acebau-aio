@@ -3,8 +3,7 @@
 **/*.rs.bk
 rustc-ice-*.txt
 
-# Local configuration; `.env.example` lists the variables
-.env
+# Local configuration, copied from `config.example.toml`
 config.toml
 
 # Local development
