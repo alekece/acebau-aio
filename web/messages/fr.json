@@ -206,7 +206,7 @@
 	"pagination_range": "{first}–{last} sur {count}",
 	"pagination_more": "Autres pages",
 	"piece_no_profile_short": "Aucun profil d'impression",
-	"material_unit": "Compté en",
+	"material_unit": "Unité",
 	"material_unit_hint": "Comment un produit le consomme : à la pièce, au mètre ou au poids.",
 	"material_unit_piece": "Pièces",
 	"material_unit_metre": "Mètres",
