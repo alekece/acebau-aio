@@ -22,13 +22,17 @@ docker compose up --build
 
 Then open [localhost:8080](http://localhost:8080).
 
-To develop, you also need Rust and Node 24 with pnpm. Copy `.env.example` to `.env` and load it into your shell,
-for example with `set -a; . ./.env; set +a`. Then, each in its own terminal:
+To develop, you also need Rust and Node 24 with pnpm. Copy `.env.example` to `.env` and start the database:
 
 ```sh
-docker compose up -d --wait database        # PostgreSQL
-cargo run --bin acebau-api                  # API on http://127.0.0.1:8080
-pnpm --dir web install && pnpm --dir web dev   # web app on http://localhost:5173, reloads on save
+docker compose up -d --wait database
+```
+
+Then run the API, which reads `DATABASE_URL` from `.env`, and the web app, each in its own terminal:
+
+```sh
+set -a; . ./.env; set +a; cargo run --bin acebau-api   # API on http://127.0.0.1:8080
+pnpm --dir web install && pnpm --dir web dev           # web app on http://localhost:5173, reloads on save
 ```
 
 The API's description is served at `/api/openapi.json`.
