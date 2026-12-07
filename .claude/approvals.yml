@@ -1,38 +1,57 @@
-# Observe mode: reports what each pull request would need and enforces nothing. No rule reads a classifier or
-# Claude's review, so evaluating it starts no billed run. GitHub branch rules and CODEOWNERS still decide merges.
+# Observe mode: the approvals report says which pull requests would merge without a person, but nothing merges on
+# its own. Remove the `mode` line to merge them automatically once reviewed and green.
 version: 1
 mode: observe
 rules:
-  - purpose: "Documentation needs a person, unless only trusted authors wrote it."
-    paths: ["README.md", "docs/**"]
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
-    override:
-      - { if: "ALL pr/authors = ['alekece', bot:alekece-worker]", verdict: { claude: comments, seats: 0 } }
-
-  - purpose: "Application code and database migrations need a person who didn't open the PR."
-    paths: ["**", "!README.md", "!docs/**"]
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
-
-  - purpose: "Product specification and architecture need a person who didn't open the PR."
-    paths: ["docs/SPECIFICATION.md", "docs/ARCHITECTURE.md"]
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
-
-  - purpose: "CI, dependencies, build settings and agent rules always need a person who didn't open the PR."
+  - purpose: "Application source, migrations, tests and ordinary documentation merge without a person."
     paths:
-      - ".github/**"
-      - "**/.agents/**"
-      - "**/.claude/**"
-      - "**/AGENTS.md"
-      - "**/CLAUDE.md"
-      - "**/REVIEW.md"
-      - ".mcp.json"
-      - ".cargo/**"
-      - "rust-toolchain*"
-      - "**/Cargo.toml"
-      - "Cargo.lock"
-      - "web/package.json"
-      - "web/pnpm-lock.yaml"
-      - "Dockerfile"
-      - "compose.yaml"
+      - "crates/*/src/**/*.rs"
+      - "crates/*/tests/**/*.rs"
+      - "crates/*/migrations/**/*.sql"
+      - "web/src/**/*.svelte"
+      - "web/src/**/*.ts"
+      - "web/src/**/*.css"
+      - "web/src/**/*.html"
+      - "web/src/lib/api/openapi.json"
+      - "crates/*/src/tests/**/*.html"
+      - "web/static/**/*.svg"
+      - "web/static/**/*.png"
+      - "web/static/**/*.txt"
+      - "docs/**/*.md"
+      - "README.md"
+      - "config.example.toml"
+      - "!**/AGENTS.md"
+      - "!**/CLAUDE.md"
+      - "!docs/SPECIFICATION.md"
+      - "!docs/ARCHITECTURE.md"
+      - "!**/*.config.ts"
+      - "!**/build.rs"
+    verdict: { claude: comments, seats: 0 }
+
+  - purpose: "Everything else, such as the specification, agent rules, dependencies, settings and CI, needs a person."
+    paths:
+      - "**"
+      - "!crates/*/src/**/*.rs"
+      - "!crates/*/tests/**/*.rs"
+      - "!crates/*/migrations/**/*.sql"
+      - "!web/src/**/*.svelte"
+      - "!web/src/**/*.ts"
+      - "!web/src/**/*.css"
+      - "!web/src/**/*.html"
+      - "!web/src/lib/api/openapi.json"
+      - "!crates/*/src/tests/**/*.html"
+      - "!web/static/**/*.svg"
+      - "!web/static/**/*.png"
+      - "!web/static/**/*.txt"
+      - "!docs/**/*.md"
+      - "!README.md"
+      - "!config.example.toml"
+      - "**/*.config.ts"
+      - "**/build.rs"
     nested: inherit
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/opened_by"] }] }
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
+
+  - purpose: "The specification, the architecture and agent instructions are the maintainer's decisions."
+    paths: ["docs/SPECIFICATION.md", "docs/ARCHITECTURE.md", "**/AGENTS.md", "**/CLAUDE.md"]
+    nested: inherit
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
