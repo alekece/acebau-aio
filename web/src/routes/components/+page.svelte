@@ -3,13 +3,13 @@
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import FileBoxIcon from '@lucide/svelte/icons/file-box';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { toast } from 'svelte-sonner';
 
 	import ActionButton from '#lib/components/ActionButton.svelte';
+	import ContactInput from '#lib/components/ContactInput.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import DetailSheet from '#lib/components/DetailSheet.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
@@ -20,7 +20,6 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -29,7 +28,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	type Tab = 'pieces' | 'materials' | 'filaments' | 'suppliers';
-	type Editor = Tab | 'profile';
+	type Editor = Tab | 'profile' | 'offer';
 	type Offer = {
 		supplier: string;
 		brand?: string;
@@ -44,6 +43,7 @@
 	const pieces = [
 		{
 			name: 'Socle',
+			reference: 'ONDRA-SOCLE',
 			versions: [
 				{ number: 1, file: 'socle-v1.3mf', size: '2,1 Mo', added: '15/08/2025' },
 				{ number: 2, file: 'socle-v2.3mf', size: '2,4 Mo', added: '02/11/2026' }
@@ -58,6 +58,7 @@
 		},
 		{
 			name: 'Couvercle',
+			reference: 'ONDRA-COUVERCLE',
 			versions: [{ number: 1, file: 'couvercle.3mf', size: '0,8 Mo', added: '15/08/2025' }],
 			current: 1,
 			best: { minutes: 24, grams: 10 },
@@ -66,7 +67,8 @@
 			]
 		},
 		{
-			name: 'Abat-jour Lampe',
+			name: 'Abat-jour',
+			reference: 'ONDRA-ABAT-JOUR',
 			versions: [
 				{ number: 1, file: 'abat-jour-v1.3mf', size: '5,2 Mo', added: '15/08/2025' },
 				{ number: 2, file: 'abat-jour-v2.3mf', size: '5,6 Mo', added: '20/01/2026' },
@@ -80,6 +82,7 @@
 		},
 		{
 			name: 'Cache douille',
+			reference: 'ONDRA-CACHE-DOUILLE',
 			versions: [{ number: 1, file: 'cache-douille.3mf', size: '0,6 Mo', added: '15/08/2025' }],
 			current: 1,
 			best: null,
@@ -222,7 +225,12 @@
 
 	let tab = $state<Tab>('pieces');
 	let editor = $state<{ kind: Editor; editing: boolean } | null>(null);
-	let opened = $state<(typeof pieces)[number] | null>(null);
+	let detail = $state<
+		| { kind: 'piece'; piece: (typeof pieces)[number] }
+		| { kind: 'material'; material: (typeof materials)[number] }
+		| { kind: 'filament'; filament: (typeof filaments)[number] }
+		| null
+	>(null);
 	let version = $state('');
 	let deletion = $state<{
 		title: string;
@@ -234,8 +242,10 @@
 	let draft = $state({
 		category: 'Électrique',
 		model: models[0],
-		quality: '4',
-		offers: [] as Offer[]
+		quality: 4,
+		supplier: 'Leroy Merlin',
+		email: '',
+		phone: '02 97 00 00 00'
 	});
 
 	const addLabels: Record<Tab, () => string> = {
@@ -252,18 +262,20 @@
 		return hours ? `${hours} h ${rest}` : `${minutes} min`;
 	}
 
-	function open(piece: (typeof pieces)[number]) {
-		opened = piece;
+	function filamentName(filament: (typeof filaments)[number]) {
+		return `${filament.brand} ${filament.type} ${filament.color}`;
+	}
+
+	function openPiece(piece: (typeof pieces)[number]) {
+		detail = { kind: 'piece', piece };
 		version = String(piece.current);
 	}
 
-	function edit(kind: Editor, offers: Offer[] = []) {
-		draft.offers = offers.map((offer) => ({ ...offer }));
+	function edit(kind: Editor) {
 		editor = { kind, editing: true };
 	}
 
 	function add(kind: Editor) {
-		draft.offers = [];
 		editor = { kind, editing: false };
 	}
 
@@ -289,14 +301,17 @@
 		if (target) toast.success(target.done);
 	}
 
+	function useForCosts(offers: Offer[], chosen: Offer) {
+		offers.forEach((offer) => (offer.reference = offer === chosen));
+		toast.success(m.offer_made_reference({ supplier: chosen.supplier }));
+	}
+
 	function usersOf(supplier: string) {
 		const supplies = (offers: Offer[]) => offers.some((offer) => offer.supplier === supplier);
 
 		return [
 			...materials.filter((material) => supplies(material.offers)).map((material) => material.name),
-			...filaments
-				.filter((filament) => supplies(filament.offers))
-				.map((filament) => `${filament.brand} ${filament.type} ${filament.color}`)
+			...filaments.filter((filament) => supplies(filament.offers)).map(filamentName)
 		];
 	}
 </script>
@@ -327,17 +342,19 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
+							<Table.Head class="w-56">{m.piece_reference()}</Table.Head>
 							<Table.Head>{m.piece_name()}</Table.Head>
 							<Table.Head class="w-28">{m.piece_version()}</Table.Head>
-							<Table.Head class="w-28 text-right">{m.piece_profiles()}</Table.Head>
-							<Table.Head class="w-32 text-right">{m.piece_best_time()}</Table.Head>
+							<Table.Head class="w-24 text-right">{m.piece_profiles()}</Table.Head>
+							<Table.Head class="w-28 text-right">{m.piece_best_time()}</Table.Head>
 							<Table.Head class="w-28 text-right">{m.piece_filament()}</Table.Head>
 							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each pieces as piece (piece.name)}
-							<Table.Row class="cursor-pointer" onclick={() => open(piece)}>
+						{#each pieces as piece (piece.reference)}
+							<Table.Row class="cursor-pointer" onclick={() => openPiece(piece)}>
+								<Table.Cell class="font-mono text-xs">{piece.reference}</Table.Cell>
 								<Table.Cell class="font-medium">{piece.name}</Table.Cell>
 								<Table.Cell>
 									<Badge variant="secondary">v{piece.current}</Badge>
@@ -381,16 +398,19 @@
 					</Table.Header>
 					<Table.Body>
 						{#each materials as material (material.name)}
-							<Table.Row>
+							<Table.Row
+								class="cursor-pointer"
+								onclick={() => (detail = { kind: 'material', material })}
+							>
 								<Table.Cell class="font-medium">{material.name}</Table.Cell>
 								<Table.Cell><Badge variant="outline">{material.category}</Badge></Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{preciseEuro.format(material.unitPrice)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{material.offers.length}</Table.Cell>
-								<Table.Cell>
+								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
 									<RowActions
-										onedit={() => edit('materials', material.offers)}
+										onedit={() => edit('materials')}
 										ondelete={() =>
 											askDeletion({
 												title: m.delete_title({ name: material.name }),
@@ -420,8 +440,11 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each filaments as filament (`${filament.brand}${filament.type}${filament.color}`)}
-							<Table.Row>
+						{#each filaments as filament (filamentName(filament))}
+							<Table.Row
+								class="cursor-pointer"
+								onclick={() => (detail = { kind: 'filament', filament })}
+							>
 								<Table.Cell>{filament.brand}</Table.Cell>
 								<Table.Cell>{filament.type}</Table.Cell>
 								<Table.Cell class="font-medium">{filament.color}</Table.Cell>
@@ -429,14 +452,12 @@
 									{euro.format(filament.price)}{m.per_kilogram()}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{filament.offers.length}</Table.Cell>
-								<Table.Cell>
+								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
 									<RowActions
-										onedit={() => edit('filaments', filament.offers)}
+										onedit={() => edit('filaments')}
 										ondelete={() =>
 											askDeletion({
-												title: m.delete_title({
-													name: `${filament.brand} ${filament.type} ${filament.color}`
-												}),
+												title: m.delete_title({ name: filamentName(filament) }),
 												description: m.filament_delete_description(),
 												done: m.filament_deleted()
 											})}
@@ -466,14 +487,10 @@
 						{#each suppliers as supplier (supplier.name)}
 							<Table.Row>
 								<Table.Cell class="font-medium">{supplier.name}</Table.Cell>
-								<Table.Cell class="text-muted-foreground">{supplier.site || '—'}</Table.Cell>
-								<Table.Cell class="text-muted-foreground">{supplier.email || '—'}</Table.Cell>
-								<Table.Cell class="text-muted-foreground tabular-nums">
-									{supplier.phone || '—'}
-								</Table.Cell>
-								<Table.Cell class="max-w-64 truncate text-muted-foreground">
-									{supplier.note || '—'}
-								</Table.Cell>
+								<Table.Cell>{supplier.site || '—'}</Table.Cell>
+								<Table.Cell>{supplier.email || '—'}</Table.Cell>
+								<Table.Cell class="tabular-nums">{supplier.phone || '—'}</Table.Cell>
+								<Table.Cell class="max-w-64 truncate">{supplier.note || '—'}</Table.Cell>
 								<Table.Cell>
 									<RowActions
 										onedit={() => edit('suppliers')}
@@ -502,137 +519,241 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-<Sheet.Root open={opened !== null} onOpenChange={(isOpen) => !isOpen && (opened = null)}>
-	<Sheet.Content class="w-full gap-0 sm:max-w-2xl">
-		{#if opened}
-			{@const shown = opened.versions.find((item) => String(item.number) === version)}
-			<Sheet.Header class="border-b">
-				<Sheet.Title class="text-lg">{opened.name}</Sheet.Title>
-				<Sheet.Description>{m.piece_sheet_description()}</Sheet.Description>
-			</Sheet.Header>
+{#snippet sectionTitle(title: string, action: string, onclick: () => void)}
+	<div class="flex items-center justify-between gap-4">
+		<h2 class="text-sm font-medium">{title}</h2>
+		<Button variant="outline" size="sm" {onclick}><PlusIcon />{action}</Button>
+	</div>
+{/snippet}
 
-			<div class="flex flex-col gap-6 overflow-y-auto p-4">
-				<section class="flex flex-col gap-3">
-					<div class="flex items-center justify-between gap-4">
-						<h2 class="text-sm font-medium">{m.piece_version()}</h2>
-						<Button variant="outline" size="sm"><UploadIcon />{m.piece_version_add()}</Button>
-					</div>
-					<div class="flex items-center gap-3">
-						<Select.Root type="single" bind:value={version}>
-							<Select.Trigger class="w-48">
-								v{version}
-								{#if version === String(opened.current)}
+{#snippet offerTable(offers: Offer[], withLot: boolean)}
+	{#if offers.length}
+		<div class="rounded-lg border">
+			<Table.Root>
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>{m.offer_supplier()}</Table.Head>
+						{#if withLot}
+							<Table.Head>{m.offer_brand()}</Table.Head>
+							<Table.Head class="text-right">{m.offer_lot_price()}</Table.Head>
+							<Table.Head class="text-right">{m.offer_per_lot()}</Table.Head>
+						{:else}
+							<Table.Head class="text-right">{m.filament_price()}</Table.Head>
+						{/if}
+						<Table.Head>{m.offer_for_costs()}</Table.Head>
+						<Table.Head class="w-32"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#each offers as offer (offer.supplier)}
+						<Table.Row>
+							<Table.Cell class="font-medium">{offer.supplier}</Table.Cell>
+							{#if withLot}
+								<Table.Cell>{offer.brand || '—'}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{euro.format(offer.price)}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{offer.perLot}</Table.Cell>
+							{:else}
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(offer.price)}{m.per_kilogram()}
+								</Table.Cell>
+							{/if}
+							<Table.Cell>
+								{#if offer.reference}
+									<Badge variant="success">{m.offer_reference()}</Badge>
+								{:else}
+									<Button
+										variant="ghost"
+										size="xs"
+										class="-ml-2"
+										onclick={() => useForCosts(offers, offer)}
+									>
+										{m.offer_make_reference()}
+									</Button>
+								{/if}
+							</Table.Cell>
+							<Table.Cell>
+								<div class="flex justify-end gap-1">
+									<Button variant="ghost" size="icon-sm" aria-label={m.offer_open()}>
+										<ExternalLinkIcon />
+									</Button>
+									<RowActions
+										onedit={() => edit('offer')}
+										ondelete={() =>
+											askDeletion({
+												title: m.offer_delete_title({ supplier: offer.supplier }),
+												description: m.offer_delete_description(),
+												done: m.offer_deleted()
+											})}
+									/>
+								</div>
+							</Table.Cell>
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		</div>
+	{:else}
+		<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+			{m.offer_none()}
+		</p>
+	{/if}
+{/snippet}
+
+<DetailSheet
+	open={detail?.kind === 'piece'}
+	title={detail?.kind === 'piece' ? detail.piece.name : ''}
+	description={detail?.kind === 'piece' ? detail.piece.reference : ''}
+	onclose={() => (detail = null)}
+>
+	{#if detail?.kind === 'piece'}
+		{@const piece = detail.piece}
+		{@const shown = piece.versions.find((item) => String(item.number) === version)}
+		<section class="flex flex-col gap-3">
+			{@render sectionTitle(m.piece_version(), m.piece_version_add(), () => {})}
+			<div class="flex items-center gap-3">
+				<Select.Root type="single" bind:value={version}>
+					<Select.Trigger class="w-48">
+						v{version}
+						{#if version === String(piece.current)}
+							<Badge variant="success">{m.piece_version_current()}</Badge>
+						{/if}
+					</Select.Trigger>
+					<Select.Content>
+						{#each piece.versions.toReversed() as item (item.number)}
+							<Select.Item value={String(item.number)} label={`v${item.number}`}>
+								v{item.number}
+								{#if item.number === piece.current}
 									<Badge variant="success">{m.piece_version_current()}</Badge>
 								{/if}
-							</Select.Trigger>
-							<Select.Content>
-								{#each opened.versions.toReversed() as item (item.number)}
-									<Select.Item value={String(item.number)} label={`v${item.number}`}>
-										v{item.number}
-										{#if item.number === opened.current}
-											<Badge variant="success">{m.piece_version_current()}</Badge>
-										{/if}
-									</Select.Item>
-								{/each}
-							</Select.Content>
-						</Select.Root>
-						{#if version !== String(opened.current)}
-							<ActionButton
-								variant="outline"
-								action={async () => {
-									await new Promise((resolve) => setTimeout(resolve, 800));
-									toast.success(m.piece_version_made_current({ version: `v${version}` }));
-								}}
-							>
-								{m.piece_version_make_current()}
-							</ActionButton>
-						{/if}
-					</div>
-					{#if shown}
-						<div class="flex items-center gap-3 rounded-lg border p-3">
-							<FileBoxIcon class="size-5 text-muted-foreground" />
-							<div class="flex min-w-0 flex-1 flex-col">
-								<span class="truncate text-sm font-medium">{shown.file}</span>
-								<span class="text-xs text-muted-foreground">
-									{m.piece_file_details({ size: shown.size, date: shown.added })}
-								</span>
-							</div>
-							<Button variant="ghost" size="icon-sm" aria-label={m.download()}>
-								<DownloadIcon />
-							</Button>
-						</div>
-					{/if}
-				</section>
-
-				<section class="flex flex-col gap-3">
-					<div class="flex items-center justify-between gap-4">
-						<h2 class="text-sm font-medium">{m.piece_profiles()}</h2>
-						<Button variant="outline" size="sm" onclick={() => add('profile')}>
-							<PlusIcon />{m.profile_add()}
-						</Button>
-					</div>
-					{#if opened.profiles.length}
-						<div class="rounded-lg border">
-							<Table.Root>
-								<Table.Header>
-									<Table.Row>
-										<Table.Head>{m.profile_model()}</Table.Head>
-										<Table.Head class="text-right">{m.machine_nozzle()}</Table.Head>
-										<Table.Head class="text-right">{m.profile_time()}</Table.Head>
-										<Table.Head class="text-right">{m.piece_filament()}</Table.Head>
-										<Table.Head class="text-right">{m.profile_per_plate()}</Table.Head>
-										<Table.Head>{m.profile_quality()}</Table.Head>
-										<Table.Head class="w-20">
-											<span class="sr-only">{m.row_actions()}</span>
-										</Table.Head>
-									</Table.Row>
-								</Table.Header>
-								<Table.Body>
-									{#each opened.profiles as profile (`${profile.model}${profile.nozzle}`)}
-										<Table.Row>
-											<Table.Cell class="font-medium">{profile.model}</Table.Cell>
-											<Table.Cell class="text-right tabular-nums">
-												{millimetre.format(profile.nozzle)}
-											</Table.Cell>
-											<Table.Cell class="text-right tabular-nums">
-												{duration(profile.minutes)}
-											</Table.Cell>
-											<Table.Cell class="text-right tabular-nums">
-												{gram.format(profile.grams)}
-											</Table.Cell>
-											<Table.Cell class="text-right tabular-nums">{profile.perPlate}</Table.Cell>
-											<Table.Cell><QualityRating value={profile.quality} /></Table.Cell>
-											<Table.Cell>
-												<RowActions
-													onedit={() => edit('profile')}
-													ondelete={() =>
-														askDeletion({
-															title: m.profile_delete_title({
-																model: profile.model,
-																nozzle: millimetre.format(profile.nozzle)
-															}),
-															description: m.profile_delete_description(),
-															done: m.profile_deleted()
-														})}
-												/>
-											</Table.Cell>
-										</Table.Row>
-									{/each}
-								</Table.Body>
-							</Table.Root>
-						</div>
-					{:else}
-						<p
-							class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
-						>
-							{m.piece_no_profile()}
-						</p>
-					{/if}
-				</section>
+							</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				{#if version !== String(piece.current)}
+					<ActionButton
+						variant="outline"
+						action={async () => {
+							await new Promise((resolve) => setTimeout(resolve, 800));
+							toast.success(m.piece_version_made_current({ version: `v${version}` }));
+						}}
+					>
+						{m.piece_version_make_current()}
+					</ActionButton>
+				{/if}
 			</div>
-		{/if}
-	</Sheet.Content>
-</Sheet.Root>
+			{#if shown}
+				<div class="flex items-center gap-3 rounded-lg border p-3">
+					<FileBoxIcon class="size-5 text-muted-foreground" />
+					<div class="flex min-w-0 flex-1 flex-col">
+						<span class="truncate text-sm font-medium">{shown.file}</span>
+						<span class="text-xs text-muted-foreground">
+							{m.piece_file_details({ size: shown.size, date: shown.added })}
+						</span>
+					</div>
+					<Button variant="ghost" size="icon-sm" aria-label={m.download()}>
+						<DownloadIcon />
+					</Button>
+				</div>
+			{/if}
+		</section>
+
+		<section class="flex flex-col gap-3">
+			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => add('profile'))}
+			{#if piece.profiles.length}
+				<div class="rounded-lg border">
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head>{m.profile_model()}</Table.Head>
+								<Table.Head class="text-right">{m.machine_nozzle()}</Table.Head>
+								<Table.Head class="text-right">{m.profile_time()}</Table.Head>
+								<Table.Head class="text-right">{m.piece_filament()}</Table.Head>
+								<Table.Head class="text-right">{m.profile_per_plate()}</Table.Head>
+								<Table.Head>{m.profile_quality()}</Table.Head>
+								<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each piece.profiles as profile (`${profile.model}${profile.nozzle}`)}
+								<Table.Row>
+									<Table.Cell class="font-medium">{profile.model}</Table.Cell>
+									<Table.Cell class="text-right tabular-nums">
+										{millimetre.format(profile.nozzle)}
+									</Table.Cell>
+									<Table.Cell class="text-right tabular-nums">
+										{duration(profile.minutes)}
+									</Table.Cell>
+									<Table.Cell class="text-right tabular-nums">
+										{gram.format(profile.grams)}
+									</Table.Cell>
+									<Table.Cell class="text-right tabular-nums">{profile.perPlate}</Table.Cell>
+									<Table.Cell><QualityRating value={profile.quality} /></Table.Cell>
+									<Table.Cell>
+										<RowActions
+											onedit={() => edit('profile')}
+											ondelete={() =>
+												askDeletion({
+													title: m.profile_delete_title({
+														model: profile.model,
+														nozzle: millimetre.format(profile.nozzle)
+													}),
+													description: m.profile_delete_description(),
+													done: m.profile_deleted()
+												})}
+										/>
+									</Table.Cell>
+								</Table.Row>
+							{/each}
+						</Table.Body>
+					</Table.Root>
+				</div>
+			{:else}
+				<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+					{m.piece_no_profile()}
+				</p>
+			{/if}
+		</section>
+	{/if}
+</DetailSheet>
+
+<DetailSheet
+	open={detail?.kind === 'material'}
+	title={detail?.kind === 'material' ? detail.material.name : ''}
+	description={detail?.kind === 'material' ? detail.material.category : ''}
+	onclose={() => (detail = null)}
+>
+	{#if detail?.kind === 'material'}
+		<section class="flex flex-col gap-3">
+			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
+			{@render offerTable(detail.material.offers, true)}
+		</section>
+	{/if}
+</DetailSheet>
+
+<DetailSheet
+	open={detail?.kind === 'filament'}
+	title={detail?.kind === 'filament' ? filamentName(detail.filament) : ''}
+	description={m.filament_sheet_description()}
+	onclose={() => (detail = null)}
+>
+	{#if detail?.kind === 'filament'}
+		<section class="flex flex-col gap-3">
+			{@render sectionTitle(m.offers(), m.offer_add(), () => add('offer'))}
+			{@render offerTable(detail.filament.offers, false)}
+		</section>
+	{/if}
+</DetailSheet>
+
+{#snippet footer(message: string)}
+	<Dialog.Footer>
+		<Dialog.Close>
+			{#snippet child({ props })}
+				<Button variant="outline" {...props}>{m.cancel()}</Button>
+			{/snippet}
+		</Dialog.Close>
+		<ActionButton action={() => save(message)}>{m.save()}</ActionButton>
+	</Dialog.Footer>
+{/snippet}
 
 <Dialog.Root open={editor?.kind === 'pieces'} onOpenChange={(isOpen) => !isOpen && (editor = null)}>
 	<Dialog.Content class="sm:max-w-md">
@@ -641,10 +762,20 @@
 			<Dialog.Description>{m.piece_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			<Field.Field>
-				<Field.Label for="piece-name">{m.piece_name()}</Field.Label>
-				<Input id="piece-name" value="Socle" />
-			</Field.Field>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
+					<Field.Label for="piece-name">{m.piece_name()}</Field.Label>
+					<Input id="piece-name" value="Socle" />
+				</Field.Field>
+				<Field.Field>
+					<HintedLabel
+						for="piece-reference"
+						label={m.piece_reference()}
+						hint={m.piece_reference_hint()}
+					/>
+					<Input id="piece-reference" class="font-mono" value="ONDRA-SOCLE" />
+				</Field.Field>
+			</div>
 			{#if !editor?.editing}
 				<Field.Field>
 					<Field.Label for="piece-file">{m.piece_file()}</Field.Label>
@@ -653,14 +784,7 @@
 				</Field.Field>
 			{/if}
 		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={() => save(m.piece_saved())}>{m.save()}</ActionButton>
-		</Dialog.Footer>
+		{@render footer(m.piece_saved())}
 	</Dialog.Content>
 </Dialog.Root>
 
@@ -734,179 +858,40 @@
 						label={m.profile_quality()}
 						hint={m.profile_quality_hint()}
 					/>
-					<Select.Root type="single" bind:value={draft.quality}>
-						<Select.Trigger id="profile-quality" class="w-full">
-							<QualityRating value={Number(draft.quality)} />
-						</Select.Trigger>
-						<Select.Content>
-							{#each [5, 4, 3, 2, 1] as stars (stars)}
-								<Select.Item value={String(stars)} label={String(stars)}>
-									<QualityRating value={stars} />
-								</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
+					<QualityRating id="profile-quality" editable bind:value={draft.quality} />
 				</Field.Field>
 			</div>
 		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={() => save(m.profile_saved())}>{m.save()}</ActionButton>
-		</Dialog.Footer>
+		{@render footer(m.profile_saved())}
 	</Dialog.Content>
 </Dialog.Root>
-
-{#snippet offerList(withLot: boolean)}
-	<section class="flex flex-col gap-3">
-		<div class="flex items-center justify-between gap-4">
-			<h2 class="text-sm font-medium">{m.offers()}</h2>
-			<Button
-				variant="outline"
-				size="sm"
-				onclick={() =>
-					draft.offers.push({
-						supplier: '',
-						brand: '',
-						link: '',
-						price: 0,
-						perLot: 1,
-						reference: draft.offers.length === 0
-					})}
-			>
-				<PlusIcon />{m.offer_add()}
-			</Button>
-		</div>
-		{#each draft.offers as offer, index (index)}
-			<div class="flex flex-col gap-3 rounded-lg border p-3">
-				<div class="flex h-8 items-center">
-					{#if offer.reference}
-						<Badge variant="success">{m.offer_reference()}</Badge>
-					{:else}
-						<Button
-							variant="ghost"
-							size="sm"
-							class="-ml-2"
-							onclick={() => draft.offers.forEach((other) => (other.reference = other === offer))}
-						>
-							{m.offer_make_reference()}
-						</Button>
-					{/if}
-				</div>
-				<div class="grid grid-cols-2 gap-3">
-					<Field.Field>
-						<Field.Label for={`offer-supplier-${index}`}>{m.offer_supplier()}</Field.Label>
-						<CreatableCombobox
-							id={`offer-supplier-${index}`}
-							bind:value={offer.supplier}
-							options={suppliers.map((supplier) => supplier.name)}
-							placeholder={m.offer_supplier_choose()}
-							oncreate={(name: string) =>
-								suppliers.push({ name, site: '', email: '', phone: '', note: '' })}
-						/>
-					</Field.Field>
-					{#if withLot}
-						<Field.Field>
-							<Field.Label for={`offer-brand-${index}`}>{m.offer_brand()}</Field.Label>
-							<Input id={`offer-brand-${index}`} bind:value={offer.brand} />
-						</Field.Field>
-					{/if}
-				</div>
-				<div class="grid grid-cols-[1fr_1fr_auto] items-end gap-3">
-					<Field.Field>
-						<Field.Label for={`offer-price-${index}`}>
-							{withLot ? m.offer_lot_price() : m.filament_price()}
-						</Field.Label>
-						<QuantityInput
-							id={`offer-price-${index}`}
-							value={String(offer.price)}
-							units={[
-								{
-									label: withLot ? m.unit_excluding_vat() : m.unit_excluding_vat_kilogram(),
-									factor: 1
-								}
-							]}
-						/>
-					</Field.Field>
-					{#if withLot}
-						<Field.Field>
-							<Field.Label for={`offer-lot-${index}`}>{m.offer_per_lot()}</Field.Label>
-							<QuantityInput
-								id={`offer-lot-${index}`}
-								value={String(offer.perLot ?? 1)}
-								units={[{ label: m.unit_piece(), factor: 1 }]}
-							/>
-						</Field.Field>
-					{:else}
-						<div></div>
-					{/if}
-					<Button
-						variant="ghost"
-						size="icon"
-						class="hover:text-destructive"
-						aria-label={m.offer_remove()}
-						onclick={() => draft.offers.splice(index, 1)}
-					>
-						<Trash2Icon />
-					</Button>
-				</div>
-				<Field.Field>
-					<Field.Label for={`offer-link-${index}`}>{m.offer_link()}</Field.Label>
-					<div class="flex gap-2">
-						<Input id={`offer-link-${index}`} type="url" bind:value={offer.link} />
-						<Button variant="outline" size="icon" aria-label={m.offer_open()}>
-							<ExternalLinkIcon />
-						</Button>
-					</div>
-				</Field.Field>
-			</div>
-		{:else}
-			<p class="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
-				{m.offer_none()}
-			</p>
-		{/each}
-	</section>
-{/snippet}
 
 <Dialog.Root
 	open={editor?.kind === 'materials'}
 	onOpenChange={(isOpen) => !isOpen && (editor = null)}
 >
-	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>{editor?.editing ? m.material_edit() : m.material_add()}</Dialog.Title>
 			<Dialog.Description>{m.material_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			<div class="grid grid-cols-2 gap-4">
-				<Field.Field>
-					<Field.Label for="material-name">{m.material_name()}</Field.Label>
-					<Input id="material-name" value="Douille E14" />
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="material-category">{m.material_category()}</Field.Label>
-					<CreatableCombobox
-						id="material-category"
-						bind:value={draft.category}
-						options={categories}
-						placeholder={m.material_category_choose()}
-						oncreate={(name: string) => categories.push(name)}
-					/>
-				</Field.Field>
-			</div>
-			{@render offerList(true)}
+			<Field.Field>
+				<Field.Label for="material-name">{m.material_name()}</Field.Label>
+				<Input id="material-name" value="Douille E14" />
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="material-category">{m.material_category()}</Field.Label>
+				<CreatableCombobox
+					id="material-category"
+					bind:value={draft.category}
+					options={categories}
+					placeholder={m.material_category_choose()}
+					oncreate={(name: string) => categories.push(name)}
+				/>
+			</Field.Field>
 		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={() => save(m.material_saved())}>{m.save()}</ActionButton>
-		</Dialog.Footer>
+		{@render footer(m.material_saved())}
 	</Dialog.Content>
 </Dialog.Root>
 
@@ -914,7 +899,7 @@
 	open={editor?.kind === 'filaments'}
 	onOpenChange={(isOpen) => !isOpen && (editor = null)}
 >
-	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>{editor?.editing ? m.filament_edit() : m.filament_add()}</Dialog.Title>
 			<Dialog.Description>{m.filament_add_description()}</Dialog.Description>
@@ -934,16 +919,71 @@
 					<Input id="filament-color" value="Café" />
 				</Field.Field>
 			</div>
-			{@render offerList(false)}
 		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={() => save(m.filament_saved())}>{m.save()}</ActionButton>
-		</Dialog.Footer>
+		{@render footer(m.filament_saved())}
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={editor?.kind === 'offer'} onOpenChange={(isOpen) => !isOpen && (editor = null)}>
+	<Dialog.Content class="sm:max-w-md">
+		{@const withLot = detail?.kind === 'material'}
+		<Dialog.Header>
+			<Dialog.Title>{editor?.editing ? m.offer_edit() : m.offer_add()}</Dialog.Title>
+			<Dialog.Description>{m.offer_add_description()}</Dialog.Description>
+		</Dialog.Header>
+		<Field.Group>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
+					<Field.Label for="offer-supplier">{m.offer_supplier()}</Field.Label>
+					<CreatableCombobox
+						id="offer-supplier"
+						bind:value={draft.supplier}
+						options={suppliers.map((supplier) => supplier.name)}
+						placeholder={m.offer_supplier_choose()}
+						oncreate={(name: string) =>
+							suppliers.push({ name, site: '', email: '', phone: '', note: '' })}
+					/>
+				</Field.Field>
+				{#if withLot}
+					<Field.Field>
+						<Field.Label for="offer-brand">{m.offer_brand()}</Field.Label>
+						<Input id="offer-brand" value="Lexman" />
+					</Field.Field>
+				{/if}
+			</div>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
+					<Field.Label for="offer-price">
+						{withLot ? m.offer_lot_price() : m.filament_price()}
+					</Field.Label>
+					<QuantityInput
+						id="offer-price"
+						value={withLot ? '1.99' : '14.39'}
+						units={[
+							{
+								label: withLot ? m.unit_excluding_vat() : m.unit_excluding_vat_kilogram(),
+								factor: 1
+							}
+						]}
+					/>
+				</Field.Field>
+				{#if withLot}
+					<Field.Field>
+						<Field.Label for="offer-lot">{m.offer_per_lot()}</Field.Label>
+						<QuantityInput
+							id="offer-lot"
+							value="1"
+							units={[{ label: m.unit_piece(), factor: 1 }]}
+						/>
+					</Field.Field>
+				{/if}
+			</div>
+			<Field.Field>
+				<Field.Label for="offer-link">{m.offer_link()}</Field.Label>
+				<Input id="offer-link" type="url" value="https://www.leroymerlin.fr/produits/douille-e14" />
+			</Field.Field>
+		</Field.Group>
+		{@render footer(m.offer_saved())}
 	</Dialog.Content>
 </Dialog.Root>
 
@@ -970,11 +1010,11 @@
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>
-					<Input id="supplier-email" type="email" />
+					<ContactInput id="supplier-email" kind="email" bind:value={draft.email} />
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="supplier-phone">{m.supplier_phone()}</Field.Label>
-					<Input id="supplier-phone" type="tel" value="02 97 00 00 00" />
+					<ContactInput id="supplier-phone" kind="phone" bind:value={draft.phone} />
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -982,14 +1022,7 @@
 				<Textarea id="supplier-note" value="Magasin de Lanester" />
 			</Field.Field>
 		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={() => save(m.supplier_saved())}>{m.save()}</ActionButton>
-		</Dialog.Footer>
+		{@render footer(m.supplier_saved())}
 	</Dialog.Content>
 </Dialog.Root>
 

@@ -89,9 +89,9 @@
 	]);
 
 	const models = [
-		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: 21900 },
-		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: 21900 },
-		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: 26000 }
+		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: 25000 },
+		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: 25000 },
+		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: 30000 }
 	];
 
 	const environments = [
