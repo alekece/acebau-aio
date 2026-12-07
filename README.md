@@ -2,15 +2,13 @@
 
 ![Status: under development](https://img.shields.io/badge/status-under%20development-orange)
 
-Back office of the Acebau design brand. It replaces the spreadsheets used to describe machines, parts and
-products, calculate what each product really costs, and later follow stock, production, orders and
-administration. AI assistants will use it through an MCP server.
+Back office of the Acebau design brand.
 
 ## Current state
 
-The project restarted from scratch; the first prototype is archived under the `v0` tag. The foundation is in
-place: a REST API with its OpenAPI description, a PostgreSQL database and a web app that shows whether the API
-is available. Screens come next, one at a time, in the order of the [specification](docs/SPECIFICATION.md#screens).
+The foundation is in place: a REST API with its OpenAPI description, a PostgreSQL database and a web app that
+shows whether the API is available. Screens come next, one at a time, in the order of the
+[specification](docs/SPECIFICATION.md#screens).
 
 ## Run
 

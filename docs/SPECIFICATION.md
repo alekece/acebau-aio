@@ -1,17 +1,15 @@
 # Specification
 
-Acebau is a design brand that makes 3D-printed objects. This application replaces the spreadsheets used to run it:
-describing machines, parts and products, calculating what each product really costs, and later following stock,
-production, orders and administration. It has one user, the brand's owner, who will also let AI assistants work
-with it through an MCP server.
+Acebau is a design brand that makes 3D-printed objects. This application is its back office. It has one user, the
+brand's owner, who will also let AI assistants work with it through an MCP server.
 
 The application is built one screen at a time. Each screen gets its own section below once the maintainer has
 agreed its design; until then, this document only records the product's direction and the rules already decided.
 
 ## Principles
 
-- **Real costs.** Every cost is calculated from current prices and exact quantities, so margins can be trusted
-  without opening a spreadsheet. Production costs exclude VAT: the brand recovers VAT on what it buys to produce.
+- **Real costs.** Every cost is calculated from current prices and exact quantities, so margins can be trusted.
+  Production costs exclude VAT: the brand recovers VAT on what it buys to produce.
 - **Prices change.** Suppliers' prices move with promotions. Each priced item keeps its current price, used by
   every calculation, and a dated history of every price it has had, starting with its first.
 - **Exact numbers.** Quantities and money are stored exactly with their unit and are only rounded for display.
@@ -29,7 +27,7 @@ Later: stock, production, orders, resellers, finance and product user manuals.
 
 ## Cost model
 
-These rules come from the spreadsheets being replaced and are refined by each screen's design.
+Each screen's design refines these rules.
 
 ### Machines and environments
 

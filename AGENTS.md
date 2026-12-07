@@ -1,8 +1,7 @@
 # Acebau
 
-Back office of the Acebau design brand: catalogue and costing, stock, 3D-printing production and administration,
-replacing the brand's spreadsheets. A Rust REST API over PostgreSQL serves a Svelte app, and an MCP server will
-let AI assistants use the same operations. Product scope lives in the [specification](docs/SPECIFICATION.md),
+Back office of the Acebau design brand. A Rust REST API over PostgreSQL serves a Svelte app, and an MCP server
+will let AI assistants use the same operations. Product scope lives in the [specification](docs/SPECIFICATION.md),
 technical decisions in the [architecture](docs/ARCHITECTURE.md).
 
 Make the smallest change that fully solves the problem without sacrificing readability or useful tests. Follow
