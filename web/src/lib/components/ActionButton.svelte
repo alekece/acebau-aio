@@ -50,9 +50,9 @@
 	<span class={outcome === 'idle' ? '' : 'invisible'}>{@render children()}</span>
 	<span class="absolute inset-0 grid place-items-center" aria-live="polite">
 		{#if outcome === 'pending'}
-			<LoaderIcon class="motion-safe:animate-spin" aria-label={m.action_saving()} />
+			<LoaderIcon class="motion-safe:animate-spin" aria-label={m.action_pending()} />
 		{:else if outcome === 'done'}
-			<CheckIcon class="outcome-icon" aria-label={m.action_saved()} />
+			<CheckIcon class="outcome-icon" aria-label={m.action_done()} />
 		{:else if outcome === 'failed'}
 			<XIcon class="outcome-icon" aria-label={m.action_failed()} />
 		{/if}

@@ -8,6 +8,7 @@
 
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowActions from '#lib/components/RowActions.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -87,6 +88,7 @@
 	let tab = $state<Tab>('machines');
 	let editor = $state<{ tab: Tab; editing: boolean } | null>(null);
 	let deletion = $state<{ title: string; description: string; done: string } | null>(null);
+	let deleting = $state(false);
 
 	const addLabels: Record<Tab, () => string> = {
 		machines: m.machines_add,
@@ -107,9 +109,14 @@
 		setTimeout(() => (editor = null), 700);
 	}
 
-	function confirmDeletion() {
+	function askDeletion(target: NonNullable<typeof deletion>) {
+		deletion = target;
+		deleting = true;
+	}
+
+	async function remove() {
+		await new Promise((resolve) => setTimeout(resolve, 800));
 		if (deletion) toast.success(deletion.done);
-		deletion = null;
 	}
 </script>
 
@@ -180,7 +187,7 @@
 									<RowActions
 										onedit={() => (editor = { tab: 'machines', editing: true })}
 										ondelete={() =>
-											(deletion = {
+											askDeletion({
 												title: m.delete_title({ name: machine.name }),
 												description: m.machine_delete_description(),
 												done: m.machine_deleted()
@@ -217,7 +224,7 @@
 									<RowActions
 										onedit={() => (editor = { tab: 'models', editing: true })}
 										ondelete={() =>
-											(deletion = {
+											askDeletion({
 												title: m.delete_title({ name: `${model.brand} ${model.name}` }),
 												description: m.model_delete_description(),
 												done: m.model_deleted()
@@ -262,7 +269,7 @@
 									<RowActions
 										onedit={() => (editor = { tab: 'environments', editing: true })}
 										ondelete={() =>
-											(deletion = {
+											askDeletion({
 												title: m.delete_title({ name: environment.name }),
 												description: m.environment_delete_description(),
 												done: m.environment_deleted()
@@ -341,7 +348,7 @@
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="lifetime">{m.model_lifetime()}</Field.Label>
-					<QuantityInput id="lifetime" value="5" units={[m.unit_year(), m.unit_hour()]} />
+					<QuantityInput id="lifetime" value="5" units={[m.unit_year()]} />
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -380,15 +387,21 @@
 					<QuantityInput id="electricity" value="0,21" units={['HT/kWh']} />
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="utilization">{m.environment_utilization()}</Field.Label>
+					<HintedLabel
+						for="utilization"
+						label={m.environment_utilization()}
+						hint={m.environment_utilization_hint()}
+					/>
 					<QuantityInput id="utilization" value="35" units={['%']} />
-					<Field.Description>{m.environment_utilization_hint()}</Field.Description>
 				</Field.Field>
 			</div>
 			<Field.Field>
-				<Field.Label for="fixed-costs">{m.environment_fixed_costs()}</Field.Label>
+				<HintedLabel
+					for="fixed-costs"
+					label={m.environment_fixed_costs()}
+					hint={m.environment_fixed_costs_hint()}
+				/>
 				<QuantityInput id="fixed-costs" value="450,00" units={['HT/mois', 'HT/an']} />
-				<Field.Description>{m.environment_fixed_costs_hint()}</Field.Description>
 			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
@@ -402,11 +415,9 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-{#if deletion}
-	<DeleteDialog
-		open
-		title={deletion.title}
-		description={deletion.description}
-		onconfirm={confirmDeletion}
-	/>
-{/if}
+<DeleteDialog
+	bind:open={deleting}
+	title={deletion?.title ?? ''}
+	description={deletion?.description ?? ''}
+	action={remove}
+/>

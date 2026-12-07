@@ -1,19 +1,28 @@
 <script lang="ts">
+	import ActionButton from '#lib/components/ActionButton.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+
+	/** How long the confirmed deletion stays visible before the dialog closes. */
+	const CLOSE_DELAY = 700;
 
 	let {
 		open = $bindable(false),
 		title,
 		description,
-		onconfirm
+		action
 	}: {
 		open?: boolean;
 		title: string;
 		description: string;
-		/** Runs when the deletion is confirmed; the dialog then closes. */
-		onconfirm: () => void;
+		/** Deletes the item; the dialog closes once it succeeds and stays open on failure. */
+		action: () => Promise<unknown>;
 	} = $props();
+
+	async function confirm() {
+		await action();
+		setTimeout(() => (open = false), CLOSE_DELAY);
+	}
 </script>
 
 <AlertDialog.Root bind:open>
@@ -24,9 +33,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action variant="destructive" onclick={onconfirm}>
-				{m.delete()}
-			</AlertDialog.Action>
+			<ActionButton variant="destructive" action={confirm}>{m.delete()}</ActionButton>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
