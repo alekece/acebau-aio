@@ -2,13 +2,21 @@
 	import { Progress as ProgressPrimitive } from 'bits-ui';
 	import { cn, type WithoutChildrenOrChild } from '#lib/utils.js';
 
+	const tones = {
+		default: 'bg-primary',
+		success: 'bg-success',
+		warning: 'bg-warning',
+		destructive: 'bg-destructive'
+	};
+
 	let {
 		ref = $bindable(null),
 		class: className,
 		max = 100,
 		value,
+		tone = 'default',
 		...restProps
-	}: WithoutChildrenOrChild<ProgressPrimitive.RootProps> = $props();
+	}: WithoutChildrenOrChild<ProgressPrimitive.RootProps> & { tone?: keyof typeof tones } = $props();
 </script>
 
 <ProgressPrimitive.Root
@@ -24,7 +32,7 @@
 >
 	<div
 		data-slot="progress-indicator"
-		class="size-full flex-1 bg-primary transition-all"
+		class={cn('size-full flex-1 transition-all', tones[tone])}
 		style="transform: translateX(-{100 - (100 * (value ?? 0)) / (max ?? 1)}%)"
 	></div>
 </ProgressPrimitive.Root>

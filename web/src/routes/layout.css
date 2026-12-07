@@ -9,11 +9,25 @@
 :root {
 	--brand: oklch(0.55 0.14 37);
 	--brand-foreground: oklch(0.985 0 0);
+
+	/* States: something is fine, needs attention soon, or is wrong (`--destructive`). */
+	--success: oklch(0.6 0.13 155);
+	--success-foreground: oklch(0.985 0 0);
+	--warning: oklch(0.72 0.15 75);
+	--destructive-foreground: oklch(0.985 0 0);
+
+	/* The veil behind dialogs. */
+	--overlay: oklch(0 0 0 / 10%);
 }
 
 .dark {
 	--brand: oklch(0.68 0.13 40);
 	--brand-foreground: oklch(0.18 0 0);
+	--success: oklch(0.72 0.14 155);
+	--success-foreground: oklch(0.18 0 0);
+	--warning: oklch(0.8 0.14 80);
+	--destructive-foreground: oklch(0.985 0 0);
+	--overlay: oklch(0 0 0 / 40%);
 }
 
 :root {
@@ -104,6 +118,11 @@
 	--color-input: var(--input);
 	--color-border: var(--border);
 	--color-destructive: var(--destructive);
+	--color-success: var(--success);
+	--color-success-foreground: var(--success-foreground);
+	--color-destructive-foreground: var(--destructive-foreground);
+	--color-overlay: var(--overlay);
+	--color-warning: var(--warning);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);
 	--color-muted-foreground: var(--muted-foreground);

@@ -44,7 +44,7 @@
 	{variant}
 	disabled={outcome === 'pending'}
 	data-outcome={outcome}
-	class="data-[outcome=done]:bg-emerald-600 data-[outcome=done]:text-white data-[outcome=failed]:bg-destructive data-[outcome=failed]:text-white"
+	class="data-[outcome=done]:bg-success data-[outcome=done]:text-success-foreground data-[outcome=failed]:bg-destructive data-[outcome=failed]:text-destructive-foreground"
 	onclick={run}
 >
 	<span class={outcome === 'idle' ? '' : 'invisible'}>{@render children()}</span>

@@ -107,9 +107,9 @@
 				<span class="size-1.5 rounded-full bg-muted-foreground/50"></span>…
 			{:then { error, response }}
 				{#if response.status === 204}
-					<span class="size-1.5 rounded-full bg-emerald-500"></span>{m.api_available()}
+					<span class="size-1.5 rounded-full bg-success"></span>{m.api_available()}
 				{:else if error?.code === 'unavailable'}
-					<span class="size-1.5 rounded-full bg-amber-500"></span>{m.api_unavailable()}
+					<span class="size-1.5 rounded-full bg-warning"></span>{m.api_unavailable()}
 				{:else}
 					<span class="size-1.5 rounded-full bg-destructive"></span>{m.api_unreachable()}
 				{/if}

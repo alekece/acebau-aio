@@ -1,16 +1,15 @@
 <script lang="ts">
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import CircleOffIcon from '@lucide/svelte/icons/circle-off';
-	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import WrenchIcon from '@lucide/svelte/icons/wrench';
 	import { toast } from 'svelte-sonner';
 
 	import ActionButton from '#lib/components/ActionButton.svelte';
+	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import RowActions from '#lib/components/RowActions.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -20,13 +19,15 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
-	type Machine = (typeof machines)[number];
+	type Tab = 'machines' | 'models' | 'environments';
 
-	// Example data to validate the style; the real screen reads machines from the API.
+	/** Share of its lifetime from which a machine is flagged as ageing; the API will provide it from its configuration. */
+	const LIFETIME_WARNING = 0.8;
+
+	// Example data to validate the style; the real screen reads it from the API.
 	const machines = [
 		{
 			name: 'Bambi',
@@ -62,65 +63,53 @@
 		}
 	] as const;
 
-	const states = {
-		available: {
-			label: m.state_available,
-			icon: CircleCheckIcon,
-			class: 'border-emerald-600/20 bg-emerald-600/10 text-emerald-700 dark:text-emerald-400'
-		},
-		maintenance: {
-			label: m.state_maintenance,
-			icon: WrenchIcon,
-			class: 'border-amber-600/20 bg-amber-500/10 text-amber-700 dark:text-amber-400'
-		},
-		broken: {
-			label: m.state_broken,
-			icon: TriangleAlertIcon,
-			class: 'border-destructive/20 bg-destructive/10 text-destructive'
-		},
-		retired: {
-			label: m.state_retired,
-			icon: CircleOffIcon,
-			class: 'border-border bg-muted text-muted-foreground'
-		}
-	} as const;
-
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
-	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
-
-	// Example models to validate the style.
 	const models = [
 		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: '5 ans' },
 		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: '5 ans' },
 		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: '6 ans' }
 	];
 
-	let tab = $state('machines');
-	let modelEditorOpen = $state(false);
-	let editing = $state<Machine | null>(null);
-	let editorOpen = $state(false);
-	let deleting = $state<Machine | null>(null);
+	const environments = [
+		{ name: 'Atelier maison', electricity: 0.18, utilization: 0.5, fixedCosts: 0, machines: 4 },
+		{ name: 'Local Lorient', electricity: 0.21, utilization: 0.35, fixedCosts: 450, machines: 0 }
+	];
 
-	function openEditor(machine: Machine | null) {
-		editing = machine;
-		editorOpen = true;
+	const states = {
+		available: { label: m.state_available, icon: CircleCheckIcon, variant: 'success' },
+		maintenance: { label: m.state_maintenance, icon: WrenchIcon, variant: 'warning' },
+		broken: { label: m.state_broken, icon: TriangleAlertIcon, variant: 'destructive' },
+		retired: { label: m.state_retired, icon: CircleOffIcon, variant: 'muted' }
+	} as const;
+
+	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
+
+	let tab = $state<Tab>('machines');
+	let editor = $state<{ tab: Tab; editing: boolean } | null>(null);
+	let deletion = $state<{ title: string; description: string; done: string } | null>(null);
+
+	const addLabels: Record<Tab, () => string> = {
+		machines: m.machines_add,
+		models: m.model_add,
+		environments: m.environment_add
+	};
+
+	function lifetimeTone(used: number) {
+		if (used >= 1) return 'destructive';
+		if (used >= LIFETIME_WARNING) return 'warning';
+
+		return 'success';
 	}
 
-	async function save() {
+	async function save(message: string) {
 		await new Promise((resolve) => setTimeout(resolve, 800));
-		toast.success(m.machine_saved());
-		setTimeout(() => (editorOpen = false), 700);
+		toast.success(message);
+		setTimeout(() => (editor = null), 700);
 	}
 
-	async function saveModel() {
-		await new Promise((resolve) => setTimeout(resolve, 800));
-		toast.success(m.model_saved());
-		setTimeout(() => (modelEditorOpen = false), 700);
-	}
-
-	function remove() {
-		toast.success(m.machine_deleted());
-		deleting = null;
+	function confirmDeletion() {
+		if (deletion) toast.success(deletion.done);
+		deletion = null;
 	}
 </script>
 
@@ -141,11 +130,9 @@
 				<Tabs.Trigger value="models">{m.machines_tab_models()}</Tabs.Trigger>
 				<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
 			</Tabs.List>
-			{#if tab === 'models'}
-				<Button onclick={() => (modelEditorOpen = true)}><PlusIcon />{m.model_add()}</Button>
-			{:else}
-				<Button onclick={() => openEditor(null)}><PlusIcon />{m.machines_add()}</Button>
-			{/if}
+			<Button onclick={() => (editor = { tab, editing: false })}>
+				<PlusIcon />{addLabels[tab]()}
+			</Button>
 		</div>
 
 		<Tabs.Content value="machines" class="mt-4">
@@ -156,89 +143,55 @@
 							<Table.Head>{m.machine_name()}</Table.Head>
 							<Table.Head>{m.machine_model()}</Table.Head>
 							<Table.Head>{m.machine_environment()}</Table.Head>
-							<Table.Head>{m.machine_state()}</Table.Head>
-							<Table.Head class="text-right">{m.machine_hourly_cost()}</Table.Head>
-							<Table.Head class="w-44">{m.machine_lifetime()}</Table.Head>
-							<Table.Head class="w-20"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-40">{m.machine_state()}</Table.Head>
+							<Table.Head class="w-28 text-right">{m.machine_hourly_cost()}</Table.Head>
+							<Table.Head class="w-56 pl-8">{m.machine_lifetime()}</Table.Head>
+							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
 						{#each machines as machine (machine.name)}
 							{@const state = states[machine.state]}
-							{@const worn = machine.lifetimeUsed > 1}
-							<Table.Row class={machine.state === 'retired' ? 'text-muted-foreground' : ''}>
+							{@const tone = lifetimeTone(machine.lifetimeUsed)}
+							<Table.Row>
 								<Table.Cell class="font-medium">{machine.name}</Table.Cell>
 								<Table.Cell>{machine.model}</Table.Cell>
 								<Table.Cell>{machine.environment}</Table.Cell>
 								<Table.Cell>
-									<Badge variant="outline" class={state.class}>
-										<state.icon class="size-3.5" />{state.label()}
-									</Badge>
+									<Badge variant={state.variant}><state.icon />{state.label()}</Badge>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(machine.cost)}/h
 								</Table.Cell>
-								<Table.Cell>
+								<Table.Cell class="pl-8">
 									<div
-										class="flex items-center gap-2"
+										class="flex items-center gap-3"
 										title={m.machine_lifetime_used({
 											percent: percent.format(machine.lifetimeUsed)
 										})}
 									>
-										<Progress
-											value={Math.min(machine.lifetimeUsed, 1) * 100}
-											class={worn ? 'h-1.5 [&>*]:bg-destructive' : 'h-1.5'}
-										/>
-										<span
-											class="w-12 text-right text-xs tabular-nums {worn ? 'text-destructive' : ''}"
-										>
+										<Progress value={Math.min(machine.lifetimeUsed, 1) * 100} {tone} />
+										<span class="w-11 text-right text-xs tabular-nums">
 											{percent.format(machine.lifetimeUsed)}
 										</span>
 									</div>
 								</Table.Cell>
 								<Table.Cell>
-									<div class="flex justify-end gap-1">
-										<Tooltip.Root>
-											<Tooltip.Trigger>
-												{#snippet child({ props })}
-													<Button
-														{...props}
-														variant="ghost"
-														size="icon-sm"
-														aria-label={m.edit()}
-														onclick={() => openEditor(machine)}
-													>
-														<PencilIcon />
-													</Button>
-												{/snippet}
-											</Tooltip.Trigger>
-											<Tooltip.Content>{m.edit()}</Tooltip.Content>
-										</Tooltip.Root>
-										<Tooltip.Root>
-											<Tooltip.Trigger>
-												{#snippet child({ props })}
-													<Button
-														{...props}
-														variant="ghost"
-														size="icon-sm"
-														class="hover:text-destructive"
-														aria-label={m.delete()}
-														onclick={() => (deleting = machine)}
-													>
-														<Trash2Icon />
-													</Button>
-												{/snippet}
-											</Tooltip.Trigger>
-											<Tooltip.Content>{m.delete()}</Tooltip.Content>
-										</Tooltip.Root>
-									</div>
+									<RowActions
+										onedit={() => (editor = { tab: 'machines', editing: true })}
+										ondelete={() =>
+											(deletion = {
+												title: m.delete_title({ name: machine.name }),
+												description: m.machine_delete_description(),
+												done: m.machine_deleted()
+											})}
+									/>
 								</Table.Cell>
 							</Table.Row>
 						{/each}
 					</Table.Body>
 				</Table.Root>
 			</div>
-			<p class="mt-2 text-xs text-muted-foreground">{m.example_data()}</p>
 		</Tabs.Content>
 
 		<Tabs.Content value="models" class="mt-4">
@@ -248,8 +201,9 @@
 						<Table.Row>
 							<Table.Head>{m.model_brand()}</Table.Head>
 							<Table.Head>{m.model_name()}</Table.Head>
-							<Table.Head class="text-right">{m.model_power()}</Table.Head>
-							<Table.Head class="text-right">{m.model_lifetime()}</Table.Head>
+							<Table.Head class="w-40 text-right">{m.model_power()}</Table.Head>
+							<Table.Head class="w-40 text-right">{m.model_lifetime()}</Table.Head>
+							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -259,6 +213,62 @@
 								<Table.Cell class="font-medium">{model.name}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{model.power}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{model.lifetime}</Table.Cell>
+								<Table.Cell>
+									<RowActions
+										onedit={() => (editor = { tab: 'models', editing: true })}
+										ondelete={() =>
+											(deletion = {
+												title: m.delete_title({ name: `${model.brand} ${model.name}` }),
+												description: m.model_delete_description(),
+												done: m.model_deleted()
+											})}
+									/>
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</div>
+		</Tabs.Content>
+
+		<Tabs.Content value="environments" class="mt-4">
+			<div class="rounded-lg border">
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.environment_name()}</Table.Head>
+							<Table.Head class="w-40 text-right">{m.environment_electricity()}</Table.Head>
+							<Table.Head class="w-40 text-right">{m.environment_utilization()}</Table.Head>
+							<Table.Head class="w-40 text-right">{m.environment_fixed_costs()}</Table.Head>
+							<Table.Head class="w-28 text-right">{m.environment_machines()}</Table.Head>
+							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each environments as environment (environment.name)}
+							<Table.Row>
+								<Table.Cell class="font-medium">{environment.name}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(environment.electricity)}/kWh
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{percent.format(environment.utilization)}
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(environment.fixedCosts)}{m.per_month()}
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{environment.machines}</Table.Cell>
+								<Table.Cell>
+									<RowActions
+										onedit={() => (editor = { tab: 'environments', editing: true })}
+										ondelete={() =>
+											(deletion = {
+												title: m.delete_title({ name: environment.name }),
+												description: m.environment_delete_description(),
+												done: m.environment_deleted()
+											})}
+									/>
+								</Table.Cell>
 							</Table.Row>
 						{/each}
 					</Table.Body>
@@ -266,27 +276,29 @@
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>
+
+	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-<Dialog.Root bind:open={editorOpen}>
+<Dialog.Root open={editor?.tab === 'machines'} onOpenChange={(open) => !open && (editor = null)}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{editing ? m.machine_edit() : m.machines_add()}</Dialog.Title>
+			<Dialog.Title>{editor?.editing ? m.machine_edit() : m.machines_add()}</Dialog.Title>
 			<Dialog.Description>{m.machine_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field>
 				<Field.Label for="name">{m.machine_name()}</Field.Label>
-				<Input id="name" value={editing?.name ?? ''} />
+				<Input id="name" value="Bambi 2" />
 			</Field.Field>
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="price">{m.machine_purchase_price()}</Field.Label>
-					<QuantityInput id="price" value="549,00" units={['€ HT']} />
+					<QuantityInput id="price" value="549,00" units={['HT']} />
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="parts">{m.machine_setup_parts()}</Field.Label>
-					<QuantityInput id="parts" value="45,00" units={['€ HT']} />
+					<QuantityInput id="parts" value="45,00" units={['HT']} />
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -300,35 +312,15 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={save}>{m.save()}</ActionButton>
+			<ActionButton action={() => save(m.machine_saved())}>{m.save()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
 
-<AlertDialog.Root open={deleting !== null} onOpenChange={(open) => !open && (deleting = null)}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>
-				{m.machine_delete_title({ name: deleting?.name ?? '' })}
-			</AlertDialog.Title>
-			<AlertDialog.Description>{m.machine_delete_description()}</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				class="bg-destructive text-white hover:bg-destructive/90"
-				onclick={remove}
-			>
-				{m.delete()}
-			</AlertDialog.Action>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
-
-<Dialog.Root bind:open={modelEditorOpen}>
+<Dialog.Root open={editor?.tab === 'models'} onOpenChange={(open) => !open && (editor = null)}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{m.model_add()}</Dialog.Title>
+			<Dialog.Title>{editor?.editing ? m.model_edit() : m.model_add()}</Dialog.Title>
 			<Dialog.Description>{m.model_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
@@ -354,7 +346,7 @@
 			</div>
 			<Field.Field>
 				<Field.Label for="maintenance">{m.model_maintenance()}</Field.Label>
-				<QuantityInput id="maintenance" value="165,00" units={['€ HT/an']} />
+				<QuantityInput id="maintenance" value="165,00" units={['HT/an']} />
 			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
@@ -363,7 +355,58 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={saveModel}>{m.save()}</ActionButton>
+			<ActionButton action={() => save(m.model_saved())}>{m.save()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
+
+<Dialog.Root
+	open={editor?.tab === 'environments'}
+	onOpenChange={(open) => !open && (editor = null)}
+>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{editor?.editing ? m.environment_edit() : m.environment_add()}</Dialog.Title>
+			<Dialog.Description>{m.environment_add_description()}</Dialog.Description>
+		</Dialog.Header>
+		<Field.Group>
+			<Field.Field>
+				<Field.Label for="environment-name">{m.environment_name()}</Field.Label>
+				<Input id="environment-name" value="Local Lorient" />
+			</Field.Field>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
+					<Field.Label for="electricity">{m.environment_electricity()}</Field.Label>
+					<QuantityInput id="electricity" value="0,21" units={['HT/kWh']} />
+				</Field.Field>
+				<Field.Field>
+					<Field.Label for="utilization">{m.environment_utilization()}</Field.Label>
+					<QuantityInput id="utilization" value="35" units={['%']} />
+					<Field.Description>{m.environment_utilization_hint()}</Field.Description>
+				</Field.Field>
+			</div>
+			<Field.Field>
+				<Field.Label for="fixed-costs">{m.environment_fixed_costs()}</Field.Label>
+				<QuantityInput id="fixed-costs" value="450,00" units={['HT/mois', 'HT/an']} />
+				<Field.Description>{m.environment_fixed_costs_hint()}</Field.Description>
+			</Field.Field>
+		</Field.Group>
+		<Dialog.Footer>
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button variant="outline" {...props}>{m.cancel()}</Button>
+				{/snippet}
+			</Dialog.Close>
+			<ActionButton action={() => save(m.environment_saved())}>{m.save()}</ActionButton>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
+
+{#if deletion}
+	<DeleteDialog
+		open
+		title={deletion.title}
+		description={deletion.description}
+		onconfirm={confirmDeletion}
+	/>
+{/if}
