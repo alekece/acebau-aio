@@ -2,9 +2,24 @@ import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 
+/** The build's version: the one given to the build, else the latest tag or commit, else `dev`. */
+function version() {
+	if (process.env.ACEBAU_VERSION) return process.env.ACEBAU_VERSION;
+
+	try {
+		return execSync('git describe --tags --always --dirty', { encoding: 'utf8' }).trim();
+	} catch {
+		return 'dev';
+	}
+}
+
 export default defineConfig({
+	define: {
+		__APP_VERSION__: JSON.stringify(version())
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({
