@@ -301,11 +301,11 @@
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="price">{m.machine_purchase_price()}</Field.Label>
-					<QuantityInput id="price" value="549,00" units={['HT']} />
+					<QuantityInput id="price" value={549} units={[{ label: 'HT', factor: 1 }]} />
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="parts">{m.machine_setup_parts()}</Field.Label>
-					<QuantityInput id="parts" value="45,00" units={['HT']} />
+					<QuantityInput id="parts" value={45} units={[{ label: 'HT', factor: 1 }]} />
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -344,16 +344,23 @@
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="power">{m.model_power()}</Field.Label>
-					<QuantityInput id="power" value="200" units={['W', 'kW']} />
+					<QuantityInput
+						id="power"
+						value={200}
+						units={[
+							{ label: 'W', factor: 1 },
+							{ label: 'kW', factor: 1000 }
+						]}
+					/>
 				</Field.Field>
 				<Field.Field>
 					<Field.Label for="lifetime">{m.model_lifetime()}</Field.Label>
-					<QuantityInput id="lifetime" value="5" units={[m.unit_year()]} />
+					<QuantityInput id="lifetime" value={5} units={[{ label: m.unit_year(), factor: 1 }]} />
 				</Field.Field>
 			</div>
 			<Field.Field>
 				<Field.Label for="maintenance">{m.model_maintenance()}</Field.Label>
-				<QuantityInput id="maintenance" value="165,00" units={['HT/an']} />
+				<QuantityInput id="maintenance" value={165} units={[{ label: 'HT/an', factor: 1 }]} />
 			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
@@ -384,7 +391,7 @@
 			<div class="grid grid-cols-2 gap-4">
 				<Field.Field>
 					<Field.Label for="electricity">{m.environment_electricity()}</Field.Label>
-					<QuantityInput id="electricity" value="0,21" units={['HT/kWh']} />
+					<QuantityInput id="electricity" value={0.21} units={[{ label: 'HT/kWh', factor: 1 }]} />
 				</Field.Field>
 				<Field.Field>
 					<HintedLabel
@@ -392,7 +399,7 @@
 						label={m.environment_utilization()}
 						hint={m.environment_utilization_hint()}
 					/>
-					<QuantityInput id="utilization" value="35" units={['%']} />
+					<QuantityInput id="utilization" value={35} units={[{ label: '%', factor: 1 }]} />
 				</Field.Field>
 			</div>
 			<Field.Field>
@@ -401,7 +408,14 @@
 					label={m.environment_fixed_costs()}
 					hint={m.environment_fixed_costs_hint()}
 				/>
-				<QuantityInput id="fixed-costs" value="450,00" units={['HT/mois', 'HT/an']} />
+				<QuantityInput
+					id="fixed-costs"
+					value={450}
+					units={[
+						{ label: 'HT/mois', factor: 1 },
+						{ label: 'HT/an', factor: 1 / 12 }
+					]}
+				/>
 			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>

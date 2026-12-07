@@ -54,7 +54,7 @@
 	"model_maintenance": "Yearly maintenance",
 	"model_add_description": "A printer model, described once for all its machines.",
 	"model_saved": "Model saved",
-	"unit_year": "years",
+	"unit_year": "yr",
 	"model_delete_description": "The model disappears from the list. A model used by machines cannot be deleted.",
 	"model_deleted": "Model deleted",
 	"model_edit": "Edit model",

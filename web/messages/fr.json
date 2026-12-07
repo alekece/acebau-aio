@@ -54,7 +54,7 @@
 	"model_maintenance": "Maintenance annuelle",
 	"model_add_description": "Un modèle d'imprimante, décrit une seule fois pour toutes ses machines.",
 	"model_saved": "Modèle enregistré",
-	"unit_year": "ans",
+	"unit_year": "an",
 	"model_delete_description": "Le modèle disparaît de la liste. Un modèle utilisé par des machines ne peut pas être supprimé.",
 	"model_deleted": "Modèle supprimé",
 	"model_edit": "Modifier le modèle",
