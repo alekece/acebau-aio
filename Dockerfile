@@ -6,6 +6,8 @@ WORKDIR /app/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web ./
+# The version shown in the app; the build has no Git history to read it from.
+ARG ACEBAU_VERSION=dev
 RUN pnpm build
 
 FROM rust:1.100-slim-trixie AS api

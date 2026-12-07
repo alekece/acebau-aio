@@ -40,5 +40,12 @@ export default defineConfig(
 		// Override or add rule settings here, such as:
 		// 'svelte/button-has-type': 'error'
 		rules: {}
+	},
+	{
+		files: ['src/lib/components/ui/**'],
+		// shadcn-svelte components type their props through `.svelte` imports, which typed lint rules read as `any`.
+		extends: [ts.configs.disableTypeChecked],
+		// A generic button forwards the link it is given; the page that gives it resolves it.
+		rules: { 'svelte/no-navigation-without-resolve': 'off' }
 	}
 );
