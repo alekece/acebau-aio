@@ -103,7 +103,7 @@
 		<Sidebar.Separator class="mx-0" />
 
 		<p
-			class="flex items-center gap-2 px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden"
+			class="flex items-center gap-2 overflow-hidden px-2 text-xs whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]:hidden"
 		>
 			{#await health}
 				<span class="size-1.5 rounded-full bg-muted-foreground/50"></span>…
@@ -119,7 +119,9 @@
 				<span class="size-1.5 rounded-full bg-destructive"></span>{m.api_unreachable()}
 			{/await}
 		</p>
-		<p class="px-2 pb-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+		<p
+			class="overflow-hidden px-2 pb-1 text-xs whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]:hidden"
+		>
 			<span class="tabular-nums">{__APP_VERSION__}</span> · © {new Date().getFullYear()}
 			{m.app_name()}
 		</p>
