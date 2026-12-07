@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{io, path::PathBuf};
 
 use acebau_api::{Api, ApiConfig};
 use clap::{Parser, Subcommand};
@@ -28,16 +28,15 @@ enum Command {
 #[tokio::main]
 async fn main() -> eyre::Result<()> {
     color_eyre::install()?;
+    // Logs go to stderr so they never mix with a command's output.
+    tracing_subscriber::fmt()
+        .with_writer(io::stderr)
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .init();
 
     match Cli::parse_with_config().command {
-        Command::Serve(config) => {
-            tracing_subscriber::fmt()
-                .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
-                .init();
-
-            // `Display` describes one layer only; eyre prints the `source()` chain once, here.
-            Api::init(config).await?.run().await?;
-        }
+        // `Display` describes one layer only; eyre prints the `source()` chain once, here.
+        Command::Serve(config) => Api::init(config).await?.run().await?,
         Command::Openapi => println!("{}", Api::openapi().to_pretty_json()?),
     }
 

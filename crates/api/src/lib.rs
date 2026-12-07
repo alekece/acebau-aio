@@ -78,7 +78,7 @@ impl Api {
         Ok(Self { listener, router })
     }
 
-    /// Serves requests until the process is asked to stop (Ctrl-C or SIGTERM), then lets running requests finish.
+    /// Serves requests until the process is asked to stop, then lets running requests finish.
     pub async fn run(self) -> Result<(), ApiError> {
         let mut terminate = signal(SignalKind::terminate()).map_err(ApiError::Signal)?;
         let shutdown = async move {
@@ -107,8 +107,7 @@ impl Api {
         OpenApiRouter::with_openapi(ApiDoc::openapi()).routes(routes!(health::health))
     }
 
-    /// The API's routes, including `/api/openapi.json`, which serves the OpenAPI document. Unknown routes and
-    /// unsupported methods answer with the shared error body too.
+    /// Every route of the API, its OpenAPI document included.
     fn router(database: Database) -> Router {
         let (router, openapi) = Self::routes().split_for_parts();
 
@@ -120,8 +119,7 @@ impl Api {
             .with_state(database)
     }
 
-    /// Serves the built web app next to the API. Unknown pages fall back to `index.html` so the app's own router
-    /// can resolve them; unknown API routes still answer 404.
+    /// Serves the built web app next to the API: any page outside the API opens the app.
     fn with_web_app(router: Router, web_dir: &Path) -> Router {
         let web_app = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
         let not_found = any(|| async { ErrorResponse::not_found() });

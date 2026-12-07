@@ -27,7 +27,7 @@ pub struct Database {
 }
 
 impl Database {
-    /// Opens a connection pool to the database at `url`.
+    /// Connects to the database at `url`.
     pub async fn connect(url: &Url) -> Result<Self, DatabaseError> {
         let pool = PgPoolOptions::new()
             .acquire_timeout(ACQUIRE_TIMEOUT)
@@ -38,7 +38,7 @@ impl Database {
         Ok(Self { pool })
     }
 
-    /// Checks that the database answers a query.
+    /// Checks that the database is reachable.
     pub async fn ping(&self) -> Result<(), DatabaseError> {
         sqlx::query("SELECT 1")
             .execute(&self.pool)
