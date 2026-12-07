@@ -19,3 +19,6 @@ vite.config.ts.timestamp-*
 
 # Written by `pnpm openapi` before replacing openapi.json
 *.json.new
+# Paraglide
+src/lib/paraglide
+project.inlang/cache/
