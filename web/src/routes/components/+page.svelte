@@ -330,7 +330,6 @@
 	>(null);
 	let version = $state('');
 	let previewing = $state(false);
-	let profilePiece = $state<(typeof pieces)[number] | null>(null);
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -530,10 +529,7 @@
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),
-													onclick: () => {
-														profilePiece = piece;
-														add('profile');
-													}
+													onclick: () => add('profile')
 												}}
 										onedit={() => edit('pieces')}
 										ondelete={() =>
@@ -884,10 +880,7 @@
 		</section>
 
 		<section class="flex flex-col gap-3">
-			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => {
-				profilePiece = piece;
-				add('profile');
-			})}
+			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => add('profile'))}
 			{#if piece.profiles.length}
 				<div class="rounded-lg border">
 					<Table.Root>
@@ -1059,7 +1052,6 @@
 		<Dialog.Header>
 			<Dialog.Title>
 				{editor?.editing ? m.profile_edit() : m.profile_add()}
-				{#if profilePiece}· {profilePiece.reference} v{profilePiece.current}{/if}
 			</Dialog.Title>
 			<Dialog.Description>{m.profile_add_description()}</Dialog.Description>
 		</Dialog.Header>
