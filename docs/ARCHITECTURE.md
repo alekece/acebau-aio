@@ -31,8 +31,9 @@ exposing the same operations as the REST API.
   reject stale files, so the Rust code stays the single source of the API's shape.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
-- Every failed request answers with the same error body: a stable `code` that the web app translates, and in
-  debug builds a `context` of details for developers. Error causes are logged, never sent to the client.
+- Every failed request under `/api` answers with the same error body: a stable `code` that the web app
+  translates, and in debug builds a `context` of details for developers. Error causes are logged, never sent to
+  the client.
 
 ## Web app
 
@@ -53,7 +54,8 @@ rendering is not used: the app has one user and no public pages.
 ## Configuration and deployment
 
 - Settings come from flags, environment variables or a TOML file through
-  [clap-config-fallback](https://crates.io/crates/clap-config-fallback), in that order of precedence.
+  [clap-config-fallback](https://crates.io/crates/clap-config-fallback), in that order of precedence. In the
+  file, the settings of `acebau-api serve` go under a `[command.serve]` table.
 - Every environment variable the application reads starts with `ACEBAU_`, so a variable set for another project
   can never change it. Only external tools keep their standard names: `DATABASE_URL` for sqlx's test harness and
   `RUST_LOG` for logging.
