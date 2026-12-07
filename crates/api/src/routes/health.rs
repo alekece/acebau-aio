@@ -1,7 +1,7 @@
 use acebau_database::Database;
 use axum::{extract::State, http::StatusCode};
 
-use crate::error::ErrorResponse;
+use crate::response::ErrorResponse;
 
 /// Reports whether the API can serve requests.
 #[utoipa::path(

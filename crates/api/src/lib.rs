@@ -1,7 +1,7 @@
 //! REST API of the Acebau back office, described by an OpenAPI document.
 
 mod config;
-mod error;
+mod response;
 mod routes;
 
 use std::{io, net::SocketAddr, path::Path};
@@ -28,7 +28,7 @@ use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub use crate::config::ApiConfig;
-use crate::{error::ErrorResponse, routes::health};
+use crate::{response::ErrorResponse, routes::health};
 
 /// The API failed to start or stopped on an error.
 #[derive(Debug, Error)]
@@ -107,12 +107,15 @@ impl Api {
         OpenApiRouter::with_openapi(ApiDoc::openapi()).routes(routes!(health::health))
     }
 
-    /// The API's routes, including `/api/openapi.json`, which serves the OpenAPI document.
+    /// The API's routes, including `/api/openapi.json`, which serves the OpenAPI document. Unknown routes and
+    /// unsupported methods answer with the shared error body too.
     fn router(database: Database) -> Router {
         let (router, openapi) = Self::routes().split_for_parts();
 
         router
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
+            .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
+            .fallback(|| async { ErrorResponse::not_found() })
             .layer(TraceLayer::new_for_http())
             .with_state(database)
     }
@@ -137,7 +140,7 @@ mod tests {
 
     use axum::{
         body::Body,
-        http::{Request, StatusCode},
+        http::{HeaderMap, Request, StatusCode, header},
     };
     use http_body_util::BodyExt;
     use serde_json::Value;
@@ -148,12 +151,18 @@ mod tests {
 
     impl Api {
         async fn get(router: Router, uri: &str) -> (StatusCode, Value) {
-            let request = Request::get(uri).body(Body::empty()).unwrap();
+            let (status, _, body) = Self::send(router, Request::get(uri).body(Body::empty()).unwrap()).await;
+
+            (status, body)
+        }
+
+        async fn send(router: Router, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
             let response = router.oneshot(request).await.unwrap();
             let status = response.status();
+            let headers = response.headers().clone();
             let body = response.into_body().collect().await.unwrap().to_bytes();
 
-            (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+            (status, headers, serde_json::from_slice(&body).unwrap_or(Value::Null))
         }
     }
 
@@ -197,6 +206,28 @@ mod tests {
 
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
             assert_eq!(body["code"], "not_found", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn routing_errors_use_the_shared_error_body_with_or_without_the_web_app() {
+        let web_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tests/web");
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        let api_only = Api::router(Database::from(pool));
+        let with_web_app = Api::with_web_app(api_only.clone(), &web_dir);
+
+        for router in [api_only, with_web_app] {
+            let (status, body) = Api::get(router.clone(), "/api/unknown").await;
+
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(body["code"], "not_found");
+
+            let request = Request::post("/api/health").body(Body::empty()).unwrap();
+            let (status, headers, body) = Api::send(router, request).await;
+
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+            assert_eq!(body["code"], "method_not_allowed");
+            assert!(headers.contains_key(header::ALLOW));
         }
     }
 

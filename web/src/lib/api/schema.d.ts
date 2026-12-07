@@ -30,11 +30,11 @@ export interface components {
 		 *     breaks every client that knows it.
 		 * @enum {string}
 		 */
-		ErrorCode: 'not_found' | 'unavailable';
+		ErrorCode: 'not_found' | 'method_not_allowed' | 'unavailable';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
-			/** @description English details for developers, sent by debug builds only. */
+			/** @description Details for developers, sent by debug builds only. */
 			context?: string[];
 		};
 	};

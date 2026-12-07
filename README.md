@@ -31,8 +31,8 @@ docker compose up -d --wait database
 Then run the API, which reads `ACEBAU_DATABASE_URL` from `.env`, and the web app, each in its own terminal:
 
 ```sh
-set -a; . ./.env; set +a; cargo run --bin acebau-api   # API on http://127.0.0.1:8080
-pnpm --dir web install && pnpm --dir web dev           # web app on http://localhost:5173, reloads on save
+set -a; . ./.env; set +a; cargo run --bin acebau-api -- serve   # API on http://127.0.0.1:8080
+pnpm --dir web install && pnpm --dir web dev                     # web app on http://localhost:5173, reloads on save
 ```
 
 The API's description is served at `/api/openapi.json`.

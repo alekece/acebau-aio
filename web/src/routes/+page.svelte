@@ -14,7 +14,7 @@
 	{#await health}
 		<p>Vérification de l'API…</p>
 	{:then { error, response }}
-		{#if response.ok}
+		{#if response.status === 204}
 			<p>L'API est disponible.</p>
 		{:else if error?.code === 'unavailable'}
 			<p>L'API répond, mais n'est pas disponible pour le moment.</p>

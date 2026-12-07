@@ -24,7 +24,7 @@ evidence; don't open the app too.
 Only for screens, forms and interactions. Exercise the scenario and the nearby behavior it could break, nothing
 more.
 
-- Run `cargo run --bin acebau-api` and `pnpm --dir web dev` in the background, then open
+- Run `cargo run --bin acebau-api -- serve` and `pnpm --dir web dev` in the background, then open
   <http://localhost:5173> in the browser tool.
 - To check the production build instead, run `docker compose -p <worktree-folder> up --build -d`, open
   <http://localhost:8080>, then stop it with `docker compose -p <worktree-folder> down`.

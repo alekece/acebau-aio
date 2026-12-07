@@ -32,7 +32,7 @@ exposing the same operations as the REST API.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
 - Every failed request answers with the same error body: a stable `code` that the web app translates, and in
-  debug builds a `context` of English details for developers. Error causes are logged, never sent to the client.
+  debug builds a `context` of details for developers. Error causes are logged, never sent to the client.
 
 ## Web app
 
@@ -42,7 +42,7 @@ rendering is not used: the app has one user and no public pages.
 
 ## Data
 
-- PostgreSQL 17, accessed through SQLx.
+- PostgreSQL 19, accessed through SQLx.
 - Money and quantities are exact `NUMERIC` values. The unit is carried by the Rust type, not the column name.
   A quantity is stored in the smallest unit of its dimension; a ratio uses the smallest numerator unit over the
   largest denominator unit (€/kg, €/h, €/kWh), so converting an input only ever multiplies.

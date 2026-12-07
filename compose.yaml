@@ -2,7 +2,7 @@
 # at http://localhost:8080. Local-only synthetic credentials.
 services:
   database:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: acebau
       POSTGRES_PASSWORD: acebau-local-only
@@ -10,7 +10,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - database:/var/lib/postgresql/data
+      - database:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U acebau -d acebau"]
       interval: 2s

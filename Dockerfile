@@ -23,3 +23,4 @@ ENV ACEBAU_HOST=0.0.0.0 \
 USER acebau
 EXPOSE 8080
 ENTRYPOINT ["acebau-api"]
+CMD ["serve"]
