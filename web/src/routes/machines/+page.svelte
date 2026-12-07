@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import CircleOffIcon from '@lucide/svelte/icons/circle-off';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -14,6 +15,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -28,8 +30,26 @@
 	/** Share of its lifetime from which a machine is flagged as ageing; the API will provide it from its configuration. */
 	const LIFETIME_WARNING = 0.8;
 
+	const states = {
+		available: { label: m.state_available, icon: CircleCheckIcon, variant: 'success' },
+		maintenance: { label: m.state_maintenance, icon: WrenchIcon, variant: 'warning' },
+		broken: { label: m.state_broken, icon: TriangleAlertIcon, variant: 'destructive' },
+		retired: { label: m.state_retired, icon: CircleOffIcon, variant: 'muted' }
+	} as const;
+
 	// Example data to validate the style; the real screen reads it from the API.
-	const machines = [
+	type State = keyof typeof states;
+
+	let machines = $state<
+		{
+			name: string;
+			model: string;
+			environment: string;
+			state: State;
+			cost: number;
+			lifetimeUsed: number;
+		}[]
+	>([
 		{
 			name: 'Bambi',
 			model: 'Bambu Lab P1S',
@@ -62,7 +82,7 @@
 			cost: 0.18,
 			lifetimeUsed: 1.24
 		}
-	] as const;
+	]);
 
 	const models = [
 		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: '5 ans' },
@@ -74,13 +94,6 @@
 		{ name: 'Atelier maison', electricity: 0.18, utilization: 0.5, fixedCosts: 0, machines: 4 },
 		{ name: 'Local Lorient', electricity: 0.21, utilization: 0.35, fixedCosts: 450, machines: 0 }
 	];
-
-	const states = {
-		available: { label: m.state_available, icon: CircleCheckIcon, variant: 'success' },
-		maintenance: { label: m.state_maintenance, icon: WrenchIcon, variant: 'warning' },
-		broken: { label: m.state_broken, icon: TriangleAlertIcon, variant: 'destructive' },
-		retired: { label: m.state_retired, icon: CircleOffIcon, variant: 'muted' }
-	} as const;
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -107,6 +120,11 @@
 		await new Promise((resolve) => setTimeout(resolve, 800));
 		toast.success(message);
 		setTimeout(() => (editor = null), 700);
+	}
+
+	function changeState(machine: (typeof machines)[number], state: State) {
+		machine.state = state;
+		toast.success(m.machine_state_changed({ name: machine.name, state: states[state].label() }));
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -165,7 +183,28 @@
 								<Table.Cell>{machine.model}</Table.Cell>
 								<Table.Cell>{machine.environment}</Table.Cell>
 								<Table.Cell>
-									<Badge variant={state.variant}><state.icon />{state.label()}</Badge>
+									<DropdownMenu.Root>
+										<DropdownMenu.Trigger
+											class="rounded-4xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+											aria-label={m.machine_state_change()}
+										>
+											<Badge variant={state.variant} class="cursor-pointer">
+												<state.icon />{state.label()}<ChevronDownIcon />
+											</Badge>
+										</DropdownMenu.Trigger>
+										<DropdownMenu.Content align="start">
+											<DropdownMenu.RadioGroup
+												value={machine.state}
+												onValueChange={(value) => changeState(machine, value as State)}
+											>
+												{#each Object.entries(states) as [key, option] (key)}
+													<DropdownMenu.RadioItem value={key}>
+														<option.icon />{option.label()}
+													</DropdownMenu.RadioItem>
+												{/each}
+											</DropdownMenu.RadioGroup>
+										</DropdownMenu.Content>
+									</DropdownMenu.Root>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(machine.cost)}/h

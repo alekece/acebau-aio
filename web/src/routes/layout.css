@@ -150,6 +150,18 @@
 	* {
 		@apply border-border outline-ring/50;
 	}
+	/* Everything that reacts to a click shows a hand. */
+	:is(
+		button,
+		[role='button'],
+		[role='tab'],
+		[role^='menuitem'],
+		[role='option'],
+		summary,
+		label[for]
+	):not(:disabled, [aria-disabled='true'], [data-disabled]) {
+		cursor: pointer;
+	}
 	body {
 		@apply bg-background text-foreground;
 	}

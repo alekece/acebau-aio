@@ -26,6 +26,8 @@
 	"machine_model": "Model",
 	"machine_environment": "Environment",
 	"machine_state": "State",
+	"machine_state_change": "Change state",
+	"machine_state_changed": "{name}: {state}",
 	"machine_hourly_cost": "Hourly cost",
 	"machine_purchase_price": "Purchase price",
 	"machine_purchase_date": "Purchase date",
