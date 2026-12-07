@@ -115,7 +115,7 @@
 	"piece_delete_description": "The piece is deleted for good, along with its versions, their files and its profiles.",
 	"profile_add": "New profile",
 	"profile_edit": "Edit profile",
-	"profile_add_description": "How the current version prints on a machine model with a given nozzle.",
+	"profile_add_description": "How this version prints on a machine model with a given nozzle.",
 	"profile_model": "Model",
 	"profile_time": "Printing time",
 	"profile_per_plate": "Per plate",

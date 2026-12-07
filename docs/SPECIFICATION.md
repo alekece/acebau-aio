@@ -69,8 +69,8 @@ Each screen's design refines these rules.
 
 One page, **Machines**, with three tabs: Machines, Models and Environments. Each tab is a table with a button to add
 an item, a search field and, on each row, actions to edit and delete it. Clicking a column header sorts the table
-by it, and a table longer than a page is shown a page at a time: 15 rows, set in the configuration until a settings
-page exists. Adding and editing happen in a dialog; a deletion asks for confirmation first and is permanent.
+by it, and a table longer than a page is shown a page at a time: 15 rows, set in the web app until a settings page
+exists. Adding and editing happen in a dialog; a deletion asks for confirmation first and is permanent.
 
 ### Machines tab
 
