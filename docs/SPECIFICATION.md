@@ -124,8 +124,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
   customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
   version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
-  mass, how many pieces fit on a plate (one by default; the time and mass are for the whole plate) and a quality
-  rating from one to five stars. One piece takes the plate's time and filament divided by the pieces per plate. A
+  mass of one piece, the most pieces that fit on a plate (one by default) and a quality rating from one to five
+  stars. A full plate takes the time and filament of one piece times the pieces on it. A
   machine can print the piece only with a profile for its model and nozzle; among available machines, the best
   rated profile wins. Adding a version offers, ticked by default, to start from the previous version's
   profiles; unticked, its profiles are entered again.

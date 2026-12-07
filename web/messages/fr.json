@@ -119,7 +119,7 @@
 	"profile_model": "Modèle",
 	"profile_time": "Temps d'impression",
 	"profile_per_plate": "Par plateau",
-	"profile_per_plate_hint": "Le nombre de pièces imprimées en même temps ; le temps et le filament sont pour tout le plateau.",
+	"profile_per_plate_hint": "Le nombre maximal de pièces imprimées en même temps ; le temps et le filament sont pour une pièce.",
 	"profile_quality": "Qualité",
 	"profile_quality_hint": "Le rendu obtenu ; à disponibilité égale, la machine la mieux notée est choisie.",
 	"profile_saved": "Profil enregistré",

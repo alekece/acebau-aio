@@ -119,7 +119,7 @@
 	"profile_model": "Model",
 	"profile_time": "Printing time",
 	"profile_per_plate": "Per plate",
-	"profile_per_plate_hint": "How many pieces print at once; the time and filament are for the whole plate.",
+	"profile_per_plate_hint": "The most pieces printed at once; the time and filament are for one piece.",
 	"profile_quality": "Quality",
 	"profile_quality_hint": "How good the result is; among available machines, the best rated one is chosen.",
 	"profile_saved": "Profile saved",
