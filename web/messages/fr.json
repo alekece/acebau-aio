@@ -32,6 +32,8 @@
 	"machine_hourly_cost": "Coût horaire",
 	"machine_purchase_price": "Prix d'achat",
 	"machine_purchase_date": "Date d'achat",
+	"machine_printed_hours": "Heures d'impression",
+	"machine_printed_hours_hint": "Le compteur de l'imprimante ; la production le fera avancer.",
 	"machine_nozzle": "Buse",
 	"machine_add_description": "Une imprimante physique, rattachée à un modèle et à l'environnement où elle tourne.",
 	"machine_saved": "Machine enregistrée",
@@ -54,11 +56,11 @@
 	"model_name": "Nom",
 	"model_power": "Puissance moyenne",
 	"model_lifetime": "Durée de vie",
+	"model_lifetime_hint": "Les heures d'impression qu'une machine de ce modèle peut faire, par exemple 5 ans à 50 % : 21 900 h.",
 	"model_maintenance": "Maintenance annuelle",
 	"model_add_description": "Un modèle d'imprimante, décrit une seule fois pour toutes ses machines.",
 	"model_saved": "Modèle enregistré",
-	"unit_year": "an",
-	"model_lifetime_value": "{years} ans",
+	"model_lifetime_value": "{hours} h",
 	"unit_excluding_vat": "HT",
 	"unit_excluding_vat_kwh": "HT/kWh",
 	"unit_excluding_vat_month": "HT/mois",
@@ -178,5 +180,7 @@
 	"quality_rating": "Qualité {value} sur {maximum}",
 	"search": "Rechercher…",
 	"create_named": "Créer « {name} »",
-	"download": "Télécharger"
+	"download": "Télécharger",
+	"offer_reference": "Référence pour les coûts",
+	"offer_make_reference": "Utiliser pour les coûts"
 }

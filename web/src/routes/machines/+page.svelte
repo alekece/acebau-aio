@@ -89,9 +89,9 @@
 	]);
 
 	const models = [
-		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: 5 },
-		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: 5 },
-		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: 6 }
+		{ brand: 'Bambu Lab', name: 'P1S', power: '110 W', lifetime: 21900 },
+		{ brand: 'Creality', name: 'K2 Plus', power: '350 W', lifetime: 21900 },
+		{ brand: 'Prusa', name: 'MK3S+', power: '80 W', lifetime: 26000 }
 	];
 
 	const environments = [
@@ -101,6 +101,7 @@
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
+	const hours = new Intl.NumberFormat(getLocale());
 	const millimetre = new Intl.NumberFormat(getLocale(), {
 		style: 'unit',
 		unit: 'millimeter',
@@ -289,7 +290,7 @@
 								<Table.Cell class="font-medium">{model.name}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{model.power}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{m.model_lifetime_value({ years: model.lifetime })}
+									{m.model_lifetime_value({ hours: hours.format(model.lifetime) })}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{machinesOf((machine) => machine.model === `${model.brand} ${model.name}`).length}
@@ -447,6 +448,18 @@
 					<Input id="date" type="date" value="2026-11-02" />
 				</Field.Field>
 			</div>
+			<Field.Field>
+				<HintedLabel
+					for="printed-hours"
+					label={m.machine_printed_hours()}
+					hint={m.machine_printed_hours_hint()}
+				/>
+				<QuantityInput
+					id="printed-hours"
+					value="7008"
+					units={[{ label: m.unit_hour(), factor: 1 }]}
+				/>
+			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
@@ -489,8 +502,12 @@
 					/>
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="lifetime">{m.model_lifetime()}</Field.Label>
-					<QuantityInput id="lifetime" value="5" units={[{ label: m.unit_year(), factor: 1 }]} />
+					<HintedLabel for="lifetime" label={m.model_lifetime()} hint={m.model_lifetime_hint()} />
+					<QuantityInput
+						id="lifetime"
+						value="21900"
+						units={[{ label: m.unit_hour(), factor: 1 }]}
+					/>
 				</Field.Field>
 			</div>
 			<Field.Field>

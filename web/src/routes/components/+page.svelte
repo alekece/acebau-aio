@@ -30,10 +30,17 @@
 
 	type Tab = 'pieces' | 'materials' | 'filaments' | 'suppliers';
 	type Editor = Tab | 'profile';
-	type Offer = { supplier: string; brand?: string; link: string; price: number; perLot?: number };
+	type Offer = {
+		supplier: string;
+		brand?: string;
+		link: string;
+		price: number;
+		perLot?: number;
+		reference?: boolean;
+	};
 
 	// Example data to validate the style; the real screen reads it from the API, which also calculates every price
-	// and picks each piece's best profile.
+	// and picks each piece's best profile. Costs use each material's and filament's reference offer.
 	const pieces = [
 		{
 			name: 'Socle',
@@ -112,7 +119,9 @@
 			name: 'Monture électrique Strala',
 			category: 'Électrique',
 			unitPrice: 5,
-			offers: [{ supplier: 'Ikea', brand: 'Ikea', link: 'ikea.com', price: 5, perLot: 1 }]
+			offers: [
+				{ reference: true, supplier: 'Ikea', brand: 'Ikea', link: 'ikea.com', price: 5, perLot: 1 }
+			]
 		},
 		{
 			name: 'Douille E14',
@@ -120,6 +129,7 @@
 			unitPrice: 1.99,
 			offers: [
 				{
+					reference: true,
 					supplier: 'Leroy Merlin',
 					brand: 'Lexman',
 					link: 'leroymerlin.fr',
@@ -135,6 +145,7 @@
 			unitPrice: 0.199,
 			offers: [
 				{
+					reference: true,
 					supplier: 'Leroy Merlin',
 					brand: 'Wago',
 					link: 'leroymerlin.fr',
@@ -148,7 +159,9 @@
 			name: 'Carton simple 30×20×20',
 			category: 'Emballage expédition',
 			unitPrice: 0.45,
-			offers: [{ supplier: 'Packhelp', link: 'packhelp.fr', price: 45, perLot: 100 }]
+			offers: [
+				{ reference: true, supplier: 'Packhelp', link: 'packhelp.fr', price: 45, perLot: 100 }
+			]
 		}
 	];
 
@@ -165,7 +178,7 @@
 			color: 'Café',
 			price: 14.39,
 			offers: [
-				{ supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 },
+				{ reference: true, supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 },
 				{ supplier: 'Amazon', link: 'amazon.fr', price: 16.99 }
 			]
 		},
@@ -174,21 +187,21 @@
 			type: 'PLA Matte',
 			color: 'Blé',
 			price: 14.39,
-			offers: [{ supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 }]
+			offers: [{ reference: true, supplier: 'Elegoo', link: 'eu.elegoo.com', price: 14.39 }]
 		},
 		{
 			brand: 'Sunlu',
 			type: 'PLA Silk',
 			color: 'Or',
 			price: 21.99,
-			offers: [{ supplier: 'Amazon', link: 'amazon.fr', price: 21.99 }]
+			offers: [{ reference: true, supplier: 'Amazon', link: 'amazon.fr', price: 21.99 }]
 		},
 		{
 			brand: 'Francofil',
 			type: 'PLA Eco',
 			color: 'Lin',
 			price: 39.99,
-			offers: [{ supplier: 'Amazon', link: 'amazon.fr', price: 39.99 }]
+			offers: [{ reference: true, supplier: 'Amazon', link: 'amazon.fr', price: 39.99 }]
 		}
 	];
 
@@ -755,13 +768,34 @@
 				variant="outline"
 				size="sm"
 				onclick={() =>
-					draft.offers.push({ supplier: '', brand: '', link: '', price: 0, perLot: 1 })}
+					draft.offers.push({
+						supplier: '',
+						brand: '',
+						link: '',
+						price: 0,
+						perLot: 1,
+						reference: draft.offers.length === 0
+					})}
 			>
 				<PlusIcon />{m.offer_add()}
 			</Button>
 		</div>
 		{#each draft.offers as offer, index (index)}
 			<div class="flex flex-col gap-3 rounded-lg border p-3">
+				<div class="flex h-8 items-center">
+					{#if offer.reference}
+						<Badge variant="success">{m.offer_reference()}</Badge>
+					{:else}
+						<Button
+							variant="ghost"
+							size="sm"
+							class="-ml-2"
+							onclick={() => draft.offers.forEach((other) => (other.reference = other === offer))}
+						>
+							{m.offer_make_reference()}
+						</Button>
+					{/if}
+				</div>
 				<div class="grid grid-cols-2 gap-3">
 					<Field.Field>
 						<Field.Label for={`offer-supplier-${index}`}>{m.offer_supplier()}</Field.Label>

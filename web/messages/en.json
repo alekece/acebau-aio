@@ -32,6 +32,8 @@
 	"machine_hourly_cost": "Hourly cost",
 	"machine_purchase_price": "Purchase price",
 	"machine_purchase_date": "Purchase date",
+	"machine_printed_hours": "Printed hours",
+	"machine_printed_hours_hint": "The printer's counter; production will advance it.",
 	"machine_nozzle": "Nozzle",
 	"machine_add_description": "A physical printer, tied to a model and to the environment it runs in.",
 	"machine_saved": "Machine saved",
@@ -54,11 +56,11 @@
 	"model_name": "Name",
 	"model_power": "Average power",
 	"model_lifetime": "Lifetime",
+	"model_lifetime_hint": "The printing hours a machine of this model can do, such as 5 years at 50%: 21,900 h.",
 	"model_maintenance": "Yearly maintenance",
 	"model_add_description": "A printer model, described once for all its machines.",
 	"model_saved": "Model saved",
-	"unit_year": "yr",
-	"model_lifetime_value": "{years} yr",
+	"model_lifetime_value": "{hours} h",
 	"unit_excluding_vat": "excl. VAT",
 	"unit_excluding_vat_kwh": "excl. VAT/kWh",
 	"unit_excluding_vat_month": "excl. VAT/month",
@@ -178,5 +180,7 @@
 	"quality_rating": "Quality {value} out of {maximum}",
 	"search": "Search…",
 	"create_named": "Create “{name}”",
-	"download": "Download"
+	"download": "Download",
+	"offer_reference": "Reference for costs",
+	"offer_make_reference": "Use for costs"
 }
