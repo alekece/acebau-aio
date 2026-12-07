@@ -134,7 +134,9 @@ action only changes its own fields. On a small screen the panel takes the whole 
 - Columns: name, category, best unit price and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, units per lot and link. The unit
   price is the lot price over the units per lot; the offer keeps both, so a cost multiplies by the quantity before
-  dividing and stays exact. The panel lists the offers, each with its link and its actions.
+  dividing and stays exact. The best offer is found by comparing lot prices cross-multiplied by the other offer's
+  units per lot; it is never stored, and each offer's price history records its lot price and units per lot. The
+  panel lists the offers, each with its link and its actions.
 - Deleting a material deletes its offers. Once products exist, the confirmation will also list the products using
   it.
 
