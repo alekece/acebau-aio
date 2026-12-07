@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import LanguagesIcon from '@lucide/svelte/icons/languages';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
@@ -14,7 +15,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
 
-	const navigation = [{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon }];
+	const navigation = [
+		{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon },
+		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon }
+	];
 	const languageNames: Record<string, string> = { fr: 'Français', en: 'English' };
 
 	const health = api.GET('/api/health');
