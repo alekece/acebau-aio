@@ -1,8 +1,6 @@
-# Observe mode: the agents' own skills read this policy and act on it, since Claude Approvals itself is not active.
-# A pull request that needs no person is merged automatically once it is reviewed and its checks pass; anything
-# else waits for the maintainer with the `needs-attention` label.
+# Enforced: a pull request that needs no person merges once it is reviewed and its checks pass; anything else waits
+# for the maintainer. Add `mode: observe` to only report what each pull request would need.
 version: 1
-mode: observe
 rules:
   - purpose: "Application code, migrations, tests and ordinary documentation merge without a person."
     paths:
