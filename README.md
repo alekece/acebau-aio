@@ -1,1 +1,43 @@
-# acebau-aio
+# Acebau
+
+![Status: under development](https://img.shields.io/badge/status-under%20development-orange)
+
+Back office of the Acebau design brand.
+
+## Current state
+
+The foundation is in place: a REST API with its OpenAPI description, a PostgreSQL database and a web app that
+shows whether the API is available. Screens come next, one at a time, in the order of the
+[specification](docs/SPECIFICATION.md#screens).
+
+## Run
+
+The whole app runs in Docker:
+
+```sh
+docker compose up --build
+```
+
+Then open [localhost:8080](http://localhost:8080).
+
+To develop, you also need Rust and Node 24 with pnpm. Copy `config.example.toml` to `config.toml` and start the
+database:
+
+```sh
+docker compose up -d --wait database
+```
+
+Then run the API and the web app, each in its own terminal:
+
+```sh
+cargo run --bin acebau-api -- --config config.toml serve   # API on http://127.0.0.1:8080
+pnpm --dir web install && pnpm --dir web dev                # web app on http://localhost:5173, reloads on save
+```
+
+The API's description is served at `/api/openapi.json`.
+
+## Documentation
+
+- [Specification](docs/SPECIFICATION.md): what the application does and the rules already decided.
+- [Architecture](docs/ARCHITECTURE.md): the technical decisions.
+- [Agent instructions](AGENTS.md) and [review instructions](REVIEW.md): how changes are made and reviewed.

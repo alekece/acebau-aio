@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  pull_request:
+    # Retargeting a PR can change which checks apply without changing its head commit.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    name: Inspect changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check documentation and decide whether code checks apply
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git diff --check "$BASE" HEAD -- '*.md' docs/
+          # Count both sides of renames: moving code under docs/ is still a code change.
+          code_files=$(git diff --no-renames --name-only "$BASE" HEAD -- . ':(exclude)*.md' ':(exclude)docs/')
+          echo "code=$([[ -n "$code_files" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  fmt:
+    name: Rust format
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # rustfmt.toml groups imports, which only nightly rustfmt supports
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+      - run: cargo +nightly fmt --all --check
+
+  clippy:
+    name: Rust clippy
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Rust tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: acebau
+          POSTGRES_PASSWORD: acebau-ci-only
+          POSTGRES_DB: acebau
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U acebau -d acebau"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      # Throwaway CI database; not a real credential
+      DATABASE_URL: postgres://acebau:acebau-ci-only@localhost:5432/acebau
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+
+  web:
+    name: Web checks
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+
+  image:
+    name: Docker image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build .
+
+  required-checks:
+    name: Required checks
+    if: always()
+    needs: [changes, fmt, clippy, test, web, image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the expected CI results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN_CODE: ${{ needs.changes.outputs.code }}
+          RESULTS: >-
+            ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.test.result }} ${{ needs.web.result }}
+            ${{ needs.image.result }}
+        run: |
+          echo "Scope: $CHANGES; code checks required: $RUN_CODE; format/clippy/test/web/image: $RESULTS"
+          test "$CHANGES" = success
+          case "$RUN_CODE" in
+            true)  test "$RESULTS" = 'success success success success success' ;;
+            false) test "$RESULTS" = 'skipped skipped skipped skipped skipped' ;;
+            *) exit 1 ;;
+          esac

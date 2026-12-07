@@ -1,0 +1,70 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Acebau API",
+    "description": "Back office of the Acebau design brand.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Reports whether the API can serve requests.",
+        "operationId": "health",
+        "responses": {
+          "204": {
+            "description": "The API can serve requests"
+          },
+          "503": {
+            "description": "The API cannot serve requests for now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrorCode": {
+        "type": "string",
+        "description": "What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one\nbreaks every client that knows it.",
+        "enum": [
+          "not_found",
+          "method_not_allowed",
+          "unavailable"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "description": "A failed request, as the client receives it.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Details for developers, sent by debug builds only."
+          }
+        }
+      }
+    }
+  }
+}

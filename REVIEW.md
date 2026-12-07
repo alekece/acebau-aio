@@ -1,0 +1,36 @@
+# Review instructions
+
+Reviewers read this file from the base branch, never from the pull request under review.
+
+## What Important means here
+
+- A wrong cost, price, margin or stock figure: a formula that differs from the [specification](docs/SPECIFICATION.md),
+  money in floating point, a rounding during a calculation, or a lost unit conversion.
+- A business rule that only the web app or a route handler enforces.
+- A panic, lost or corrupted data, a destructive migration, a multi-step change outside a transaction, or input
+  accepted without validation.
+- An API change without the regenerated `openapi.json` and `schema.d.ts`.
+- An unmet acceptance criterion from the issue, or evidence that doesn't show the requested behavior.
+- For docs and agent instructions: they lie or contradict another rule. For CI and config: a check is skipped,
+  weakened or misrouted.
+
+Style and naming are Nit at most.
+
+## Always check
+
+- A behavior change comes with a test that fails without it, and a bug fix addresses the root cause with a
+  regression test. Docs, configuration and purely visual changes are exempt. A screenshot is needed only when the
+  screen has a design to compare against.
+- The principles of the [repository](AGENTS.md#principles) and of the area it touches,
+  [Rust](crates/AGENTS.md#principles) or [web](web/AGENTS.md#conventions): rules on the server, units in types,
+  exact storage, transactions.
+- A screen matches its section of the specification.
+
+## Keep it quiet
+
+- Report at most three Nits. Skip `Cargo.lock`, `pnpm-lock.yaml` and generated API files.
+- Don't report what CI already enforces: formatting, lint warnings, type errors and failing tests.
+- Behavior claims need a file and line, and say whether they are confirmed or a hypothesis.
+- Tag problems the PR didn't introduce as Pre-existing; they don't block it.
+- Name the class of a bug so the author fixes every instance. Never repeat a finding already posted.
+- Start the summary with the count of findings by tag, and say plainly when there is nothing to fix.

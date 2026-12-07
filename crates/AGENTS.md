@@ -1,0 +1,34 @@
+# Rust
+
+These rules apply to the Rust workspace and add to the [repository-wide rules](../AGENTS.md).
+
+## Commands
+
+- Format: `cargo +nightly fmt --all` (nightly is required for import grouping).
+- Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- Test: `DATABASE_URL=postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau cargo test --workspace --locked
+  <filter>`, where the filter is the affected module or test; drop it for shared code. `#[sqlx::test]` only reads
+  the database from `DATABASE_URL`.
+
+## Principles
+
+- Business rules live in domain types and their methods, never only in a route handler or a helper.
+- Model invariants in types and validate external input at its boundary. Money and quantities use `Decimal`.
+- A quantity carries its unit in its type, never in a name (`duration`, not `duration_ms`). Store it exactly, in
+  the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
+  numerator unit over the largest denominator unit (€/kg, €/h, €/kWh).
+- Run every multi-step change in one database transaction. Keep SQLx inside `acebau-database`; only `acebau-api`
+  knows HTTP. Ask before editing a migration that is already on `main`; add a new one instead.
+- Every failed API request answers with the shared error response and its stable code.
+
+## Conventions
+
+- Use free functions only where a framework requires them (`main`, Axum handlers) and in tests. Put behavior on
+  the type that owns the data, a trait or an extension trait.
+- Name variables for the values they hold. Group related statements; use blank lines around control flow, after
+  `let` groups and before return expressions, except when the expression stands alone. A `let` whose value is a
+  multi-line call chain or block stands alone, with a blank line before and after.
+- Within a file: constants, errors, types, traits, implementations, then handlers. Keep each type's impls under
+  it. Prefer a widely used crate over hand-written boilerplate.
+- Doc comments state what an item does and its contract, not how it is implemented.
+- Once no build or test is running, run `cargo clean` in your own worktree only.

@@ -1,0 +1,31 @@
+# `docker compose up -d --wait database` for development; `docker compose up --build` runs the whole app
+# at http://localhost:8080. Local-only synthetic credentials.
+services:
+  database:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: acebau
+      POSTGRES_PASSWORD: acebau-local-only
+      POSTGRES_DB: acebau
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acebau -d acebau"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  app:
+    build: .
+    environment:
+      ACEBAU_DATABASE_URL: postgres://acebau:acebau-local-only@database:5432/acebau
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      database:
+        condition: service_healthy
+
+volumes:
+  database:
