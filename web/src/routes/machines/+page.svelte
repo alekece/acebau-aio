@@ -47,6 +47,7 @@
 			state: State;
 			cost: number;
 			lifetimeUsed: number;
+			nozzle: number;
 		}[]
 	>([
 		{
@@ -55,7 +56,8 @@
 			environment: 'Atelier maison',
 			state: 'available',
 			cost: 0.22,
-			lifetimeUsed: 0.32
+			lifetimeUsed: 0.32,
+			nozzle: 0.4
 		},
 		{
 			name: 'Krakken',
@@ -63,7 +65,8 @@
 			environment: 'Atelier maison',
 			state: 'maintenance',
 			cost: 0.31,
-			lifetimeUsed: 0.08
+			lifetimeUsed: 0.08,
+			nozzle: 0.4
 		},
 		{
 			name: 'Vieille',
@@ -71,7 +74,8 @@
 			environment: 'Atelier maison',
 			state: 'broken',
 			cost: 0.18,
-			lifetimeUsed: 0.86
+			lifetimeUsed: 0.86,
+			nozzle: 0.6
 		},
 		{
 			name: 'Origine',
@@ -79,7 +83,8 @@
 			environment: 'Atelier maison',
 			state: 'available',
 			cost: 0.18,
-			lifetimeUsed: 1.24
+			lifetimeUsed: 1.24,
+			nozzle: 0.4
 		}
 	]);
 
@@ -96,6 +101,11 @@
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
+	const millimetre = new Intl.NumberFormat(getLocale(), {
+		style: 'unit',
+		unit: 'millimeter',
+		minimumFractionDigits: 1
+	});
 
 	let tab = $state<Tab>('machines');
 	let editor = $state<{ tab: Tab; editing: boolean } | null>(null);
@@ -182,6 +192,7 @@
 						<Table.Row>
 							<Table.Head>{m.machine_name()}</Table.Head>
 							<Table.Head>{m.machine_model()}</Table.Head>
+							<Table.Head class="w-20 text-right">{m.machine_nozzle()}</Table.Head>
 							<Table.Head>{m.machine_environment()}</Table.Head>
 							<Table.Head class="w-40">{m.machine_state()}</Table.Head>
 							<Table.Head class="w-28 text-right">{m.machine_hourly_cost()}</Table.Head>
@@ -196,6 +207,9 @@
 							<Table.Row>
 								<Table.Cell class="font-medium">{machine.name}</Table.Cell>
 								<Table.Cell>{machine.model}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{millimetre.format(machine.nozzle)}
+								</Table.Cell>
 								<Table.Cell>{machine.environment}</Table.Cell>
 								<Table.Cell>
 									<DropdownMenu.Root>
@@ -283,15 +297,20 @@
 								<Table.Cell>
 									<RowActions
 										onedit={() => (editor = { tab: 'models', editing: true })}
-										ondelete={() =>
+										ondelete={() => {
+											const used = machinesOf(
+												(machine) => machine.model === `${model.brand} ${model.name}`
+											);
+
 											askDeletion({
 												title: m.delete_title({ name: `${model.brand} ${model.name}` }),
-												description: m.model_delete_description(),
-												alsoDeleted: machinesOf(
-													(machine) => machine.model === `${model.brand} ${model.name}`
-												),
+												description: used.length
+													? m.model_delete_cascade_description()
+													: m.model_delete_description(),
+												alsoDeleted: used,
 												done: m.model_deleted()
-											})}
+											});
+										}}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -333,15 +352,20 @@
 								<Table.Cell>
 									<RowActions
 										onedit={() => (editor = { tab: 'environments', editing: true })}
-										ondelete={() =>
+										ondelete={() => {
+											const used = machinesOf(
+												(machine) => machine.environment === environment.name
+											);
+
 											askDeletion({
 												title: m.delete_title({ name: environment.name }),
-												description: m.environment_delete_description(),
-												alsoDeleted: machinesOf(
-													(machine) => machine.environment === environment.name
-												),
+												description: used.length
+													? m.environment_delete_cascade_description()
+													: m.environment_delete_description(),
+												alsoDeleted: used,
 												done: m.environment_deleted()
-											})}
+											});
+										}}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -409,10 +433,16 @@
 					/>
 				</Field.Field>
 			</div>
-			<Field.Field>
-				<Field.Label for="date">{m.machine_purchase_date()}</Field.Label>
-				<Input id="date" type="date" value="2026-11-02" />
-			</Field.Field>
+			<div class="grid grid-cols-2 gap-4">
+				<Field.Field>
+					<Field.Label for="nozzle">{m.machine_nozzle()}</Field.Label>
+					<QuantityInput id="nozzle" value="0.4" units={[{ label: 'mm', factor: 1 }]} />
+				</Field.Field>
+				<Field.Field>
+					<Field.Label for="date">{m.machine_purchase_date()}</Field.Label>
+					<Input id="date" type="date" value="2026-11-02" />
+				</Field.Field>
+			</div>
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>

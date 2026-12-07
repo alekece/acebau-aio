@@ -50,16 +50,13 @@
 			<AlertDialog.Description>{description}</AlertDialog.Description>
 		</AlertDialog.Header>
 		{#if alsoDeleted.length > 0}
-			<div class="flex flex-col gap-2 text-sm">
-				<p class="font-medium">{m.delete_also()}</p>
-				<ScrollArea class="rounded-md border [&>[data-slot=scroll-area-viewport]]:max-h-48">
-					<ul class="divide-y">
-						{#each alsoDeleted as name (name)}
-							<li class="px-3 py-2">{name}</li>
-						{/each}
-					</ul>
-				</ScrollArea>
-			</div>
+			<ScrollArea class="rounded-md border [&>[data-slot=scroll-area-viewport]]:max-h-48">
+				<ul class="divide-y">
+					{#each alsoDeleted as name (name)}
+						<li class="px-3 py-2">{name}</li>
+					{/each}
+				</ul>
+			</ScrollArea>
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>

@@ -4,7 +4,6 @@
 
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	type Unit = {
 		label: string;
@@ -24,57 +23,53 @@
 		units: readonly Unit[];
 	} = $props();
 
-	const DECIMAL = /^-?\d+(?:[.,]\d+)?$/;
-
 	/** Decimals for display, rounded once to the digits shown. */
 	const Displayed = Big();
 
 	Displayed.DP = 6;
 
-	const number = new Intl.NumberFormat(getLocale(), {
-		maximumFractionDigits: 6,
-		useGrouping: false
-	});
-
+	let field = $state<HTMLInputElement | null>(null);
 	let selected = $state(0);
 	let text = $state('');
 
 	const unit = $derived(units[selected] ?? units[0]);
 
-	/** Reads the typed decimal in the selected unit; anything else has no quantity. */
+	/** Reads the number field's value in the selected unit; an empty or invalid field has no quantity. */
 	function parse(typed: string) {
-		const amount = typed.trim();
+		if (typed === '') return undefined;
 
-		if (!DECIMAL.test(amount)) return undefined;
-
-		return new Big(amount.replace(',', '.')).times(unit.factor).toFixed();
+		try {
+			return new Big(typed).times(unit.factor).toFixed();
+		} catch {
+			return undefined;
+		}
 	}
 
 	/** Shows the quantity in the selected unit, rounded for display only. */
 	function show(quantity: string) {
-		return number.format(
-			new Displayed(quantity).div(unit.factor).toFixed() as Intl.StringNumericLiteral
-		);
+		return new Displayed(quantity).div(unit.factor).toFixed();
 	}
 
-	// Rewrites the text only when it no longer matches the quantity, so typing is never reformatted.
-	$effect.pre(() => {
-		if (parse(text) !== value) text = value === undefined ? '' : show(value);
+	// Rewrites the field only when it no longer matches the quantity, so typing, even unfinished, is never reformatted.
+	$effect(() => {
+		if (!field || parse(text) === value) return;
+
+		text = value === undefined ? '' : show(value);
+		field.value = text;
 	});
 </script>
 
 <InputGroup.Root>
 	<InputGroup.Input
 		{id}
-		inputmode="decimal"
-		class="tabular-nums"
-		bind:value={
-			() => text,
-			(next) => {
-				text = next;
-				value = parse(next);
-			}
-		}
+		type="number"
+		step="any"
+		class="[appearance:textfield] tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+		bind:ref={field}
+		oninput={() => {
+			text = field?.value ?? '';
+			value = parse(text);
+		}}
 	/>
 	<InputGroup.Addon align="inline-end" class="self-stretch border-l pl-2">
 		{#if units.length === 1}

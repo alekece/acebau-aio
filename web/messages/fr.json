@@ -32,6 +32,7 @@
 	"machine_hourly_cost": "Coût horaire",
 	"machine_purchase_price": "Prix d'achat",
 	"machine_purchase_date": "Date d'achat",
+	"machine_nozzle": "Buse",
 	"machine_add_description": "Une imprimante physique, rattachée à un modèle et à l'environnement où elle tourne.",
 	"machine_saved": "Machine enregistrée",
 	"state_available": "Disponible",
@@ -64,7 +65,8 @@
 	"unit_excluding_vat_year": "HT/an",
 	"unit_excluding_vat_hour": "HT/h",
 	"unit_percent": "%",
-	"model_delete_description": "Le modèle est supprimé définitivement, avec les machines qui l'utilisent.",
+	"model_delete_description": "Le modèle est supprimé définitivement.",
+	"model_delete_cascade_description": "Le modèle est supprimé définitivement, avec les machines qui l'utilisent :",
 	"model_deleted": "Modèle supprimé",
 	"model_edit": "Modifier le modèle",
 	"environment_add": "Nouvel environnement",
@@ -81,8 +83,8 @@
 	"environment_labour_rate_hint": "Ce que coûte une heure de travail des personnes qui y travaillent.",
 	"environment_saved": "Environnement enregistré",
 	"environment_deleted": "Environnement supprimé",
-	"environment_delete_description": "L'environnement est supprimé définitivement, avec les machines qui s'y trouvent.",
+	"environment_delete_description": "L'environnement est supprimé définitivement.",
+	"environment_delete_cascade_description": "L'environnement est supprimé définitivement, avec les machines qui s'y trouvent :",
 	"per_month": "/mois",
-	"delete_title": "Supprimer {name} ?",
-	"delete_also": "Seront aussi supprimées :"
+	"delete_title": "Supprimer {name} ?"
 }

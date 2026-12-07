@@ -32,6 +32,7 @@
 	"machine_hourly_cost": "Hourly cost",
 	"machine_purchase_price": "Purchase price",
 	"machine_purchase_date": "Purchase date",
+	"machine_nozzle": "Nozzle",
 	"machine_add_description": "A physical printer, tied to a model and to the environment it runs in.",
 	"machine_saved": "Machine saved",
 	"state_available": "Available",
@@ -64,7 +65,8 @@
 	"unit_excluding_vat_year": "excl. VAT/year",
 	"unit_excluding_vat_hour": "excl. VAT/h",
 	"unit_percent": "%",
-	"model_delete_description": "The model is deleted for good, along with the machines that use it.",
+	"model_delete_description": "The model is deleted for good.",
+	"model_delete_cascade_description": "The model is deleted for good, along with the machines that use it:",
 	"model_deleted": "Model deleted",
 	"model_edit": "Edit model",
 	"environment_add": "New environment",
@@ -81,8 +83,8 @@
 	"environment_labour_rate_hint": "What an hour of work costs for the people who work there.",
 	"environment_saved": "Environment saved",
 	"environment_deleted": "Environment deleted",
-	"environment_delete_description": "The environment is deleted for good, along with the machines in it.",
+	"environment_delete_description": "The environment is deleted for good.",
+	"environment_delete_cascade_description": "The environment is deleted for good, along with the machines in it:",
 	"per_month": "/month",
-	"delete_title": "Delete {name}?",
-	"delete_also": "Also deleted:"
+	"delete_title": "Delete {name}?"
 }
