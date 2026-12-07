@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** How long the confirmed deletion stays visible before the dialog closes. */
@@ -10,11 +11,14 @@
 		open = $bindable(false),
 		title,
 		description,
+		alsoDeleted = [],
 		action
 	}: {
 		open?: boolean;
 		title: string;
 		description: string;
+		/** Names of the items deleted along with this one, listed so the impact is clear. */
+		alsoDeleted?: readonly string[];
 		/** Deletes the item; the dialog closes once it succeeds and stays open on failure. */
 		action: () => Promise<unknown>;
 	} = $props();
@@ -45,6 +49,18 @@
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>{description}</AlertDialog.Description>
 		</AlertDialog.Header>
+		{#if alsoDeleted.length > 0}
+			<div class="flex flex-col gap-2 text-sm">
+				<p class="font-medium">{m.delete_also()}</p>
+				<ScrollArea class="rounded-md border [&>[data-slot=scroll-area-viewport]]:max-h-48">
+					<ul class="divide-y">
+						{#each alsoDeleted as name (name)}
+							<li class="px-3 py-2">{name}</li>
+						{/each}
+					</ul>
+				</ScrollArea>
+			</div>
+		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
 			<ActionButton variant="destructive" action={confirm}>{m.delete()}</ActionButton>

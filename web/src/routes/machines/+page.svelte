@@ -1,7 +1,6 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import CircleOffIcon from '@lucide/svelte/icons/circle-off';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import WrenchIcon from '@lucide/svelte/icons/wrench';
@@ -34,8 +33,7 @@
 	const states = {
 		available: { label: m.state_available, icon: CircleCheckIcon, variant: 'success' },
 		maintenance: { label: m.state_maintenance, icon: WrenchIcon, variant: 'warning' },
-		broken: { label: m.state_broken, icon: TriangleAlertIcon, variant: 'destructive' },
-		retired: { label: m.state_retired, icon: CircleOffIcon, variant: 'muted' }
+		broken: { label: m.state_broken, icon: TriangleAlertIcon, variant: 'destructive' }
 	} as const;
 
 	// Example data to validate the style; the real screen reads it from the API.
@@ -79,7 +77,7 @@
 			name: 'Origine',
 			model: 'Prusa MK3S+',
 			environment: 'Atelier maison',
-			state: 'retired',
+			state: 'available',
 			cost: 0.18,
 			lifetimeUsed: 1.24
 		}
@@ -92,8 +90,8 @@
 	];
 
 	const environments = [
-		{ name: 'Atelier maison', electricity: 0.18, utilization: 0.5, fixedCosts: 0, machines: 4 },
-		{ name: 'Local Lorient', electricity: 0.21, utilization: 0.35, fixedCosts: 450, machines: 0 }
+		{ name: 'Atelier maison', electricity: 0.18, utilization: 0.5, fixedCosts: 0 },
+		{ name: 'Local Lorient', electricity: 0.21, utilization: 0.35, fixedCosts: 450 }
 	];
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
@@ -101,9 +99,14 @@
 
 	let tab = $state<Tab>('machines');
 	let editor = $state<{ tab: Tab; editing: boolean } | null>(null);
-	let deletion = $state<{ title: string; description: string; done: string } | null>(null);
+	let deletion = $state<{
+		title: string;
+		description: string;
+		done: string;
+		alsoDeleted?: string[];
+	} | null>(null);
 	let deleting = $state(false);
-	let draft = $state({ model: 'Bambu Lab P1S', environment: 'Atelier maison', state: 'available' });
+	let draft = $state({ model: 'Bambu Lab P1S', environment: 'Atelier maison' });
 
 	const addLabels: Record<Tab, () => string> = {
 		machines: m.machines_add,
@@ -131,6 +134,10 @@
 	function changeState(machine: (typeof machines)[number], state: State) {
 		machine.state = state;
 		toast.success(m.machine_state_changed({ name: machine.name, state: states[state].label() }));
+	}
+
+	function machinesOf(belongs: (machine: (typeof machines)[number]) => boolean) {
+		return machines.filter(belongs).map((machine) => machine.name);
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -231,7 +238,15 @@
 									</div>
 								</Table.Cell>
 								<Table.Cell>
-									<RowActions onedit={() => (editor = { tab: 'machines', editing: true })} />
+									<RowActions
+										onedit={() => (editor = { tab: 'machines', editing: true })}
+										ondelete={() =>
+											askDeletion({
+												title: m.delete_title({ name: machine.name }),
+												description: m.machine_delete_description(),
+												done: m.machine_deleted()
+											})}
+									/>
 								</Table.Cell>
 							</Table.Row>
 						{/each}
@@ -249,6 +264,7 @@
 							<Table.Head>{m.model_name()}</Table.Head>
 							<Table.Head class="w-40 text-right">{m.model_power()}</Table.Head>
 							<Table.Head class="w-40 text-right">{m.model_lifetime()}</Table.Head>
+							<Table.Head class="w-28 text-right">{m.environment_machines()}</Table.Head>
 							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -261,6 +277,9 @@
 								<Table.Cell class="text-right tabular-nums">
 									{m.model_lifetime_value({ years: model.lifetime })}
 								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{machinesOf((machine) => machine.model === `${model.brand} ${model.name}`).length}
+								</Table.Cell>
 								<Table.Cell>
 									<RowActions
 										onedit={() => (editor = { tab: 'models', editing: true })}
@@ -268,6 +287,9 @@
 											askDeletion({
 												title: m.delete_title({ name: `${model.brand} ${model.name}` }),
 												description: m.model_delete_description(),
+												alsoDeleted: machinesOf(
+													(machine) => machine.model === `${model.brand} ${model.name}`
+												),
 												done: m.model_deleted()
 											})}
 									/>
@@ -305,7 +327,9 @@
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(environment.fixedCosts)}{m.per_month()}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{environment.machines}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{machinesOf((machine) => machine.environment === environment.name).length}
+								</Table.Cell>
 								<Table.Cell>
 									<RowActions
 										onedit={() => (editor = { tab: 'environments', editing: true })}
@@ -313,6 +337,9 @@
 											askDeletion({
 												title: m.delete_title({ name: environment.name }),
 												description: m.environment_delete_description(),
+												alsoDeleted: machinesOf(
+													(machine) => machine.environment === environment.name
+												),
 												done: m.environment_deleted()
 											})}
 									/>
@@ -385,22 +412,6 @@
 			<Field.Field>
 				<Field.Label for="date">{m.machine_purchase_date()}</Field.Label>
 				<Input id="date" type="date" value="2026-11-02" />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="state">{m.machine_state()}</Field.Label>
-				<Select.Root type="single" bind:value={draft.state}>
-					<Select.Trigger id="state" class="w-full">
-						{@const state = states[draft.state as State]}
-						<state.icon />{state.label()}
-					</Select.Trigger>
-					<Select.Content>
-						{#each Object.entries(states) as [key, option] (key)}
-							<Select.Item value={key} label={option.label()}>
-								<option.icon />{option.label()}
-							</Select.Item>
-						{/each}
-					</Select.Content>
-				</Select.Root>
 			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
@@ -547,5 +558,6 @@
 	bind:open={deleting}
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
+	alsoDeleted={deletion?.alsoDeleted}
 	action={remove}
 />
