@@ -6,44 +6,34 @@ mode: observe
 rules:
   - purpose: "Application code, migrations, tests and ordinary documentation merge without a person."
     paths:
-      - "crates/**"
-      - "web/**"
+      - "crates/*/src/**"
+      - "crates/*/migrations/**"
+      - "crates/*/tests/**"
+      - "web/src/**"
+      - "web/static/**"
       - "docs/**"
       - "README.md"
       - "config.example.toml"
-      - "**/.gitignore"
-      - "!**/Cargo.toml"
-      - "!web/package.json"
-      - "!web/pnpm-lock.yaml"
       - "!**/AGENTS.md"
       - "!**/CLAUDE.md"
       - "!docs/SPECIFICATION.md"
       - "!docs/ARCHITECTURE.md"
     verdict: { claude: comments, seats: 0 }
 
-  - purpose: "The specification and the architecture are the maintainer's decisions."
-    paths: ["docs/SPECIFICATION.md", "docs/ARCHITECTURE.md"]
+  - purpose: "The specification, the architecture and the agent instructions are the maintainer's decisions."
+    paths: ["docs/SPECIFICATION.md", "docs/ARCHITECTURE.md", "**/AGENTS.md", "**/CLAUDE.md"]
     verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
 
-  - purpose: "CI, dependencies, build settings and agent rules always need the maintainer."
+  - purpose: "Everything else, such as CI, dependencies, tool settings and agent rules, needs the maintainer."
     paths:
-      - ".github/**"
-      - "**/.agents/**"
-      - "**/.claude/**"
-      - "**/AGENTS.md"
-      - "**/CLAUDE.md"
-      - "**/REVIEW.md"
-      - ".mcp.json"
-      - ".cargo/**"
-      - "rust-toolchain*"
-      - "rustfmt.toml"
-      - "clippy.toml"
-      - "**/Cargo.toml"
-      - "Cargo.lock"
-      - "web/package.json"
-      - "web/pnpm-lock.yaml"
-      - "Dockerfile"
-      - ".dockerignore"
-      - "compose.yaml"
+      - "**"
+      - "!crates/*/src/**"
+      - "!crates/*/migrations/**"
+      - "!crates/*/tests/**"
+      - "!web/src/**"
+      - "!web/static/**"
+      - "!docs/**"
+      - "!README.md"
+      - "!config.example.toml"
     nested: inherit
     verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
