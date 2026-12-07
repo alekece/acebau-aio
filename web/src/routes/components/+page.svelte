@@ -421,7 +421,7 @@
 								<Table.Cell>
 									<Button
 										variant="link"
-										class="h-auto p-0 font-medium text-foreground"
+										class="h-auto p-0 font-medium text-foreground hover:no-underline"
 										onclick={() => openPiece(piece)}
 									>
 										{piece.name}
@@ -493,7 +493,7 @@
 								<Table.Cell>
 									<Button
 										variant="link"
-										class="h-auto p-0 font-medium text-foreground"
+										class="h-auto p-0 font-medium text-foreground hover:no-underline"
 										onclick={() => (detail = { kind: 'material', material })}
 									>
 										{material.name}
@@ -563,7 +563,7 @@
 										></span>
 										<Button
 											variant="link"
-											class="h-auto p-0 font-medium text-foreground"
+											class="h-auto p-0 font-medium text-foreground hover:no-underline"
 											onclick={() => (detail = { kind: 'filament', filament })}
 										>
 											{filament.color}
