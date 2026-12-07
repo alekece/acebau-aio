@@ -28,14 +28,8 @@
 	};
 </script>
 
-<!-- The border is the colour nudged towards the text's ink: darker on a light colour, lighter on a dark one. -->
 <span {@attach measure} style:background-color={color} class="inline-flex rounded-4xl">
-	<Badge
-		class="bg-transparent {dark ? 'text-swatch-ink-dark' : 'text-swatch-ink-light'}"
-		style="border-color: color-mix(in oklab, {color}, var(--swatch-ink-{dark
-			? 'dark'
-			: 'light'}) 30%)"
-	>
+	<Badge class="bg-transparent {dark ? 'text-swatch-ink-dark' : 'text-swatch-ink-light'}">
 		{label}
 	</Badge>
 </span>
