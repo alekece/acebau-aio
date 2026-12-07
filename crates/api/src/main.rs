@@ -28,6 +28,7 @@ enum Command {
 #[tokio::main]
 async fn main() -> eyre::Result<()> {
     color_eyre::install()?;
+
     // Logs go to stderr so they never mix with a command's output.
     tracing_subscriber::fmt()
         .with_writer(io::stderr)

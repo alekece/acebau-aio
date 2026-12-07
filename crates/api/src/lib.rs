@@ -65,10 +65,12 @@ impl Api {
     pub async fn init(config: ApiConfig) -> Result<Self, ApiError> {
         let database_url = Url::parse(&config.database_url).map_err(ApiError::DatabaseUrl)?;
         let database = Database::connect(&database_url).await?;
+
         let address = SocketAddr::new(config.host, config.port);
         let listener = TcpListener::bind(address)
             .await
             .map_err(|source| ApiError::Bind { address, source })?;
+
         let router = Self::router(database);
         let router = match config.web_dir {
             Some(web_dir) => Self::with_web_app(router, &web_dir),
@@ -177,6 +179,7 @@ mod tests {
     #[sqlx::test]
     async fn health_is_unavailable_when_the_database_does_not_answer(pool: PgPool) {
         pool.close().await;
+
         let router = Api::router(Database::from(pool));
 
         let (status, body) = Api::get(router, "/api/health").await;
@@ -252,6 +255,7 @@ mod tests {
         let Err(error) = Api::init(config).await else {
             panic!("an invalid database URL must be rejected");
         };
+
         let mut messages = vec![error.to_string()];
         let mut source = error.source();
 
