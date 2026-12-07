@@ -33,6 +33,9 @@ on docs.
 
 - Work in a worktree under `.worktrees/` on `<type>/<issue>-<slug>`, where the type is one of the
   [PR templates](.github/PULL_REQUEST_TEMPLATE/): `feature`, `fix`, `docs` or `chore`.
+- Title a PR as a conventional commit, such as `feat: add the machines screen`, with the type `feat`, `fix`,
+  `docs`, `chore` or `refactor`. The squash merge makes the title the commit on `main`, from which the changelog
+  is generated. Issue titles are plain sentences.
 - The maintainer squash-merges. Merging `main` dismisses an approval, so merge it only to resolve a conflict.
 - The Rust CI jobs take several minutes; wait for `Required checks` instead of pushing again.
 - On a Dependabot PR, comment `@dependabot rebase` for a conflict and leave anything else to the maintainer.
