@@ -9,7 +9,8 @@ Run them from the repository root, or drop `--dir web` inside `web/`.
 - Develop: `pnpm --dir web dev` serves the app on `localhost:5173` and proxies `/api` to the API.
 - Format: `pnpm --dir web format`
 - Lint: `pnpm --dir web lint`
-- Check everything CI checks (format, lint, types and build): `pnpm --dir web verify`
+- Check everything CI checks (format, lint, types, build, and client types matching the OpenAPI document):
+  `pnpm --dir web verify`
 
 ## Conventions
 

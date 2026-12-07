@@ -36,6 +36,5 @@ on docs.
 - The maintainer squash-merges. Merging `main` dismisses an approval, so merge it only to resolve a conflict.
 - The Rust CI jobs take several minutes; wait for `Required checks` instead of pushing again.
 - On a Dependabot PR, comment `@dependabot rebase` for a conflict and leave anything else to the maintainer.
-- Once no build or test is running, run `cargo clean` in your own worktree only.
 - Propose a new rule in an `AGENTS.md` or in [REVIEW.md](REVIEW.md) only when the same feedback repeats on two PRs
   and can be spotted from a diff; the maintainer approves it. Remove rules that no longer catch anything.

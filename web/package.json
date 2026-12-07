@@ -17,7 +17,7 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"gen:api": "openapi-typescript src/lib/api/openapi.json --output src/lib/api/schema.d.ts && prettier --write src/lib/api/schema.d.ts",
-		"verify": "pnpm format:check && pnpm lint && pnpm check && pnpm build",
+		"verify": "pnpm format:check && pnpm lint && pnpm check && pnpm build && pnpm gen:api && git diff --exit-code -- src/lib/api/schema.d.ts",
 		"openapi": "cargo run -q --bin acebau-api -- openapi > src/lib/api/openapi.json.new && mv src/lib/api/openapi.json.new src/lib/api/openapi.json && pnpm gen:api"
 	},
 	"devDependencies": {

@@ -107,10 +107,6 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
-      - name: Check the client types match the OpenAPI document
-        run: |
-          pnpm gen:api
-          git diff --exit-code -- src/lib/api/schema.d.ts
 
   image:
     name: Docker image

@@ -11,6 +11,7 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 
 ## Principles
 
+- Business rules live in domain types and their methods, never only in a route handler or a helper.
 - Model invariants in types and validate external input at its boundary. Money and quantities use `Decimal`.
 - A quantity carries its unit in its type, never in a name (`duration`, not `duration_ms`). Store it exactly, in
   the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
@@ -28,3 +29,4 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - Within a file: constants, errors, types, traits, implementations, then handlers. Keep each type's impls under
   it. Prefer a widely used crate over hand-written boilerplate.
 - Doc comments state what an item does and its contract, not how it is implemented.
+- Once no build or test is running, run `cargo clean` in your own worktree only.
