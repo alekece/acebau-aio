@@ -118,6 +118,7 @@ action only changes its own fields. On a small screen the panel takes the whole 
   finds every size.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
+- A piece without any profile shows a warning among its row's actions; clicking it adds a profile.
 - Fields: reference, 3MF file and an optional description. Creating a piece makes its file the first version;
   editing it can replace the current version's file, for instance after a wrong upload. The panel shows the
   description above the versions; everything is edited from the table's row action.

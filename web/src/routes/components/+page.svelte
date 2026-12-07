@@ -477,6 +477,15 @@
 								</Table.Cell>
 								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
 									<RowActions
+										warning={piece.profiles.length
+											? undefined
+											: {
+													label: m.piece_no_profile_short(),
+													onclick: () => {
+														openPiece(piece);
+														add('profile');
+													}
+												}}
 										onedit={() => edit('pieces')}
 										ondelete={() =>
 											askDeletion({
