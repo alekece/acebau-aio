@@ -95,8 +95,8 @@
 	];
 
 	const environments = [
-		{ name: 'Atelier maison', electricity: 0.18, utilization: 0.5, fixedCosts: 0 },
-		{ name: 'Local Lorient', electricity: 0.21, utilization: 0.35, fixedCosts: 450 }
+		{ name: 'Atelier maison', electricity: 0.18, utilization: 0.5, fixedCosts: 0, labourRate: 20 },
+		{ name: 'Local Lorient', electricity: 0.21, utilization: 0.35, fixedCosts: 450, labourRate: 20 }
 	];
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
@@ -236,7 +236,7 @@
 									</DropdownMenu.Root>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(machine.cost)}/h
+									{euro.format(machine.cost)}{m.per_hour()}
 								</Table.Cell>
 								<Table.Cell class="pl-8">
 									<div
@@ -329,6 +329,7 @@
 							<Table.Head class="w-40 text-right">{m.environment_electricity()}</Table.Head>
 							<Table.Head class="w-40 text-right">{m.environment_utilization()}</Table.Head>
 							<Table.Head class="w-40 text-right">{m.environment_fixed_costs()}</Table.Head>
+							<Table.Head class="w-36 text-right">{m.environment_labour_rate()}</Table.Head>
 							<Table.Head class="w-28 text-right">{m.environment_machines()}</Table.Head>
 							<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
@@ -345,6 +346,9 @@
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(environment.fixedCosts)}{m.per_month()}
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(environment.labourRate)}{m.per_hour()}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{machinesOf((machine) => machine.environment === environment.name).length}

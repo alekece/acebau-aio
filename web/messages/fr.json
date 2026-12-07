@@ -86,5 +86,6 @@
 	"environment_delete_description": "L'environnement est supprimé définitivement.",
 	"environment_delete_cascade_description": "L'environnement est supprimé définitivement, avec les machines qui s'y trouvent :",
 	"per_month": "/mois",
+	"per_hour": "/h",
 	"delete_title": "Supprimer {name} ?"
 }

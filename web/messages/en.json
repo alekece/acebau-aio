@@ -86,5 +86,6 @@
 	"environment_delete_description": "The environment is deleted for good.",
 	"environment_delete_cascade_description": "The environment is deleted for good, along with the machines in it:",
 	"per_month": "/month",
+	"per_hour": "/h",
 	"delete_title": "Delete {name}?"
 }
