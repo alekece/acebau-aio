@@ -28,7 +28,9 @@ export default defineConfig({
 			outdir: './src/lib/paraglide',
 			emitTsDeclarations: true,
 			// French unless another language was chosen in the app; a single-page app keeps it in the browser.
-			strategy: ['localStorage', 'baseLocale']
+			strategy: ['localStorage', 'baseLocale'],
+			// Must match the `paraglide` script, which writes to the same directory.
+			outputStructure: 'message-modules'
 		})
 	],
 	server: {
