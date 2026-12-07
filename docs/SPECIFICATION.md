@@ -33,7 +33,8 @@ Each screen's design refines these rules.
 
 - A **machine model** is described once: brand, name, average power, expected lifetime and yearly maintenance.
 - A **machine** is one physical printer of a model, with its own purchase price, since the same model can be
-  bought at different prices, and the additional parts it needed to start, such as a build plate or nozzles.
+  bought at different prices, and the additional parts it needed to start, such as a build plate or nozzles. Its
+  nozzle diameter matters because some pieces can only be printed with a given nozzle.
 - An **environment** is a place machines run in, such as the home workshop or a future factory. It sets the
   electricity price, the utilization rate (the share of time its machines are expected to print), its fixed
   costs such as rent, and the labour rate of the people who work there.
@@ -68,8 +69,8 @@ confirmation first and is permanent.
 
 ### Machines tab
 
-- Columns: nickname, model, environment, state, hourly cost and lifetime used.
-- Fields: nickname, model, environment, purchase price, additional parts and purchase date.
+- Columns: nickname, model, nozzle, environment, state, hourly cost and lifetime used.
+- Fields: nickname, model, environment, purchase price, additional parts, nozzle diameter and purchase date.
 - A machine is available, in maintenance or broken. A new machine is available; clicking the state in the table
   changes it. Only an available machine can be used for production, but every machine shares its environment's
   fixed costs.
@@ -81,14 +82,14 @@ confirmation first and is permanent.
 
 - Columns: brand, name, average power, lifetime and number of machines.
 - Fields: brand, name, average power (W or kW), lifetime in years and yearly maintenance.
-- Deleting a model deletes the machines that use it; the confirmation lists them.
+- Deleting a model deletes the machines that use it; the confirmation says so and lists them.
 
 ### Environments tab
 
 - Columns: name, electricity price, utilization rate, fixed costs and number of machines.
 - Fields: name, electricity price per kWh, utilization rate, fixed costs (per month or per year) and labour rate per
   hour. Fixed costs default to zero.
-- Deleting an environment deletes the machines in it; the confirmation lists them.
+- Deleting an environment deletes the machines in it; the confirmation says so and lists them.
 
 ### Acceptance
 
@@ -101,7 +102,8 @@ confirmation first and is permanent.
 ## Not planned yet
 
 - Authentication: added when the application is hosted outside the local network.
-- Machine maintenance tracking, and a page per machine with its maintenance history and planning.
+- Machine maintenance tracking (including carbon filters), cumulated printing hours, and a page per machine with
+  its maintenance history and planning.
 - A page per model, with its photo and its machines, and a page per environment.
 - Pagination of the machines table; a workshop has few machines.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
