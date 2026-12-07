@@ -13,11 +13,11 @@
 
 	{#await health}
 		<p>Vérification de l'API…</p>
-	{:then { data, error, response }}
-		{#if data?.status === 'ok'}
-			<p>L'API et la base de données répondent.</p>
-		{:else if response.status === 503 && error?.status === 'unavailable'}
-			<p>L'API répond, mais pas la base de données.</p>
+	{:then { error, response }}
+		{#if response.ok}
+			<p>L'API est disponible.</p>
+		{:else if error?.code === 'unavailable'}
+			<p>L'API répond, mais n'est pas disponible pour le moment.</p>
 		{:else}
 			<p>L'API ne répond pas.</p>
 		{/if}

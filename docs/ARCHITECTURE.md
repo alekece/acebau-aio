@@ -31,6 +31,8 @@ exposing the same operations as the REST API.
   reject stale files, so the Rust code stays the single source of the API's shape.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
+- Every failed request answers with the same error body: a stable `code` that the web app translates, and in
+  debug builds a `context` of English details for developers. Error causes are logged, never sent to the client.
 
 ## Web app
 

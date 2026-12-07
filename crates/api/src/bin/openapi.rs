@@ -1,4 +1,4 @@
-//! Prints the API's OpenAPI document, from which the web app generates its client types.
+//! Prints the API's OpenAPI document.
 
 use acebau_api::Api;
 

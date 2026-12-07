@@ -6,7 +6,7 @@ use clap_config_fallback::ConfigParser;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, ConfigParser)]
-#[command(name = "acebau-api", about = "REST API of the Acebau back office")]
+#[command(version, about)]
 struct Cli {
     /// Optional TOML config file. Precedence: flag, then environment variable, then file, then default.
     #[arg(long, env = "ACEBAU_CONFIG")]

@@ -4,11 +4,11 @@ use clap::Args;
 use clap_config_fallback::ConfigArgs;
 
 /// How the API listens and where it finds its database and the built web app.
-///
-/// Deliberately not `Debug`: the database URL may hold a password.
+// Not `Debug`: the database URL may hold a password.
 #[derive(Args, ConfigArgs, Clone)]
 pub struct ApiConfig {
-    /// Address to listen on. Keep the loopback default until authentication exists.
+    /// Address to listen on.
+    // Loopback by default: the API has no authentication yet.
     #[arg(long, env = "ACEBAU_HOST", default_value = "127.0.0.1")]
     pub host: IpAddr,
 

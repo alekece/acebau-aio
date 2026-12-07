@@ -1,5 +1,6 @@
 [package]
 name = "acebau-api"
+description = "REST API of the Acebau back office"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

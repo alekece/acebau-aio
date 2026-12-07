@@ -1,15 +1,14 @@
-//! REST API of the Acebau back office. Every route is described in an OpenAPI document, from which the web app
-//! generates its client types.
+//! REST API of the Acebau back office, described by an OpenAPI document.
 
 mod config;
-mod health;
+mod error;
+mod routes;
 
 use std::{io, net::SocketAddr, path::Path};
 
 use acebau_database::{Database, DatabaseError};
 use axum::{
     Json, Router,
-    http::StatusCode,
     routing::{any, get},
 };
 use thiserror::Error;
@@ -29,14 +28,15 @@ use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub use crate::config::ApiConfig;
+use crate::{error::ErrorResponse, routes::health};
 
 /// The API failed to start or stopped on an error.
 #[derive(Debug, Error)]
 pub enum ApiError {
-    /// The URL's own text is left out: it may hold the database password.
+    /// The message never shows the URL, which may hold a password.
     #[error("invalid database URL")]
     DatabaseUrl(#[source] url::ParseError),
-    #[error("cannot open the database")]
+    #[error("database error")]
     Database(#[from] DatabaseError),
     #[error("cannot listen on {address}")]
     Bind {
@@ -54,14 +54,14 @@ pub enum ApiError {
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 struct ApiDoc;
 
-/// A started API, listening and connected to its database.
+/// An API ready to serve requests.
 pub struct Api {
     listener: TcpListener,
     router: Router,
 }
 
 impl Api {
-    /// Connects to the database and starts listening.
+    /// Prepares everything the API needs and starts listening.
     pub async fn init(config: ApiConfig) -> Result<Self, ApiError> {
         let database_url = Url::parse(&config.database_url).map_err(ApiError::DatabaseUrl)?;
         let database = Database::connect(&database_url).await?;
@@ -78,7 +78,7 @@ impl Api {
         Ok(Self { listener, router })
     }
 
-    /// Serves requests until the process receives Ctrl-C or SIGTERM, then lets running requests finish.
+    /// Serves requests until the process is asked to stop (Ctrl-C or SIGTERM), then lets running requests finish.
     pub async fn run(self) -> Result<(), ApiError> {
         let mut terminate = signal(SignalKind::terminate()).map_err(ApiError::Signal)?;
         let shutdown = async move {
@@ -121,7 +121,7 @@ impl Api {
     /// can resolve them; unknown API routes still answer 404.
     fn with_web_app(router: Router, web_dir: &Path) -> Router {
         let web_app = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-        let not_found = any(|| async { StatusCode::NOT_FOUND });
+        let not_found = any(|| async { ErrorResponse::not_found() });
 
         router
             .route("/api", not_found.clone())
@@ -135,9 +135,12 @@ impl Api {
 mod tests {
     use std::{error::Error, fs, path::PathBuf};
 
-    use axum::{body::Body, http::Request};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use http_body_util::BodyExt;
-    use serde_json::{Value, json};
+    use serde_json::Value;
     use sqlx::PgPool;
     use tower::ServiceExt;
 
@@ -160,8 +163,8 @@ mod tests {
 
         let (status, body) = Api::get(router, "/api/health").await;
 
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({ "status": "ok" }));
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, Value::Null);
     }
 
     #[sqlx::test]
@@ -172,7 +175,7 @@ mod tests {
         let (status, body) = Api::get(router, "/api/health").await;
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(body, json!({ "status": "unavailable" }));
+        assert_eq!(body["code"], "unavailable");
     }
 
     #[tokio::test]
@@ -190,9 +193,10 @@ mod tests {
         assert_eq!(page.status(), StatusCode::OK);
 
         for uri in ["/api", "/api/", "/api/unknown"] {
-            let (status, _) = Api::get(router.clone(), uri).await;
+            let (status, body) = Api::get(router.clone(), uri).await;
 
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+            assert_eq!(body["code"], "not_found", "{uri}");
         }
     }
 

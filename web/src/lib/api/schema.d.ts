@@ -11,7 +11,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Reports whether the API and its database answer. */
+		/** Reports whether the API can serve requests. */
 		get: operations['health'];
 		put?: never;
 		post?: never;
@@ -25,15 +25,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
-		/** @description Health report of the API. */
-		Health: {
-			status: components['schemas']['HealthStatus'];
-		};
 		/**
-		 * @description Whether the API can serve requests.
+		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
+		 *     breaks every client that knows it.
 		 * @enum {string}
 		 */
-		HealthStatus: 'ok' | 'unavailable';
+		ErrorCode: 'not_found' | 'unavailable';
+		/** @description A failed request, as the client receives it. */
+		ErrorResponse: {
+			code: components['schemas']['ErrorCode'];
+			/** @description English details for developers, sent by debug builds only. */
+			context?: string[];
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -52,22 +55,20 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The API and its database answer */
-			200: {
+			/** @description The API can serve requests */
+			204: {
 				headers: {
 					[name: string]: unknown;
 				};
-				content: {
-					'application/json': components['schemas']['Health'];
-				};
+				content?: never;
 			};
-			/** @description The database does not answer */
+			/** @description The API cannot serve requests for now */
 			503: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Health'];
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 		};

@@ -9,8 +9,8 @@ administration. AI assistants will use it through an MCP server.
 ## Current state
 
 The project restarted from scratch; the first prototype is archived under the `v0` tag. The foundation is in
-place: a REST API with its OpenAPI description, a PostgreSQL database and a web app that shows whether both
-answer. Screens come next, one at a time, in the order of the [specification](docs/SPECIFICATION.md#screens).
+place: a REST API with its OpenAPI description, a PostgreSQL database and a web app that shows whether the API
+is available. Screens come next, one at a time, in the order of the [specification](docs/SPECIFICATION.md#screens).
 
 ## Run
 
