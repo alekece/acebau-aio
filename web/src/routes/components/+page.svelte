@@ -945,7 +945,7 @@
 <DetailSheet
 	open={detail?.kind === 'material'}
 	title={detail?.kind === 'material' ? detail.material.name : ''}
-	badge={detail?.kind === 'material' ? detail.material.category : undefined}
+	description={detail?.kind === 'material' ? detail.material.category : undefined}
 	onclose={() => (detail = null)}
 >
 	{#if detail?.kind === 'material'}

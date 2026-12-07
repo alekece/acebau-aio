@@ -138,7 +138,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
 
 - A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category, unit
   and an optional description. The unit says how a product uses it: by the piece, the metre or the gram. Its panel shows
-  the category beside its name. Categories form a list that grows by typing a new one.
+  the category under its name. A material has one category, shown as plain text; categories form a list that grows by
+  typing a new one.
 - Columns: name, category, best price per unit and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, quantity per lot in the material's unit,
   such as a 10 m roll, and link. The unit price is the lot price over the quantity per lot; the offer keeps both, so a
