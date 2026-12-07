@@ -39,10 +39,15 @@
 			// Keeps only what a phone number holds, refuses digits past its length and groups them as they are typed.
 			const digits = text.replace(/[^\d+]/g, '');
 
-			if (validatePhoneNumberLength(digits, COUNTRY) !== 'TOO_LONG') {
-				value = new AsYouType(COUNTRY).input(digits);
+			// A number too long to be valid, such as a pasted one, is refused and said so.
+			if (validatePhoneNumberLength(digits, COUNTRY) === 'TOO_LONG') {
+				invalid = true;
+				if (field) field.value = value;
+
+				return;
 			}
 
+			value = new AsYouType(COUNTRY).input(digits);
 			if (field) field.value = value;
 		}
 

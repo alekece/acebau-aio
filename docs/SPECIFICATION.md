@@ -12,7 +12,8 @@ agreed its design; until then, this document only records the product's directio
   Production costs exclude VAT: the brand recovers VAT on what it buys to produce.
 - **Prices change.** Suppliers' prices move with promotions. Each priced item keeps its current price, used by
   every calculation, and a dated history of every price it has had, starting with its first.
-- **Exact numbers.** Quantities and money are stored exactly with their unit and are only rounded for display.
+- **Exact numbers.** Quantities and money are stored exactly with their unit and are only rounded for display. A
+  division that does not end, such as 10 € for 3, keeps ten decimal places until the result is displayed.
 - **The server decides.** Calculations and rules run in the API, so the web app and AI assistants always agree.
 
 ## Screens
@@ -121,7 +122,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
 - A piece without any profile shows a warning among its row's actions; clicking it adds a profile.
 - Fields: reference, 3MF file and an optional description. Creating a piece makes its file the first version;
   editing it can replace the current version's file, for instance after a wrong upload. The panel shows the
-  description above the versions; everything is edited from the table's row action.
+  description above the versions. The piece's own fields are edited from the table's row action; its versions and
+  profiles are managed in the panel.
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
   customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
   version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
@@ -166,7 +168,8 @@ action only changes its own fields. On a small screen the panel takes the whole 
 
 - A piece's file is the 3MF model exported from the modelling software and keeps its name; a new version never
   replaces an older one's file.
-- Descriptions are edited from the table's row action, never from a panel.
+- An item's own fields, its description included, are edited from the table's row action; a panel manages what
+  belongs to the item, such as versions, profiles and offers.
 - Sorting, searching and pagination work on the table of every tab of the Machines and Components screens.
 - In every dialog, a required field is marked with an asterisk; the others are optional.
 

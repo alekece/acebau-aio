@@ -18,6 +18,10 @@
 
 	/* The veil behind dialogs. */
 	--overlay: oklch(0 0 0 / 10%);
+
+	/* Text on an item's own colour, such as a filament shade: whichever reads best on it, in both modes. */
+	--swatch-ink-dark: oklch(0.2 0 0);
+	--swatch-ink-light: oklch(0.985 0 0);
 }
 
 .dark {
@@ -122,6 +126,8 @@
 	--color-success-foreground: var(--success-foreground);
 	--color-destructive-foreground: var(--destructive-foreground);
 	--color-overlay: var(--overlay);
+	--color-swatch-ink-dark: var(--swatch-ink-dark);
+	--color-swatch-ink-light: var(--swatch-ink-light);
 	--color-warning: var(--warning);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);

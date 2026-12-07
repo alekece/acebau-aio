@@ -13,6 +13,7 @@
 		value = $bindable(''),
 		options,
 		placeholder,
+		required = false,
 		oncreate
 	}: {
 		id: string;
@@ -20,6 +21,7 @@
 		/** The existing choices. */
 		options: readonly string[];
 		placeholder: string;
+		required?: boolean;
 		/** Adds a choice that does not exist yet; it is then selected. */
 		oncreate: (name: string) => void;
 	} = $props();
@@ -59,6 +61,7 @@
 				variant="outline"
 				role="combobox"
 				aria-expanded={open}
+				aria-required={required}
 				class="w-full justify-between font-normal"
 			>
 				<span class={value ? '' : 'text-muted-foreground'}>{value || placeholder}</span>

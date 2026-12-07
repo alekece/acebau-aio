@@ -512,7 +512,9 @@
 				<Field.Field>
 					<Field.Label for="model" required>{m.machine_model()}</Field.Label>
 					<Select.Root type="single" bind:value={draft.model}>
-						<Select.Trigger id="model" class="w-full">{draft.model}</Select.Trigger>
+						<Select.Trigger id="model" aria-required="true" class="w-full">
+							{draft.model}
+						</Select.Trigger>
 						<Select.Content>
 							{#each models as model (model.name)}
 								{@const name = `${model.brand} ${model.name}`}
@@ -524,7 +526,9 @@
 				<Field.Field>
 					<Field.Label for="environment" required>{m.machine_environment()}</Field.Label>
 					<Select.Root type="single" bind:value={draft.environment}>
-						<Select.Trigger id="environment" class="w-full">{draft.environment}</Select.Trigger>
+						<Select.Trigger id="environment" aria-required="true" class="w-full">
+							{draft.environment}
+						</Select.Trigger>
 						<Select.Content>
 							{#each environments as environment (environment.name)}
 								<Select.Item value={environment.name} label={environment.name} />

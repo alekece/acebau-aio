@@ -18,6 +18,7 @@
 	import RowActions from '#lib/components/RowActions.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
+	import SwatchBadge from '#lib/components/SwatchBadge.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -650,19 +651,13 @@
 								<Table.Cell>{filament.brand}</Table.Cell>
 								<Table.Cell>{filament.type}</Table.Cell>
 								<Table.Cell class="font-medium">
-									<span class="flex items-center gap-2">
-										<span
-											class="size-3 shrink-0 rounded-full border"
-											style:background-color={filament.swatch}
-										></span>
-										<Button
-											variant="link"
-											class="h-auto p-0 font-medium text-foreground hover:no-underline"
-											onclick={() => (detail = { kind: 'filament', filament })}
-										>
-											{filament.color}
-										</Button>
-									</span>
+									<Button
+										variant="link"
+										class="h-auto p-0 hover:no-underline"
+										onclick={() => (detail = { kind: 'filament', filament })}
+									>
+										<SwatchBadge color={filament.swatch} label={filament.color} />
+									</Button>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(filament.price)}{m.per_kilogram()}
@@ -955,7 +950,8 @@
 
 <DetailSheet
 	open={detail?.kind === 'filament'}
-	title={detail?.kind === 'filament' ? filamentName(detail.filament) : ''}
+	title={detail?.kind === 'filament' ? `${detail.filament.brand} ${detail.filament.type}` : ''}
+	badge={detail?.kind === 'filament' ? detail.filament.color : undefined}
 	swatch={detail?.kind === 'filament' ? detail.filament.swatch : undefined}
 	onclose={() => (detail = null)}
 >
@@ -1058,7 +1054,9 @@
 				<Field.Field>
 					<Field.Label for="profile-model" required>{m.profile_model()}</Field.Label>
 					<Select.Root type="single" bind:value={draft.model}>
-						<Select.Trigger id="profile-model" class="w-full">{draft.model}</Select.Trigger>
+						<Select.Trigger id="profile-model" aria-required="true" class="w-full">
+							{draft.model}
+						</Select.Trigger>
 						<Select.Content>
 							{#each models as model (model)}
 								<Select.Item value={model} label={model} />
@@ -1124,7 +1122,7 @@
 						label={m.profile_quality()}
 						hint={m.profile_quality_hint()}
 					/>
-					<QualityRating id="profile-quality" editable bind:value={draft.quality} />
+					<QualityRating id="profile-quality" editable required bind:value={draft.quality} />
 				</Field.Field>
 			</div>
 		</Field.Group>
@@ -1149,6 +1147,7 @@
 			<Field.Field>
 				<Field.Label for="material-category" required>{m.material_category()}</Field.Label>
 				<CreatableCombobox
+					required
 					id="material-category"
 					bind:value={draft.category}
 					options={categories}
@@ -1164,7 +1163,7 @@
 					hint={m.material_unit_hint()}
 				/>
 				<Select.Root type="single" bind:value={draft.unit}>
-					<Select.Trigger id="material-unit" class="w-full">
+					<Select.Trigger id="material-unit" aria-required="true" class="w-full">
 						{units[draft.unit as Unit].label()}
 					</Select.Trigger>
 					<Select.Content>
@@ -1237,6 +1236,7 @@
 				<Field.Field>
 					<Field.Label for="offer-supplier" required>{m.offer_supplier()}</Field.Label>
 					<CreatableCombobox
+						required
 						id="offer-supplier"
 						bind:value={draft.supplier}
 						options={suppliers.map((supplier) => supplier.name)}
