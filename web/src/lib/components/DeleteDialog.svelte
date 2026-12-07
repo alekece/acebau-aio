@@ -20,28 +20,16 @@
 	} = $props();
 
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
-	let generation = 0;
 
+	// A dialog closed by hand never gets closed again by the timer of an earlier confirmation.
 	$effect(() => {
-		if (open) return;
-
-		generation += 1;
-
-		if (closeTimer) {
-			clearTimeout(closeTimer);
-			closeTimer = undefined;
-		}
+		if (!open) clearTimeout(closeTimer);
 	});
 
 	async function confirm() {
-		const confirmation = generation;
-
 		await action();
-		if (!open || confirmation !== generation) return;
 
-		closeTimer = setTimeout(() => {
-			if (open && confirmation === generation) open = false;
-		}, CLOSE_DELAY);
+		if (open) closeTimer = setTimeout(() => (open = false), CLOSE_DELAY);
 	}
 </script>
 
