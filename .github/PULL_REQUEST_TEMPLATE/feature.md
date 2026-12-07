@@ -9,8 +9,8 @@ one line each. -->
 
 ## Try it
 
-<!-- Steps you took in the running app and what you saw. For a visible change, include a captioned screenshot
-for static appearance or a short clip for motion or interaction. Say if you could not exercise the flow. -->
+<!-- How you exercised the change and what you saw, such as the headless Playwright test that covers it. Include
+a screenshot only when the screen has a design to compare against. Say if you could not exercise the flow. -->
 
 ## Testing
 
