@@ -69,7 +69,7 @@ Each screen's design refines these rules.
 
 One page, **Machines**, with three tabs: Machines, Models and Environments. Each tab is a table with a button to add
 an item, a search field and, on each row, actions to edit and delete it. Clicking a column header sorts the table
-by it, and a table longer than 20 rows is shown a page at a time. Adding and editing happen in a dialog; a
+by it, and a table longer than 15 rows is shown a page at a time. Adding and editing happen in a dialog; a
 deletion asks for confirmation first and is permanent.
 
 ### Machines tab
@@ -125,25 +125,24 @@ action only changes its own fields. On a small screen the panel takes the whole 
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
   customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
   version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
-- Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
-  mass of one piece, the most pieces that fit on a plate (one by default) and a quality rating from one to five
-  stars. A full plate takes the time and filament of one piece times the pieces on it. A
-  machine can print the piece only with a profile for its model and nozzle; among available machines, the best
-  rated profile wins. Adding a version offers, ticked by default, to start from the previous version's
-  profiles; unticked, its profiles are entered again.
+- Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament mass
+  of one piece, the most pieces that fit on a plate (one by default) and a quality rating from one to five stars. A full
+  plate takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
+  profile for its model and nozzle; among available machines, the best rated profile wins. Adding a version offers,
+  ticked by default, to start from the previous version's profiles; unticked, its profiles are entered again.
 - Deleting a piece deletes its versions, their files and their profiles.
 
 ### Materials tab
 
-- A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category
-  and an optional description. Its panel shows the category beside its name. Categories form a list that grows by
-  typing a new one.
-- Columns: name, category, best unit price and number of offers.
-- An **offer** says where to buy it: supplier, brand, lot price excluding VAT, units per lot and link. The unit
-  price is the lot price over the units per lot; the offer keeps both, so a cost multiplies by the quantity before
-  dividing and stays exact. The best offer is found by comparing lot prices cross-multiplied by the other offer's
-  units per lot; it is never stored, and each offer's price history records its lot price and units per lot. The
-  panel lists the offers, each with its link and its actions.
+- A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category, unit
+  and an optional description. The unit says how a product uses it: by the piece, the metre or the gram. Its panel shows
+  the category beside its name. Categories form a list that grows by typing a new one.
+- Columns: name, category, best price per unit and number of offers.
+- An **offer** says where to buy it: supplier, brand, lot price excluding VAT, quantity per lot in the material's unit,
+  such as a 10 m roll, and link. The unit price is the lot price over the quantity per lot; the offer keeps both, so a
+  cost multiplies by the quantity before dividing and stays exact. The best offer is found by comparing lot prices
+  cross-multiplied by the other offer's quantity per lot; it is never stored, and each offer's price history records its
+  lot price and quantity per lot. The panel lists the offers, each with its link and its actions.
 - Deleting a material deletes its offers. Once products exist, the confirmation will also list the products using
   it.
 

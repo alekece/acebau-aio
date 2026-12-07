@@ -151,7 +151,7 @@
 	"offer_supplier_choose": "Choisir un fournisseur",
 	"offer_brand": "Marque",
 	"offer_lot_price": "Prix du lot",
-	"offer_per_lot": "Unités par lot",
+	"offer_per_lot": "Quantité par lot",
 	"offer_link": "Lien",
 	"offer_open": "Ouvrir le lien",
 	"offer_none": "Aucune offre : ajoutez où l'acheter.",
@@ -189,7 +189,7 @@
 	"piece_preview": "Voir en 3D",
 	"piece_preview_description": "Tourner, zoomer et déplacer la pièce pour la vérifier.",
 	"piece_preview_placeholder": "L'aperçu 3D du fichier 3MF s'affichera ici.",
-	"material_best_price": "Meilleur prix unitaire",
+	"material_best_price": "Meilleur prix",
 	"filament_best_price": "Meilleur prix au kg",
 	"filament_swatch": "Teinte",
 	"piece_version_add_description": "Le nouveau fichier devient la version suivante et la version courante.",
@@ -205,5 +205,13 @@
 	"pagination_next_short": "Suivante",
 	"pagination_range": "{first}–{last} sur {count}",
 	"pagination_more": "Autres pages",
-	"piece_no_profile_short": "Aucun profil d'impression"
+	"piece_no_profile_short": "Aucun profil d'impression",
+	"material_unit": "Compté en",
+	"material_unit_hint": "Comment un produit le consomme : à la pièce, au mètre ou au poids.",
+	"material_unit_piece": "Pièces",
+	"material_unit_metre": "Mètres",
+	"material_unit_gram": "Grammes",
+	"per_piece": "/pièce",
+	"per_metre": "/m",
+	"per_gram": "/g"
 }

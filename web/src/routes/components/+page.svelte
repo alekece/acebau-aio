@@ -137,11 +137,13 @@
 		name: string;
 		category: string;
 		description: string;
+		unit: Unit;
 		unitPrice: number;
 		offers: Offer[];
 	}[] = [
 		{
 			name: 'Monture électrique Strala',
+			unit: 'piece',
 			category: 'Électrique',
 			description: '',
 			unitPrice: 5,
@@ -149,6 +151,7 @@
 		},
 		{
 			name: 'Douille E14',
+			unit: 'piece',
 			category: 'Électrique',
 			description:
 				'Douille à vis en thermoplastique blanc, pour les ampoules LED E14 des lampes Ondra.',
@@ -166,6 +169,7 @@
 		},
 		{
 			name: 'Domino Wago 4 entrées',
+			unit: 'piece',
 			category: 'Électrique',
 			description: '',
 			unitPrice: 0.199,
@@ -182,10 +186,21 @@
 		},
 		{
 			name: 'Carton simple 30×20×20',
+			unit: 'piece',
 			category: 'Emballage expédition',
 			description: '',
 			unitPrice: 0.45,
 			offers: [{ supplier: 'Packhelp', link: 'packhelp.fr', price: 45, perLot: 100 }]
+		},
+		{
+			name: 'Câble textile 2×0,75 mm²',
+			category: 'Électrique',
+			unit: 'metre',
+			description: 'Câble rond gainé de tissu, coloris lin.',
+			unitPrice: 1.29,
+			offers: [
+				{ supplier: 'Amazon', brand: 'Girard Sudron', link: 'amazon.fr', price: 12.9, perLot: 10 }
+			]
 		},
 		// Enough screws to fill several pages.
 		...[6, 8, 10, 12, 16, 20].flatMap((length) =>
@@ -193,6 +208,7 @@
 				name: `Vis tête fraisée ${size}×${length}`,
 				category: 'Quincaillerie',
 				description: '',
+				unit: 'piece' as const,
 				unitPrice: 0.04 + index * 0.01 + length / 1000,
 				offers: [
 					{
@@ -260,6 +276,37 @@
 
 	const models = ['Bambu Lab P1S', 'Creality K2 Plus', 'Prusa MK3S+'];
 
+	type Unit = 'piece' | 'metre' | 'gram';
+
+	/** How a material is counted, and the units a quantity of it can be entered in. */
+	const units: Record<
+		Unit,
+		{ label: () => string; per: () => string; entries: () => { label: string; factor: number }[] }
+	> = {
+		piece: {
+			label: m.material_unit_piece,
+			per: m.per_piece,
+			entries: () => [{ label: m.unit_piece(), factor: 1 }]
+		},
+		metre: {
+			label: m.material_unit_metre,
+			per: m.per_metre,
+			entries: () => [
+				{ label: 'm', factor: 1000 },
+				{ label: 'cm', factor: 10 },
+				{ label: 'mm', factor: 1 }
+			]
+		},
+		gram: {
+			label: m.material_unit_gram,
+			per: m.per_gram,
+			entries: () => [
+				{ label: 'g', factor: 1 },
+				{ label: 'kg', factor: 1000 }
+			]
+		}
+	};
+
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 	const preciseEuro = new Intl.NumberFormat(getLocale(), {
 		style: 'currency',
@@ -283,6 +330,7 @@
 	>(null);
 	let version = $state('');
 	let previewing = $state(false);
+	let profilePiece = $state<(typeof pieces)[number] | null>(null);
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -297,7 +345,8 @@
 		supplier: 'Leroy Merlin',
 		email: '',
 		phone: '02 97 00 00 00',
-		swatch: ''
+		swatch: '',
+		unit: 'piece'
 	});
 
 	const views = {
@@ -482,7 +531,7 @@
 											: {
 													label: m.piece_no_profile_short(),
 													onclick: () => {
-														openPiece(piece);
+														profilePiece = piece;
 														add('profile');
 													}
 												}}
@@ -549,7 +598,7 @@
 								</Table.Cell>
 								<Table.Cell><Badge variant="outline">{material.category}</Badge></Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{preciseEuro.format(material.unitPrice)}
+									{preciseEuro.format(material.unitPrice)}{units[material.unit].per()}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{material.offers.length}</Table.Cell>
 								<Table.Cell onclick={(event: MouseEvent) => event.stopPropagation()}>
@@ -732,7 +781,12 @@
 							{#if withLot}
 								<Table.Cell>{offer.brand || '—'}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{euro.format(offer.price)}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{offer.perLot}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{offer.perLot}
+									{detail?.kind === 'material'
+										? units[detail.material.unit].entries()[0].label
+										: ''}
+								</Table.Cell>
 							{:else}
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(offer.price)}{m.per_kilogram()}
@@ -830,7 +884,10 @@
 		</section>
 
 		<section class="flex flex-col gap-3">
-			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => add('profile'))}
+			{@render sectionTitle(m.piece_profiles(), m.profile_add(), () => {
+				profilePiece = piece;
+				add('profile');
+			})}
 			{#if piece.profiles.length}
 				<div class="rounded-lg border">
 					<Table.Root>
@@ -1000,7 +1057,10 @@
 >
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{editor?.editing ? m.profile_edit() : m.profile_add()}</Dialog.Title>
+			<Dialog.Title>
+				{editor?.editing ? m.profile_edit() : m.profile_add()}
+				{#if profilePiece}· {profilePiece.reference} v{profilePiece.current}{/if}
+			</Dialog.Title>
 			<Dialog.Description>{m.profile_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
@@ -1107,6 +1167,24 @@
 				/>
 			</Field.Field>
 			<Field.Field>
+				<HintedLabel
+					for="material-unit"
+					required
+					label={m.material_unit()}
+					hint={m.material_unit_hint()}
+				/>
+				<Select.Root type="single" bind:value={draft.unit}>
+					<Select.Trigger id="material-unit" class="w-full">
+						{units[draft.unit as Unit].label()}
+					</Select.Trigger>
+					<Select.Content>
+						{#each Object.entries(units) as [key, unit] (key)}
+							<Select.Item value={key} label={unit.label()} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</Field.Field>
+			<Field.Field>
 				<Field.Label for="material-description">{m.description()}</Field.Label>
 				<Textarea
 					id="material-description"
@@ -1208,7 +1286,7 @@
 							id="offer-lot"
 							required
 							value="1"
-							units={[{ label: m.unit_piece(), factor: 1 }]}
+							units={units[detail?.kind === 'material' ? detail.material.unit : 'piece'].entries()}
 						/>
 					</Field.Field>
 				{/if}

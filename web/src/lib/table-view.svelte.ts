@@ -2,7 +2,7 @@
 type Value = string | number;
 
 /** How many rows a table shows at once. */
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 15;
 
 /** Rows narrowed by a search, ordered by a column and shown a page at a time, as a table shows them. */
 export class TableView<Row> {
