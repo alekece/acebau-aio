@@ -1,18 +1,30 @@
 ---
 name: verify
 description: >-
-  Prove a change does what its issue asks with the cheapest convincing evidence, in proportion to the change. Use
-  before opening or updating a PR, or when asked to verify a change.
+  Prove a change does what its issue asks by running it: the Rust tests for rules and API routes, and the running
+  app driven by a headless Playwright script for anything a user sees or does. Use before committing, before opening
+  or updating a PR, or when asked to verify a change.
 ---
 
 # Verify a change
 
-Pick the cheapest evidence that shows the issue's expected result, run it, and report the command and what it
-showed. Stop as soon as the result is shown; never report success without running something.
+Run the change and observe the issue's expected result, then report the commands you ran and what they showed;
+never report success without running them. Every change gets the same verification, and it must stay fast: reuse
+what is already built and running rather than rebuilding.
 
-- **Rules, calculations and API routes:** a Rust test, with `#[sqlx::test]` when it touches the database.
-- **Screens:** a headless Playwright test that performs the interaction and checks how the interface responds. For
-  a small change, such as a new button, checking that it is there and responds is enough.
-- **Screenshots:** only when the screen has a design to compare against. Never click through the app by hand.
+## Rules, calculations and API routes
 
-The Rust tests need PostgreSQL: `docker compose up -d --wait database`.
+Run the affected tests with `cargo test --workspace --locked <filter>`, using `#[sqlx::test]` for anything that
+touches the database. They need PostgreSQL: `docker compose up -d --wait database`.
+
+## What a user sees or does
+
+1. Start the stack once and keep it running while you iterate: the database, the API with
+   `cargo run --bin acebau-api -- serve` and the web app with `pnpm --dir web dev`. Their incremental builds take
+   seconds; never build the Docker image to verify a change. If another worktree holds a port, pick another with
+   `ACEBAU_PORT`, `--port` and `API_URL`.
+2. Drive the issue's scenario with a headless Playwright script against the web app, and check how the interface
+   responds. Keep a scenario that covers lasting behavior as an end-to-end test.
+3. Take a screenshot only when a step fails, or when the screen has a design to compare against.
+
+Stop the processes you started when you are done.
