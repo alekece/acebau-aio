@@ -1,5 +1,4 @@
 <script lang="ts">
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { SvelteSet } from 'svelte/reactivity';
 
@@ -7,7 +6,7 @@
 	import { resolve } from '$app/paths';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import IconButton from '#lib/components/IconButton.svelte';
+	import ExpandButton from '#lib/components/ExpandButton.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -213,14 +212,13 @@
 					>
 						<Table.Cell>
 							{#if variants.length}
-								<IconButton
+								<ExpandButton
 									label={m.product_show_variants({ name: productName(product) })}
-									class="aria-expanded:bg-transparent"
-									aria-expanded={open}
-									onclick={() => (open ? expanded.delete(product) : expanded.add(product))}
-								>
-									<ChevronRightIcon class="transition-transform {open ? 'rotate-90' : ''}" />
-								</IconButton>
+									bind:open={
+										() => expanded.has(product),
+										(value) => (value ? expanded.add(product) : expanded.delete(product))
+									}
+								/>
 							{/if}
 						</Table.Cell>
 						<Table.Cell class="font-medium">{productName(product)}</Table.Cell>

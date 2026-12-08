@@ -23,6 +23,7 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import TableSection from '#lib/components/TableSection.svelte';
 	import ValuePicker from '#lib/components/ValuePicker.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
@@ -488,8 +489,148 @@
 				/>
 			</Field.Group>
 
-			<section class="flex flex-col gap-3">
-				{@render sectionTitle(m.product_files(), m.product_file_add(), () => (addingFile = true))}
+			<TableSection title={m.product_options()}>
+				{#snippet actions()}
+					<Button
+						variant="outline"
+						onclick={() => (newOption = { name: '', source: '', values: [] })}
+					>
+						<PlusIcon />{m.option_add()}
+					</Button>
+				{/snippet}
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head class="w-56 min-w-56">
+								{m.option_source()}
+							</Table.Head>
+							<Table.Head class="w-56 min-w-56">
+								<HintedLabel
+									for="option-0-name"
+									label={m.option_name()}
+									hint={m.option_name_hint()}
+								/>
+							</Table.Head>
+							<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
+							<Table.Head class="w-28 min-w-28">
+								<span class="sr-only">{m.row_actions()}</span>
+							</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each version.options as option, row (option)}
+							{@render optionRow(option, `option-${row}`, false)}
+						{:else}
+							{#if !newOption}
+								<Table.Row>
+									<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
+										{m.product_no_option()}
+									</Table.Cell>
+								</Table.Row>
+							{/if}
+						{/each}
+						{#if newOption}{@render optionRow(newOption, 'option-new', true)}{/if}
+					</Table.Body>
+				</Table.Root>
+			</TableSection>
+
+			<TableSection title={m.product_variants()}>
+				{#snippet actions()}
+					<SearchInput bind:value={variantView.search} />
+					<Button variant="outline" onclick={startVariant}><PlusIcon />{m.variant_add()}</Button>
+				{/snippet}
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head class="w-14">
+								<span class="sr-only">{m.variant_photo()}</span>
+							</Table.Head>
+							<SortableHead view={variantView} column="sku" label={m.variant_sku()} />
+							<SortableHead view={variantView} column="options" label={m.product_options()} />
+							<SortableHead
+								view={variantView}
+								column="price"
+								label={m.product_price()}
+								class="w-28"
+								end
+							/>
+							<SortableHead
+								view={variantView}
+								column="manufacturing"
+								label={m.variant_manufacturing()}
+								class="w-32"
+								end
+							/>
+							<SortableHead
+								view={variantView}
+								column="direct"
+								label={m.variant_margin_direct()}
+								class="w-32"
+								end
+							/>
+							<SortableHead
+								view={variantView}
+								column="reseller"
+								label={m.variant_margin_reseller()}
+								class="w-36"
+								end
+							/>
+							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each variantView.rows as variant (variant)}
+							<Table.Row
+								class="cursor-pointer"
+								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
+							>
+								<Table.Cell>
+									<Thumbnail src={variant.photo} alt={variant.sku} />
+								</Table.Cell>
+								<Table.Cell class="font-mono text-sm font-medium">{variant.sku}</Table.Cell>
+								<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(priceOf(variant))}
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(variant.manufacturing[SHOWN_COST])}
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{percent.format(variant.margins.direct)}
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{percent.format(variant.margins.reseller)}
+								</Table.Cell>
+								<Table.Cell>
+									<RowMenu
+										onduplicate={() => startDuplicating(variant)}
+										ondelete={() =>
+											askDeletion({
+												title: m.delete_title({ name: variant.sku }),
+												description: m.variant_delete_description(),
+												remove: removeFrom(version.variants, variant)
+											})}
+									/>
+								</Table.Cell>
+							</Table.Row>
+						{:else}
+							<Table.Row>
+								<Table.Cell colspan={8} class="py-6 text-center text-muted-foreground">
+									{m.product_no_variant()}
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+				<TablePagination view={variantView} />
+			</TableSection>
+
+			<TableSection title={m.product_files()}>
+				{#snippet actions()}
+					<Button variant="outline" onclick={() => (addingFile = true)}>
+						<PlusIcon />{m.product_file_add()}
+					</Button>
+				{/snippet}
 				<input
 					bind:this={fileInput}
 					type="file"
@@ -497,208 +638,56 @@
 					tabindex="-1"
 					onchange={replaceFile}
 				/>
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Body>
-							{#each version.files as file (file)}
-								<Table.Row>
-									<Table.Cell class="w-12">
-										<FileTextIcon class="size-4 text-muted-foreground" />
-									</Table.Cell>
-									<Table.Cell class="font-medium">{file.name}</Table.Cell>
-									<Table.Cell>{file.kind}</Table.Cell>
-									<Table.Cell class="text-muted-foreground">
-										{m.piece_file_details({ size: file.size, date: file.added })}
-									</Table.Cell>
-									<Table.Cell class="w-36">
-										<RowEditActions
-											pending={false}
-											onremove={() =>
-												askDeletion({
-													title: m.delete_title({ name: file.name }),
-													description: m.product_file_delete_description(),
-													remove: removeFrom(version.files, file)
-												})}
+				<Table.Root>
+					<Table.Body>
+						{#each version.files as file (file)}
+							<Table.Row>
+								<Table.Cell class="w-12">
+									<FileTextIcon class="size-4 text-muted-foreground" />
+								</Table.Cell>
+								<Table.Cell class="font-medium">{file.name}</Table.Cell>
+								<Table.Cell>{file.kind}</Table.Cell>
+								<Table.Cell class="text-muted-foreground">
+									{m.piece_file_details({ size: file.size, date: file.added })}
+								</Table.Cell>
+								<Table.Cell class="w-36">
+									<RowEditActions
+										pending={false}
+										onremove={() =>
+											askDeletion({
+												title: m.delete_title({ name: file.name }),
+												description: m.product_file_delete_description(),
+												remove: removeFrom(version.files, file)
+											})}
+									>
+										<IconButton label={m.download()}><DownloadIcon /></IconButton>
+										<IconButton
+											label={m.replace()}
+											onclick={() => {
+												replacing = file;
+												fileInput?.click();
+											}}
 										>
-											<IconButton label={m.download()}><DownloadIcon /></IconButton>
-											<IconButton
-												label={m.replace()}
-												onclick={() => {
-													replacing = file;
-													fileInput?.click();
-												}}
-											>
-												<FileUpIcon />
-											</IconButton>
-										</RowEditActions>
-									</Table.Cell>
-								</Table.Row>
-							{:else}
-								<Table.Row>
-									<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
-										{m.product_no_file()}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
-				</div>
-			</section>
-
-			<section class="flex flex-col gap-3">
-				{@render sectionTitle(
-					m.product_options(),
-					m.option_add(),
-					() => (newOption = { name: '', source: '', values: [] })
-				)}
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head class="w-56 min-w-56">
-									{m.option_source()}
-								</Table.Head>
-								<Table.Head class="w-56 min-w-56">
-									<HintedLabel
-										for="option-0-name"
-										label={m.option_name()}
-										hint={m.option_name_hint()}
-									/>
-								</Table.Head>
-								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
-								<Table.Head class="w-28 min-w-28">
-									<span class="sr-only">{m.row_actions()}</span>
-								</Table.Head>
+											<FileUpIcon />
+										</IconButton>
+									</RowEditActions>
+								</Table.Cell>
 							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each version.options as option, row (option)}
-								{@render optionRow(option, `option-${row}`, false)}
-							{:else}
-								{#if !newOption}
-									<Table.Row>
-										<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
-											{m.product_no_option()}
-										</Table.Cell>
-									</Table.Row>
-								{/if}
-							{/each}
-							{#if newOption}{@render optionRow(newOption, 'option-new', true)}{/if}
-						</Table.Body>
-					</Table.Root>
-				</div>
-			</section>
-
-			<section class="flex flex-col gap-3">
-				{@render sectionTitle(m.product_variants(), m.variant_add(), startVariant, variantView)}
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Header>
+						{:else}
 							<Table.Row>
-								<Table.Head class="w-14">
-									<span class="sr-only">{m.variant_photo()}</span>
-								</Table.Head>
-								<SortableHead view={variantView} column="sku" label={m.variant_sku()} />
-								<SortableHead view={variantView} column="options" label={m.product_options()} />
-								<SortableHead
-									view={variantView}
-									column="price"
-									label={m.product_price()}
-									class="w-28"
-									end
-								/>
-								<SortableHead
-									view={variantView}
-									column="manufacturing"
-									label={m.variant_manufacturing()}
-									class="w-32"
-									end
-								/>
-								<SortableHead
-									view={variantView}
-									column="direct"
-									label={m.variant_margin_direct()}
-									class="w-32"
-									end
-								/>
-								<SortableHead
-									view={variantView}
-									column="reseller"
-									label={m.variant_margin_reseller()}
-									class="w-36"
-									end
-								/>
-								<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+								<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
+									{m.product_no_file()}
+								</Table.Cell>
 							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each variantView.rows as variant (variant)}
-								<Table.Row
-									class="cursor-pointer"
-									onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
-								>
-									<Table.Cell>
-										<Thumbnail src={variant.photo} alt={variant.sku} />
-									</Table.Cell>
-									<Table.Cell class="font-mono text-sm font-medium">{variant.sku}</Table.Cell>
-									<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{euro.format(priceOf(variant))}
-									</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{euro.format(variant.manufacturing[SHOWN_COST])}
-									</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{percent.format(variant.margins.direct)}
-									</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{percent.format(variant.margins.reseller)}
-									</Table.Cell>
-									<Table.Cell>
-										<RowMenu
-											onduplicate={() => startDuplicating(variant)}
-											ondelete={() =>
-												askDeletion({
-													title: m.delete_title({ name: variant.sku }),
-													description: m.variant_delete_description(),
-													remove: removeFrom(version.variants, variant)
-												})}
-										/>
-									</Table.Cell>
-								</Table.Row>
-							{:else}
-								<Table.Row>
-									<Table.Cell colspan={8} class="py-6 text-center text-muted-foreground">
-										{m.product_no_variant()}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
-					<TablePagination view={variantView} />
-				</div>
-			</section>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</TableSection>
 		</form>
 
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	</main>
 {/if}
-
-<!-- A section's search narrows its table; its button adds to it. -->
-{#snippet sectionTitle(
-	title: string,
-	action: string,
-	onclick: () => void,
-	view?: { search: string }
-)}
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 class="text-sm font-medium">{title}</h2>
-		<div class="flex items-center gap-2">
-			{#if view}<SearchInput bind:value={view.search} />{/if}
-			<Button variant="outline" {onclick}><PlusIcon />{action}</Button>
-		</div>
-	</div>
-{/snippet}
 
 <!-- An option takes its values from the library, where their SKU codes are set once for every product. -->
 {#snippet optionRow(option: ProductOption, id: string, pending: boolean)}

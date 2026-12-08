@@ -8,6 +8,7 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import TableSection from '#lib/components/TableSection.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -173,74 +174,69 @@
 	</form>
 
 	{#if model || environment}
-		<section class="flex flex-col gap-3">
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<h2 class="text-sm font-medium">{m.environment_machines()}</h2>
+		<TableSection title={m.environment_machines()}>
+			{#snippet actions()}
 				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
-			</div>
+			{/snippet}
 			{#if attached.length}
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<SortableHead
-									view={attachedView}
-									column="name"
-									label={m.machine_name()}
-									class="w-1/3"
-								/>
-								<SortableHead
-									view={attachedView}
-									column="other"
-									label={model ? m.machine_environment() : m.machine_model()}
-									class="w-1/3"
-								/>
-								<SortableHead
-									view={attachedView}
-									column="nozzle"
-									label={m.machine_nozzle()}
-									class="w-24"
-								/>
-								<SortableHead
-									view={attachedView}
-									column="state"
-									label={m.machine_state()}
-									class="w-44"
-								/>
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<SortableHead
+								view={attachedView}
+								column="name"
+								label={m.machine_name()}
+								class="w-1/3"
+							/>
+							<SortableHead
+								view={attachedView}
+								column="other"
+								label={model ? m.machine_environment() : m.machine_model()}
+								class="w-1/3"
+							/>
+							<SortableHead
+								view={attachedView}
+								column="nozzle"
+								label={m.machine_nozzle()}
+								class="w-24"
+							/>
+							<SortableHead
+								view={attachedView}
+								column="state"
+								label={m.machine_state()}
+								class="w-44"
+							/>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each attachedView.rows as item (item)}
+							<Table.Row
+								class="cursor-pointer"
+								onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
+							>
+								<Table.Cell class="font-medium">{item.name}</Table.Cell>
+								<Table.Cell>{model ? item.environment : item.model}</Table.Cell>
+								<Table.Cell class="tabular-nums">
+									{millimetre.format(Number(item.nozzle))}
+								</Table.Cell>
+								<Table.Cell>
+									<StateBadge bind:machine={machines[machines.indexOf(item)]} />
+								</Table.Cell>
 							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each attachedView.rows as item (item)}
-								<Table.Row
-									class="cursor-pointer"
-									onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
-								>
-									<Table.Cell class="font-medium">{item.name}</Table.Cell>
-									<Table.Cell>{model ? item.environment : item.model}</Table.Cell>
-									<Table.Cell class="tabular-nums">
-										{millimetre.format(Number(item.nozzle))}
-									</Table.Cell>
-									<Table.Cell>
-										<StateBadge bind:machine={machines[machines.indexOf(item)]} />
-									</Table.Cell>
-								</Table.Row>
-							{:else}
-								<Table.Row>
-									<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
-										{m.attached_none()}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
-					<TablePagination view={attachedView} />
-				</div>
+						{:else}
+							<Table.Row>
+								<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
+									{m.attached_none()}
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+				<TablePagination view={attachedView} />
 			{:else}
-				<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-					{m.attached_none()}
-				</p>
+				<p class="p-6 text-center text-sm text-muted-foreground">{m.attached_none()}</p>
 			{/if}
-		</section>
+		</TableSection>
 	{/if}
 
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>

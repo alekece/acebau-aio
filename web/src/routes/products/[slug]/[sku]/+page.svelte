@@ -21,6 +21,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import TableSection from '#lib/components/TableSection.svelte';
 	import { SHOWN_COST } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -188,12 +189,58 @@
 		return units[materials.find((item) => item.name === name)?.unit ?? 'piece'].entries();
 	}
 
-	// A new line stays apart until it is confirmed; its cost comes back from the API once saved.
-	function addLine(kind: Kind) {
-		newLine =
+	// Every element of a recipe in one list, headed by its kind: printed pieces, materials, then packaging.
+	const elements = $derived([
+		...pieces.map((item) => item.reference),
+		...choices.material,
+		...choices.packaging
+	]);
+	const ordered = $derived(
+		sections.flatMap(({ kind }) => variant?.recipe.filter((line) => line.kind === kind) ?? [])
+	);
+
+	function kindOf(element: string): Kind {
+		if (pieces.some((item) => item.reference === element)) return 'piece';
+
+		return choices.packaging.includes(element) ? 'packaging' : 'material';
+	}
+
+	function headingOf(element: string) {
+		const kind = kindOf(element);
+
+		return sections.find((section) => section.kind === kind)?.title() ?? '';
+	}
+
+	function elementOf(line: RecipeLine) {
+		return line.kind === 'piece' ? line.reference : line.name;
+	}
+
+	/** Puts the chosen element on the line, which takes its kind: a printed piece then asks for its filament. */
+	function setElement(line: RecipeLine, element: string, pending: boolean) {
+		const kind = kindOf(element);
+		const changed: RecipeLine =
 			kind === 'piece'
-				? { kind, reference: '', filament: '', quantity: '1' }
-				: { kind, name: '', quantity: '' };
+				? {
+						kind,
+						reference: element,
+						filament: line.kind === 'piece' ? line.filament : '',
+						quantity: line.quantity || '1'
+					}
+				: { kind, name: element, quantity: line.quantity };
+
+		if (pending) {
+			newLine = changed;
+
+			return;
+		}
+
+		variant?.recipe.splice(variant.recipe.indexOf(line), 1, changed);
+		save();
+	}
+
+	// A new line stays apart until it is confirmed; it takes its kind from the element chosen.
+	function addLine() {
+		newLine = { kind: 'material', name: '', quantity: '' };
 	}
 
 	function lineReady(line: RecipeLine) {
@@ -308,51 +355,40 @@
 				<VariantFields bind:variant={version.variants[index]} {version} full onchange={save} />
 			</Field.Group>
 
-			<!-- One table for the whole recipe, a section per kind of line, each adding its own lines. -->
-			<section class="flex flex-col gap-3">
-				<h2 class="text-sm font-medium">{m.recipe()}</h2>
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.recipe_item()}</Table.Head>
-								<Table.Head class="w-72 min-w-72">{m.piece_filament()}</Table.Head>
-								<Table.Head class="w-40 min-w-40">{m.recipe_quantity()}</Table.Head>
-								<Table.Head class="w-32 text-right">{m.recipe_cost()}</Table.Head>
-								<Table.Head class="w-32 min-w-32">
-									<span class="sr-only">{m.row_actions()}</span>
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each sections as section (section.kind)}
-								{@const lines = variant.recipe.filter((line) => line.kind === section.kind)}
-								<Table.Row class="bg-muted/40 hover:bg-muted/40">
-									<Table.Cell colspan={4} class="py-1.5 text-xs font-medium text-muted-foreground">
-										{section.title()}
-									</Table.Cell>
-									<Table.Cell class="py-1.5 text-right">
-										<Button
-											variant="ghost"
-											size="sm"
-											disabled={newLine?.kind === section.kind}
-											onclick={() => addLine(section.kind)}
-										>
-											<PlusIcon />{m.recipe_add()}
-										</Button>
+			<TableSection title={m.recipe()}>
+				{#snippet actions()}
+					<Button variant="outline" disabled={Boolean(newLine)} onclick={addLine}>
+						<PlusIcon />{m.recipe_add()}
+					</Button>
+				{/snippet}
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.recipe_item()}</Table.Head>
+							<Table.Head class="w-72 min-w-72">{m.piece_filament()}</Table.Head>
+							<Table.Head class="w-40 min-w-40">{m.recipe_quantity()}</Table.Head>
+							<Table.Head class="w-32 text-right">{m.recipe_cost()}</Table.Head>
+							<Table.Head class="w-28 min-w-28">
+								<span class="sr-only">{m.row_actions()}</span>
+							</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each ordered as line, row (line)}
+							{@render recipeRow(line, `line-${row}`, false)}
+						{:else}
+							{#if !newLine}
+								<Table.Row>
+									<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
+										{m.recipe_none()}
 									</Table.Cell>
 								</Table.Row>
-								{#each lines as line, row (line)}
-									{@render recipeRow(line, `${section.kind}-${row}`, false)}
-								{/each}
-								{#if newLine?.kind === section.kind}
-									{@render recipeRow(newLine, `${section.kind}-new`, true)}
-								{/if}
-							{/each}
-						</Table.Body>
-					</Table.Root>
-				</div>
-			</section>
+							{/if}
+						{/each}
+						{#if newLine}{@render recipeRow(newLine, 'line-new', true)}{/if}
+					</Table.Body>
+				</Table.Root>
+			</TableSection>
 		</form>
 
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
@@ -361,18 +397,17 @@
 
 {#snippet recipeRow(line: RecipeLine, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
+		<Table.Cell class={requiredCell(pending)}>
+			<CreatableCombobox
+				id={`${id}-element`}
+				bind:value={() => elementOf(line), (value) => setElement(line, value, pending)}
+				options={elements}
+				group={headingOf}
+				mono={(element: string) => kindOf(element) === 'piece'}
+				placeholder={m.recipe_choose()}
+			/>
+		</Table.Cell>
 		{#if line.kind === 'piece'}
-			<Table.Cell class={requiredCell(pending)}>
-				<CreatableCombobox
-					id={`${id}-piece`}
-					mono
-					bind:value={
-						() => line.reference, (value) => ((line.reference = value), pending || save())
-					}
-					options={pieces.map((item) => item.reference)}
-					placeholder={m.recipe_choose()}
-				/>
-			</Table.Cell>
 			<Table.Cell class={requiredCell(pending)}>
 				<Select.Root
 					type="single"
@@ -406,14 +441,7 @@
 				</Select.Root>
 			</Table.Cell>
 		{:else}
-			<Table.Cell colspan={2} class={requiredCell(pending)}>
-				<CreatableCombobox
-					id={`${id}-material`}
-					bind:value={() => line.name, (value) => ((line.name = value), pending || save())}
-					options={choices[line.kind]}
-					placeholder={m.recipe_choose()}
-				/>
-			</Table.Cell>
+			<Table.Cell></Table.Cell>
 		{/if}
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput

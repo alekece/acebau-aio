@@ -31,6 +31,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import TableSection from '#lib/components/TableSection.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
@@ -332,52 +333,52 @@
 
 			<Field.Group><PieceFields bind:piece={pieces[index]} /></Field.Group>
 
-			<section id="profiles" class="flex flex-col gap-3">
-				{@render sectionTitle(m.piece_profiles(), undefined, m.profile_add(), addProfile)}
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.profile_model()}</Table.Head>
-								<Table.Head class="w-32 min-w-32">
-									{m.machine_nozzle()}
-								</Table.Head>
-								<Table.Head class="w-36 min-w-36">
-									{m.profile_time()}
-								</Table.Head>
-								<Table.Head class="w-36 min-w-36">
-									{m.piece_filament()}
-								</Table.Head>
-								<Table.Head class="w-36 min-w-36">
-									<HintedLabel
-										for="profile-0-plate"
-										label={m.profile_per_plate()}
-										hint={m.profile_per_plate_hint()}
-									/>
-								</Table.Head>
-								<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
-								<Table.Head class="w-28 min-w-28">
-									<span class="sr-only">{m.row_actions()}</span>
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each piece.profiles as profile, row (profile)}
-								{@render profileRow(profile, row, false)}
-							{:else}
-								{#if !newProfile}
-									<Table.Row>
-										<Table.Cell colspan={7} class="py-6 text-center text-muted-foreground">
-											{m.piece_no_profile()}
-										</Table.Cell>
-									</Table.Row>
-								{/if}
-							{/each}
-							{#if newProfile}{@render profileRow(newProfile, 'new', true)}{/if}
-						</Table.Body>
-					</Table.Root>
-				</div>
-			</section>
+			<TableSection id="profiles" title={m.piece_profiles()}>
+				{#snippet actions()}
+					<Button variant="outline" onclick={addProfile}><PlusIcon />{m.profile_add()}</Button>
+				{/snippet}
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.profile_model()}</Table.Head>
+							<Table.Head class="w-32 min-w-32">
+								{m.machine_nozzle()}
+							</Table.Head>
+							<Table.Head class="w-36 min-w-36">
+								{m.profile_time()}
+							</Table.Head>
+							<Table.Head class="w-36 min-w-36">
+								{m.piece_filament()}
+							</Table.Head>
+							<Table.Head class="w-36 min-w-36">
+								<HintedLabel
+									for="profile-0-plate"
+									label={m.profile_per_plate()}
+									hint={m.profile_per_plate_hint()}
+								/>
+							</Table.Head>
+							<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
+							<Table.Head class="w-28 min-w-28">
+								<span class="sr-only">{m.row_actions()}</span>
+							</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each piece.profiles as profile, row (profile)}
+							{@render profileRow(profile, row, false)}
+						{:else}
+							{#if !newProfile}
+								<Table.Row>
+									<Table.Cell colspan={7} class="py-6 text-center text-muted-foreground">
+										{m.piece_no_profile()}
+									</Table.Cell>
+								</Table.Row>
+							{/if}
+						{/each}
+						{#if newProfile}{@render profileRow(newProfile, 'new', true)}{/if}
+					</Table.Body>
+				</Table.Root>
+			</TableSection>
 		{:else if material}
 			<Field.Group><MaterialFields bind:material={materials[index]} onchange={save} /></Field.Group>
 			{@render offerTable(true)}
@@ -386,139 +387,124 @@
 			{@render offerTable(false)}
 		{:else if supplier}
 			<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
-			<section class="flex flex-col gap-3">
-				{@render sectionTitle(m.offers(), soldView)}
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<SortableHead view={soldView} column="name" label={m.offer_item()} />
-								<SortableHead view={soldView} column="brand" label={m.offer_brand()} class="w-48" />
-								<SortableHead
-									view={soldView}
-									column="price"
-									label={m.offer_price()}
-									class="w-40"
-									end
-								/>
+			<TableSection title={m.offers()}>
+				{#snippet actions()}
+					<SearchInput bind:value={soldView.search} />
+				{/snippet}
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<SortableHead view={soldView} column="name" label={m.offer_item()} />
+							<SortableHead view={soldView} column="brand" label={m.offer_brand()} class="w-48" />
+							<SortableHead
+								view={soldView}
+								column="price"
+								label={m.offer_price()}
+								class="w-40"
+								end
+							/>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each soldView.rows as entry (entry.offer)}
+							<Table.Row
+								class="cursor-pointer"
+								onclick={() =>
+									goto(
+										resolve('/components/[kind]/[index]', {
+											kind: entry.kind,
+											index: String(entry.at)
+										})
+									)}
+							>
+								<Table.Cell class="font-medium">{entry.name}</Table.Cell>
+								<Table.Cell>{entry.brand}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(Number(entry.offer.price))}
+									<span class="text-muted-foreground">
+										{entry.kind === 'materials'
+											? m.unit_excluding_vat()
+											: m.unit_excluding_vat_kilogram()}
+									</span>
+								</Table.Cell>
 							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each soldView.rows as entry (entry.offer)}
-								<Table.Row
-									class="cursor-pointer"
-									onclick={() =>
-										goto(
-											resolve('/components/[kind]/[index]', {
-												kind: entry.kind,
-												index: String(entry.at)
-											})
-										)}
-								>
-									<Table.Cell class="font-medium">{entry.name}</Table.Cell>
-									<Table.Cell>{entry.brand}</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{euro.format(Number(entry.offer.price))}
-										<span class="text-muted-foreground">
-											{entry.kind === 'materials'
-												? m.unit_excluding_vat()
-												: m.unit_excluding_vat_kilogram()}
-										</span>
-									</Table.Cell>
-								</Table.Row>
-							{:else}
-								<Table.Row>
-									<Table.Cell colspan={3} class="py-6 text-center text-muted-foreground">
-										{m.offer_none()}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
-					<TablePagination view={soldView} />
-				</div>
-			</section>
+						{:else}
+							<Table.Row>
+								<Table.Cell colspan={3} class="py-6 text-center text-muted-foreground">
+									{m.offer_none()}
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+				<TablePagination view={soldView} />
+			</TableSection>
 		{/if}
 	</form>
 
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-<!-- A section's search narrows its table; its button, if any, adds a row. -->
-{#snippet sectionTitle(
-	title: string,
-	view?: { search: string },
-	action?: string,
-	onclick?: () => void
-)}
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 class="text-sm font-medium">{title}</h2>
-		<div class="flex items-center gap-2">
-			{#if view}<SearchInput bind:value={view.search} />{/if}
-			{#if action}<Button variant="outline" {onclick}><PlusIcon />{action}</Button>{/if}
-		</div>
-	</div>
-{/snippet}
-
 {#snippet offerTable(withLot: boolean)}
-	<section class="flex flex-col gap-3">
-		{@render sectionTitle(m.offers(), offerView, m.offer_add(), addOffer)}
-		<div class="rounded-lg border">
-			<Table.Root>
-				<Table.Header>
-					<Table.Row>
+	<TableSection title={m.offers()}>
+		{#snippet actions()}
+			<SearchInput bind:value={offerView.search} />
+			<Button variant="outline" onclick={addOffer}><PlusIcon />{m.offer_add()}</Button>
+		{/snippet}
+		<Table.Root>
+			<Table.Header>
+				<Table.Row>
+					<SortableHead
+						view={offerView}
+						column="supplier"
+						label={m.offer_supplier()}
+						class="w-56 min-w-56"
+					/>
+					{#if withLot}
 						<SortableHead
 							view={offerView}
-							column="supplier"
-							label={m.offer_supplier()}
-							class="w-56 min-w-56"
-						/>
-						{#if withLot}
-							<SortableHead
-								view={offerView}
-								column="brand"
-								label={m.offer_brand()}
-								class="w-40 min-w-40"
-							/>
-						{/if}
-						<SortableHead
-							view={offerView}
-							column="price"
-							label={withLot ? m.offer_lot_price() : m.filament_price()}
+							column="brand"
+							label={m.offer_brand()}
 							class="w-40 min-w-40"
 						/>
-						{#if withLot}
-							<SortableHead
-								view={offerView}
-								column="lot"
-								label={m.offer_per_lot()}
-								class="w-40 min-w-40"
-							/>
-						{/if}
-						<Table.Head class="min-w-48">{m.offer_link()}</Table.Head>
-						<Table.Head class="w-28 min-w-28">
-							<span class="sr-only">{m.row_actions()}</span>
-						</Table.Head>
-					</Table.Row>
-				</Table.Header>
-				<Table.Body>
-					{#each offerView.rows as offer (offer)}
-						{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
-					{:else}
-						{#if !newOffer}
-							<Table.Row>
-								<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
-									{m.offer_none()}
-								</Table.Cell>
-							</Table.Row>
-						{/if}
-					{/each}
-					{#if newOffer}{@render offerRow(newOffer, 'offer-new', withLot, true)}{/if}
-				</Table.Body>
-			</Table.Root>
-			<TablePagination view={offerView} />
-		</div>
-	</section>
+					{/if}
+					<SortableHead
+						view={offerView}
+						column="price"
+						label={withLot ? m.offer_lot_price() : m.filament_price()}
+						class="w-40 min-w-40"
+					/>
+					{#if withLot}
+						<SortableHead
+							view={offerView}
+							column="lot"
+							label={m.offer_per_lot()}
+							class="w-40 min-w-40"
+						/>
+					{/if}
+					<Table.Head class="min-w-48">{m.offer_link()}</Table.Head>
+					<Table.Head class="w-28 min-w-28">
+						<span class="sr-only">{m.row_actions()}</span>
+					</Table.Head>
+				</Table.Row>
+			</Table.Header>
+			<Table.Body>
+				{#each offerView.rows as offer (offer)}
+					{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
+				{:else}
+					{#if !newOffer}
+						<Table.Row>
+							<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
+								{m.offer_none()}
+							</Table.Cell>
+						</Table.Row>
+					{/if}
+				{/each}
+				{#if newOffer}{@render offerRow(newOffer, 'offer-new', withLot, true)}{/if}
+			</Table.Body>
+		</Table.Root>
+		<TablePagination view={offerView} />
+	</TableSection>
 {/snippet}
 
 {#snippet profileRow(profile: Profile, row: number | 'new', pending: boolean)}
