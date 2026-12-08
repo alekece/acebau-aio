@@ -20,8 +20,8 @@
 	} = $props();
 </script>
 
-<!-- The actions show as icons on a wide screen and gather in a menu on a narrow one; a rule sets them apart. -->
-<div class="flex justify-end gap-1.5 md:ml-auto md:w-fit md:border-l md:pl-3">
+<!-- The actions show as icons on a wide screen and gather in a menu on a narrow one. -->
+<div class="flex justify-end gap-2">
 	<Tooltip.Provider delayDuration={TOOLTIP_DELAY}>
 		{#if onduplicate}
 			<Tooltip.Root>

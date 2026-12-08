@@ -9,18 +9,23 @@
 
 	let {
 		environment = $bindable(),
-		full
+		full,
+		named = true
 	}: {
 		environment: Environment;
 		/** Shows the optional fields too; creation asks only for the essential ones. */
 		full: boolean;
+		/** Shows the name field; a page edits it in its title instead. */
+		named?: boolean;
 	} = $props();
 </script>
 
-<Field.Field>
-	<Field.Label for="environment-name" required>{m.environment_name()}</Field.Label>
-	<Input id="environment-name" required bind:value={environment.name} />
-</Field.Field>
+{#if named}
+	<Field.Field>
+		<Field.Label for="environment-name" required>{m.environment_name()}</Field.Label>
+		<Input id="environment-name" required bind:value={environment.name} />
+	</Field.Field>
+{/if}
 <div class="grid grid-cols-2 gap-4">
 	<Field.Field>
 		<Field.Label for="environment-electricity" required>

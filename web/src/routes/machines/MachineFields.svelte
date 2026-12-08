@@ -11,11 +11,14 @@
 	let {
 		machine = $bindable(),
 		full,
+		named = true,
 		onchange
 	}: {
 		machine: Machine;
 		/** Shows the optional fields too; creation asks only for the essential ones. */
 		full: boolean;
+		/** Shows the nickname field; a page edits it in its title instead. */
+		named?: boolean;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
 	} = $props();
@@ -32,10 +35,12 @@
 	</Select.Root>
 {/snippet}
 
-<Field.Field>
-	<Field.Label for="machine-name" required>{m.machine_name()}</Field.Label>
-	<Input id="machine-name" required bind:value={machine.name} />
-</Field.Field>
+{#if named}
+	<Field.Field>
+		<Field.Label for="machine-name" required>{m.machine_name()}</Field.Label>
+		<Input id="machine-name" required bind:value={machine.name} />
+	</Field.Field>
+{/if}
 <div class="grid grid-cols-2 gap-4">
 	<Field.Field>
 		<Field.Label for="machine-model" required>{m.machine_model()}</Field.Label>
