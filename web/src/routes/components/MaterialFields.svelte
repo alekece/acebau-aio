@@ -4,21 +4,17 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import { categories, units, type Material, type Unit } from './example.svelte.js';
 
 	let {
 		material = $bindable(),
-		onchange,
-		wide = false
+		onchange
 	}: {
 		material: Material;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
-		/** Lays the fields out for a page: the short ones stacked beside the description. */
-		wide?: boolean;
 	} = $props();
 </script>
 
@@ -68,33 +64,17 @@
 	</Field.Field>
 {/snippet}
 
-{#snippet description(fill: boolean)}
-	<Field.Field class={fill ? 'flex-1' : ''}>
-		<Field.Label for="material-description">{m.description()}</Field.Label>
-		<Textarea
-			id="material-description"
-			class={fill ? 'min-h-24 flex-1 resize-none' : ''}
-			bind:value={material.description}
-		/>
+{#snippet note()}
+	<Field.Field>
+		<Field.Label for="material-note">{m.note()}</Field.Label>
+		<Input id="material-note" bind:value={material.note} />
 	</Field.Field>
 {/snippet}
 
-<!-- On a page, the short fields stack beside the description, which fills their height; in a dialog they share
-     lines above it. -->
-{#if wide}
-	<div class="grid gap-4 lg:grid-cols-3">
-		<div class="flex flex-col gap-4">
-			{@render name()}
-			{@render category()}
-			{@render unit()}
-		</div>
-		<div class="flex lg:col-span-2">{@render description(true)}</div>
-	</div>
-{:else}
-	<div class="grid items-start gap-4 sm:grid-cols-2">
-		<div class="sm:col-span-2">{@render name()}</div>
-		{@render category()}
-		{@render unit()}
-		<div class="sm:col-span-2">{@render description(false)}</div>
-	</div>
-{/if}
+<!-- Short fields share lines, two to a line. -->
+<div class="grid items-start gap-4 sm:grid-cols-2">
+	{@render name()}
+	{@render category()}
+	{@render unit()}
+	{@render note()}
+</div>

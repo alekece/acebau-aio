@@ -44,7 +44,8 @@ export type Material = {
 	name: string;
 	category: string;
 	unit: Unit;
-	description: string;
+	/** A short practical detail, such as a compatibility. */
+	note: string;
 	unitPrice: number;
 	offers: Offer[];
 };
@@ -55,7 +56,8 @@ export type Filament = {
 	color: string;
 	/** The filament's own colour, stored with it, not a colour of the interface. */
 	swatch: string;
-	description: string;
+	/** A short practical detail, such as how the spool is wound. */
+	note: string;
 	price: number;
 	offers: Offer[];
 };
@@ -214,7 +216,7 @@ export const materials = $state<Material[]>([
 		name: 'Monture électrique Strala',
 		category: 'Électrique',
 		unit: 'piece',
-		description: '',
+		note: '',
 		unitPrice: 5,
 		offers: [offer('Ikea', '5', '1', 'Ikea')]
 	},
@@ -222,8 +224,7 @@ export const materials = $state<Material[]>([
 		name: 'Douille E14',
 		category: 'Électrique',
 		unit: 'piece',
-		description:
-			'Douille à vis en thermoplastique blanc, pour les ampoules LED E14 des lampes Ondra.',
+		note: 'Pour les ampoules LED E14',
 		unitPrice: 1.99,
 		offers: [offer('Leroy Merlin', '1.99', '1', 'Lexman'), offer('Weldom', '2.19', '1', 'Tibelec')]
 	},
@@ -231,7 +232,7 @@ export const materials = $state<Material[]>([
 		name: 'Domino Wago 4 entrées',
 		category: 'Électrique',
 		unit: 'piece',
-		description: '',
+		note: '',
 		unitPrice: 0.199,
 		offers: [offer('Leroy Merlin', '19.9', '100', 'Wago'), offer('Amazon', '24.38', '100', 'Wago')]
 	},
@@ -239,7 +240,7 @@ export const materials = $state<Material[]>([
 		name: 'Carton simple 30×20×20',
 		category: 'Emballage expédition',
 		unit: 'piece',
-		description: '',
+		note: '',
 		unitPrice: 0.45,
 		offers: [offer('Packhelp', '45', '100')]
 	},
@@ -247,7 +248,7 @@ export const materials = $state<Material[]>([
 		name: 'Câble textile 2×0,75 mm²',
 		category: 'Électrique',
 		unit: 'metre',
-		description: 'Câble rond gainé de tissu, coloris lin.',
+		note: 'Coloris lin',
 		unitPrice: 1.29,
 		offers: [offer('Amazon', '12.9', '10000', 'Girard Sudron')]
 	},
@@ -257,7 +258,7 @@ export const materials = $state<Material[]>([
 			name: `Vis tête fraisée ${size}×${length}`,
 			category: 'Quincaillerie',
 			unit: 'piece' as const,
-			description: '',
+			note: '',
 			unitPrice: 0.04 + index * 0.01 + length / 1000,
 			offers: [offer('Amazon', String((4 + index + length / 10).toFixed(2)), '100', 'Bossard')]
 		}))
@@ -270,7 +271,7 @@ export const filaments = $state<Filament[]>([
 		type: 'PLA Matte',
 		color: 'Café',
 		swatch: 'rgb(111 78 55)',
-		description: '',
+		note: '',
 		price: 14.39,
 		offers: [offer('Elegoo', '14.39'), offer('Amazon', '16.99')]
 	},
@@ -279,7 +280,7 @@ export const filaments = $state<Filament[]>([
 		type: 'PLA Matte',
 		color: 'Blé',
 		swatch: 'rgb(222 196 140)',
-		description: '',
+		note: '',
 		price: 14.39,
 		offers: [offer('Elegoo', '14.39')]
 	},
@@ -288,7 +289,7 @@ export const filaments = $state<Filament[]>([
 		type: 'PLA Silk',
 		color: 'Or',
 		swatch: 'rgb(212 175 55)',
-		description: '',
+		note: '',
 		price: 21.99,
 		offers: [offer('Amazon', '21.99')]
 	},
@@ -297,7 +298,7 @@ export const filaments = $state<Filament[]>([
 		type: 'PLA Eco',
 		color: 'Lin',
 		swatch: 'rgb(238 228 208)',
-		description: '',
+		note: '',
 		price: 39.99,
 		offers: [offer('Amazon', '39.99')]
 	},
@@ -306,7 +307,7 @@ export const filaments = $state<Filament[]>([
 		type: 'PLA Matte',
 		color: 'Blanc',
 		swatch: 'rgb(250 250 248)',
-		description: '',
+		note: '',
 		price: 14.39,
 		offers: [offer('Elegoo', '14.39')]
 	}
@@ -387,7 +388,7 @@ export function blank(kind: Kind): Item {
 			name: '',
 			category: 'Électrique',
 			unit: 'piece',
-			description: '',
+			note: '',
 			unitPrice: 0,
 			offers: []
 		} satisfies Material,
@@ -396,7 +397,7 @@ export function blank(kind: Kind): Item {
 			type: '',
 			color: '',
 			swatch: '',
-			description: '',
+			note: '',
 			price: 0,
 			offers: []
 		} satisfies Filament,

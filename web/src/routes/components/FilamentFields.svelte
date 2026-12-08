@@ -2,21 +2,18 @@
 	import ColorInput from '#lib/components/ColorInput.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import { filaments, type Filament } from './example.svelte.js';
 
 	let {
 		filament = $bindable(),
-		wide = false,
 		onchange
 	}: {
 		filament: Filament;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange?: () => void;
-		/** Lays the fields out for a page: the short ones stacked beside the description. */
-		wide?: boolean;
 	} = $props();
 
 	// Brands, types and colours already used, to pick again rather than retype.
@@ -82,33 +79,17 @@
 	</Field.Field>
 {/snippet}
 
-{#snippet description(fill: boolean)}
-	<Field.Field class={fill ? 'flex-1' : ''}>
-		<Field.Label for="filament-description">{m.description()}</Field.Label>
-		<Textarea
-			id="filament-description"
-			class={fill ? 'min-h-24 flex-1 resize-none' : ''}
-			bind:value={filament.description}
-		/>
+{#snippet note()}
+	<Field.Field>
+		<Field.Label for="filament-note">{m.note()}</Field.Label>
+		<Input id="filament-note" bind:value={filament.note} />
 	</Field.Field>
 {/snippet}
 
-<!-- On a page, the short fields stack beside the description, which fills their height; in a dialog they share
-     lines above it. -->
-{#if wide}
-	<div class="grid gap-4 lg:grid-cols-3">
-		<div class="flex flex-col gap-4">
-			{@render brand()}
-			{@render type()}
-			{@render color()}
-		</div>
-		<div class="flex lg:col-span-2">{@render description(true)}</div>
-	</div>
-{:else}
-	<div class="grid items-start gap-4 sm:grid-cols-2">
-		{@render brand()}
-		{@render type()}
-		<div class="sm:col-span-2">{@render color()}</div>
-		<div class="sm:col-span-2">{@render description(false)}</div>
-	</div>
-{/if}
+<!-- Short fields share lines, two to a line. -->
+<div class="grid items-start gap-4 sm:grid-cols-2">
+	{@render brand()}
+	{@render type()}
+	{@render color()}
+	{@render note()}
+</div>

@@ -387,12 +387,12 @@
 			</Section>
 		{:else if material}
 			<Section title={m.section_information()} padded>
-				<MaterialFields bind:material={materials[index]} onchange={save} wide />
+				<MaterialFields bind:material={materials[index]} onchange={save} />
 			</Section>
 			{@render offerTable(true)}
 		{:else if filament}
 			<Section title={m.section_information()} padded>
-				<FilamentFields bind:filament={filaments[index]} onchange={save} wide />
+				<FilamentFields bind:filament={filaments[index]} onchange={save} />
 			</Section>
 			{@render offerTable(false)}
 		{:else if supplier}

@@ -455,7 +455,7 @@
 							<SortableHead view={views.suppliers} column="site" label={m.supplier_site()} />
 							<SortableHead view={views.suppliers} column="email" label={m.supplier_email()} />
 							<SortableHead view={views.suppliers} column="phone" label={m.supplier_phone()} />
-							<SortableHead view={views.suppliers} column="note" label={m.supplier_note()} />
+							<SortableHead view={views.suppliers} column="note" label={m.note()} />
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>

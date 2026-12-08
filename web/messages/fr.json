@@ -129,7 +129,6 @@
 	"supplier_site": "Site",
 	"supplier_email": "E-mail",
 	"supplier_phone": "Téléphone",
-	"supplier_note": "Note",
 	"supplier_delete_description": "Le fournisseur est supprimé définitivement.",
 	"supplier_delete_cascade_description": "Le fournisseur est supprimé définitivement, avec ses offres sur :",
 	"per_kilogram": "/kg",
@@ -329,5 +328,6 @@
 	"section_purchase": "Achat",
 	"section_usage": "Usage",
 	"section_model": "Modèle 3D",
-	"settings_sku_section": "SKU"
+	"settings_sku_section": "SKU",
+	"note": "Note"
 }

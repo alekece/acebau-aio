@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
+	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -74,17 +75,17 @@
 			class="flex items-center gap-2 overflow-hidden px-2 text-xs whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]:hidden"
 		>
 			{#await health}
-				<span class="size-1.5 rounded-full bg-muted-foreground/50"></span>…
+				<SwatchDot class="size-1.5 border-0 bg-muted-foreground/50" />…
 			{:then { error, response }}
 				{#if response.status === 204}
-					<span class="size-1.5 rounded-full bg-success"></span>{m.api_available()}
+					<SwatchDot class="size-1.5 border-0 bg-success" />{m.api_available()}
 				{:else if error?.code === 'unavailable'}
-					<span class="size-1.5 rounded-full bg-warning"></span>{m.api_unavailable()}
+					<SwatchDot class="size-1.5 border-0 bg-warning" />{m.api_unavailable()}
 				{:else}
-					<span class="size-1.5 rounded-full bg-destructive"></span>{m.api_unreachable()}
+					<SwatchDot class="size-1.5 border-0 bg-destructive" />{m.api_unreachable()}
 				{/if}
 			{:catch}
-				<span class="size-1.5 rounded-full bg-destructive"></span>{m.api_unreachable()}
+				<SwatchDot class="size-1.5 border-0 bg-destructive" />{m.api_unreachable()}
 			{/await}
 		</p>
 		<p
