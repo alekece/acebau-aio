@@ -12,19 +12,21 @@
 		wide = false
 	}: {
 		supplier: Supplier;
-		/** Puts the short email and phone fields side by side, on a page rather than a dialog. */
+		/** Puts the short fields two by two, on a page rather than a dialog. */
 		wide?: boolean;
 	} = $props();
 </script>
 
-<Field.Field>
-	<Field.Label for="supplier-name" required>{m.supplier_name()}</Field.Label>
-	<Input id="supplier-name" required bind:value={supplier.name} />
-</Field.Field>
-<Field.Field>
-	<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
-	<Input id="supplier-site" type="url" bind:value={supplier.site} />
-</Field.Field>
+<div class={wide ? 'grid grid-cols-2 items-start gap-4' : 'contents'}>
+	<Field.Field>
+		<Field.Label for="supplier-name" required>{m.supplier_name()}</Field.Label>
+		<Input id="supplier-name" required bind:value={supplier.name} />
+	</Field.Field>
+	<Field.Field>
+		<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
+		<Input id="supplier-site" type="url" bind:value={supplier.site} />
+	</Field.Field>
+</div>
 <div class={wide ? 'grid grid-cols-2 items-start gap-4' : 'contents'}>
 	<Field.Field>
 		<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>

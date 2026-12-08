@@ -20,6 +20,7 @@
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
+	import SortableHead from '#lib/components/SortableHead.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -34,6 +35,7 @@
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import {
+		blank,
 		filamentName,
 		filaments,
 		materials,
@@ -41,7 +43,9 @@
 		pieces,
 		suppliers,
 		units,
+		type Filament,
 		type Kind,
+		type Material,
 		type Offer,
 		type Profile
 	} from '../../example.svelte.js';
@@ -100,8 +104,17 @@
 				: []
 	);
 
-	const materialView = new TableView(() => materialOffers, {}, NESTED_PAGE_SIZE);
-	const filamentView = new TableView(() => filamentOffers, {}, NESTED_PAGE_SIZE);
+	const itemName = (withLot: boolean, at: number) =>
+		withLot ? materials[at].name : filamentName(filaments[at]);
+	const columns = (withLot: boolean) => ({
+		party: ({ offer, at }: Sold) => (supplier ? itemName(withLot, at) : offer.supplier),
+		brand: ({ offer }: Sold) => offer.brand,
+		price: ({ offer }: Sold) => Number(offer.price),
+		lot: ({ offer }: Sold) => Number(offer.perLot)
+	});
+
+	const materialView = new TableView(() => materialOffers, columns(true), NESTED_PAGE_SIZE);
+	const filamentView = new TableView(() => filamentOffers, columns(false), NESTED_PAGE_SIZE);
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
@@ -158,12 +171,35 @@
 		offersOf(newOffer, withLot).push(offer);
 		newOffer = null;
 
-		const position = (withLot ? materialOffers : filamentOffers).findIndex(
-			(entry) => entry.offer === offer
-		);
+		const position = view.matching.findIndex((entry) => entry.offer === offer);
 
 		view.page = Math.floor(position / view.perPage) + 1;
 		save();
+	}
+
+	// An item missing from the new offer row is created from its essential fields, then chosen.
+	let draft = $state<{ withLot: boolean; item: Material | Filament } | null>(null);
+
+	function startItem(withLot: boolean, name: string) {
+		const item = blank(withLot ? 'materials' : 'filaments') as Material | Filament;
+
+		if ('name' in item) item.name = name;
+		else item.brand = name;
+
+		draft = { withLot, item };
+	}
+
+	async function createItem() {
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		if (!draft || !newOffer) return;
+
+		const item = $state.snapshot(draft.item);
+
+		newOffer.at = draft.withLot
+			? materials.push(item as Material) - 1
+			: filaments.push(item as Filament) - 1;
+		setTimeout(() => (draft = null), 500);
 	}
 
 	function addProfile() {
@@ -435,14 +471,24 @@
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
-						<Table.Head class="w-56 min-w-56">
-							{supplier ? m.offer_item() : m.offer_supplier()}
-						</Table.Head>
-						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_brand()}</Table.Head>{/if}
-						<Table.Head class="w-40 min-w-40">
-							{withLot ? m.offer_lot_price() : m.filament_price()}
-						</Table.Head>
-						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_per_lot()}</Table.Head>{/if}
+						<SortableHead
+							{view}
+							column="party"
+							label={supplier ? m.offer_item() : m.offer_supplier()}
+							class="w-56 min-w-56"
+						/>
+						{#if withLot}
+							<SortableHead {view} column="brand" label={m.offer_brand()} class="w-40 min-w-40" />
+						{/if}
+						<SortableHead
+							{view}
+							column="price"
+							label={withLot ? m.offer_lot_price() : m.filament_price()}
+							class="w-40 min-w-40"
+						/>
+						{#if withLot}
+							<SortableHead {view} column="lot" label={m.offer_per_lot()} class="w-40 min-w-40" />
+						{/if}
 						<Table.Head class="min-w-48">{m.offer_link()}</Table.Head>
 						<Table.Head class="w-28 min-w-28">
 							<span class="sr-only">{m.row_actions()}</span>
@@ -558,7 +604,7 @@
 {#snippet offerRow(entry: Sold, id: string, withLot: boolean, pending: boolean)}
 	{@const offer = entry.offer}
 	{@const items = withLot ? materials : filaments}
-	{@const name = (at: number) => (withLot ? materials[at].name : filamentName(filaments[at]))}
+	{@const name = (at: number) => itemName(withLot, at)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={required(pending)}>
 			{#if !supplier}
@@ -573,20 +619,16 @@
 						suppliers.push({ name, site: '', email: '', phone: '', note: '' })}
 				/>
 			{:else if pending}
-				<Select.Root
-					type="single"
-					value={entry.at < 0 ? '' : String(entry.at)}
-					onValueChange={(value: string) => (entry.at = Number(value))}
-				>
-					<Select.Trigger id={`${id}-item`} class="w-full" aria-label={m.offer_item()}>
-						{entry.at < 0 ? m.recipe_choose() : name(entry.at)}
-					</Select.Trigger>
-					<Select.Content>
-						{#each [...items.keys()] as at (at)}
-							<Select.Item value={String(at)} label={name(at)} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
+				<CreatableCombobox
+					id={`${id}-item`}
+					bind:value={
+						() => (entry.at < 0 ? '' : name(entry.at)),
+						(value) => (entry.at = items.findIndex((_, at) => name(at) === value))
+					}
+					options={items.map((_, at) => name(at))}
+					placeholder={m.recipe_choose()}
+					oncreate={(typed: string) => startItem(withLot, typed)}
+				/>
 			{:else}
 				<a
 					class="font-medium hover:underline"
@@ -705,6 +747,30 @@
 				{m.piece_preview_placeholder()}
 			</div>
 		</div>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={draft !== null} onOpenChange={(isOpen) => !isOpen && (draft = null)}>
+	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{draft?.withLot ? m.material_add() : m.filament_add()}</Dialog.Title>
+			<Dialog.Description>{m.create_essentials()}</Dialog.Description>
+		</Dialog.Header>
+		<Field.Group>
+			{#if draft && 'name' in draft.item}
+				<MaterialFields bind:material={draft.item} onchange={() => {}} />
+			{:else if draft}
+				<FilamentFields bind:filament={draft.item as Filament} />
+			{/if}
+		</Field.Group>
+		<Dialog.Footer>
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button variant="outline" {...props}>{m.cancel()}</Button>
+				{/snippet}
+			</Dialog.Close>
+			<ActionButton action={createItem}>{m.create()}</ActionButton>
+		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
 

@@ -64,7 +64,7 @@
 				aria-required={required}
 				class="w-full justify-between font-normal"
 			>
-				<span class={value ? '' : 'text-muted-foreground'}>{value || placeholder}</span>
+				<span class="truncate {value ? '' : 'text-muted-foreground'}">{value || placeholder}</span>
 				<ChevronsUpDownIcon class="text-muted-foreground" />
 			</Button>
 		{/snippet}

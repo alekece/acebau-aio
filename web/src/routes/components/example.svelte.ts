@@ -55,6 +55,8 @@ export type Filament = {
 
 export type Supplier = { name: string; site: string; email: string; phone: string; note: string };
 
+export type Item = Piece | Material | Filament | Supplier;
+
 export const models = ['Bambu Lab P1S', 'Creality K2 Plus', 'Prusa MK3S+'];
 
 export const categories = $state([
@@ -344,4 +346,36 @@ export function duration(minutes: number) {
 	const rest = String(minutes % 60).padStart(2, '0');
 
 	return hours ? `${hours} h ${rest}` : `${minutes} min`;
+}
+
+/** An empty item of the kind, as the creation dialog starts from. */
+export function blank(kind: Kind): Item {
+	return {
+		pieces: {
+			reference: '',
+			description: '',
+			versions: [{ number: 1, file: '', size: '', added: '' }],
+			current: 1,
+			best: null,
+			profiles: []
+		} satisfies Piece,
+		materials: {
+			name: '',
+			category: 'Électrique',
+			unit: 'piece',
+			description: '',
+			unitPrice: 0,
+			offers: []
+		} satisfies Material,
+		filaments: {
+			brand: '',
+			type: '',
+			color: '',
+			swatch: '',
+			description: '',
+			price: 0,
+			offers: []
+		} satisfies Filament,
+		suppliers: { name: '', site: '', email: '', phone: '', note: '' } satisfies Supplier
+	}[kind];
 }

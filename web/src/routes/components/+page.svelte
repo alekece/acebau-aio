@@ -24,6 +24,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import {
+		blank,
 		duration,
 		filamentName,
 		filaments,
@@ -34,6 +35,7 @@
 		suppliers,
 		units,
 		type Filament,
+		type Item,
 		type Kind,
 		type Material,
 		type Piece,
@@ -45,8 +47,6 @@
 	import PieceFields from './PieceFields.svelte';
 	import ProfileFields from './ProfileFields.svelte';
 	import SupplierFields from './SupplierFields.svelte';
-
-	type Item = Piece | Material | Filament | Supplier;
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 	const preciseEuro = new Intl.NumberFormat(getLocale(), {
@@ -115,37 +115,6 @@
 			note: (supplier) => supplier.note
 		})
 	};
-
-	function blank(kind: Kind): Item {
-		return {
-			pieces: {
-				reference: '',
-				description: '',
-				versions: [{ number: 1, file: '', size: '', added: '' }],
-				current: 1,
-				best: null,
-				profiles: []
-			} satisfies Piece,
-			materials: {
-				name: '',
-				category: 'Électrique',
-				unit: 'piece',
-				description: '',
-				unitPrice: 0,
-				offers: []
-			} satisfies Material,
-			filaments: {
-				brand: '',
-				type: '',
-				color: '',
-				swatch: '',
-				description: '',
-				price: 0,
-				offers: []
-			} satisfies Filament,
-			suppliers: { name: '', site: '', email: '', phone: '', note: '' } satisfies Supplier
-		}[kind];
-	}
 
 	/** Opens the item's own page, where all its fields are edited. */
 	function open(kind: Kind, item: Item, section?: string) {
