@@ -51,7 +51,9 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
   largest denominator unit (€/kg, €/h, €/kWh), so converting an input only ever multiplies.
 - A priced item stores its current price, and every price change, including the first, appends a dated row to
   its price history.
-- Migrations run at startup and only add to the schema; destructive changes need an explicit command.
+- Migrations run at startup, one per new table. Until a release is deployed, a change to its tables edits the
+  migration that created them, so a development database may need to be recreated; a deployed release's
+  migrations never change, and destructive changes need an explicit command.
 - Files, such as the 3MF models of printed pieces, are stored on disk in a directory set in the configuration (a
   Docker volume in production), with their metadata in the database. The API serves them.
 

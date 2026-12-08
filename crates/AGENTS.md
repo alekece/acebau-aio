@@ -18,7 +18,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
   numerator unit over the largest denominator unit (€/kg, €/h, €/kWh).
 - Run every multi-step change in one database transaction. Keep SQLx inside `acebau-database`; only `acebau-api`
-  knows HTTP. Ask before editing a migration that is already on `main`; add a new one instead.
+  knows HTTP.
+- A new table gets its own migration. A change to a table that no deployed release has yet edits the migration
+  that created it; once a release is deployed, its migrations never change and a new one changes its tables.
 - Every failed API request answers with the shared error response and its stable code.
 
 ## Conventions
