@@ -25,8 +25,8 @@ Planned in this order, each one building on the previous ones:
 1. **Machines and environments.** Printer models, the physical machines bought, and the environments they run in.
 2. **Components.** The printed pieces, materials and filaments a product is made of, and the suppliers selling them.
 3. **Products.** Products, their versions, options, variants and recipes, and the calculated cost, prices and margins.
-4. **Settings.** What every screen shares: the option library, the SKU pattern, the cost shown and the target
-   margins, the lists grown from fields, page sizes and preferred units.
+4. **Settings.** What every screen shares: the lists and attributes with their codes, the SKU pattern, the cost
+   shown and the target margins, the theme, language, page sizes and preferred units.
 
 Later: sales (carriers and channels), stock, production, orders, resellers and finance.
 
@@ -34,31 +34,38 @@ Later: sales (carriers and channels), stock, production, orders, resellers and f
 
 Every screen follows the same rules, so what is learnt on one works on the others.
 
+- **Pages.** Every page takes the whole width of the screen; on a large screen, fields and table columns use the
+  room rather than leaving it empty. The header shows a breadcrumb and, on a page with tabs, the open tab, which
+  is also kept in the address.
 - **Lists.** A screen lists its items in a table, with tabs when it has several kinds of item. A table has a search
-  field, sorts by a click on a column header, and shows 15 rows a page; a table inside a page shows 10. Clicking a
-  row opens the item's own page, with a breadcrumb back to the list.
+  field, sorts by a click on a column header, and shows 15 rows a page by default; a table inside a page shows 10.
+  Clicking a row, or its name from the keyboard, opens the item's own page, with a breadcrumb back to the list.
 - **Row actions.** Duplicating and deleting show as icons at the end of each row on a wide screen and gather in a
   menu on a small one. Every button showing only an icon shows its label on hover; a chevron folding rows away does
   not need one.
-- **Creating.** A dialog asks for the essential fields, then opens the new item's page to fill in the rest.
-  Duplicating opens the same dialog filled with a copy, named with « (copie) »; nothing exists until it is
-  confirmed.
+- **Creating.** A button at the top right of a list or section opens a dialog asking for the essential fields,
+  then the new item's page opens to fill in the rest. Duplicating opens the same dialog filled with a copy, named
+  with « (copie) »; nothing exists until it is confirmed.
 - **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and lists what
   goes with it. It is permanent.
+- **To complete.** Deleting a value that other items use, such as a collection or an attribute value, keeps those
+  items: their field is emptied and they show a warning among their row's actions until it is filled in again.
+  The confirmation lists them.
 - **Item pages.** The title shows the saved name. Calculated figures sit in blocks under it, a detail such as a
   cost's split showing on hover. The rest is made of sections: a title, its actions on the right, then its content
   in a frame, fields or a table; a section folds away from the chevron before its title. Short fields share a line
   on a wide screen, three at most; a description or a note takes the whole line.
 - **Saving.** A field saves when it is left or, for a choice, when it is picked; there is no save button. An icon
-  next to the title shows the save in progress, then done, or failed with the reason under the title. A success
-  shows nothing more; an error always says why.
+  in the header, after the breadcrumb, shows the save in progress, then done, or failed with the reason under the
+  title. A success shows nothing more; an error always says why.
 - **Tables edited in place.** In a page, the rows of a table, such as a piece's profiles or a material's offers,
-  are edited where they are. A new row stays apart, with its required fields marked, until it is confirmed or
+  are edited where they are. The table's last row adds one: it turns into the new row, whose first field takes the
+  focus, and comes back under it. A new row stays apart, with its required fields marked, until it is confirmed or
   cancelled; removing a row asks first.
 - **Files.** A file is dropped on a zone or picked with a click on it. A 3D model shows as a card: a click on it
   shows the model in 3D, to rotate, zoom and pan, and its actions download or replace it.
-- **Colours.** A colour shows as a dot of its shade before its name: filaments, and machine states (available,
-  in maintenance, broken).
+- **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
+  machine states (available, in maintenance, broken).
 - **Costs.** A cost calculated on each machine able to make the item shows one value: the median by default, or
   the cheapest, the average or the dearest, as set in the settings.
 - **Hints.** A hint is one plain sentence a user understands at a glance.
@@ -233,12 +240,12 @@ its own page under it.
 
 ### Options
 
-- Options are defined once for every product in the **option library**: an option, such as Couleur, and its values,
-  each with a short code for SKUs, such as Café `CA`. The settings manage the library; a product can add an option
-  or a value to it on the way, with a code suggested from its name.
-- A product takes an option from the library under a name of its own and picks the values it uses: a lamp in two
-  colours has « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value used by
-  variants deletes them, after a confirmation listing them.
+- Options come from **attributes**, defined once for every product: an attribute, such as Couleur, and its values,
+  each with a short code for SKUs, such as Café `CA`. The settings manage the attributes; a product can add an
+  attribute or a value on the way, with a code suggested from its name.
+- A product takes an attribute as an option, under a name of its own, and picks the values it uses: a lamp in two
+  colours has the options « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value
+  used by variants deletes them, after a confirmation listing them.
 
 ### Variants
 
@@ -246,12 +253,13 @@ its own page under it.
   the version's, its labour time, its packed length, width, height and weight, all optional but the labour time,
   and its recipe.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
-  changed in the settings. Each part is replaced by a code and empty parts are left out; `{options}` puts the code
-  of each option value, in the order of the options, with a dash between them: `OND-LAM-M-CA`.
+  changed in the settings. Each part is replaced by a code and empty parts are left out with their separator;
+  `{options}` puts the code of each option value, in the order of the options, with a dash between them:
+  `OND-LAM-M-CA`. A pattern without `{options}` numbers the variants of a product that would share a SKU.
 - A collection, a category, a product's name and an option value get a code when they are created: the first three
   letters of their name in capitals, two letters of each word for an option value (Bleu ciel is `BLCI`), with a
-  number when another one already has it. The settings list the collections, categories and option values to change
-  their code, for instance to the English word. Two variants cannot share their options, so neither their SKU.
+  number when another one already has it. The settings list the collections, categories and attribute values to
+  change their code, for instance to the English word. Two variants cannot share their options, so neither their SKU.
 - A SKU is set when the variant is created and kept: the shop, labels and stock use it. When the options change, a
   button regenerates it, shown only when the new SKU is free.
 - Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
@@ -272,15 +280,44 @@ its own page under it.
 
 ## Settings screen
 
-To be specified before it is built. It gathers what every screen shares:
+One page, **Settings**, opened from the bottom of the sidebar, with three tabs: Metadata, Products and Display.
 
-- the option library: its options, their values and the values' codes;
-- the collections and categories of products with their codes, and the SKU pattern;
-- the cost shown (the cheapest, the median, the average or the dearest) and the target margin of each sales
-  channel, under which a margin turns to a warning;
-- the lists grown from fields, such as material categories and file types, to rename or remove;
-- page sizes and preferred units, such as m or mm, and W or kW;
-- what the configuration sets today, such as the loss and overhead factors and the lifetime warning threshold.
+### Metadata
+
+- Two sections, **Lists** and **Attributes**, each listing its items on the left and showing the chosen one's
+  values on the right, in a table edited in place. Each value shows how many items use it.
+- The lists are the ones fields pick from: collections, product categories, material categories and file types.
+  There is no other kind of list, since each one feeds a field of a screen. Collections and product categories
+  also have a code for SKUs. A list grows here or by typing a new value in its field.
+- An attribute has a name, a type, text or colour, and values, each with a code; a colour value also has its
+  colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and type.
+- Renaming a list value, an attribute or an attribute value renames it wherever it is used, products and variants
+  included. Any of them can be deleted: what uses it stays, to complete, as the interface describes. A product
+  option whose attribute is deleted keeps its values and asks for another attribute.
+
+### Products
+
+- The **SKU pattern** is a text in which each part in braces, collection, category, name and options, becomes its
+  code; the text around them stays, so a prefix or another separator can be set. A button per part inserts it
+  where the cursor stands, another restores the default pattern, and the SKU it makes for a variant of the
+  catalogue shows beside it.
+- **Costs:** the cost shown, the loss factor and the overhead factor.
+- **Target margins:** the direct and reseller margins, in percent, under which a margin shows as a warning.
+- **Machines:** the share of a model's lifetime from which a machine shows as ageing.
+
+### Display
+
+- The theme, light, dark or the system's, and the language, French or English, apply at once, without reloading.
+- The rows per page of a list and of a table inside a page.
+- The preferred unit of lengths, masses, powers and durations: the unit a field opens in, another one still being
+  available in the field.
+
+### Acceptance
+
+- The API stores every setting and applies it for the web app and the MCP server alike; the theme and the language
+  belong to the browser.
+- Changing the SKU pattern or a code never changes an existing SKU.
+- Deleting a list value, an attribute or an attribute value never deletes what used it.
 
 ## Not planned yet
 
@@ -292,6 +329,6 @@ To be specified before it is built. It gathers what every screen shares:
 - Technical documents of materials and filaments (technical and safety data sheets, declarations of conformity),
   per brand for a material, gathered later into a product's technical file for EU compliance.
 - A quick view of an item in a side panel, opened from its row without leaving the list.
-- Linking a colour of the option library to its filaments, so a variant's recipe suggests its filament.
+- Linking a value of the colour attribute to its filaments, so a variant's recipe suggests its filament.
 - A visual pass: a manufacturing cost split shown as a stacked bar, margins coloured against their target, the
   product's picture next to its name (the thumbnail of its 3MF model), and motion on interactions.
