@@ -5,7 +5,27 @@
 //! precision. Each quantity serializes as a decimal string in its own unit, and only deserializes from one.
 
 pub use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+mod decimal_string {
+    use super::*;
+
+    pub fn serialize<S>(value: &Decimal, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&value.to_string())
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Decimal, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+
+        Decimal::from_str_exact(&value).map_err(serde::de::Error::custom)
+    }
+}
 
 /// Defines a quantity type over a [`Decimal`] in its own unit, with its constructor, accessor and serde format.
 macro_rules! quantity {
@@ -13,7 +33,7 @@ macro_rules! quantity {
         $(#[$meta])*
         #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(transparent)]
-        pub struct $name(#[serde(with = "rust_decimal::serde::str")] Decimal);
+        pub struct $name(#[serde(with = "decimal_string")] Decimal);
 
         impl $name {
             /// The quantity of `value` in the type's own unit.
@@ -49,40 +69,11 @@ quantity!(
     PricePerYear
 );
 
-impl Fraction {
-    /// The share of `percent` out of a hundred.
-    pub fn from_percent(percent: Decimal) -> Self {
-        Self(percent * Decimal::new(1, 2))
-    }
-}
-
-impl PricePerYear {
-    /// The yearly price of `monthly` euros a month.
-    pub fn from_monthly(monthly: Decimal) -> Self {
-        Self(monthly * Decimal::from(12))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rust_decimal::dec;
 
     use super::*;
-
-    #[test]
-    fn monthly_and_yearly_prices_store_the_same_value() {
-        assert_eq!(PricePerYear::from_monthly(dec!(450)), PricePerYear::new(dec!(5400)));
-        assert_eq!(PricePerYear::from_monthly(dec!(0.1)).value(), dec!(1.2));
-    }
-
-    #[test]
-    fn percentages_convert_exactly() {
-        assert_eq!(Fraction::from_percent(dec!(35)), Fraction::new(dec!(0.35)));
-        assert_eq!(
-            Fraction::from_percent(dec!(33.3333333333)).value(),
-            dec!(0.333333333333)
-        );
-    }
 
     #[test]
     fn quantities_serialize_as_exact_decimal_strings() {
@@ -91,5 +82,6 @@ mod tests {
         assert_eq!(serde_json::to_string(&price).unwrap(), r#""0.1""#);
         assert_eq!(serde_json::from_str::<PricePerEnergy>(r#""0.1""#).unwrap(), price);
         assert!(serde_json::from_str::<PricePerEnergy>("0.1").is_err());
+        assert!(serde_json::from_str::<PricePerEnergy>(r#""1.00000000000000000000000000001""#).is_err());
     }
 }

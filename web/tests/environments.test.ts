@@ -44,6 +44,8 @@ test('lists environments with sorting, search and pages of 15 rows', async ({ pa
 
 	await expect(lorient).toContainText(/450,00\s€\/mois/);
 	await expect(lorient).toContainText(/50\s%/);
+	await expect(page.getByRole('columnheader', { name: 'Machines' })).toBeVisible();
+	await expect(lorient.getByRole('cell').nth(5)).toHaveText('0');
 
 	await page.getByRole('button', { name: "Main d'œuvre" }).click();
 	await page.getByRole('button', { name: "Main d'œuvre" }).click();
@@ -73,6 +75,7 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
 	await expect(page.getByRole('heading', { name: 'Local Lorient' })).toBeVisible();
+	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
 	expect(api.saved[0]).toMatchObject({ utilization: '0.35', fixed_costs: '5400' });
 
 	await page.locator('#environment-labour-rate').fill('22.5');
@@ -103,10 +106,49 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText("L'environnement est supprimé définitivement.");
+	await page.route('**/api/environments', (route) =>
+		route.request().method() === 'GET'
+			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
+			: route.fallback()
+	);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(lorient).toHaveCount(0);
 	expect(api.environments).toHaveLength(0);
+});
+
+test('serializes delayed environment saves without losing the newer values', async ({ page }) => {
+	const api = new FakeApi([workshop]);
+	let startFirstPut!: () => void;
+	let finishFirstPut!: () => void;
+	const firstPutStarted = new Promise<void>((resolve) => (startFirstPut = resolve));
+	const firstPutFinished = new Promise<void>((resolve) => (finishFirstPut = resolve));
+	let puts = 0;
+
+	await open(page, api, '/machines/environments/1');
+	await page.route('**/api/environments/1', async (route) => {
+		if (route.request().method() !== 'PUT' || puts++ > 0) return route.fallback();
+
+		startFirstPut();
+		await firstPutFinished;
+
+		return route.fallback();
+	});
+
+	const electricity = page.locator('#environment-electricity');
+	const labourRate = page.locator('#environment-labour-rate');
+
+	await electricity.fill('0.25');
+	await electricity.press('Tab');
+	await firstPutStarted;
+	await labourRate.fill('25');
+	await labourRate.press('Tab');
+	finishFirstPut();
+
+	await expect.poll(() => api.saved.length).toBe(2);
+	await page.reload();
+	await expect(electricity).toHaveValue('0.25');
+	await expect(labourRate).toHaveValue('25');
 });
 
 test('duplicates an environment through the dialog, then opens the copy', async ({ page }) => {

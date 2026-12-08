@@ -305,6 +305,7 @@ mod tests {
             ("electricity_price", json!("cheap")),
             ("utilization", json!("0")),
             ("utilization", json!("1.01")),
+            ("utilization", json!("1.00000000000000000000000000001")),
             ("fixed_costs", json!("-1")),
             ("labour_rate", json!(null)),
         ] {
@@ -333,6 +334,27 @@ mod tests {
         let (_, list) = Api::get(router, "/api/environments").await;
 
         assert_eq!(list, json!([]));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn rejected_input_is_not_reflected_in_error_context(pool: PgPool) {
+        let router = Api::router(Database::from(pool));
+        let mut invalid_body = lorient();
+        let rejected_body = "do-not-echo-this-decimal";
+        let rejected_path = "do-not-echo-this-identifier";
+
+        invalid_body["electricity_price"] = json!(rejected_body);
+        let (status, error) = Api::json(router.clone(), "POST", "/api/environments", &invalid_body).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+        assert!(!error.to_string().contains(rejected_body));
+
+        let (status, error) = Api::get(router, &format!("/api/environments/{rejected_path}")).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error["code"], "not_found");
+        assert!(!error.to_string().contains(rejected_path));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

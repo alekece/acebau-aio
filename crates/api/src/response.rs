@@ -102,15 +102,15 @@ impl From<DatabaseError> for ErrorResponse {
 }
 
 impl From<JsonRejection> for ErrorResponse {
-    fn from(rejection: JsonRejection) -> Self {
-        Self::invalid_input().with_context(rejection.body_text())
+    fn from(_rejection: JsonRejection) -> Self {
+        Self::invalid_input().with_context("the request body could not be read")
     }
 }
 
 /// A path parameter that does not parse names no existing record.
 impl From<PathRejection> for ErrorResponse {
-    fn from(rejection: PathRejection) -> Self {
-        Self::not_found().with_context(rejection.body_text())
+    fn from(_rejection: PathRejection) -> Self {
+        Self::not_found().with_context("the path parameter could not be read")
     }
 }
 

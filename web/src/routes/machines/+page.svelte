@@ -96,7 +96,8 @@
 			electricity: (environment) => Number(environment.electricity_price),
 			utilization: (environment) => Number(environment.utilization),
 			fixedCosts: (environment) => Number(environment.fixed_costs),
-			labourRate: (environment) => Number(environment.labour_rate)
+			labourRate: (environment) => Number(environment.labour_rate),
+			machines: () => 0
 		})
 	};
 
@@ -235,6 +236,7 @@
 			});
 
 			await ApiError.unwrap(request).catch(failed);
+			environments.splice(environments.indexOf(environment), 1);
 			await loadEnvironments().catch(() => {});
 		};
 	}
@@ -433,6 +435,13 @@
 								class="w-40"
 								end
 							/>
+							<SortableHead
+								view={views.environments}
+								column="machines"
+								label={m.environment_machines()}
+								class="w-28"
+								end
+							/>
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -458,20 +467,27 @@
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(Number(environment.labour_rate))}{m.per_hour()}
 								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">0</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('environments', environment)}
-										ondelete={() =>
+										ondelete={() => {
+											const attached: string[] = [];
+
 											askDeletion({
 												title: m.delete_title({ name: environment.name }),
-												description: m.environment_delete_description(),
+												description: attached.length
+													? m.environment_delete_cascade_description()
+													: m.environment_delete_description(),
+												alsoDeleted: attached,
 												remove: deleteEnvironment(environment)
-											})}
+											});
+										}}
 									/>
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={6} icon={HouseIcon} label={m.environment_none()} />
+							<EmptyRow columns={7} icon={HouseIcon} label={m.environment_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>

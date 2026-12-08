@@ -242,7 +242,7 @@
 		{/if}
 	</form>
 
-	{#if model}
+	{#if model || kind === 'environments'}
 		<Section title={m.environment_machines()}>
 			{#snippet actions()}
 				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
