@@ -206,7 +206,7 @@
 		</div>
 
 		<Tabs.Content value="machines" class="mt-4">
-			<div class="flex flex-col rounded-lg border" {@attach views.machines.steady}>
+			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -269,7 +269,7 @@
 		</Tabs.Content>
 
 		<Tabs.Content value="models" class="mt-4">
-			<div class="flex flex-col rounded-lg border" {@attach views.models.steady}>
+			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -341,7 +341,7 @@
 		</Tabs.Content>
 
 		<Tabs.Content value="environments" class="mt-4">
-			<div class="flex flex-col rounded-lg border" {@attach views.environments.steady}>
+			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>

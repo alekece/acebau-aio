@@ -276,14 +276,20 @@
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								<Table.Head>{m.profile_model()}{@render mark()}</Table.Head>
-								<Table.Head class="w-32 min-w-32">{m.machine_nozzle()}{@render mark()}</Table.Head>
-								<Table.Head class="w-36 min-w-36">{m.profile_time()}{@render mark()}</Table.Head>
-								<Table.Head class="w-36 min-w-36">{m.piece_filament()}{@render mark()}</Table.Head>
+								<Table.Head>{m.profile_model()}{@render mark(Boolean(newProfile))}</Table.Head>
+								<Table.Head class="w-32 min-w-32">
+									{m.machine_nozzle()}{@render mark(Boolean(newProfile))}
+								</Table.Head>
+								<Table.Head class="w-36 min-w-36">
+									{m.profile_time()}{@render mark(Boolean(newProfile))}
+								</Table.Head>
+								<Table.Head class="w-36 min-w-36">
+									{m.piece_filament()}{@render mark(Boolean(newProfile))}
+								</Table.Head>
 								<Table.Head class="w-36 min-w-36">
 									<HintedLabel
 										for="profile-0-plate"
-										required
+										required={Boolean(newProfile)}
 										label={m.profile_per_plate()}
 										hint={m.profile_per_plate_hint()}
 									/>
@@ -320,7 +326,7 @@
 			<section class="flex flex-col gap-3">
 				<h2 class="text-sm font-medium">{m.offers()}</h2>
 				{#if sold.length}
-					<div class="flex flex-col rounded-lg border" {@attach soldView.steady}>
+					<div class="rounded-lg border">
 						<Table.Root>
 							<Table.Body>
 								{#each soldView.rows as entry (entry.offer)}
@@ -356,9 +362,9 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-<!-- Marks a column whose cells must be filled, as a required field's label does. -->
-{#snippet mark()}
-	<span class="ml-0.5 text-destructive" aria-hidden="true">*</span>
+<!-- Shown only while a new row is being filled in, when it explains why it cannot be confirmed yet. -->
+{#snippet mark(adding: boolean)}
+	{#if adding}<span class="ml-0.5 text-destructive" aria-hidden="true">*</span>{/if}
 {/snippet}
 
 {#snippet confirmation(ready: boolean, onconfirm: () => void, oncancel: () => void)}
@@ -366,7 +372,7 @@
 		<Button
 			variant="ghost"
 			size="icon-sm"
-			class="text-success hover:text-success"
+			class="hover:text-success"
 			disabled={!ready}
 			aria-label={m.row_confirm()}
 			onclick={onconfirm}
@@ -386,15 +392,17 @@
 {/snippet}
 
 {#snippet removal(onclick: () => void)}
-	<Button
-		variant="ghost"
-		size="icon-sm"
-		class="text-muted-foreground hover:text-destructive"
-		aria-label={m.recipe_remove()}
-		{onclick}
-	>
-		<Trash2Icon />
-	</Button>
+	<div class="flex justify-end">
+		<Button
+			variant="ghost"
+			size="icon-sm"
+			class="text-muted-foreground hover:text-destructive"
+			aria-label={m.recipe_remove()}
+			{onclick}
+		>
+			<Trash2Icon />
+		</Button>
+	</div>
 {/snippet}
 
 {#snippet sectionTitle(title: string, action: string, onclick: () => void)}
@@ -407,17 +415,19 @@
 {#snippet offerTable(withLot: boolean)}
 	<section class="flex flex-col gap-3">
 		{@render sectionTitle(m.offers(), m.offer_add(), addOffer)}
-		<div class="flex flex-col rounded-lg border" {@attach offerView.steady}>
+		<div class="rounded-lg border">
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
-						<Table.Head class="w-52 min-w-52">{m.offer_supplier()}{@render mark()}</Table.Head>
+						<Table.Head class="w-52 min-w-52">
+							{m.offer_supplier()}{@render mark(Boolean(newOffer))}
+						</Table.Head>
 						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_brand()}</Table.Head>{/if}
 						<Table.Head class="w-40 min-w-40">
-							{withLot ? m.offer_lot_price() : m.filament_price()}{@render mark()}
+							{withLot ? m.offer_lot_price() : m.filament_price()}{@render mark(Boolean(newOffer))}
 						</Table.Head>
 						{#if withLot}<Table.Head class="w-40 min-w-40">
-								{m.offer_per_lot()}{@render mark()}
+								{m.offer_per_lot()}{@render mark(Boolean(newOffer))}
 							</Table.Head>{/if}
 						<Table.Head class="min-w-64">{m.offer_link()}</Table.Head>
 						<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
@@ -444,7 +454,7 @@
 {/snippet}
 
 {#snippet profileRow(profile: Profile, row: number | 'new', pending: boolean)}
-	<Table.Row data-pending={pending || undefined}>
+	<Table.Row class="hover:bg-transparent" data-pending={pending || undefined}>
 		<Table.Cell>
 			<Select.Root
 				type="single"
@@ -517,7 +527,7 @@
 {/snippet}
 
 {#snippet offerRow(offer: Offer, row: number | 'new', withLot: boolean, pending: boolean)}
-	<Table.Row data-pending={pending || undefined}>
+	<Table.Row class="hover:bg-transparent" data-pending={pending || undefined}>
 		<Table.Cell>
 			<CreatableCombobox
 				id={`offer-${row}-supplier`}

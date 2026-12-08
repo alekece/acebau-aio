@@ -12,7 +12,7 @@
 
 <!-- Shown only when the rows do not fit on one page. -->
 {#if count > view.perPage}
-	<div class="mt-auto flex items-center justify-between gap-4 border-t px-4 py-2">
+	<div class="flex items-center justify-between gap-4 border-t px-4 py-2">
 		<p class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
 			{m.pagination_range({ first, last, count })}
 		</p>

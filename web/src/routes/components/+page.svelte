@@ -261,7 +261,7 @@
 		</div>
 
 		<Tabs.Content value="pieces" class="mt-4">
-			<div class="flex flex-col rounded-lg border" {@attach views.pieces.steady}>
+			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -338,7 +338,7 @@
 		</Tabs.Content>
 
 		<Tabs.Content value="materials" class="mt-4">
-			<div class="flex flex-col rounded-lg border" {@attach views.materials.steady}>
+			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -399,7 +399,7 @@
 		</Tabs.Content>
 
 		<Tabs.Content value="filaments" class="mt-4">
-			<div class="flex flex-col rounded-lg border" {@attach views.filaments.steady}>
+			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -459,7 +459,7 @@
 		</Tabs.Content>
 
 		<Tabs.Content value="suppliers" class="mt-4">
-			<div class="flex flex-col rounded-lg border" {@attach views.suppliers.steady}>
+			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
