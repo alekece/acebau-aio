@@ -596,7 +596,7 @@
           },
           "fixed_costs": {
             "$ref": "#/components/schemas/PricePerPeriod",
-            "description": "Costs of the place, such as rent, shared across its machines' printing hours. At least 0."
+            "description": "Costs of the place, such as rent, shared across its machines' printing hours. At least 0; a request that omits it sets 0."
           },
           "labour_rate": {
             "$ref": "#/components/schemas/PricePerTime",

@@ -126,6 +126,37 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	expect(api.environments).toHaveLength(0);
 });
 
+test('saves cleared fixed costs as 0 on creation and on the page', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouvel environnement' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#environment-name').fill('Local Lorient');
+	await dialog.locator('#environment-electricity').fill('0.2016');
+	await dialog.locator('#environment-labour-rate').fill('20');
+	await dialog.locator('#environment-fixed-costs').fill('');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
+	expect(api.saved[0]).not.toHaveProperty('fixed_costs');
+	expect(api.environments[0].fixed_costs).toBe('0');
+
+	const fixedCosts = page.locator('#environment-fixed-costs');
+
+	await fixedCosts.fill('450');
+	await fixedCosts.press('Tab');
+	await expect.poll(() => api.environments[0].fixed_costs).toBe('5400');
+
+	await fixedCosts.fill('');
+	await fixedCosts.press('Tab');
+	await expect.poll(() => api.environments[0].fixed_costs).toBe('0');
+	expect(api.saved.at(-1)).not.toHaveProperty('fixed_costs');
+	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
+});
+
 test('serializes delayed environment saves without losing the newer values', async ({ page }) => {
 	const api = new FakeApi([workshop]);
 	let startFirstPut!: () => void;
