@@ -13,6 +13,7 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import FileDrop from '#lib/components/FileDrop.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
@@ -264,10 +265,8 @@
 		save();
 	}
 
-	/** Takes the chosen file as the version's model; the API stores it and renders its preview. */
-	function chooseModel(event: Event) {
-		const file = (event.currentTarget as HTMLInputElement).files?.[0];
-
+	/** Takes the file as the version's model; the API stores it and renders its preview. */
+	function setModel(file: File | undefined) {
 		if (!file || !version) return;
 
 		version.model = {
@@ -454,7 +453,7 @@
 				accept=".3mf,.step,.stp,.stl"
 				class="sr-only"
 				tabindex="-1"
-				onchange={chooseModel}
+				onchange={(event: Event) => setModel((event.currentTarget as HTMLInputElement).files?.[0])}
 			/>
 			{#if version.model}
 				<ModelCard
@@ -463,14 +462,12 @@
 					onreplace={() => modelInput?.click()}
 				/>
 			{:else}
-				<div
-					class="flex items-center justify-between gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground"
-				>
-					{m.product_model_none()}
-					<Button variant="outline" size="sm" onclick={() => modelInput?.click()}>
-						<PlusIcon />{m.product_model_add()}
-					</Button>
-				</div>
+				<FileDrop
+					accept=".3mf,.step,.stp,.stl"
+					label={m.product_model_drop()}
+					hint={m.file_formats_model()}
+					onfile={setModel}
+				/>
 			{/if}
 		</section>
 
@@ -810,7 +807,7 @@
 		<Field.Group>
 			<Field.Field>
 				<Field.Label for="file-input" required>{m.product_file()}</Field.Label>
-				<Input id="file-input" type="file" required />
+				<FileDrop id="file-input" required label={m.file_drop()} />
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="file-kind" required>{m.product_file_kind()}</Field.Label>

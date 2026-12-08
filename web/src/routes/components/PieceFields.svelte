@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FileDrop from '#lib/components/FileDrop.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -34,7 +35,13 @@
 	{#if creating}
 		<Field.Field>
 			<HintedLabel for="piece-file" required label={m.piece_file()} hint={m.piece_file_hint()} />
-			<Input id="piece-file" type="file" accept=".3mf" required />
+			<FileDrop
+				id="piece-file"
+				accept=".3mf"
+				required
+				label={m.file_drop()}
+				hint={m.file_formats_3mf()}
+			/>
 		</Field.Field>
 	{/if}
 	<Field.Field class={wide ? 'lg:col-span-3' : ''}>

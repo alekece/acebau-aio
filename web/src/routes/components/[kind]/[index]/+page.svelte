@@ -11,6 +11,7 @@
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import FileDrop from '#lib/components/FileDrop.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
@@ -679,7 +680,13 @@
 					label={m.piece_file()}
 					hint={m.piece_file_hint()}
 				/>
-				<Input id="version-file" type="file" accept=".3mf" required />
+				<FileDrop
+					id="version-file"
+					accept=".3mf"
+					required
+					label={m.file_drop()}
+					hint={m.file_formats_3mf()}
+				/>
 			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Checkbox id="version-profiles" checked />
