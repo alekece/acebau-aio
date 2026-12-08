@@ -3,12 +3,20 @@
 
 import { SHOWN_COST, type CostRange } from '#lib/cost.js';
 
-import { filamentName, filaments, materials, pieces, units } from '../components/example.svelte.js';
+import {
+	bestProfile,
+	filamentName,
+	filaments,
+	materials,
+	pieces,
+	units
+} from '../components/example.svelte.js';
+import { environments } from '../machines/example.svelte.js';
 
-/** What a variant is made of, by section; the API returns each line's cost. */
+/** What a variant is made of, by section; the API calculates each line's cost. */
 export type RecipeLine =
-	| { kind: 'piece'; reference: string; filament: string; quantity: string; cost?: CostRange }
-	| { kind: 'material' | 'packaging'; name: string; quantity: string; cost?: number };
+	| { kind: 'piece'; reference: string; filament: string; quantity: string }
+	| { kind: 'material' | 'packaging'; name: string; quantity: string };
 
 /** A name with the short code that stands for it in SKUs. */
 export type Coded = { name: string; code: string };
@@ -27,10 +35,6 @@ export type Variant = {
 	size: [string, string, string];
 	labourMinutes: string;
 	recipe: RecipeLine[];
-	/** The whole cost of making one: printed pieces, materials, packaging and labour. */
-	manufacturing: CostRange;
-	/** Margins with the shown cost, for direct sales and for resellers. */
-	margins: { direct: number; reseller: number };
 };
 
 /** An option of the library, defined once for every product, with its values and their SKU codes. */
@@ -110,30 +114,16 @@ export const optionLibrary = $state<LibraryOption[]>([
 export const SKU_PATTERN = '{collection}-{category}-{name}-{options}';
 export const fileKinds = $state(['Notice', 'Visuel', 'Étiquette']);
 
-const range = (median: number, spread: number) => ({
-	lowest: median - spread,
-	median,
-	highest: median + spread * 2
-});
-
 const lampSizes = {
 	M: {
 		weight: '750',
 		size: ['200', '200', '350'] as [string, string, string],
-		labour: '30',
-		socle: range(3.9, 0.4),
-		shade: range(10.6, 1.1),
-		manufacturing: range(33.8, 2.4),
-		margins: { direct: 0.774, reseller: 0.503 }
+		labour: '30'
 	},
 	L: {
 		weight: '1100',
 		size: ['240', '240', '420'] as [string, string, string],
-		labour: '35',
-		socle: range(5.2, 0.5),
-		shade: range(13.4, 1.3),
-		manufacturing: range(41.6, 2.7),
-		margins: { direct: 0.771, reseller: 0.497 }
+		labour: '35'
 	}
 };
 
@@ -169,30 +159,25 @@ function lamp(size: 'M' | 'L', color: string): Variant {
 				kind: 'piece',
 				reference: `ONDRA-SOCLE-${size}`,
 				filament,
-				quantity: '1',
-				cost: facts.socle
+				quantity: '1'
 			},
 			{
 				kind: 'piece',
 				reference: 'ONDRA-ABAT-JOUR-M',
 				filament,
-				quantity: '1',
-				cost: facts.shade
+				quantity: '1'
 			},
 			{
 				kind: 'piece',
 				reference: 'ONDRA-CACHE-DOUILLE',
 				filament,
-				quantity: '1',
-				cost: range(0.6, 0.1)
+				quantity: '1'
 			},
-			{ kind: 'material', name: 'Câble textile 2×0,75 mm²', quantity: '1500', cost: 1.94 },
-			{ kind: 'material', name: 'Douille E14', quantity: '1', cost: 1.99 },
-			{ kind: 'material', name: 'Vis tête fraisée M2.5×10', quantity: '3', cost: 0.18 },
-			{ kind: 'packaging', name: 'Carton simple 30×20×20', quantity: '1', cost: 0.45 }
-		],
-		manufacturing: facts.manufacturing,
-		margins: facts.margins
+			{ kind: 'material', name: 'Câble textile 2×0,75 mm²', quantity: '1500' },
+			{ kind: 'material', name: 'Douille E14', quantity: '1' },
+			{ kind: 'material', name: 'Vis tête fraisée M2.5×10', quantity: '3' },
+			{ kind: 'packaging', name: 'Carton simple 30×20×20', quantity: '1' }
+		]
 	};
 }
 
@@ -200,26 +185,17 @@ const suspensionSizes = {
 	S: {
 		price: '200',
 		weight: '1100',
-		length: '360',
-		shades: 12.8,
-		cost: 46.3,
-		margins: [0.768, 0.491]
+		length: '360'
 	},
 	M: {
 		price: '241.67',
 		weight: '1400',
-		length: '450',
-		shades: 17.8,
-		cost: 57.9,
-		margins: [0.76, 0.473]
+		length: '450'
 	},
 	L: {
 		price: '300',
 		weight: '1800',
-		length: '580',
-		shades: 23.1,
-		cost: 75.3,
-		margins: [0.749, 0.448]
+		length: '580'
 	}
 };
 
@@ -239,15 +215,12 @@ function suspension(size: 'S' | 'M' | 'L'): Variant {
 				kind: 'piece',
 				reference: 'ONDRA-ABAT-JOUR-M',
 				filament: 'Francofil PLA Eco Lin',
-				quantity: '3',
-				cost: range(facts.shades, 1.6)
+				quantity: '3'
 			},
-			{ kind: 'material', name: 'Câble textile 2×0,75 mm²', quantity: '6000', cost: 7.74 },
-			{ kind: 'material', name: 'Douille E14', quantity: '3', cost: 5.97 },
-			{ kind: 'packaging', name: 'Carton simple 30×20×20', quantity: '1', cost: 0.45 }
-		],
-		manufacturing: range(facts.cost, 3),
-		margins: { direct: facts.margins[0], reseller: facts.margins[1] }
+			{ kind: 'material', name: 'Câble textile 2×0,75 mm²', quantity: '6000' },
+			{ kind: 'material', name: 'Douille E14', quantity: '3' },
+			{ kind: 'packaging', name: 'Carton simple 30×20×20', quantity: '1' }
+		]
 	};
 }
 
@@ -453,14 +426,12 @@ export function blankVariant(product: Product, version: ProductVersion): Variant
 		weight: '',
 		size: ['', '', ''],
 		labourMinutes: '',
-		recipe: [],
-		manufacturing: { lowest: 0, median: 0, highest: 0 },
-		margins: { direct: 0, reseller: 0 }
+		recipe: []
 	};
 }
 
 /** Stands in for the API's calculation of a recipe line's cost, so a line shows one as soon as it is complete. */
-export function estimatedCost(line: RecipeLine): CostRange | number | undefined {
+export function estimatedCost(line: RecipeLine): CostRange | undefined {
 	if (!line.quantity) return undefined;
 
 	if (line.kind !== 'piece') {
@@ -468,10 +439,14 @@ export function estimatedCost(line: RecipeLine): CostRange | number | undefined 
 
 		if (!material) return undefined;
 
-		return (material.unitPrice * Number(line.quantity)) / units[material.unit].entries()[0].factor;
+		const cost =
+			(material.unitPrice * Number(line.quantity)) / units[material.unit].entries()[0].factor;
+
+		return { lowest: cost, median: cost, highest: cost };
 	}
 
-	const profile = pieces.find((item) => item.reference === line.reference)?.profiles[0];
+	const piece = pieces.find((item) => item.reference === line.reference);
+	const profile = piece && bestProfile(piece);
 	const filament = filaments.find((item) => filamentName(item) === line.filament);
 
 	if (!profile || !filament) return undefined;
@@ -483,27 +458,38 @@ export function estimatedCost(line: RecipeLine): CostRange | number | undefined 
 	return { lowest: median * 0.9, median, highest: median * 1.25 };
 }
 
-/** Stands in for the API's split of a variant's whole cost; labour is what the recipe leaves. */
+/** Stands in for the API's split of a variant's whole cost of making one, with the shown cost of each line. */
 export function costBreakdown(variant: Variant) {
 	const sum = (kind: RecipeLine['kind']) =>
 		variant.recipe
 			.filter((line) => line.kind === kind)
-			.reduce((total, line) => {
-				const cost = line.cost ?? estimatedCost(line);
-
-				return (
-					total + (cost === undefined ? 0 : typeof cost === 'number' ? cost : cost[SHOWN_COST])
-				);
-			}, 0);
-	const printing = sum('piece');
-	const materials = sum('material');
-	const packaging = sum('packaging');
+			.reduce((total, line) => total + (estimatedCost(line)?.[SHOWN_COST] ?? 0), 0);
 
 	return {
-		printing,
-		materials,
-		packaging,
-		labour: Math.max(variant.manufacturing[SHOWN_COST] - printing - materials - packaging, 0)
+		printing: sum('piece'),
+		materials: sum('material'),
+		packaging: sum('packaging'),
+		labour: (Number(variant.labourMinutes) / 60) * Number(environments[0]?.labourRate ?? 0)
+	};
+}
+
+/** Stands in for the API's whole cost of making one: printed pieces, materials, packaging and labour. */
+export function manufacturingOf(variant: Variant): CostRange {
+	const labour = costBreakdown(variant).labour;
+	const total = (bound: keyof CostRange) =>
+		variant.recipe.reduce((sum, line) => sum + (estimatedCost(line)?.[bound] ?? 0), labour);
+
+	return { lowest: total('lowest'), median: total('median'), highest: total('highest') };
+}
+
+/** Stands in for the API's margins with the shown cost, for direct sales and for resellers. */
+export function marginsOf(version: ProductVersion, variant: Variant) {
+	const cost = manufacturingOf(variant)[SHOWN_COST];
+	const margin = (price: number) => (price ? (price - cost) / price : 0);
+
+	return {
+		direct: margin(Number(variant.price || version.price)),
+		reseller: margin(resellerPrice(version, variant))
 	};
 }
 

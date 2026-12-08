@@ -14,13 +14,20 @@ export type Profile = {
 	quality: number;
 };
 
+/** A version of a piece's 3D model, with the profiles it prints with. */
+export type PieceVersion = {
+	number: number;
+	file: string;
+	size: string;
+	added: string;
+	profiles: Profile[];
+};
+
 export type Piece = {
 	reference: string;
 	description: string;
-	versions: { number: number; file: string; size: string; added: string }[];
+	versions: PieceVersion[];
 	current: number;
-	best: { minutes: number; grams: number } | null;
-	profiles: Profile[];
 };
 
 export type Offer = {
@@ -66,105 +73,112 @@ export const categories = $state([
 	'Emballage expédition'
 ]);
 
+function profile(
+	model: string,
+	nozzle: string,
+	minutes: string,
+	grams: string,
+	perPlate: string,
+	quality: number
+): Profile {
+	return { model, nozzle, minutes, grams, perPlate, quality };
+}
+
 export const pieces = $state<Piece[]>([
 	{
 		reference: 'ONDRA-SOCLE-L',
 		description: '',
-		versions: [{ number: 1, file: 'socle-l.3mf', size: '3,2 Mo', added: '20/01/2026' }],
-		current: 1,
-		best: { minutes: 131, grams: 118 },
-		profiles: [
+		versions: [
 			{
-				model: 'Bambu Lab P1S',
-				nozzle: '0.4',
-				minutes: '131',
-				grams: '118',
-				perPlate: '1',
-				quality: 5
+				number: 1,
+				file: 'socle-l.3mf',
+				size: '3,2 Mo',
+				added: '20/01/2026',
+				profiles: [profile('Bambu Lab P1S', '0.4', '131', '118', '1', 5)]
 			}
-		]
+		],
+		current: 1
 	},
 	{
 		reference: 'ONDRA-SOCLE-M',
 		description: 'Base lestée de la lampe Ondra, qui cache le câble.',
 		versions: [
-			{ number: 1, file: 'socle-v1.3mf', size: '2,1 Mo', added: '15/08/2025' },
-			{ number: 2, file: 'socle-v2.3mf', size: '2,4 Mo', added: '02/11/2026' }
-		],
-		current: 2,
-		best: { minutes: 84, grams: 70 },
-		profiles: [
 			{
-				model: 'Bambu Lab P1S',
-				nozzle: '0.4',
-				minutes: '84',
-				grams: '70',
-				perPlate: '1',
-				quality: 5
+				number: 1,
+				file: 'socle-v1.3mf',
+				size: '2,1 Mo',
+				added: '15/08/2025',
+				profiles: [profile('Bambu Lab P1S', '0.4', '92', '76', '1', 4)]
 			},
 			{
-				model: 'Creality K2 Plus',
-				nozzle: '0.6',
-				minutes: '62',
-				grams: '74',
-				perPlate: '2',
-				quality: 4
-			},
-			{
-				model: 'Prusa MK3S+',
-				nozzle: '0.4',
-				minutes: '110',
-				grams: '72',
-				perPlate: '1',
-				quality: 3
+				number: 2,
+				file: 'socle-v2.3mf',
+				size: '2,4 Mo',
+				added: '02/11/2026',
+				profiles: [
+					profile('Bambu Lab P1S', '0.4', '84', '70', '1', 5),
+					profile('Creality K2 Plus', '0.6', '62', '74', '2', 4),
+					profile('Prusa MK3S+', '0.4', '110', '72', '1', 3)
+				]
 			}
-		]
+		],
+		current: 2
 	},
 	{
 		reference: 'ONDRA-COUVERCLE-M',
 		description: '',
-		versions: [{ number: 1, file: 'couvercle.3mf', size: '0,8 Mo', added: '15/08/2025' }],
-		current: 1,
-		best: { minutes: 24, grams: 10 },
-		profiles: [
+		versions: [
 			{
-				model: 'Bambu Lab P1S',
-				nozzle: '0.4',
-				minutes: '24',
-				grams: '10',
-				perPlate: '6',
-				quality: 4
+				number: 1,
+				file: 'couvercle.3mf',
+				size: '0,8 Mo',
+				added: '15/08/2025',
+				profiles: [profile('Bambu Lab P1S', '0.4', '24', '10', '6', 4)]
 			}
-		]
+		],
+		current: 1
 	},
 	{
 		reference: 'ONDRA-ABAT-JOUR-M',
 		description: '',
 		versions: [
-			{ number: 1, file: 'abat-jour-v1.3mf', size: '5,2 Mo', added: '15/08/2025' },
-			{ number: 2, file: 'abat-jour-v2.3mf', size: '5,6 Mo', added: '20/01/2026' },
-			{ number: 3, file: 'abat-jour-v3.3mf', size: '5,9 Mo', added: '17/06/2026' }
-		],
-		current: 3,
-		best: { minutes: 294, grams: 220 },
-		profiles: [
 			{
-				model: 'Bambu Lab P1S',
-				nozzle: '0.4',
-				minutes: '294',
-				grams: '220',
-				perPlate: '1',
-				quality: 5
+				number: 1,
+				file: 'abat-jour-v1.3mf',
+				size: '5,2 Mo',
+				added: '15/08/2025',
+				profiles: [profile('Bambu Lab P1S', '0.4', '320', '236', '1', 4)]
+			},
+			{
+				number: 2,
+				file: 'abat-jour-v2.3mf',
+				size: '5,6 Mo',
+				added: '20/01/2026',
+				profiles: [profile('Bambu Lab P1S', '0.4', '305', '228', '1', 4)]
+			},
+			{
+				number: 3,
+				file: 'abat-jour-v3.3mf',
+				size: '5,9 Mo',
+				added: '17/06/2026',
+				profiles: [profile('Bambu Lab P1S', '0.4', '294', '220', '1', 5)]
 			}
-		]
+		],
+		current: 3
 	},
 	{
 		reference: 'ONDRA-CACHE-DOUILLE',
 		description: '',
-		versions: [{ number: 1, file: 'cache-douille.3mf', size: '0,6 Mo', added: '15/08/2025' }],
-		current: 1,
-		best: null,
-		profiles: []
+		versions: [
+			{
+				number: 1,
+				file: 'cache-douille.3mf',
+				size: '0,6 Mo',
+				added: '15/08/2025',
+				profiles: []
+			}
+		],
+		current: 1
 	}
 ]);
 
@@ -341,6 +355,18 @@ export function suppliedBy(supplier: Supplier) {
 	];
 }
 
+/** The profiles of the piece's current version. */
+export function profilesOf(piece: Piece) {
+	return piece.versions.find((version) => version.number === piece.current)?.profiles ?? [];
+}
+
+/** Stands in for the API's choice of a piece's best profile: the finest quality, then the fastest. */
+export function bestProfile(piece: Piece): Profile | undefined {
+	return profilesOf(piece).toSorted(
+		(left, right) => right.quality - left.quality || Number(left.minutes) - Number(right.minutes)
+	)[0];
+}
+
 export function duration(minutes: number) {
 	const hours = Math.floor(minutes / 60);
 	const rest = String(minutes % 60).padStart(2, '0');
@@ -354,10 +380,8 @@ export function blank(kind: Kind): Item {
 		pieces: {
 			reference: '',
 			description: '',
-			versions: [{ number: 1, file: '', size: '', added: '' }],
-			current: 1,
-			best: null,
-			profiles: []
+			versions: [{ number: 1, file: '', size: '', added: '', profiles: [] }],
+			current: 1
 		} satisfies Piece,
 		materials: {
 			name: '',

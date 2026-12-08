@@ -25,6 +25,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import {
+		bestProfile,
 		blank,
 		duration,
 		filamentName,
@@ -32,6 +33,7 @@
 		materials,
 		models,
 		pieces,
+		profilesOf,
 		suppliedBy,
 		suppliers,
 		units,
@@ -91,9 +93,9 @@
 		pieces: new TableView(() => pieces, {
 			reference: (piece) => piece.reference,
 			version: (piece) => piece.current,
-			profiles: (piece) => piece.profiles.length,
-			time: (piece) => piece.best?.minutes ?? Infinity,
-			filament: (piece) => piece.best?.grams ?? Infinity
+			profiles: (piece) => profilesOf(piece).length,
+			time: (piece) => Number(bestProfile(piece)?.minutes ?? Infinity),
+			filament: (piece) => Number(bestProfile(piece)?.grams ?? Infinity)
 		}),
 		materials: new TableView(() => materials, {
 			name: (material) => material.name,
@@ -149,7 +151,7 @@
 		const added = $state.snapshot(profile);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
-		piece?.profiles.push(added);
+		if (piece) profilesOf(piece).push(added);
 		setTimeout(() => (profiled = null), 500);
 	}
 
@@ -277,16 +279,18 @@
 									<RowLink href={pageOf('pieces', piece)}>{piece.reference}</RowLink>
 								</Table.Cell>
 								<Table.Cell><Badge variant="secondary">v{piece.current}</Badge></Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{piece.profiles.length}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{profilesOf(piece).length}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{piece.best ? duration(piece.best.minutes) : '—'}
+									{@const best = bestProfile(piece)}
+									{best ? duration(Number(best.minutes)) : '—'}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{piece.best ? gram.format(piece.best.grams) : '—'}
+									{@const best = bestProfile(piece)}
+									{best ? gram.format(Number(best.grams)) : '—'}
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										warning={piece.profiles.length
+										warning={profilesOf(piece).length
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),

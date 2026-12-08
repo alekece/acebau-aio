@@ -27,6 +27,7 @@
 	import {
 		collections,
 		currentVersion,
+		marginsOf,
 		productCategories,
 		productName,
 		products,
@@ -53,9 +54,10 @@
 			version.variants.length
 				? version.variants.map((variant) => priceOf(version, variant))
 				: [Number(version.price)],
-		direct: (version: ProductVersion) => version.variants.map((variant) => variant.margins.direct),
+		direct: (version: ProductVersion) =>
+			version.variants.map((variant) => marginsOf(version, variant).direct),
 		reseller: (version: ProductVersion) =>
-			version.variants.map((variant) => variant.margins.reseller)
+			version.variants.map((variant) => marginsOf(version, variant).reseller)
 	};
 	// Shown on wide screens only, where the table has room for them.
 	const wide = 'hidden xl:table-cell';
@@ -142,6 +144,11 @@
 
 		product.slug = slug;
 		product.code = nameCode(product);
+		// A copy's SKUs follow the name given in the dialog.
+		for (const version of product.versions) {
+			for (const variant of version.variants)
+				variant.sku = skuOf(product, version, variant.options);
+		}
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
@@ -271,10 +278,10 @@
 									{euro.format(priceOf(version, variant))}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums {wide}">
-									{percent.format(variant.margins.direct)}
+									{percent.format(marginsOf(version, variant).direct)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums {wide}">
-									{percent.format(variant.margins.reseller)}
+									{percent.format(marginsOf(version, variant).reseller)}
 								</Table.Cell>
 								<Table.Cell></Table.Cell>
 							</Table.Row>

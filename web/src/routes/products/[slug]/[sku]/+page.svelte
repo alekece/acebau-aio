@@ -40,6 +40,8 @@
 		costBreakdown,
 		currentVersion,
 		estimatedCost,
+		manufacturingOf,
+		marginsOf,
 		productName,
 		products,
 		resellerPrice,
@@ -82,10 +84,13 @@
 	let savedPrice = $state('');
 
 	const breakdown = $derived(variant && costBreakdown(variant));
+	const margins = $derived(
+		version && variant && marginsOf(version, { ...variant, price: savedPrice })
+	);
 
 	// What the API calculates from the recipe; nothing here is typed.
 	const figures = $derived(
-		version && variant && breakdown
+		version && variant && breakdown && margins
 			? [
 					{
 						label: m.product_price(),
@@ -99,7 +104,7 @@
 					},
 					{
 						label: m.variant_manufacturing(),
-						value: euro.format(variant.manufacturing[SHOWN_COST]),
+						value: euro.format(manufacturingOf(variant)[SHOWN_COST]),
 						detail: [
 							{ label: m.cost_printing(), value: euro.format(breakdown.printing) },
 							{ label: m.cost_materials(), value: euro.format(breakdown.materials) },
@@ -107,8 +112,8 @@
 							{ label: m.cost_labour(), value: euro.format(breakdown.labour) }
 						]
 					},
-					{ label: m.variant_margin_direct(), value: percent.format(variant.margins.direct) },
-					{ label: m.variant_margin_reseller(), value: percent.format(variant.margins.reseller) }
+					{ label: m.variant_margin_direct(), value: percent.format(margins.direct) },
+					{ label: m.variant_margin_reseller(), value: percent.format(margins.reseller) }
 				]
 			: []
 	);
@@ -201,11 +206,7 @@
 		sections.flatMap(({ kind }) => variant?.recipe.filter((line) => line.kind === kind) ?? [])
 	);
 
-	const costOf = (line: RecipeLine) => {
-		const cost = line.cost ?? estimatedCost(line);
-
-		return cost === undefined ? undefined : typeof cost === 'number' ? cost : cost[SHOWN_COST];
-	};
+	const costOf = (line: RecipeLine) => estimatedCost(line)?.[SHOWN_COST];
 
 	// Sorted on demand, otherwise in the order of its kinds; a recipe is short enough for a single page.
 	const RECIPE_PAGE = 1000;
