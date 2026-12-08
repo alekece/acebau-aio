@@ -506,6 +506,16 @@
 			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
+				<Section title={m.section_information()} padded class="xl:col-span-2">
+					<Field.Group class="flex-1">
+						<ProductFields
+							bind:product={products[index]}
+							bind:version={product.versions[versionIndex]}
+							onchange={save}
+							fill
+						/>
+					</Field.Group>
+				</Section>
 				<Section title={m.section_model()} framed={Boolean(version.model)}>
 					<input
 						bind:this={modelInput}
@@ -535,16 +545,45 @@
 						</div>
 					{/if}
 				</Section>
-
-				<Section title={m.section_information()} padded class="xl:col-span-2">
-					<Field.Group class="flex-1">
-						<ProductFields
-							bind:product={products[index]}
-							bind:version={product.versions[versionIndex]}
-							onchange={save}
-							fill
-						/>
-					</Field.Group>
+				<Section title={m.product_options()} class="xl:col-span-2">
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head class="w-56 min-w-56">
+									{m.option_source()}
+								</Table.Head>
+								<Table.Head class="w-56 min-w-56">
+									<HintedLabel
+										for="option-0-name"
+										label={m.option_name()}
+										hint={m.option_name_hint()}
+									/>
+								</Table.Head>
+								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
+								<Table.Head class="w-28 min-w-28">
+									<span class="sr-only">{m.row_actions()}</span>
+								</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each version.options as option, row (option)}
+								{@render optionRow(option, `option-${row}`, false)}
+							{:else}
+								{#if !newOption}
+									<EmptyRow columns={4} icon={ListTreeIcon} label={m.product_no_option()} />
+								{/if}
+							{/each}
+							{#if newOption}
+								{@render optionRow(newOption, 'option-new', true)}
+							{:else}
+								<AddRow
+									columns={4}
+									label={m.option_add()}
+									onclick={() => (newOption = { name: '', source: '', values: [] })}
+								/>
+							{/if}
+						</Table.Body>
+					</Table.Root>
 				</Section>
 				<Section title={m.product_files()}>
 					{#snippet actions()}
@@ -607,46 +646,6 @@
 					{:else}
 						<EmptyState class="flex-1" icon={FileTextIcon} label={m.product_no_file()} />
 					{/if}
-				</Section>
-				<Section title={m.product_options()} class="xl:col-span-2">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head class="w-56 min-w-56">
-									{m.option_source()}
-								</Table.Head>
-								<Table.Head class="w-56 min-w-56">
-									<HintedLabel
-										for="option-0-name"
-										label={m.option_name()}
-										hint={m.option_name_hint()}
-									/>
-								</Table.Head>
-								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
-								<Table.Head class="w-28 min-w-28">
-									<span class="sr-only">{m.row_actions()}</span>
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each version.options as option, row (option)}
-								{@render optionRow(option, `option-${row}`, false)}
-							{:else}
-								{#if !newOption}
-									<EmptyRow columns={4} icon={ListTreeIcon} label={m.product_no_option()} />
-								{/if}
-							{/each}
-							{#if newOption}
-								{@render optionRow(newOption, 'option-new', true)}
-							{:else}
-								<AddRow
-									columns={4}
-									label={m.option_add()}
-									onclick={() => (newOption = { name: '', source: '', values: [] })}
-								/>
-							{/if}
-						</Table.Body>
-					</Table.Root>
 				</Section>
 			</div>
 

@@ -330,6 +330,9 @@
 		{#if piece}
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
+				<Section title={m.section_information()} padded class="xl:col-span-2">
+					<PieceFields bind:piece={pieces[index]} fill />
+				</Section>
 				<Section title={m.section_model()}>
 					{#each piece.versions.filter((item) => item.number === piece.current) as shown (shown.number)}
 						<ModelCard
@@ -349,10 +352,6 @@
 							onchange={(event: Event) => replaceFile(shown, event)}
 						/>
 					{/each}
-				</Section>
-
-				<Section title={m.section_information()} padded class="xl:col-span-2">
-					<PieceFields bind:piece={pieces[index]} fill />
 				</Section>
 			</div>
 
