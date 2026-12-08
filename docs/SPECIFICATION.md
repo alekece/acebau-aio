@@ -51,10 +51,14 @@ Every screen follows the same rules, so what is learnt on one works on the other
 - **To complete.** Deleting a value that other items use, such as a collection or an attribute value, keeps those
   items: their field is emptied and they show a warning among their row's actions until it is filled in again.
   The confirmation lists them.
-- **Item pages.** The title shows the saved name. Calculated figures sit in blocks under it, a detail such as a
-  cost's split showing on hover. The rest is made of sections: a title, its actions on the right, then its content
-  in a frame, fields or a table; a section folds away from the chevron before its title. Short fields share a line
-  on a wide screen, three at most; a description or a note takes the whole line.
+- **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
+  as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
+  hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a
+  table. On a large screen, sections are cards side by side, the main information on the left, in two thirds of
+  the width, and what supports it on the right, such as the 3D model and the files; cards of a line take the same
+  height, and they stack on a small screen. A wide table, such as the variants, takes the whole width. Only a long
+  section, such as the variants or a recipe, folds away from the chevron before its title. A description or a note
+  stays in the card of the fields it describes. An empty table shows an icon and a short label.
 - **Saving.** A field saves when it is left or, for a choice, when it is picked; there is no save button. An icon
   in the header, after the breadcrumb, shows the save in progress, then done, or failed with the reason under the
   title. A success shows nothing more; an error always says why.
@@ -62,8 +66,9 @@ Every screen follows the same rules, so what is learnt on one works on the other
   are edited where they are. The table's last row adds one: it turns into the new row, whose first field takes the
   focus, and comes back under it. A new row stays apart, with its required fields marked, until it is confirmed or
   cancelled; removing a row asks first.
-- **Files.** A file is dropped on a zone or picked with a click on it. A 3D model shows as a card: a click on it
-  shows the model in 3D, to rotate, zoom and pan, and its actions download or replace it.
+- **Files.** A file is dropped on a zone or picked with a click on it. A 3D model shows as a card with the picture
+  saved in its file: a click on it shows the model in 3D, to rotate, zoom and pan, and its actions download or
+  replace it. A missing model leaves the card a drop zone.
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
   machine states (available, in maintenance, broken).
 - **Costs.** A cost calculated on each machine able to make the item shows one value: the median by default, or
@@ -235,7 +240,8 @@ its own page under it.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Then the version with its assembled
   3D model, the fields, the options, the variants and the files (a notice, a visual, a label…, each with a type).
-- The list shows the name, collection, category, number of variants and price; on a wide screen, both margins too.
+- The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
+  margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.
 
 ### Options
@@ -268,7 +274,8 @@ its own page under it.
   materials, packaging and labour) and both margins. Its photo shows next to its SKU and changes with a click.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials whose category is a packaging one); a printed piece then asks for its
-  filament. The quantity is in the element's unit. A line shows its cost as soon as it is complete. The table
+  filament and is used in one of its versions, its current one by default, so a new product version can move to a
+  new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows its cost as soon as it is complete. The table
   sorts by any column and otherwise keeps the order of the groups.
 
 ### Acceptance
