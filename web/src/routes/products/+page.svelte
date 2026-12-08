@@ -284,7 +284,7 @@
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
-	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+	<Dialog.Content class="sm:max-w-2xl">
 		<Dialog.Header>
 			<Dialog.Title>{creating?.copy ? m.duplicate() : m.product_add()}</Dialog.Title>
 			<Dialog.Description>
