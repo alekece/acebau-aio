@@ -118,7 +118,7 @@
 				]
 			},
 			fixedCosts: {
-				key: (environment) => new Big(environment.fixed_costs),
+				key: (environment) => new Big(environment.fixed_costs ?? 0),
 				text: (environment) => [
 					fixedCostsText(environment),
 					monthlyFixedCosts(environment).toFixed(2)
@@ -302,7 +302,7 @@
 
 	/** An environment's fixed costs per month, the period they are shown for. */
 	function monthlyFixedCosts(environment: Environment) {
-		return new Big(environment.fixed_costs).div(12);
+		return new Big(environment.fixed_costs ?? 0).div(12);
 	}
 
 	// Each value as its table shows it, rounded only for display; the search looks in these texts too.
