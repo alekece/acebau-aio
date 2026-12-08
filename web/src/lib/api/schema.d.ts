@@ -62,32 +62,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
-		/** @description A place machines run in, such as the home workshop. Quantities are exact decimal strings, excluding VAT. */
+		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
 		Environment: {
-			/** @description In euros per kilowatt-hour. */
+			/** @description What electricity costs there. At least 0. */
 			electricity_price: components['schemas']['PricePerEnergy'];
-			/** @description In euros per year. */
-			fixed_costs: components['schemas']['PricePerYear'];
+			/** @description Costs of the place, such as rent, shared across its machines' printing hours. At least 0; 0 when omitted. */
+			fixed_costs?: components['schemas']['PricePerPeriod'];
+			/** @description What an hour of work costs for the people who work there. At least 0. */
+			labour_rate: components['schemas']['PricePerTime'];
+			/** @description Unique among environments. */
+			name: components['schemas']['Name'];
+			utilization: components['schemas']['Utilization'];
+		};
+		EnvironmentRecord: components['schemas']['Environment'] & {
 			/** Format: int64 */
 			id: number;
-			/** @description In euros per hour. */
-			labour_rate: components['schemas']['PricePerHour'];
-			name: string;
-			/** @description Share of the time its machines are expected to print: 0.35 for 35 %. */
-			utilization: components['schemas']['Fraction'];
-		};
-		/** @description An environment's fields, as sent to create or replace one. Quantities are exact decimal strings, excluding VAT. */
-		EnvironmentInput: {
-			/** @description In euros per kilowatt-hour, at least 0. */
-			electricity_price: components['schemas']['PricePerEnergy'];
-			/** @description In euros per year, at least 0; 0 when omitted. */
-			fixed_costs?: components['schemas']['PricePerYear'];
-			/** @description In euros per hour, at least 0. */
-			labour_rate: components['schemas']['PricePerHour'];
-			/** @description Unique among environments, and not blank; surrounding spaces are dropped. */
-			name: string;
-			/** @description Share of the time its machines are expected to print, above 0 and at most 1: 0.35 for 35 %. */
-			utilization: components['schemas']['Fraction'];
 		};
 		/**
 		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
@@ -103,28 +92,35 @@ export interface components {
 		};
 		/**
 		 * Format: decimal
-		 * @description A dimensionless share, such as a utilization rate: 0.35 for 35 %.
-		 * @example 0.35
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
 		 */
 		Fraction: string;
 		/**
+		 * @description A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text
+		 *     cannot hold.
+		 */
+		Name: string;
+		/**
 		 * Format: decimal
-		 * @description A price of energy, in euros per kilowatt-hour.
-		 * @example 0.18
+		 * @description An exact decimal number, in €/kWh.
+		 * @example 0.5
 		 */
 		PricePerEnergy: string;
 		/**
 		 * Format: decimal
-		 * @description A price of time, in euros per hour.
-		 * @example 20
+		 * @description An exact decimal number, in €/year.
+		 * @example 0.5
 		 */
-		PricePerHour: string;
+		PricePerPeriod: string;
 		/**
 		 * Format: decimal
-		 * @description A price over a year, such as yearly fixed costs, in euros per year.
-		 * @example 5400
+		 * @description An exact decimal number, in €/h.
+		 * @example 0.5
 		 */
-		PricePerYear: string;
+		PricePerTime: string;
+		/** @description The share of time an environment's machines are expected to print, above 0 and at most 1: 0.35 for 35 %. */
+		Utilization: components['schemas']['Fraction'];
 	};
 	responses: never;
 	parameters: never;
@@ -149,7 +145,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'][];
+					'application/json': components['schemas']['EnvironmentRecord'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -172,7 +168,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['EnvironmentInput'];
+				'application/json': components['schemas']['Environment'];
 			};
 		};
 		responses: {
@@ -182,7 +178,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'];
+					'application/json': components['schemas']['EnvironmentRecord'];
 				};
 			};
 			/** @description Another environment has this name */
@@ -232,7 +228,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'];
+					'application/json': components['schemas']['EnvironmentRecord'];
 				};
 			};
 			/** @description No environment has this identifier */
@@ -267,7 +263,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['EnvironmentInput'];
+				'application/json': components['schemas']['Environment'];
 			};
 		};
 		responses: {
@@ -277,7 +273,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'];
+					'application/json': components['schemas']['EnvironmentRecord'];
 				};
 			};
 			/** @description No environment has this identifier */

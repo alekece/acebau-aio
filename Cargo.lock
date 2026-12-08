@@ -8,7 +8,6 @@ version = "0.1.0"
 dependencies = [
  "acebau-database",
  "acebau-machines",
- "acebau-unit",
  "axum",
  "clap",
  "clap-config-fallback",
@@ -34,10 +33,11 @@ name = "acebau-database"
 version = "0.1.0"
 dependencies = [
  "acebau-machines",
- "acebau-unit",
+ "serde",
  "sqlx",
  "thiserror",
  "url",
+ "utoipa",
 ]
 
 [[package]]
@@ -45,17 +45,35 @@ name = "acebau-machines"
 version = "0.1.0"
 dependencies = [
  "acebau-unit",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sqlx",
  "thiserror",
+ "utoipa",
 ]
 
 [[package]]
 name = "acebau-unit"
 version = "0.1.0"
 dependencies = [
+ "acebau-unit-derive",
  "rust_decimal",
  "serde",
  "serde_json",
+ "sqlx",
  "utoipa",
+]
+
+[[package]]
+name = "acebau-unit-derive"
+version = "0.1.0"
+dependencies = [
+ "darling",
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

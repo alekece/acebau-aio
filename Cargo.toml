@@ -12,6 +12,7 @@ publish = false
 acebau-database = { path = "crates/database" }
 acebau-machines = { path = "crates/machines" }
 acebau-unit = { path = "crates/unit" }
+acebau-unit-derive = { path = "crates/unit-derive" }
 
 [workspace.lints.clippy]
 unwrap_used = "warn"

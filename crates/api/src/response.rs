@@ -5,15 +5,15 @@
 //! details.
 
 use acebau_database::DatabaseError;
-use acebau_machines::EnvironmentError;
 use axum::{
-    Json,
     extract::rejection::{JsonRejection, PathRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
 use utoipa::ToSchema;
+
+use crate::extract::Json;
 
 /// What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
 /// breaks every client that knows it.
@@ -91,8 +91,10 @@ impl IntoResponse for ErrorResponse {
 
 impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
-        if let DatabaseError::NameTaken = error {
-            return Self::name_taken();
+        match error {
+            DatabaseError::NotFound => return Self::not_found(),
+            DatabaseError::NameTaken => return Self::name_taken(),
+            _ => {}
         }
 
         tracing::error!(%error, "database operation failed");
@@ -101,6 +103,7 @@ impl From<DatabaseError> for ErrorResponse {
     }
 }
 
+/// A body that is malformed or breaks a rule of its domain type. The context never quotes the body.
 impl From<JsonRejection> for ErrorResponse {
     fn from(_rejection: JsonRejection) -> Self {
         Self::invalid_input().with_context("the request body could not be read")
@@ -111,11 +114,5 @@ impl From<JsonRejection> for ErrorResponse {
 impl From<PathRejection> for ErrorResponse {
     fn from(_rejection: PathRejection) -> Self {
         Self::not_found().with_context("the path parameter could not be read")
-    }
-}
-
-impl From<EnvironmentError> for ErrorResponse {
-    fn from(error: EnvironmentError) -> Self {
-        Self::invalid_input().with_context(error.to_string())
     }
 }

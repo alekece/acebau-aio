@@ -64,7 +64,7 @@
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
 	const model = $derived(kind === 'models' ? models[index] : undefined);
 	// An environment comes from the API, found by its identifier in the address.
-	let environment = $state<components['schemas']['Environment']>();
+	let environment = $state<components['schemas']['EnvironmentRecord']>();
 	let loadError = $state<unknown>();
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
@@ -113,7 +113,7 @@
 	}
 
 	/** Sends the captured fields of the environment; the title then shows the name as saved. */
-	async function saveEnvironment(id: number, body: components['schemas']['EnvironmentInput']) {
+	async function saveEnvironment(id: number, body: components['schemas']['Environment']) {
 		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
 
 		title = (await ApiError.unwrap(request)).name;

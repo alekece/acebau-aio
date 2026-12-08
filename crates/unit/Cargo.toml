@@ -10,12 +10,18 @@ publish.workspace = true
 workspace = true
 
 [features]
+# Reads and writes each quantity as an exact decimal string in its storage unit.
+serde = ["dep:serde"]
+# Stores each quantity as a PostgreSQL `numeric` in its storage unit.
+sqlx = ["dep:sqlx"]
 # Describes each quantity in OpenAPI documents, as a decimal string.
 utoipa = ["dep:utoipa"]
 
 [dependencies]
-rust_decimal = { version = "1.42.1", features = ["serde-with-str"] }
-serde = { version = "1.0.229", features = ["derive"] }
+acebau-unit-derive.workspace = true
+rust_decimal = "1.42.1"
+serde = { version = "1.0.229", optional = true }
+sqlx = { version = "0.9.1", default-features = false, features = ["rust_decimal"], optional = true }
 utoipa = { version = "6.0.0", optional = true }
 
 [dev-dependencies]

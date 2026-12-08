@@ -2,8 +2,8 @@ import type { Page, Route } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
 
-type Environment = components['schemas']['Environment'];
-type EnvironmentInput = components['schemas']['EnvironmentInput'];
+type Environment = components['schemas']['EnvironmentRecord'];
+type EnvironmentInput = components['schemas']['Environment'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** An in-memory stand-in for the API's environment routes, answering as the real API does. */

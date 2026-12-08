@@ -1,0 +1,20 @@
+[package]
+name = "acebau-unit-derive"
+description = "Derives the units of acebau-unit's quantities"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+darling = "0.21.3"
+heck = "0.5.0"
+proc-macro2 = "1.0.106"
+quote = "1.0.45"
+syn = "2.0.117"

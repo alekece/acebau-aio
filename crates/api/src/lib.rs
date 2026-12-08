@@ -9,7 +9,7 @@ use std::{io, net::SocketAddr, path::Path};
 
 use acebau_database::{Database, DatabaseError};
 use axum::{
-    Json, Router,
+    Router,
     routing::{any, get},
 };
 use thiserror::Error;
@@ -30,6 +30,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub use crate::config::ApiConfig;
 use crate::{
+    extract::Json,
     response::ErrorResponse,
     routes::{environments, health},
 };
@@ -221,9 +222,10 @@ mod tests {
         assert_eq!(body["code"], "unavailable");
     }
 
-    fn lorient() -> Value {
+    /// A valid environment body named `name`, without its optional fixed costs.
+    fn environment(name: &str) -> Value {
         json!({
-            "name": " Local Lorient ",
+            "name": name,
             "electricity_price": "0.2016",
             "utilization": "0.35",
             "labour_rate": "20",
@@ -233,8 +235,9 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn environments_are_created_listed_read_replaced_and_deleted(pool: PgPool) {
         let router = Api::router(Database::from(pool));
+        let lorient = environment(" Local Lorient ");
 
-        let (status, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
+        let (status, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient).await;
 
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(created["name"], "Local Lorient");
@@ -243,14 +246,8 @@ mod tests {
         assert_eq!(created["fixed_costs"], "0");
         assert_eq!(created["labour_rate"], "20");
 
-        let workshop = json!({
-            "name": "Atelier maison",
-            "electricity_price": "0.18",
-            "utilization": "1",
-            "fixed_costs": "0",
-            "labour_rate": "15",
-        });
-        let (status, _) = Api::json(router.clone(), "POST", "/api/environments", &workshop).await;
+        let atelier = environment("Atelier maison");
+        let (status, _) = Api::json(router.clone(), "POST", "/api/environments", &atelier).await;
 
         assert_eq!(status, StatusCode::CREATED);
 
@@ -266,7 +263,7 @@ mod tests {
         assert_eq!(names, ["Atelier maison", "Local Lorient"]);
 
         let uri = format!("/api/environments/{}", created["id"]);
-        let mut replacement = lorient();
+        let mut replacement = environment("Local Lorient");
 
         replacement["fixed_costs"] = json!("5400");
         replacement["labour_rate"] = json!("22.50");
@@ -300,6 +297,7 @@ mod tests {
 
         for (field, value) in [
             ("name", json!("  ")),
+            ("name", json!("Local\u{0}Lorient")),
             ("electricity_price", json!("-0.01")),
             ("electricity_price", json!(0.18)),
             ("electricity_price", json!("cheap")),
@@ -309,7 +307,7 @@ mod tests {
             ("fixed_costs", json!("-1")),
             ("labour_rate", json!(null)),
         ] {
-            let mut body = lorient();
+            let mut body = environment("Local Lorient");
 
             body[field] = value;
             invalid.push(body);
@@ -339,7 +337,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn rejected_input_is_not_reflected_in_error_context(pool: PgPool) {
         let router = Api::router(Database::from(pool));
-        let mut invalid_body = lorient();
+        let mut invalid_body = environment("Local Lorient");
         let rejected_body = "do-not-echo-this-decimal";
         let rejected_path = "do-not-echo-this-identifier";
 
@@ -360,25 +358,24 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn environment_names_are_unique(pool: PgPool) {
         let router = Api::router(Database::from(pool));
-        let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
-        let mut other = lorient();
-
-        other["name"] = json!("Atelier maison");
-
-        let (_, other) = Api::json(router.clone(), "POST", "/api/environments", &other).await;
-        let (status, error) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
+        let lorient = environment("Local Lorient");
+        let spaced_lorient = environment(" Local Lorient ");
+        let atelier = environment("Atelier maison");
+        let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient).await;
+        let (_, other) = Api::json(router.clone(), "POST", "/api/environments", &atelier).await;
+        let (status, error) = Api::json(router.clone(), "POST", "/api/environments", &spaced_lorient).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
         let uri = format!("/api/environments/{}", other["id"]);
-        let (status, error) = Api::json(router.clone(), "PUT", &uri, &lorient()).await;
+        let (status, error) = Api::json(router.clone(), "PUT", &uri, &lorient).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
         let uri = format!("/api/environments/{}", created["id"]);
-        let (status, _) = Api::json(router, "PUT", &uri, &lorient()).await;
+        let (status, _) = Api::json(router, "PUT", &uri, &lorient).await;
 
         assert_eq!(status, StatusCode::OK, "an environment keeps its own name");
     }
@@ -389,7 +386,7 @@ mod tests {
 
         for uri in ["/api/environments/1", "/api/environments/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
-            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &lorient()).await;
+            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &environment("Local Lorient")).await;
             let (delete_status, delete_error) = Api::delete(router.clone(), uri).await;
 
             for (status, error) in [
