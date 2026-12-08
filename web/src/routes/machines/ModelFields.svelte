@@ -55,7 +55,7 @@
 				id="model-lifetime"
 				required
 				bind:value={model.lifetime}
-				units={[{ label: m.unit_hour(), factor: 3600 }]}
+				units={[{ label: m.unit_hour(), factor: 1 }]}
 			/>
 		</Field.Field>
 		<Field.Field>

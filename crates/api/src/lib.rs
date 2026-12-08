@@ -335,7 +335,13 @@ mod tests {
 
         assert_eq!(list, json!([]));
 
-        let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
+        let (_, created) = Api::json(
+            router.clone(),
+            "POST",
+            "/api/environments",
+            &environment("Local Lorient"),
+        )
+        .await;
         let uri = format!("/api/environments/{}", created["id"]);
 
         for body in &invalid {
@@ -416,12 +422,13 @@ mod tests {
         }
     }
 
-    fn h2d() -> Value {
+    /// A valid model body of `brand` named `name`, without its optional maintenance.
+    fn model(brand: &str, name: &str) -> Value {
         json!({
-            "brand": " Bambu Lab ",
-            "name": " H2D ",
+            "brand": brand,
+            "name": name,
             "power": "200",
-            "lifetime": "78840000",
+            "lifetime": "21900",
         })
     }
 
@@ -429,28 +436,18 @@ mod tests {
     async fn models_are_created_listed_read_replaced_and_deleted(pool: PgPool) {
         let router = Api::router(Database::from(pool));
 
-        let (status, created) = Api::json(router.clone(), "POST", "/api/models", &h2d()).await;
+        let h2d = model(" Bambu Lab ", " H2D ");
+        let (status, created) = Api::json(router.clone(), "POST", "/api/models", &h2d).await;
 
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(created["brand"], "Bambu Lab");
         assert_eq!(created["name"], "H2D");
         assert_eq!(created["power"], "200");
-        assert_eq!(created["lifetime"], "78840000");
+        assert_eq!(created["lifetime"], "21900");
         assert_eq!(created["maintenance"], "0");
 
-        let prusa = json!({
-            "brand": "Prusa",
-            "name": "MK3S+",
-            "power": "80",
-            "lifetime": "108000000",
-            "maintenance": "80",
-        });
-        let mut p1s = h2d();
-
-        p1s["name"] = json!("P1S");
-
-        for body in [&prusa, &p1s] {
-            let (status, _) = Api::json(router.clone(), "POST", "/api/models", body).await;
+        for body in [model("Prusa", "MK3S+"), model("Bambu Lab", "P1S")] {
+            let (status, _) = Api::json(router.clone(), "POST", "/api/models", &body).await;
 
             assert_eq!(status, StatusCode::CREATED);
         }
@@ -474,7 +471,7 @@ mod tests {
         );
 
         let uri = format!("/api/models/{}", created["id"]);
-        let mut replacement = h2d();
+        let mut replacement = h2d;
 
         replacement["maintenance"] = json!("165.50");
 
@@ -516,7 +513,7 @@ mod tests {
             ("maintenance", json!("-0.01")),
             ("power", json!(null)),
         ] {
-            let mut body = h2d();
+            let mut body = model("Bambu Lab", "H2D");
 
             body[field] = value;
             invalid.push(body);
@@ -533,7 +530,7 @@ mod tests {
 
         assert_eq!(list, json!([]));
 
-        let (_, created) = Api::json(router.clone(), "POST", "/api/models", &h2d()).await;
+        let (_, created) = Api::json(router.clone(), "POST", "/api/models", &model("Bambu Lab", "H2D")).await;
         let uri = format!("/api/models/{}", created["id"]);
 
         for body in &invalid {
@@ -551,28 +548,26 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn model_brands_and_names_are_unique_together(pool: PgPool) {
         let router = Api::router(Database::from(pool));
-        let (_, created) = Api::json(router.clone(), "POST", "/api/models", &h2d()).await;
-        let mut other_brand = h2d();
-
-        other_brand["brand"] = json!("Creality");
-
-        let (status, other) = Api::json(router.clone(), "POST", "/api/models", &other_brand).await;
+        let h2d = model("Bambu Lab", "H2D");
+        let (_, created) = Api::json(router.clone(), "POST", "/api/models", &h2d).await;
+        let (status, other) = Api::json(router.clone(), "POST", "/api/models", &model("Creality", "H2D")).await;
 
         assert_eq!(status, StatusCode::CREATED, "another brand may use the same name");
 
-        let (status, error) = Api::json(router.clone(), "POST", "/api/models", &h2d()).await;
+        let spaced_h2d = model(" Bambu Lab ", " H2D ");
+        let (status, error) = Api::json(router.clone(), "POST", "/api/models", &spaced_h2d).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
         let uri = format!("/api/models/{}", other["id"]);
-        let (status, error) = Api::json(router.clone(), "PUT", &uri, &h2d()).await;
+        let (status, error) = Api::json(router.clone(), "PUT", &uri, &h2d).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
         let uri = format!("/api/models/{}", created["id"]);
-        let (status, _) = Api::json(router, "PUT", &uri, &h2d()).await;
+        let (status, _) = Api::json(router, "PUT", &uri, &h2d).await;
 
         assert_eq!(status, StatusCode::OK, "a model keeps its own brand and name");
     }
@@ -583,7 +578,7 @@ mod tests {
 
         for uri in ["/api/models/1", "/api/models/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
-            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &h2d()).await;
+            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &model("Bambu Lab", "H2D")).await;
             let (delete_status, delete_error) = Api::delete(router.clone(), uri).await;
 
             for (status, error) in [

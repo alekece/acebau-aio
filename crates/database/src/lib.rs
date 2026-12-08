@@ -1,6 +1,7 @@
 //! Access to the PostgreSQL database that stores every business record.
 
 mod environments;
+mod models;
 mod record;
 mod repository;
 
@@ -29,7 +30,7 @@ pub enum DatabaseError {
     /// No record has the requested identifier.
     #[error("the record does not exist")]
     NotFound,
-    /// Another record of the same kind already has this name.
+    /// Another record of the same kind already has this name; for a model, this brand and name.
     #[error("the name is already taken")]
     NameTaken,
     /// The query failed, or a stored record breaks a rule of its domain type.

@@ -39,7 +39,17 @@ pub enum EnergyUnit {
     KilowattHour,
 }
 
-/// Working time, such as the hours a person spends on a piece.
+/// Power, such as the electricity a machine draws while it prints.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
+pub enum PowerUnit {
+    #[default]
+    #[unit(symbol = "W", factor = 1)]
+    Watt,
+    #[unit(symbol = "kW", factor = 1000)]
+    Kilowatt,
+}
+
+/// Working time, such as the hours a person spends on a piece or a machine prints.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
 pub enum TimeUnit {
     #[default]
@@ -63,6 +73,7 @@ pub struct FractionUnit;
 
 pub type Price = Metric<PriceUnit>;
 pub type Energy = Metric<EnergyUnit>;
+pub type Power = Metric<PowerUnit>;
 pub type Time = Metric<TimeUnit>;
 pub type Period = Metric<PeriodUnit>;
 pub type Fraction = Metric<FractionUnit>;

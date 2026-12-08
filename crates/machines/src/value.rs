@@ -13,6 +13,8 @@ pub enum ValueError {
     NulInName,
     #[error("the value is negative")]
     Negative,
+    #[error("the value is not above zero")]
+    NotPositive,
     #[error("the utilization rate is not above 0 and at most 1")]
     UtilizationOutOfRange,
 }
@@ -79,55 +81,86 @@ impl<Q: Copy> NonNegative<Q> {
     }
 }
 
-#[cfg(feature = "serde")]
-mod serde_impls {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+/// A quantity that is above zero, such as a machine's power.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Positive<Q>(Q);
 
-    use super::NonNegative;
-
-    impl<Q: Serialize> Serialize for NonNegative<Q> {
-        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            self.0.serialize(serializer)
+impl<Q: PartialOrd + Default> Positive<Q> {
+    pub fn new(quantity: Q) -> Result<Self, ValueError> {
+        if quantity <= Q::default() {
+            return Err(ValueError::NotPositive);
         }
-    }
 
-    impl<'de, Q: Deserialize<'de> + PartialOrd + Default> Deserialize<'de> for NonNegative<Q> {
-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            Self::new(Q::deserialize(deserializer)?).map_err(D::Error::custom)
-        }
+        Ok(Self(quantity))
     }
 }
 
-#[cfg(feature = "sqlx")]
-mod sqlx_impls {
-    use sqlx::{Database, Decode, Type, error::BoxDynError};
-
-    use super::NonNegative;
-
-    impl<Q: Type<DB>, DB: Database> Type<DB> for NonNegative<Q> {
-        fn type_info() -> DB::TypeInfo {
-            Q::type_info()
-        }
-
-        fn compatible(type_info: &DB::TypeInfo) -> bool {
-            Q::compatible(type_info)
-        }
-    }
-
-    impl<'r, Q, DB> Decode<'r, DB> for NonNegative<Q>
-    where
-        Q: Decode<'r, DB> + PartialOrd + Default,
-        DB: Database,
-    {
-        fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-            Ok(Self::new(Q::decode(value)?)?)
-        }
+impl<Q: Copy> Positive<Q> {
+    pub fn get(self) -> Q {
+        self.0
     }
 }
+
+/// Reads and writes a bounded quantity as the quantity it wraps, validating it when read.
+macro_rules! bounded_quantity_impls {
+    ($($bounded:ident),+) => {
+        #[cfg(feature = "serde")]
+        mod serde_impls {
+            use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+            use super::{$($bounded),+};
+
+            $(
+                impl<Q: Serialize> Serialize for $bounded<Q> {
+                    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                        self.0.serialize(serializer)
+                    }
+                }
+
+                impl<'de, Q: Deserialize<'de> + PartialOrd + Default> Deserialize<'de> for $bounded<Q> {
+                    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                        Self::new(Q::deserialize(deserializer)?).map_err(D::Error::custom)
+                    }
+                }
+            )+
+        }
+
+        #[cfg(feature = "sqlx")]
+        mod sqlx_impls {
+            use sqlx::{Database, Decode, Type, error::BoxDynError};
+
+            use super::{$($bounded),+};
+
+            $(
+                impl<Q: Type<DB>, DB: Database> Type<DB> for $bounded<Q> {
+                    fn type_info() -> DB::TypeInfo {
+                        Q::type_info()
+                    }
+
+                    fn compatible(type_info: &DB::TypeInfo) -> bool {
+                        Q::compatible(type_info)
+                    }
+                }
+
+                impl<'r, Q, DB> Decode<'r, DB> for $bounded<Q>
+                where
+                    Q: Decode<'r, DB> + PartialOrd + Default,
+                    DB: Database,
+                {
+                    fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
+                        Ok(Self::new(Q::decode(value)?)?)
+                    }
+                }
+            )+
+        }
+    };
+}
+
+bounded_quantity_impls!(NonNegative, Positive);
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::PricePerTime;
+    use acebau_unit::{Power, PricePerTime};
     use rust_decimal::dec;
 
     use super::*;
@@ -149,5 +182,17 @@ mod tests {
             NonNegative::new(PricePerTime::new(dec!(-0.01))),
             Err(ValueError::Negative)
         );
+    }
+
+    #[test]
+    fn positive_quantities_reject_zero_and_negative_ones() {
+        assert_eq!(
+            Positive::new(Power::new(dec!(0.1))).unwrap().get(),
+            Power::new(dec!(0.1))
+        );
+
+        for watts in [dec!(0), dec!(-1)] {
+            assert_eq!(Positive::new(Power::new(watts)), Err(ValueError::NotPositive));
+        }
     }
 }

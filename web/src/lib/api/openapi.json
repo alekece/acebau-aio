@@ -304,6 +304,277 @@
           }
         }
       }
+    },
+    "/api/models": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Lists every model, ordered by brand then name.",
+        "operationId": "list_models",
+        "responses": {
+          "200": {
+            "description": "Every model, ordered by brand then name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModelRecord"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Creates a model.",
+        "operationId": "create_model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Model"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another model has this brand and name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/models/{id}": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Reads a model.",
+        "operationId": "get_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Replaces every field of a model.",
+        "operationId": "replace_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Model"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The model as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another model has this brand and name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Deletes a model for good.",
+        "operationId": "delete_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The model is deleted"
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -396,9 +667,68 @@
           "0.5"
         ]
       },
+      "Model": {
+        "type": "object",
+        "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
+        "required": [
+          "brand",
+          "name",
+          "power",
+          "lifetime"
+        ],
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/Name",
+            "description": "With the name, unique among models."
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/Time",
+            "description": "The printing hours a machine of this model is expected to last. Above 0."
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/PricePerPeriod",
+            "description": "What a machine of this model costs to maintain. At least 0; 0 when omitted."
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name",
+            "description": "The name within the brand."
+          },
+          "power": {
+            "$ref": "#/components/schemas/Power",
+            "description": "The average power a machine of this model draws while printing. Above 0."
+          }
+        }
+      },
+      "ModelRecord": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Model"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
+      },
       "Name": {
         "type": "string",
         "description": "A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text\ncannot hold."
+      },
+      "Power": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in W.",
+        "examples": [
+          "0.5"
+        ]
       },
       "PricePerEnergy": {
         "type": "string",
@@ -420,6 +750,14 @@
         "type": "string",
         "format": "decimal",
         "description": "An exact decimal number, in €/h.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "Time": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in h.",
         "examples": [
           "0.5"
         ]

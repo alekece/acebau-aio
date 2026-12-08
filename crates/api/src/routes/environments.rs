@@ -25,7 +25,7 @@ type EnvironmentRecord = Record<Environment>;
 pub async fn list_environments(
     State(database): State<Database>,
 ) -> Result<Json<Vec<Record<Environment>>>, ErrorResponse> {
-    Ok(Json(database.fetch_all().await?))
+    Ok(Json(Repository::<Environment>::fetch_all(&database).await?))
 }
 
 /// Creates an environment.
@@ -64,7 +64,7 @@ pub async fn get_environment(
     State(database): State<Database>,
     Path(id): Path<i64>,
 ) -> Result<Json<Record<Environment>>, ErrorResponse> {
-    Ok(Json(database.fetch_by_id(id).await?))
+    Ok(Json(Repository::<Environment>::fetch_by_id(&database, id).await?))
 }
 
 /// Replaces every field of an environment.

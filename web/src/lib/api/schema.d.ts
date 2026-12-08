@@ -58,6 +58,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/models': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every model, ordered by brand then name. */
+		get: operations['list_models'];
+		put?: never;
+		/** Creates a model. */
+		post: operations['create_model'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/models/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a model. */
+		get: operations['get_model'];
+		/** Replaces every field of a model. */
+		put: operations['replace_model'];
+		post?: never;
+		/** Deletes a model for good. */
+		delete: operations['delete_model'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -96,11 +133,34 @@ export interface components {
 		 * @example 0.5
 		 */
 		Fraction: string;
+		/** @description A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT. */
+		Model: {
+			/** @description With the name, unique among models. */
+			brand: components['schemas']['Name'];
+			/** @description The printing hours a machine of this model is expected to last. Above 0. */
+			lifetime: components['schemas']['Time'];
+			/** @description What a machine of this model costs to maintain. At least 0; 0 when omitted. */
+			maintenance?: components['schemas']['PricePerPeriod'];
+			/** @description The name within the brand. */
+			name: components['schemas']['Name'];
+			/** @description The average power a machine of this model draws while printing. Above 0. */
+			power: components['schemas']['Power'];
+		};
+		ModelRecord: components['schemas']['Model'] & {
+			/** Format: int64 */
+			id: number;
+		};
 		/**
 		 * @description A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text
 		 *     cannot hold.
 		 */
 		Name: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in W.
+		 * @example 0.5
+		 */
+		Power: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/kWh.
@@ -119,6 +179,12 @@ export interface components {
 		 * @example 0.5
 		 */
 		PricePerTime: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in h.
+		 * @example 0.5
+		 */
+		Time: string;
 		/** @description The share of time an environment's machines are expected to print, above 0 and at most 1: 0.35 for 35 %. */
 		Utilization: components['schemas']['Fraction'];
 	};
@@ -370,6 +436,229 @@ export interface operations {
 				content?: never;
 			};
 			/** @description The API cannot serve requests for now */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_models: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Every model, ordered by brand then name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ModelRecord'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_model: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Model'];
+			};
+		};
+		responses: {
+			/** @description The created model */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ModelRecord'];
+				};
+			};
+			/** @description Another model has this brand and name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_model: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The model's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The model */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ModelRecord'];
+				};
+			};
+			/** @description No model has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	replace_model: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The model's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Model'];
+			};
+		};
+		responses: {
+			/** @description The model as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ModelRecord'];
+				};
+			};
+			/** @description No model has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another model has this brand and name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_model: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The model's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The model is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No model has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;

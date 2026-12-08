@@ -1,5 +1,5 @@
--- Printer models machines are bought as. Quantities are exact, each in its type's unit: power in watts, lifetime
--- in seconds of printing and maintenance in €/year excluding VAT.
+-- Printer models machines are bought as. Quantities are exact, each in its type's unit: power in W, lifetime in
+-- printing hours and maintenance in €/year, excluding VAT.
 CREATE TABLE models (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     brand text NOT NULL CHECK (btrim(brand) <> ''),

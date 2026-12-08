@@ -28,7 +28,7 @@ pub enum ErrorCode {
     Unavailable,
     /// The request's body is malformed or one of its values breaks a rule.
     InvalidInput,
-    /// Another record of the same kind already has this name.
+    /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
 }
 

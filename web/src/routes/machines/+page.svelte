@@ -53,9 +53,6 @@
 	type Model = components['schemas']['ModelRecord'];
 	type ModelInput = components['schemas']['Model'];
 
-	/** Seconds in an hour: a model's lifetime is stored in seconds and shown in hours. */
-	const HOUR = 3600;
-
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
 	const number = new Intl.NumberFormat(getLocale());
@@ -103,7 +100,7 @@
 			},
 			lifetime: {
 				key: (model) => new Big(model.lifetime),
-				text: (model) => [lifetimeText(model), lifetimeHours(model).toString()]
+				text: (model) => [lifetimeText(model), model.lifetime]
 			},
 			machines: () => 0
 		}),
@@ -155,12 +152,11 @@
 				cost: 0,
 				lifetimeUsed: 0
 			} satisfies Machine,
-			// 25 000 h, in seconds.
 			models: {
 				brand: '',
 				name: '',
 				power: '',
-				lifetime: '90000000',
+				lifetime: '25000',
 				maintenance: '0'
 			} satisfies ModelInput,
 			environments: {
@@ -304,11 +300,6 @@
 		};
 	}
 
-	/** A model's lifetime in hours, the unit it is shown in. */
-	function lifetimeHours(model: Model) {
-		return new Big(model.lifetime).div(HOUR);
-	}
-
 	/** An environment's fixed costs per month, the period they are shown for. */
 	function monthlyFixedCosts(environment: Environment) {
 		return new Big(environment.fixed_costs).div(12);
@@ -324,7 +315,7 @@
 	}
 
 	function lifetimeText(model: Model) {
-		return m.model_lifetime_value({ hours: number.format(lifetimeHours(model).toNumber()) });
+		return m.model_lifetime_value({ hours: number.format(Number(model.lifetime)) });
 	}
 
 	function electricityText(environment: Environment) {

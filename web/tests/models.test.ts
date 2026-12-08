@@ -8,7 +8,7 @@ const p1s = {
 	brand: 'Bambu Lab',
 	name: 'P1S',
 	power: '110',
-	lifetime: '90000000',
+	lifetime: '25000',
 	maintenance: '55'
 };
 
@@ -29,7 +29,7 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page }) 
 		[],
 		[
 			p1s,
-			{ brand: 'Prusa', name: 'MK3S+', power: '80', lifetime: '108000000', maintenance: '80' },
+			{ brand: 'Prusa', name: 'MK3S+', power: '80', lifetime: '30000', maintenance: '80' },
 			...Array.from({ length: 15 }, (_, index) => ({
 				...p1s,
 				brand: 'Creality',
@@ -66,7 +66,7 @@ test('searches models in the units they are shown in and sorts close decimals ex
 		[],
 		[
 			{ ...p1s, brand: 'Anker', name: 'Higher', power: '200.000000000000001' },
-			{ ...p1s, brand: 'Bambu Lab', name: 'H2D', power: '200', lifetime: '78840000' }
+			{ ...p1s, brand: 'Bambu Lab', name: 'H2D', power: '200', lifetime: '21900' }
 		]
 	);
 
@@ -77,9 +77,6 @@ test('searches models in the units they are shown in and sorts close decimals ex
 		await expect(rows(page)).toHaveCount(1);
 		await expect(rows(page).first()).toContainText('H2D');
 	}
-
-	await page.getByPlaceholder('Rechercher…').fill('78840000');
-	await expect(rows(page)).toContainText(['Aucun modèle']);
 
 	await page.getByPlaceholder('Rechercher…').fill('');
 	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
@@ -169,7 +166,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
 	expect(api.savedModels[0]).toMatchObject({
 		power: '200',
-		lifetime: '78840000',
+		lifetime: '21900',
 		maintenance: '165'
 	});
 

@@ -4,9 +4,11 @@
 //! feature or read from the database with the `sqlx` feature.
 
 mod environment;
+mod model;
 mod value;
 
 pub use crate::{
     environment::{Environment, Utilization},
-    value::{Name, NonNegative, ValueError},
+    model::Model,
+    value::{Name, NonNegative, Positive, ValueError},
 };
