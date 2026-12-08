@@ -196,6 +196,38 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	expect(api.models).toHaveLength(0);
 });
 
+test('saves a cleared maintenance as 0 on creation and on the page', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouveau modèle' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#model-brand').fill('Bambu Lab');
+	await dialog.locator('#model-name').fill('H2D');
+	await dialog.locator('#model-power').fill('200');
+	await dialog.locator('#model-lifetime').fill('21900');
+	await dialog.locator('#model-maintenance').fill('');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/models\/1$/);
+	expect(api.savedModels[0]).not.toHaveProperty('maintenance');
+	expect(api.models[0].maintenance).toBe('0');
+
+	const maintenance = page.locator('#model-maintenance');
+
+	await maintenance.fill('165');
+	await maintenance.press('Tab');
+	await expect.poll(() => api.models[0].maintenance).toBe('165');
+
+	await maintenance.fill('');
+	await maintenance.press('Tab');
+	await expect.poll(() => api.models[0].maintenance).toBe('0');
+	expect(api.savedModels.at(-1)).not.toHaveProperty('maintenance');
+	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
+});
+
 test('duplicates a model through the dialog, then opens the copy', async ({ page }) => {
 	const api = new FakeApi([], [p1s]);
 

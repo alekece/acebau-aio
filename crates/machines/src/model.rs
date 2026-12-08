@@ -22,7 +22,7 @@ pub struct Model {
     /// The printing hours a machine of this model is expected to last. Above 0.
     #[cfg_attr(feature = "utoipa", schema(value_type = Time))]
     pub lifetime: Positive<Time>,
-    /// What a machine of this model costs to maintain. At least 0; 0 when omitted, so clearing it never fails.
+    /// What a machine of this model costs to maintain. At least 0; a request that omits it sets 0.
     #[cfg_attr(feature = "serde", serde(default))]
     #[cfg_attr(feature = "utoipa", schema(value_type = PricePerPeriod, required = true))]
     pub maintenance: NonNegative<PricePerPeriod>,
