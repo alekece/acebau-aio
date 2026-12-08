@@ -329,5 +329,6 @@
 	"section_usage": "Use",
 	"section_model": "3D model",
 	"settings_sku_section": "SKU",
-	"note": "Note"
+	"note": "Note",
+	"section_price": "Price"
 }

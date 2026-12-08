@@ -495,17 +495,15 @@
 			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
-				<Section title={m.section_information()} padded class="xl:col-span-2">
-					<Field.Group class="flex-1">
-						<ProductFields
-							bind:product={products[index]}
-							bind:version={product.versions[versionIndex]}
-							onchange={save}
-							fill
-						/>
-					</Field.Group>
+				<Section title={m.section_price()} padded class="xl:col-span-2">
+					<ProductFields
+						bind:product={products[index]}
+						bind:version={product.versions[versionIndex]}
+						onchange={save}
+						part="price"
+					/>
 				</Section>
-				<Section title={m.section_model()} framed={Boolean(version.model)}>
+				<Section title={m.section_model()} framed={Boolean(version.model)} class="xl:row-span-2">
 					<FilePicker
 						bind:input={modelInput}
 						accept=".3mf,.step,.stp,.stl"
@@ -530,6 +528,17 @@
 							/>
 						</div>
 					{/if}
+				</Section>
+				<Section title={m.section_information()} padded class="xl:col-span-2">
+					<Field.Group class="flex-1">
+						<ProductFields
+							bind:product={products[index]}
+							bind:version={product.versions[versionIndex]}
+							onchange={save}
+							fill
+							part="identity"
+						/>
+					</Field.Group>
 				</Section>
 				<Section title={m.product_options()} class="xl:col-span-2">
 					<Table.Root>
