@@ -9,7 +9,6 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
-	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -166,7 +165,7 @@
 		save();
 	}
 
-	let deletion = $state<{ title: string; description: string; done: string; remove: () => void }>();
+	let deletion = $state<{ title: string; description: string; remove: () => void }>();
 	let deleting = $state(false);
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -182,7 +181,6 @@
 		if (!target) return;
 
 		target.remove();
-		toast.success(target.done);
 	}
 
 	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
@@ -455,8 +453,8 @@
 						{#if withLot}<Table.Head class="w-40 min-w-40">
 								{m.offer_per_lot()}
 							</Table.Head>{/if}
-						<Table.Head class="min-w-64">{m.offer_link()}</Table.Head>
-						<Table.Head class="w-36 min-w-36">
+						<Table.Head class="min-w-48">{m.offer_link()}</Table.Head>
+						<Table.Head class="w-28 min-w-28">
 							<span class="sr-only">{m.row_actions()}</span>
 						</Table.Head>
 					</Table.Row>
@@ -557,7 +555,6 @@
 								nozzle: `${profile.nozzle} mm`
 							}),
 							description: m.profile_delete_description(),
-							done: m.profile_deleted(),
 							remove: removeFrom(piece.profiles, profile)
 						})
 				)}
@@ -614,7 +611,7 @@
 		</Table.Cell>
 		<Table.Cell>
 			<div class="flex justify-end gap-2">
-				{#if offer.link}
+				{#if offer.link && !pending}
 					<Button
 						variant="ghost"
 						size="icon-sm"
@@ -636,7 +633,6 @@
 							askDeletion({
 								title: m.offer_delete_title({ supplier: offer.supplier }),
 								description: m.offer_delete_description(),
-								done: m.offer_deleted(),
 								remove: removeFrom(offers, offer)
 							})
 					)}

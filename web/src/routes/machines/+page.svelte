@@ -1,6 +1,5 @@
 <script lang="ts">
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -58,7 +57,6 @@
 	let deletion = $state<{
 		title: string;
 		description: string;
-		done: string;
 		alsoDeleted?: string[];
 		remove: () => void;
 	} | null>(null);
@@ -172,7 +170,6 @@
 		if (!target) return;
 
 		target.remove();
-		toast.success(target.done);
 	}
 
 	function without<Item>(items: Item[], item: Item) {
@@ -255,7 +252,6 @@
 											askDeletion({
 												title: m.delete_title({ name: machine.name }),
 												description: m.machine_delete_description(),
-												done: m.machine_deleted(),
 												remove: without(machines, machine)
 											})}
 									/>
@@ -326,7 +322,6 @@
 													? m.model_delete_cascade_description()
 													: m.model_delete_description(),
 												alsoDeleted: used.map((machine) => machine.name),
-												done: m.model_deleted(),
 												remove: without(models, model)
 											});
 										}}
@@ -419,7 +414,6 @@
 													? m.environment_delete_cascade_description()
 													: m.environment_delete_description(),
 												alsoDeleted: used.map((machine) => machine.name),
-												done: m.environment_deleted(),
 												remove: without(environments, environment)
 											});
 										}}

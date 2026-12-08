@@ -1,6 +1,5 @@
 <script lang="ts">
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -73,7 +72,6 @@
 	let deletion = $state<{
 		title: string;
 		description: string;
-		done: string;
 		alsoDeleted?: string[];
 		remove: () => void;
 	} | null>(null);
@@ -177,7 +175,6 @@
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		piece?.profiles.push(added);
-		toast.success(m.profile_saved());
 		setTimeout(() => (profiled = null), 500);
 	}
 
@@ -228,7 +225,6 @@
 		if (!target) return;
 
 		target.remove();
-		toast.success(target.done);
 	}
 
 	function without<Entry>(items: Entry[], item: Entry) {
@@ -324,7 +320,6 @@
 											askDeletion({
 												title: m.delete_title({ name: piece.reference }),
 												description: m.piece_delete_description(),
-												done: m.piece_deleted(),
 												remove: without(pieces, piece)
 											})}
 									/>
@@ -385,7 +380,6 @@
 											askDeletion({
 												title: m.delete_title({ name: material.name }),
 												description: m.material_delete_description(),
-												done: m.material_deleted(),
 												remove: without(materials, material)
 											})}
 									/>
@@ -445,7 +439,6 @@
 											askDeletion({
 												title: m.delete_title({ name: filamentName(filament) }),
 												description: m.filament_delete_description(),
-												done: m.filament_deleted(),
 												remove: without(filaments, filament)
 											})}
 									/>
@@ -494,7 +487,6 @@
 													? m.supplier_delete_cascade_description()
 													: m.supplier_delete_description(),
 												alsoDeleted: supplied,
-												done: m.supplier_deleted(),
 												remove: without(suppliers, supplier)
 											});
 										}}

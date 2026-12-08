@@ -1,6 +1,5 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import { toast } from 'svelte-sonner';
 
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -13,7 +12,7 @@
 		onchange
 	}: {
 		machine: Machine;
-		/** Reports the change, as a page that saves its fields does; without it, a toast confirms it. */
+		/** Reports the change, so a page that saves its fields saves it too. */
 		onchange?: () => void;
 	} = $props();
 
@@ -22,9 +21,7 @@
 	function change(value: string) {
 		machine.state = value as State;
 
-		if (onchange) return onchange();
-
-		toast.success(m.machine_state_changed({ name: machine.name, state: state.label() }));
+		onchange?.();
 	}
 </script>
 
