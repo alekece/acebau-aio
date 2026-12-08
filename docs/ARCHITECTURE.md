@@ -17,13 +17,14 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
 - `acebau-api`: the HTTP server. Axum routes, their OpenAPI description, configuration and the serving of the
   built web app. It is the only crate that knows HTTP.
 - `acebau-database`: the connection pool, migrations and queries. A `Repository<T>` trait, implemented by hand for
-  each domain type, reads and writes `Record<T>`s: a value with its identifier.
-- `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, declared by
-  enums deriving `Unit` from `acebau-unit-derive`, and is stored in its canonical units.
-- `acebau-machines`: the machines domain: environments and their rules, each field a type that only holds valid
-  values. Without HTTP; its `serde`, `sqlx` and `utoipa` features read, store and describe its types.
+  each `Record` type, fetches, inserts, partially updates and deletes its records.
+- `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
+  implementing `Unit`, and is stored in its canonical units.
+- `acebau-core`: the business rules, environments for now. Each `Record` type, such as `Environment`, comes with
+  the types that create and change it (`NewEnvironment`, `EnvironmentChangeset`), each field a type that only
+  holds valid values. Without HTTP; its `serde`, `sqlx` and `utoipa` features read, store and describe its types.
 
-Planned: more domain crates as screens need them, and an MCP server exposing the same operations as the REST API.
+Planned: an MCP server exposing the same operations as the REST API.
 
 ## API
 
@@ -33,6 +34,7 @@ Planned: more domain crates as screens need them, and an MCP server exposing the
   [openapi-typescript](https://openapi-ts.dev/) and called through
   [openapi-fetch](https://openapi-ts.dev/openapi-fetch/). `pnpm --dir web openapi` regenerates both; a test and CI
   reject stale files, so the Rust code stays the single source of the API's shape.
+- `POST` creates a record and `PATCH` changes only the fields its body holds.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
 - Every failed request under `/api` answers with the same error body: a stable `code` that the web app
