@@ -19,6 +19,7 @@
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -34,6 +35,7 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { isRowClick } from '#lib/row-click.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
@@ -43,6 +45,7 @@
 		materials,
 		models,
 		pieces,
+		profilesOf,
 		suppliers,
 		units,
 		type Kind,
@@ -126,6 +129,8 @@
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 	let adding = $state(false);
+	let versionFile = $state<File | null>(null);
+	let copyProfiles = $state(true);
 	let newProfile = $state<Profile | null>(null);
 	let newOffer = $state<Offer | null>(null);
 	let previewing = $state(false);
@@ -185,7 +190,7 @@
 	function confirmProfile() {
 		if (!piece || !newProfile) return;
 
-		piece.profiles.push(newProfile);
+		profilesOf(piece).push(newProfile);
 		newProfile = null;
 		save();
 	}
@@ -226,18 +231,27 @@
 		});
 	}
 
+	function startVersion() {
+		versionFile = null;
+		copyProfiles = true;
+		adding = true;
+	}
+
 	async function addVersion() {
+		const file = versionFile;
+
 		await new Promise((resolve) => setTimeout(resolve, 600));
 
-		if (!piece) return;
+		if (!piece || !file) return;
 
 		const number = piece.versions.length + 1;
 
 		piece.versions.push({
 			number,
-			file: `${piece.reference.toLowerCase()}-v${number}.3mf`,
-			size: '2,6 Mo',
-			added: '08/12/2026'
+			file: file.name,
+			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			added: '08/12/2026',
+			profiles: copyProfiles ? $state.snapshot(profilesOf(piece)) : []
 		});
 		piece.current = number;
 		setTimeout(() => (adding = false), 500);
@@ -308,7 +322,7 @@
 							{/each}
 						</Select.Content>
 					</Select.Root>
-					<Button variant="outline" size="sm" class="ml-auto" onclick={() => (adding = true)}>
+					<Button variant="outline" size="sm" class="ml-auto" onclick={startVersion}>
 						<PlusIcon />{m.piece_version_add()}
 					</Button>
 				</div>
@@ -367,7 +381,7 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each piece.profiles as profile, row (profile)}
+						{#each profilesOf(piece) as profile, row (profile)}
 							{@render profileRow(profile, row, false)}
 						{:else}
 							{#if !newProfile}
@@ -420,17 +434,15 @@
 					</Table.Header>
 					<Table.Body>
 						{#each soldView.rows as entry (entry.offer)}
+							{@const href = resolve('/components/[kind]/[index]', {
+								kind: entry.kind,
+								index: String(entry.at)
+							})}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={() =>
-									goto(
-										resolve('/components/[kind]/[index]', {
-											kind: entry.kind,
-											index: String(entry.at)
-										})
-									)}
+								onclick={(event: MouseEvent) => isRowClick(event) && goto(href)}
 							>
-								<Table.Cell class="font-medium">{entry.name}</Table.Cell>
+								<Table.Cell><RowLink {href}>{entry.name}</RowLink></Table.Cell>
 								<Table.Cell>{entry.brand}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(Number(entry.offer.price))}
@@ -594,7 +606,7 @@
 					askDeletion({
 						title: m.profile_delete_title({ model: profile.model, nozzle: `${profile.nozzle} mm` }),
 						description: m.profile_delete_description(),
-						remove: removeFrom(piece.profiles, profile)
+						remove: removeFrom(profilesOf(piece), profile)
 					})}
 			/>
 		</Table.Cell>
@@ -686,10 +698,11 @@
 					required
 					label={m.file_drop()}
 					hint={m.file_formats_3mf()}
+					onfile={(file: File) => (versionFile = file)}
 				/>
 			</Field.Field>
 			<Field.Field orientation="horizontal">
-				<Checkbox id="version-profiles" checked />
+				<Checkbox id="version-profiles" bind:checked={copyProfiles} />
 				<Field.Label for="version-profiles">{m.piece_version_copy_profiles()}</Field.Label>
 			</Field.Field>
 		</Field.Group>
@@ -699,7 +712,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addVersion}>{m.create()}</ActionButton>
+			<ActionButton action={addVersion} disabled={!versionFile}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

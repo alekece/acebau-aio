@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -24,8 +25,6 @@
 		environments,
 		lifetimeTone,
 		machines,
-		machinesIn,
-		machinesOf,
 		modelName,
 		models,
 		states,
@@ -59,7 +58,15 @@
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
 	const model = $derived(kind === 'models' ? models[index] : undefined);
 	const environment = $derived(kind === 'environments' ? environments[index] : undefined);
-	const attached = $derived(model ? machinesOf(model) : environment ? machinesIn(environment) : []);
+	// The title shows the saved name: it changes once the field is left, not at each key.
+	let title = $state('');
+
+	// Found by the saved name, which machines refer to.
+	const attached = $derived(
+		model || environment
+			? machines.filter((item) => (model ? item.model : item.environment) === title)
+			: []
+	);
 	const attachedView = new TableView(
 		() => attached,
 		{
@@ -71,9 +78,6 @@
 		NESTED_PAGE_SIZE
 	);
 
-	// The title shows the saved name: it changes once the field is left, not at each key.
-	let title = $state('');
-
 	// A new page, even of another kind with the same index, starts from its saved name.
 	$effect.pre(() => {
 		void [kind, index];
@@ -84,18 +88,27 @@
 		return machine?.name ?? (model ? modelName(model) : undefined) ?? environment?.name ?? '';
 	}
 
+	/** A renamed model or environment keeps its machines, which refer to it by name. */
 	function save() {
-		title = currentName();
+		const name = currentName();
+
+		for (const item of attached) {
+			if (model) item.model = name;
+			else item.environment = name;
+		}
+		title = name;
 		void autosave.save();
 	}
 
+	function machinePage(item: Machine) {
+		return resolve('/machines/[kind]/[index]', {
+			kind: 'machines',
+			index: String(machines.indexOf(item))
+		});
+	}
+
 	function openMachine(item: Machine) {
-		void goto(
-			resolve('/machines/[kind]/[index]', {
-				kind: 'machines',
-				index: String(machines.indexOf(item))
-			})
-		);
+		void goto(machinePage(item));
 	}
 </script>
 
@@ -216,7 +229,7 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
 							>
-								<Table.Cell class="font-medium">{item.name}</Table.Cell>
+								<Table.Cell><RowLink href={machinePage(item)}>{item.name}</RowLink></Table.Cell>
 								<Table.Cell>{model ? item.environment : item.model}</Table.Cell>
 								<Table.Cell class="tabular-nums">
 									{millimetre.format(Number(item.nozzle))}

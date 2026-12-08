@@ -19,6 +19,7 @@
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -47,6 +48,8 @@
 		blankVariant,
 		currentVersion,
 		fileKinds,
+		manufacturingOf,
+		marginsOf,
 		productName,
 		optionLibrary,
 		products,
@@ -107,21 +110,21 @@
 				{
 					label: m.variant_manufacturing(),
 					value: spread(
-						version.variants.map((variant) => variant.manufacturing[SHOWN_COST]),
+						version.variants.map((variant) => manufacturingOf(variant)[SHOWN_COST]),
 						euro
 					)
 				},
 				{
 					label: m.variant_margin_direct(),
 					value: spread(
-						version.variants.map((variant) => variant.margins.direct),
+						version.variants.map((variant) => marginsOf(version, variant).direct),
 						percent
 					)
 				},
 				{
 					label: m.variant_margin_reseller(),
 					value: spread(
-						version.variants.map((variant) => variant.margins.reseller),
+						version.variants.map((variant) => marginsOf(version, variant).reseller),
 						percent
 					)
 				}
@@ -135,9 +138,9 @@
 			sku: (variant) => variant.sku,
 			options: (variant) => Object.values(variant.options).join(' '),
 			price: (variant) => priceOf(variant),
-			manufacturing: (variant) => variant.manufacturing[SHOWN_COST],
-			direct: (variant) => variant.margins.direct,
-			reseller: (variant) => variant.margins.reseller
+			manufacturing: (variant) => manufacturingOf(variant)[SHOWN_COST],
+			direct: (variant) => (version ? marginsOf(version, variant).direct : 0),
+			reseller: (variant) => (version ? marginsOf(version, variant).reseller : 0)
 		},
 		NESTED_PAGE_SIZE
 	);
@@ -156,6 +159,7 @@
 	let recipeFrom = $state('');
 	let copyAll = $state(true);
 	let addingFile = $state(false);
+	let newFile = $state<File | null>(null);
 	let fileKind = $state(fileKinds[0]);
 	let addingVersion = $state(false);
 	let copyDetails = $state(true);
@@ -188,10 +192,12 @@
 		void autosave.save();
 	}
 
-	function openVariant(variant: Variant) {
-		if (!product) return;
+	function variantPage(variant: Variant) {
+		return resolve('/products/[slug]/[sku]', { slug: page.params.slug ?? '', sku: variant.sku });
+	}
 
-		void goto(resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku }));
+	function openVariant(variant: Variant) {
+		void goto(variantPage(variant));
 	}
 
 	// A new option stays apart until it is confirmed; the existing variants then get it empty, to fill in.
@@ -204,6 +210,21 @@
 		for (const variant of version.variants) variant.options[option.name] = '';
 		newOption = null;
 		save();
+	}
+
+	/** Renames the option in every variant too, keeping the options' order. */
+	function renameOption(option: ProductOption, name: string) {
+		const previous = option.name;
+
+		option.name = name;
+		for (const variant of version?.variants ?? []) {
+			variant.options = Object.fromEntries(
+				Object.entries(variant.options).map(([key, value]) => [
+					key === previous ? name : key,
+					value
+				])
+			);
+		}
 	}
 
 	function libraryValues(option: ProductOption) {
@@ -258,7 +279,7 @@
 
 		Object.assign(replacing, {
 			name: file.name,
-			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			size: sizeOf(file),
 			added: '08/12/2026'
 		});
 		replacing = null;
@@ -271,10 +292,14 @@
 
 		version.model = {
 			file: file.name,
-			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			size: sizeOf(file),
 			added: '08/12/2026'
 		};
 		save();
+	}
+
+	function sizeOf(file: File) {
+		return `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`;
 	}
 
 	function startVariant() {
@@ -316,10 +341,9 @@
 		// A copy takes everything of its source when asked, a new variant only the recipe; the API then
 		// calculates the costs, which the example takes from the source.
 		if (source && (!copying || copyAll)) {
-			const { recipe, manufacturing, margins, price, weight, size, labourMinutes } =
-				$state.snapshot(source);
+			const { recipe, price, weight, size, labourMinutes } = $state.snapshot(source);
 
-			Object.assign(variant, { recipe, manufacturing, margins });
+			Object.assign(variant, { recipe });
 			if (copying) Object.assign(variant, { price, weight, size, labourMinutes });
 		}
 
@@ -330,18 +354,26 @@
 		}, 500);
 	}
 
+	function startFile() {
+		newFile = null;
+		addingFile = true;
+	}
+
 	async function addFile() {
+		const file = newFile;
+
 		await new Promise((resolve) => setTimeout(resolve, 600));
 
-		if (!product || !version) return;
+		if (!version || !file) return;
 
 		version.files.push({
-			name: `${product.slug}-${fileKind.toLowerCase()}.pdf`,
+			name: file.name,
 			kind: fileKind,
-			size: '0,8 Mo',
+			size: sizeOf(file),
 			added: '08/12/2026'
 		});
 		setTimeout(() => (addingFile = false), 500);
+		save();
 	}
 
 	async function addVersion() {
@@ -365,6 +397,7 @@
 		});
 		product.current = number;
 		setTimeout(() => (addingVersion = false), 500);
+		save();
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -586,19 +619,21 @@
 								<Table.Cell>
 									<Thumbnail src={variant.photo} alt={variant.sku} />
 								</Table.Cell>
-								<Table.Cell class="font-mono text-xs font-medium">{variant.sku}</Table.Cell>
+								<Table.Cell class="font-mono text-xs">
+									<RowLink href={variantPage(variant)}>{variant.sku}</RowLink>
+								</Table.Cell>
 								<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(priceOf(variant))}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(variant.manufacturing[SHOWN_COST])}
+									{euro.format(manufacturingOf(variant)[SHOWN_COST])}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{percent.format(variant.margins.direct)}
+									{percent.format(marginsOf(version, variant).direct)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{percent.format(variant.margins.reseller)}
+									{percent.format(marginsOf(version, variant).reseller)}
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
@@ -626,7 +661,7 @@
 
 			<Section title={m.product_files()}>
 				{#snippet actions()}
-					<Button variant="outline" onclick={() => (addingFile = true)}>
+					<Button variant="outline" onclick={startFile}>
 						<PlusIcon />{m.product_file_add()}
 					</Button>
 				{/snippet}
@@ -705,7 +740,11 @@
 			{/if}
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
-			<Input id={`${id}-name`} aria-label={m.option_name()} bind:value={option.name} />
+			<Input
+				id={`${id}-name`}
+				aria-label={m.option_name()}
+				bind:value={() => option.name, (name) => renameOption(option, name)}
+			/>
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
 			<ValuePicker
@@ -807,7 +846,12 @@
 		<Field.Group>
 			<Field.Field>
 				<Field.Label for="file-input" required>{m.product_file()}</Field.Label>
-				<FileDrop id="file-input" required label={m.file_drop()} />
+				<FileDrop
+					id="file-input"
+					required
+					label={m.file_drop()}
+					onfile={(file: File) => (newFile = file)}
+				/>
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="file-kind" required>{m.product_file_kind()}</Field.Label>
@@ -827,7 +871,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addFile}>{m.create()}</ActionButton>
+			<ActionButton action={addFile} disabled={!newFile}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

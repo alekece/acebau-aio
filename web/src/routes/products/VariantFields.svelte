@@ -26,6 +26,17 @@
 		{ label: 'cm', factor: 10 },
 		{ label: 'mm', factor: 1 }
 	];
+
+	/** Whether picking the value would give the variant the same options as another one. */
+	function taken(name: string, value: string) {
+		const options = { ...variant.options, [name]: value };
+
+		return version.variants.some(
+			(other) =>
+				other !== variant &&
+				version.options.every((option) => other.options[option.name] === options[option.name])
+		);
+	}
 </script>
 
 {#snippet choices()}
@@ -50,7 +61,7 @@
 					</Select.Trigger>
 					<Select.Content>
 						{#each option.values as value (value)}
-							<Select.Item {value} label={value} />
+							<Select.Item {value} label={value} disabled={taken(option.name, value)} />
 						{/each}
 					</Select.Content>
 				</Select.Root>

@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -24,6 +25,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import {
+		bestProfile,
 		blank,
 		duration,
 		filamentName,
@@ -31,6 +33,7 @@
 		materials,
 		models,
 		pieces,
+		profilesOf,
 		suppliedBy,
 		suppliers,
 		units,
@@ -90,9 +93,9 @@
 		pieces: new TableView(() => pieces, {
 			reference: (piece) => piece.reference,
 			version: (piece) => piece.current,
-			profiles: (piece) => piece.profiles.length,
-			time: (piece) => piece.best?.minutes ?? Infinity,
-			filament: (piece) => piece.best?.grams ?? Infinity
+			profiles: (piece) => profilesOf(piece).length,
+			time: (piece) => Number(bestProfile(piece)?.minutes ?? Infinity),
+			filament: (piece) => Number(bestProfile(piece)?.grams ?? Infinity)
 		}),
 		materials: new TableView(() => materials, {
 			name: (material) => material.name,
@@ -117,10 +120,15 @@
 	};
 
 	/** Opens the item's own page, where all its fields are edited. */
-	function open(kind: Kind, item: Item, section?: string) {
-		const index = String(lists[kind].indexOf(item));
+	function pageOf(kind: Kind, item: Item) {
+		return resolve('/components/[kind]/[index]', {
+			kind,
+			index: String(lists[kind].indexOf(item))
+		});
+	}
 
-		void goto(resolve('/components/[kind]/[index]', { kind, index })).then(() =>
+	function open(kind: Kind, item: Item, section?: string) {
+		void goto(pageOf(kind, item)).then(() =>
 			section ? document.getElementById(section)?.scrollIntoView() : undefined
 		);
 	}
@@ -143,7 +151,7 @@
 		const added = $state.snapshot(profile);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
-		piece?.profiles.push(added);
+		if (piece) profilesOf(piece).push(added);
 		setTimeout(() => (profiled = null), 500);
 	}
 
@@ -267,18 +275,22 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('pieces', piece)}
 							>
-								<Table.Cell class="font-mono text-xs font-medium">{piece.reference}</Table.Cell>
+								<Table.Cell class="font-mono text-xs">
+									<RowLink href={pageOf('pieces', piece)}>{piece.reference}</RowLink>
+								</Table.Cell>
 								<Table.Cell><Badge variant="secondary">v{piece.current}</Badge></Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{piece.profiles.length}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{profilesOf(piece).length}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{piece.best ? duration(piece.best.minutes) : '—'}
+									{@const best = bestProfile(piece)}
+									{best ? duration(Number(best.minutes)) : '—'}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{piece.best ? gram.format(piece.best.grams) : '—'}
+									{@const best = bestProfile(piece)}
+									{best ? gram.format(Number(best.grams)) : '—'}
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										warning={piece.profiles.length
+										warning={profilesOf(piece).length
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),
@@ -336,7 +348,9 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('materials', material)}
 							>
-								<Table.Cell class="font-medium">{material.name}</Table.Cell>
+								<Table.Cell>
+									<RowLink href={pageOf('materials', material)}>{material.name}</RowLink>
+								</Table.Cell>
 								<Table.Cell>{material.category}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{preciseEuro.format(material.unitPrice)}{units[material.unit].per()}
@@ -392,7 +406,9 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('filaments', filament)}
 							>
-								<Table.Cell class="font-medium">{filament.brand}</Table.Cell>
+								<Table.Cell>
+									<RowLink href={pageOf('filaments', filament)}>{filament.brand}</RowLink>
+								</Table.Cell>
 								<Table.Cell>{filament.type}</Table.Cell>
 								<Table.Cell>
 									<span class="flex items-center gap-2">
@@ -441,7 +457,9 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('suppliers', supplier)}
 							>
-								<Table.Cell class="font-medium">{supplier.name}</Table.Cell>
+								<Table.Cell>
+									<RowLink href={pageOf('suppliers', supplier)}>{supplier.name}</RowLink>
+								</Table.Cell>
 								<Table.Cell class="max-w-48 truncate">{supplier.site || '—'}</Table.Cell>
 								<Table.Cell class="max-w-56 truncate">{supplier.email || '—'}</Table.Cell>
 								<Table.Cell class="tabular-nums">{supplier.phone || '—'}</Table.Cell>
