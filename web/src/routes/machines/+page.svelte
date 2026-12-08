@@ -87,23 +87,50 @@
 		machines: new TableView(() => machines, {
 			name: (machine) => machine.name,
 			model: (machine) => machine.model,
-			nozzle: (machine) => Number(machine.nozzle),
+			nozzle: {
+				key: (machine) => new Big(machine.nozzle || 0),
+				text: (machine) => [nozzleText(machine), machine.nozzle]
+			},
 			environment: (machine) => machine.environment,
 			state: (machine) => states[machine.state].label()
 		}),
 		models: new TableView(() => models.items, {
 			brand: (model) => model.brand,
 			name: (model) => model.name,
-			power: (model) => Number(model.power),
-			lifetime: (model) => Number(model.lifetime),
+			power: {
+				key: (model) => new Big(model.power),
+				text: (model) => [powerText(model), model.power]
+			},
+			lifetime: {
+				key: (model) => new Big(model.lifetime),
+				text: (model) => [lifetimeText(model), lifetimeHours(model).toString()]
+			},
 			machines: () => 0
 		}),
 		environments: new TableView(() => environments.items, {
 			name: (environment) => environment.name,
-			electricity: (environment) => Number(environment.electricity_price),
-			utilization: (environment) => Number(environment.utilization),
-			fixedCosts: (environment) => Number(environment.fixed_costs),
-			labourRate: (environment) => Number(environment.labour_rate),
+			electricity: {
+				key: (environment) => new Big(environment.electricity_price),
+				text: (environment) => [electricityText(environment), environment.electricity_price]
+			},
+			utilization: {
+				key: (environment) => new Big(environment.utilization),
+				text: (environment) => [
+					utilizationText(environment),
+					new Big(environment.utilization).times(100).toString()
+				]
+			},
+			fixedCosts: {
+				key: (environment) => new Big(environment.fixed_costs),
+				text: (environment) => [
+					fixedCostsText(environment),
+					monthlyFixedCosts(environment).toFixed(2)
+				]
+			},
+			labourRate: {
+				key: (environment) => new Big(environment.labour_rate),
+				text: (environment) => [labourRateText(environment), environment.labour_rate]
+			},
 			machines: () => 0
 		})
 	};
@@ -277,9 +304,43 @@
 		};
 	}
 
-	/** A model's lifetime in hours, for display. */
+	/** A model's lifetime in hours, the unit it is shown in. */
 	function lifetimeHours(model: Model) {
-		return new Big(model.lifetime).div(HOUR).toNumber();
+		return new Big(model.lifetime).div(HOUR);
+	}
+
+	/** An environment's fixed costs per month, the period they are shown for. */
+	function monthlyFixedCosts(environment: Environment) {
+		return new Big(environment.fixed_costs).div(12);
+	}
+
+	// Each value as its table shows it, rounded only for display; the search looks in these texts too.
+	function nozzleText(machine: Machine) {
+		return millimetre.format(Number(machine.nozzle));
+	}
+
+	function powerText(model: Model) {
+		return m.model_power_value({ watts: number.format(Number(model.power)) });
+	}
+
+	function lifetimeText(model: Model) {
+		return m.model_lifetime_value({ hours: number.format(lifetimeHours(model).toNumber()) });
+	}
+
+	function electricityText(environment: Environment) {
+		return `${euro.format(Number(environment.electricity_price))}/kWh`;
+	}
+
+	function utilizationText(environment: Environment) {
+		return percent.format(Number(environment.utilization));
+	}
+
+	function fixedCostsText(environment: Environment) {
+		return `${euro.format(monthlyFixedCosts(environment).toNumber())}${m.per_month()}`;
+	}
+
+	function labourRateText(environment: Environment) {
+		return `${euro.format(Number(environment.labour_rate))}${m.per_hour()}`;
 	}
 </script>
 
@@ -344,7 +405,7 @@
 								</Table.Cell>
 								<Table.Cell>{machine.model}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{millimetre.format(Number(machine.nozzle))}
+									{nozzleText(machine)}
 								</Table.Cell>
 								<Table.Cell>{machine.environment}</Table.Cell>
 								<Table.Cell>
@@ -411,10 +472,10 @@
 								</Table.Cell>
 								<Table.Cell class="font-medium">{model.name}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{m.model_power_value({ watts: number.format(Number(model.power)) })}
+									{powerText(model)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{m.model_lifetime_value({ hours: number.format(lifetimeHours(model)) })}
+									{lifetimeText(model)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">0</Table.Cell>
 								<Table.Cell>
@@ -499,16 +560,16 @@
 									<RowLink href={pageOf('environments', environment)}>{environment.name}</RowLink>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(environment.electricity_price))}/kWh
+									{electricityText(environment)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{percent.format(Number(environment.utilization))}
+									{utilizationText(environment)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(environment.fixed_costs) / 12)}{m.per_month()}
+									{fixedCostsText(environment)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(environment.labour_rate))}{m.per_hour()}
+									{labourRateText(environment)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">0</Table.Cell>
 								<Table.Cell>

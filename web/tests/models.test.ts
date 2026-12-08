@@ -59,6 +59,90 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page }) 
 	await expect(rows(page).first()).toContainText(/30\s000\sh/);
 });
 
+test('searches models in the units they are shown in and sorts close decimals exactly', async ({
+	page
+}) => {
+	const api = new FakeApi(
+		[],
+		[
+			{ ...p1s, brand: 'Anker', name: 'Higher', power: '200.000000000000001' },
+			{ ...p1s, brand: 'Bambu Lab', name: 'H2D', power: '200', lifetime: '78840000' }
+		]
+	);
+
+	await open(page, api);
+
+	for (const shown of ['21900', '21 900', '21 900 h']) {
+		await page.getByPlaceholder('Rechercher…').fill(shown);
+		await expect(rows(page)).toHaveCount(1);
+		await expect(rows(page).first()).toContainText('H2D');
+	}
+
+	await page.getByPlaceholder('Rechercher…').fill('78840000');
+	await expect(rows(page)).toContainText(['Aucun modèle']);
+
+	await page.getByPlaceholder('Rechercher…').fill('');
+	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
+	await expect(rows(page).first()).toContainText('H2D');
+	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
+	await expect(rows(page).first()).toContainText('Higher');
+});
+
+test('shows the last page left when deleting the only row of a page', async ({ page }) => {
+	const api = new FakeApi(
+		[],
+		Array.from({ length: 16 }, (_, index) => ({
+			...p1s,
+			name: `K${String(index + 1).padStart(2, '0')}`
+		}))
+	);
+
+	await open(page, api);
+	await page.getByRole('button', { name: /page suivante/i }).click();
+	await expect(rows(page)).toHaveCount(1);
+	await rows(page).first().getByRole('button', { name: 'Supprimer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(rows(page)).toHaveCount(15);
+	await expect(rows(page).first()).toContainText('K01');
+});
+
+test('reopening a model waits for its save from the page left, so no save undoes another', async ({
+	page
+}) => {
+	const api = new FakeApi([], [p1s]);
+	let startRename!: () => void;
+	let finishRename!: () => void;
+	const renameStarted = new Promise<void>((resolve) => (startRename = resolve));
+	const renameFinished = new Promise<void>((resolve) => (finishRename = resolve));
+	let puts = 0;
+
+	await open(page, api, '/machines/models/1');
+	await page.route('**/api/models/1', async (route) => {
+		if (route.request().method() !== 'PUT' || puts++ > 0) return route.fallback();
+
+		startRename();
+		await renameFinished;
+
+		return route.fallback();
+	});
+
+	await page.locator('#model-name').fill('P1S Combo');
+	await page.locator('#model-name').press('Tab');
+	await renameStarted;
+	await page.getByRole('link', { name: 'Modèles' }).click();
+	await rows(page).first().getByRole('link').click();
+	await expect(page).toHaveURL(/\/machines\/models\/1$/);
+	finishRename();
+
+	await expect(page.locator('#model-name')).toHaveValue('P1S Combo');
+	await page.locator('#model-maintenance').fill('70');
+	await page.locator('#model-maintenance').press('Tab');
+
+	await expect.poll(() => api.savedModels.length).toBe(2);
+	expect(api.models[0]).toMatchObject({ name: 'P1S Combo', maintenance: '70' });
+});
+
 test('adds a model in kilowatts, edits it on its page and deletes it from the list', async ({
 	page
 }) => {
