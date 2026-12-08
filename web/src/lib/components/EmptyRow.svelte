@@ -11,7 +11,7 @@
 	}: {
 		/** How many columns the table has, so the row spans them all. */
 		columns: number;
-		icon: Component<{ class?: string }>;
+		icon: Component<{ class?: string; 'aria-hidden'?: 'true' }>;
 		label: string;
 	} = $props();
 </script>

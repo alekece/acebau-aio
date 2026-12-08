@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
+	import { euros } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
@@ -42,7 +43,7 @@
 
 	type Tab = 'machines' | 'models' | 'environments';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
 	const number = new Intl.NumberFormat(getLocale());
 	const millimetre = new Intl.NumberFormat(getLocale(), {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
@@ -11,7 +12,10 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { euros, fileSize } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import VersionSelect from '#lib/components/VersionSelect.svelte';
+	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
@@ -73,7 +77,7 @@
 	import ProductFields from '../ProductFields.svelte';
 	import VariantFields from '../VariantFields.svelte';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), {
 		style: 'percent',
 		maximumFractionDigits: 1
@@ -288,14 +292,12 @@
 	}
 
 	/** Puts the chosen file in place of the one being replaced, keeping its type. */
-	function replaceFile(event: Event) {
-		const file = (event.currentTarget as HTMLInputElement).files?.[0];
-
-		if (!file || !replacing) return;
+	function replaceFile(file: File) {
+		if (!replacing) return;
 
 		Object.assign(replacing, {
 			name: file.name,
-			size: sizeOf(file),
+			size: fileSize(file.size),
 			added: '08/12/2026'
 		});
 		replacing = null;
@@ -308,14 +310,10 @@
 
 		version.model = {
 			file: file.name,
-			size: sizeOf(file),
+			size: fileSize(file.size),
 			added: '08/12/2026'
 		};
 		save();
-	}
-
-	function sizeOf(file: File) {
-		return `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`;
 	}
 
 	function startVariant() {
@@ -390,7 +388,7 @@
 		version.files.push({
 			name: file.name,
 			kind: fileKind,
-			size: sizeOf(file),
+			size: fileSize(file.size),
 			added: '08/12/2026'
 		});
 		setTimeout(() => (addingFile = false), 500);
@@ -464,23 +462,14 @@
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
-				<Select.Root
-					type="single"
-					value={String(product.current)}
-					onValueChange={(value: string) => {
-						product.current = Number(value);
+				<VersionSelect
+					versions={product.versions.map((item) => item.number)}
+					current={product.current}
+					onchange={(number: number) => {
+						product.current = number;
 						save();
 					}}
-				>
-					<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
-						v{product.current}
-					</Select.Trigger>
-					<Select.Content>
-						{#each product.versions.toReversed() as item (item.number)}
-							<Select.Item value={String(item.number)} label={`v${item.number}`} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
+				/>
 				<Button class="ml-auto" onclick={() => (addingVersion = true)}>
 					<PlusIcon />{m.piece_version_add()}
 				</Button>
@@ -517,14 +506,11 @@
 					</Field.Group>
 				</Section>
 				<Section title={m.section_model()} framed={Boolean(version.model)}>
-					<input
-						bind:this={modelInput}
-						type="file"
+					<FilePicker
+						bind:input={modelInput}
 						accept=".3mf,.step,.stp,.stl"
-						class="sr-only"
-						tabindex="-1"
-						onchange={(event: Event) =>
-							setModel((event.currentTarget as HTMLInputElement).files?.[0])}
+						label={m.replace()}
+						onfile={setModel}
 					/>
 					{#if version.model}
 						<ModelCard
@@ -591,13 +577,7 @@
 							<PlusIcon />{m.product_file_add()}
 						</Button>
 					{/snippet}
-					<input
-						bind:this={fileInput}
-						type="file"
-						class="sr-only"
-						tabindex="-1"
-						onchange={replaceFile}
-					/>
+					<FilePicker bind:input={fileInput} label={m.replace()} onfile={replaceFile} />
 					{#if version.files.length}
 						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
 						<Table.Root>
@@ -746,8 +726,11 @@
 	</main>
 {/if}
 
+<!-- The icon carries the warning colour; the text stays dark enough to read. -->
 {#snippet toComplete()}
-	<span class="text-warning">{m.to_complete()}</span>
+	<span class="inline-flex items-center gap-1 text-foreground">
+		<TriangleAlertIcon class="size-3.5 text-warning" />{m.to_complete()}
+	</span>
 {/snippet}
 
 <!-- An option takes its values from the library, where their SKU codes are set once for every product. -->
@@ -758,6 +741,7 @@
 			{#if pending || !option.source}
 				<CreatableCombobox
 					id={`${id}-source`}
+					label={m.option_source()}
 					bind:value={() => option.source, (value) => chooseSource(option, value)}
 					options={optionLibrary.map((item) => item.name)}
 					placeholder={m.recipe_choose()}
@@ -777,6 +761,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<ValuePicker
 				id={`${id}-values`}
+				label={m.option_values()}
 				chosen={option.values}
 				options={libraryValues(option).map((item) => item.name)}
 				placeholder={m.recipe_choose()}

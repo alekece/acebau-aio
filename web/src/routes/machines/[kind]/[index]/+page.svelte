@@ -4,7 +4,9 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { euros } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
@@ -37,7 +39,7 @@
 
 	type Kind = 'machines' | 'models' | 'environments';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
 	const millimetre = new Intl.NumberFormat(getLocale(), {
 		style: 'unit',
@@ -153,24 +155,20 @@
 
 	{#if machine}
 		<section class="grid gap-3 sm:grid-cols-3">
-			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.machine_state()}</span>
+			<Figure label={m.machine_state()}>
 				<span><StateBadge bind:machine={machines[index]} onchange={save} /></span>
-			</div>
-			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.machine_cost()}</span>
-				<span class="font-medium tabular-nums">{euro.format(machine.cost)}{m.per_hour()}</span>
-			</div>
-			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.machine_lifetime()}</span>
+			</Figure>
+			<Figure label={m.machine_cost()} value={`${euro.format(machine.cost)}${m.per_hour()}`} />
+			<Figure label={m.machine_lifetime()}>
 				<div class="flex items-center gap-3">
 					<Progress
 						value={Math.min(machine.lifetimeUsed, 1) * 100}
 						tone={lifetimeTone(machine.lifetimeUsed)}
+						aria-label={m.machine_lifetime()}
 					/>
 					<span class="font-medium tabular-nums">{percent.format(machine.lifetimeUsed)}</span>
 				</div>
-			</div>
+			</Figure>
 		</section>
 	{/if}
 

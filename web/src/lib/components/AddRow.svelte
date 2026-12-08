@@ -2,6 +2,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { tick } from 'svelte';
 
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 
 	let {
@@ -31,12 +32,12 @@
 <!-- A table's last row adds an entry: it turns into the row to fill in, and comes back under it once done. -->
 <Table.Row class="hover:bg-transparent">
 	<Table.Cell colspan={columns} class="p-0" bind:ref={cell}>
-		<button
-			type="button"
-			class="flex w-full items-center gap-2 px-4 py-3 text-sm text-muted-foreground outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset [&_svg]:size-4"
+		<Button
+			variant="ghost"
+			class="h-auto w-full justify-start rounded-none px-4 py-3 font-normal text-muted-foreground"
 			onclick={add}
 		>
 			<PlusIcon />{label}
-		</button>
+		</Button>
 	</Table.Cell>
 </Table.Row>

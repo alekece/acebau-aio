@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+
 	import InfoIcon from '@lucide/svelte/icons/info';
 
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -9,14 +11,17 @@
 
 	let {
 		label,
-		value,
-		detail = []
+		value = '',
+		detail = [],
+		children
 	}: {
 		label: string;
 		/** The figure, already formatted; a dash stands in for a missing one. */
-		value: string;
+		value?: string;
 		/** What makes up the figure, shown on demand rather than crowding the block. */
 		detail?: { label: string; value: string }[];
+		/** Shows the figure as more than text, such as a state to change or a gauge; it then replaces the value. */
+		children?: Snippet;
 	} = $props();
 </script>
 
@@ -46,5 +51,9 @@
 			</Tooltip.Provider>
 		{/if}
 	</div>
-	<span class="font-medium tabular-nums">{value || '—'}</span>
+	{#if children}
+		{@render children()}
+	{:else}
+		<span class="font-medium tabular-nums">{value || '—'}</span>
+	{/if}
 </div>

@@ -6,7 +6,10 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { euros } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import VersionSelect from '#lib/components/VersionSelect.svelte';
+	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
@@ -56,7 +59,7 @@
 
 	type Kind = RecipeLine['kind'];
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), {
 		style: 'percent',
 		maximumFractionDigits: 1
@@ -177,10 +180,8 @@
 	let photoInput = $state<HTMLInputElement | null>(null);
 
 	/** Shows the chosen picture at once; the API stores it and makes the small copy the lists show. */
-	function choosePhoto(event: Event) {
-		const file = (event.currentTarget as HTMLInputElement).files?.[0];
-
-		if (!file || !variant) return;
+	function choosePhoto(file: File) {
+		if (!variant) return;
 
 		const reader = new FileReader();
 		const target = variant;
@@ -247,8 +248,7 @@
 		return (
 			pieces
 				.find((item) => item.reference === reference)
-				?.versions.map((version) => version.number)
-				.toReversed() ?? []
+				?.versions.map((version) => version.number) ?? []
 		);
 	}
 
@@ -350,22 +350,20 @@
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-3">
 				<!-- The photo is changed where it shows: a click opens the file picker. -->
-				<button
-					type="button"
-					class="rounded-md outline-none hover:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
+				<Button
+					variant="ghost"
+					class="h-auto p-0 hover:opacity-80"
 					aria-label={m.variant_photo_choose()}
 					title={m.variant_photo_choose()}
 					onclick={() => photoInput?.click()}
 				>
 					<Thumbnail src={variant.photo} alt={variant.sku} class="size-12" />
-				</button>
-				<input
-					bind:this={photoInput}
-					type="file"
+				</Button>
+				<FilePicker
+					bind:input={photoInput}
 					accept="image/*"
-					class="sr-only"
-					tabindex="-1"
-					onchange={choosePhoto}
+					label={m.variant_photo_choose()}
+					onfile={choosePhoto}
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
 				<!-- Shown only when the options no longer match the SKU and the new one is free. -->
@@ -476,6 +474,7 @@
 				<div class="min-w-0 flex-1">
 					<CreatableCombobox
 						id={`${id}-element`}
+						label={m.recipe_item()}
 						bind:value={() => elementOf(line), (value) => setElement(line, value, pending)}
 						options={elements}
 						group={headingOf}
@@ -484,23 +483,15 @@
 					/>
 				</div>
 				{#if line.kind === 'piece'}
-					<Select.Root
-						type="single"
-						value={String(line.version)}
-						onValueChange={(value: string) => {
-							line.version = Number(value);
+					<VersionSelect
+						id={`${id}-version`}
+						versions={versionsOf(line.reference)}
+						current={line.version}
+						onchange={(number: number) => {
+							line.version = number;
 							if (!pending) save();
 						}}
-					>
-						<Select.Trigger id={`${id}-version`} class="w-20" aria-label={m.piece_version()}>
-							v{line.version}
-						</Select.Trigger>
-						<Select.Content>
-							{#each versionsOf(line.reference) as number (number)}
-								<Select.Item value={String(number)} label={`v${number}`} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
+					/>
 				{/if}
 			</div>
 		</Table.Cell>
@@ -543,6 +534,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`${id}-quantity`}
+				label={m.recipe_quantity()}
 				bind:value={line.quantity}
 				units={line.kind === 'piece' ? [{ label: m.unit_piece(), factor: 1 }] : unitsOf(line.name)}
 			/>

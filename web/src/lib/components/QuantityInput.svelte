@@ -15,7 +15,8 @@
 		id,
 		value = $bindable(),
 		units,
-		required = false
+		required = false,
+		label
 	}: {
 		id: string;
 		required?: boolean;
@@ -23,6 +24,8 @@
 		value?: string;
 		/** The units the quantity can be shown in; with a single one, the unit cannot change. */
 		units: readonly Unit[];
+		/** Names the field when no visible label does, such as in a table under its column's header. */
+		label?: string;
 	} = $props();
 
 	/** Decimals for display, rounded once to the digits shown. */
@@ -65,6 +68,7 @@
 	<InputGroup.Input
 		{id}
 		{required}
+		aria-label={label}
 		type="number"
 		step="any"
 		class="[appearance:textfield] tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"

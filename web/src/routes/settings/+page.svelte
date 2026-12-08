@@ -439,7 +439,8 @@
 			<Tabs.Content value="metadata" class="flex flex-col gap-8">
 				<Section collapsible title={m.settings_lists()}>
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
-						<nav
+						<div
+							role="group"
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
 							aria-label={m.settings_lists()}
 						>
@@ -451,7 +452,7 @@
 									() => chooseList(type)
 								)}
 							{/each}
-						</nav>
+						</div>
 						{@render listEntries(shownList)}
 					</div>
 				</Section>
@@ -466,7 +467,8 @@
 						</Button>
 					{/snippet}
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
-						<nav
+						<div
+							role="group"
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
 							aria-label={m.settings_attributes()}
 						>
@@ -489,7 +491,7 @@
 									</IconButton>
 								</div>
 							{/each}
-						</nav>
+						</div>
 						<div class="flex min-w-0 flex-col">
 							{#if shownAttribute}
 								{@const option = shownAttribute}
@@ -770,17 +772,20 @@
 {/snippet}
 
 {#snippet navItem(label: string, detail: string, current: boolean, onclick: () => void)}
-	<button
-		type="button"
-		class="flex w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 {current
+	<Button
+		variant="ghost"
+		class="h-auto w-full flex-col items-start gap-0 px-3 py-2 text-left font-normal {current
 			? 'bg-muted font-medium'
 			: ''}"
 		aria-current={current ? 'true' : undefined}
 		{onclick}
 	>
 		{label}
-		<span class="text-xs font-normal text-muted-foreground">{detail}</span>
-	</button>
+		<!-- On the chosen item's shaded background, a muted detail would be too faint to read. -->
+		<span class="text-xs font-normal {current ? 'text-foreground' : 'text-muted-foreground'}">
+			{detail}
+		</span>
+	</Button>
 {/snippet}
 
 {#snippet listEntries(type: ListType)}

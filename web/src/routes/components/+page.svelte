@@ -3,6 +3,7 @@
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { euros } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
@@ -51,7 +52,7 @@
 	import ProfileFields from './ProfileFields.svelte';
 	import SupplierFields from './SupplierFields.svelte';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const preciseEuro = new Intl.NumberFormat(getLocale(), {
 		style: 'currency',
 		currency: 'EUR',

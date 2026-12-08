@@ -64,5 +64,6 @@
 	{required}
 	class="sr-only"
 	tabindex="-1"
+	aria-label={label}
 	onchange={(event: Event) => take((event.currentTarget as HTMLInputElement).files?.[0])}
 />
