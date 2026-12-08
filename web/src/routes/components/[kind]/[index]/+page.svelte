@@ -9,12 +9,14 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
+	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
@@ -63,12 +65,12 @@
 	// Each change is sent as soon as it is made; the example stands in for the API.
 	// Rows grey on hover, but their fields keep the page background.
 	const editableRow =
-		'[&_input]:bg-background [&_[data-slot=input-group]]:bg-background [&_[data-slot=select-trigger]]:bg-background [&_[data-slot=toggle-group]]:bg-background';
+		'[&_[data-slot=input]]:bg-background [&_[data-slot=input-group]]:bg-background [&_[data-slot=select-trigger]]:bg-background [&_[data-slot=toggle-group]]:bg-background';
 
 	// Marks a required field of a new row with an asterisk on its top right corner.
 	const required = (pending: boolean) =>
 		pending
-			? "relative after:absolute after:top-0.5 after:right-2.5 after:text-destructive after:content-['*']"
+			? "relative after:absolute after:top-0.5 after:right-1.5 after:text-destructive after:content-['*']"
 			: '';
 
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
@@ -164,9 +166,27 @@
 		save();
 	}
 
+	let deletion = $state<{ title: string; description: string; done: string; remove: () => void }>();
+	let deleting = $state(false);
+
+	function askDeletion(target: NonNullable<typeof deletion>) {
+		deletion = target;
+		deleting = true;
+	}
+
+	async function remove() {
+		const target = deletion;
+
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		if (!target) return;
+
+		target.remove();
+		toast.success(target.done);
+	}
+
 	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
-		entries.splice(entries.indexOf(entry), 1);
-		save();
+		return () => entries.splice(entries.indexOf(entry), 1);
 	}
 
 	async function addVersion() {
@@ -304,7 +324,9 @@
 									/>
 								</Table.Head>
 								<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
-								<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+								<Table.Head class="w-28 min-w-28">
+									<span class="sr-only">{m.row_actions()}</span>
+								</Table.Head>
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
@@ -423,7 +445,7 @@
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
-						<Table.Head class="w-52 min-w-52">
+						<Table.Head class="w-56 min-w-56">
 							{m.offer_supplier()}
 						</Table.Head>
 						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_brand()}</Table.Head>{/if}
@@ -434,7 +456,9 @@
 								{m.offer_per_lot()}
 							</Table.Head>{/if}
 						<Table.Head class="min-w-64">{m.offer_link()}</Table.Head>
-						<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+						<Table.Head class="w-36 min-w-36">
+							<span class="sr-only">{m.row_actions()}</span>
+						</Table.Head>
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
@@ -524,7 +548,19 @@
 			{#if pending}
 				{@render confirmation(profileReady(profile), confirmProfile, () => (newProfile = null))}
 			{:else}
-				{@render removal(() => piece && removeFrom(piece.profiles, profile))}
+				{@render removal(
+					() =>
+						piece &&
+						askDeletion({
+							title: m.profile_delete_title({
+								model: profile.model,
+								nozzle: `${profile.nozzle} mm`
+							}),
+							description: m.profile_delete_description(),
+							done: m.profile_deleted(),
+							remove: removeFrom(piece.profiles, profile)
+						})
+				)}
 			{/if}
 		</Table.Cell>
 	</Table.Row>
@@ -594,7 +630,16 @@
 				{#if pending}
 					{@render confirmation(offerReady(offer, withLot), confirmOffer, () => (newOffer = null))}
 				{:else}
-					{@render removal(() => offers && removeFrom(offers, offer))}
+					{@render removal(
+						() =>
+							offers &&
+							askDeletion({
+								title: m.offer_delete_title({ supplier: offer.supplier }),
+								description: m.offer_delete_description(),
+								done: m.offer_deleted(),
+								remove: removeFrom(offers, offer)
+							})
+					)}
 				{/if}
 			</div>
 		</Table.Cell>
@@ -649,3 +694,10 @@
 		</div>
 	</Dialog.Content>
 </Dialog.Root>
+
+<DeleteDialog
+	bind:open={deleting}
+	title={deletion?.title ?? ''}
+	description={deletion?.description ?? ''}
+	action={remove}
+/>
