@@ -56,7 +56,7 @@ export class FakeApi {
 			name: input.name.trim(),
 			electricity_price: input.electricity_price,
 			utilization: input.utilization,
-			fixed_costs: input.fixed_costs ?? '0',
+			fixed_costs: input.fixed_costs,
 			labour_rate: input.labour_rate
 		}),
 		(environment) => environment.name

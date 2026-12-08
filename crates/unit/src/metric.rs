@@ -1,14 +1,17 @@
-use std::{
-    cmp::Ordering,
-    ops::{Add, Div, Mul, Sub},
-};
+use std::cmp::Ordering;
 
-use crate::{Decimal, Unit};
+use num_rational::BigRational;
+
+use crate::{
+    Decimal, Unit,
+    exact::{Exact, InexactError, ToDecimal},
+};
 
 /// An exact quantity of a dimension, such as 450 € or 2 kWh, in one of its units.
 ///
 /// Two metrics compare by the quantity they hold, whatever their units: 1 kWh equals 1000 Wh. A metric is stored,
-/// serialized and described in its dimension's smallest unit.
+/// serialized and described in its dimension's smallest unit. Converting and computing either give the exact result
+/// or fail with an [`InexactError`], never rounding.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Metric<U: Unit> {
     value: Decimal,
@@ -38,26 +41,59 @@ impl<U: Unit> Metric<U> {
         self.unit
     }
 
-    /// The same quantity in `unit`. Exact unless `unit` is larger and the value does not divide exactly.
-    #[must_use]
-    pub fn convert_to(self, unit: U) -> Self {
+    /// The same quantity in `unit`, unless a decimal cannot hold it exactly.
+    pub fn convert_to(self, unit: U) -> Result<Self, InexactError> {
         if unit == self.unit {
-            return self;
+            return Ok(self);
         }
 
-        Self::with_unit(self.value * self.unit.factor() / unit.factor(), unit)
+        let value = (self.exact() / unit.factor().to_rational()).to_decimal()?;
+
+        Ok(Self::with_unit(value, unit))
     }
 
-    /// The same quantity in the dimension's smallest unit, which only multiplies and is always exact.
-    #[must_use]
-    pub fn canonicalize(self) -> Self {
+    /// The same quantity in the dimension's smallest unit, unless it is too large for a decimal.
+    pub fn canonicalize(self) -> Result<Self, InexactError> {
         self.convert_to(U::default())
+    }
+
+    /// The sum, in the dimension's smallest unit.
+    pub fn checked_add(self, other: Self) -> Result<Self, InexactError> {
+        (self.exact() + other.exact()).to_decimal().map(Self::new)
+    }
+
+    /// The difference, in the dimension's smallest unit.
+    pub fn checked_sub(self, other: Self) -> Result<Self, InexactError> {
+        (self.exact() - other.exact()).to_decimal().map(Self::new)
+    }
+
+    /// The quantity `factor` times, in the metric's own unit.
+    pub fn checked_mul(self, factor: Decimal) -> Result<Self, InexactError> {
+        let value = (self.value.to_rational() * factor.to_rational()).to_decimal()?;
+
+        Ok(Self::with_unit(value, self.unit))
+    }
+
+    /// The quantity divided by `divisor`, in the metric's own unit.
+    pub fn checked_div(self, divisor: Decimal) -> Result<Self, InexactError> {
+        if divisor.is_zero() {
+            return Err(InexactError);
+        }
+
+        let value = (self.value.to_rational() / divisor.to_rational()).to_decimal()?;
+
+        Ok(Self::with_unit(value, self.unit))
+    }
+
+    /// The exact quantity in the dimension's smallest unit.
+    pub(crate) fn exact(self) -> BigRational {
+        self.value.to_rational() * self.unit.factor().to_rational()
     }
 }
 
 impl<U: Unit> PartialEq for Metric<U> {
     fn eq(&self, other: &Self) -> bool {
-        self.canonicalize().value == other.canonicalize().value
+        self.exact() == other.exact()
     }
 }
 
@@ -71,54 +107,22 @@ impl<U: Unit> PartialOrd for Metric<U> {
 
 impl<U: Unit> Ord for Metric<U> {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.canonicalize().value.cmp(&other.canonicalize().value)
-    }
-}
-
-/// The sum, in the dimension's smallest unit.
-impl<U: Unit> Add for Metric<U> {
-    type Output = Self;
-
-    fn add(self, other: Self) -> Self {
-        Self::new(self.canonicalize().value + other.canonicalize().value)
-    }
-}
-
-/// The difference, in the dimension's smallest unit.
-impl<U: Unit> Sub for Metric<U> {
-    type Output = Self;
-
-    fn sub(self, other: Self) -> Self {
-        Self::new(self.canonicalize().value - other.canonicalize().value)
-    }
-}
-
-impl<U: Unit> Mul<Decimal> for Metric<U> {
-    type Output = Self;
-
-    fn mul(self, factor: Decimal) -> Self {
-        Self::with_unit(self.value * factor, self.unit)
-    }
-}
-
-impl<U: Unit> Div<Decimal> for Metric<U> {
-    type Output = Self;
-
-    fn div(self, divisor: Decimal) -> Self {
-        Self::with_unit(self.value / divisor, self.unit)
+        self.exact().cmp(&other.exact())
     }
 }
 
 #[cfg(feature = "serde")]
 mod serde {
-    use ::serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use ::serde::{Deserialize, Deserializer, Serialize, Serializer, ser::Error};
 
     use super::*;
     use crate::storage;
 
     impl<U: Unit> Serialize for Metric<U> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            storage::serialize(self.canonicalize().value, serializer)
+            let metric = self.canonicalize().map_err(S::Error::custom)?;
+
+            storage::serialize(metric.value, serializer)
         }
     }
 
@@ -153,7 +157,7 @@ mod sqlx {
         Decimal: Encode<'q, DB>,
     {
         fn encode_by_ref(&self, buffer: &mut DB::ArgumentBuffer) -> Result<IsNull, BoxDynError> {
-            <Decimal as Encode<'q, DB>>::encode_by_ref(&self.canonicalize().value, buffer)
+            <Decimal as Encode<'q, DB>>::encode_by_ref(&self.canonicalize()?.value, buffer)
         }
     }
 
@@ -196,33 +200,76 @@ mod utoipa {
 mod tests {
     use rust_decimal::dec;
 
-    use crate::{Energy, EnergyUnit, Period, PeriodUnit};
+    use crate::{Decimal, Energy, EnergyMetric, EnergyUnit, InexactError, Period, PeriodMetric, PeriodUnit};
 
     #[test]
     fn metrics_convert_exactly_and_compare_across_units() {
         let energy = Energy::from_kilowatt_hours(dec!(1.5));
 
-        assert_eq!(energy.canonicalize().value(), dec!(1500));
-        assert_eq!(energy.canonicalize().unit(), EnergyUnit::WattHour);
+        assert_eq!(energy.canonicalize().unwrap().value(), dec!(1500));
+        assert_eq!(energy.canonicalize().unwrap().unit(), EnergyUnit::WattHour);
         assert_eq!(
-            Energy::new(250).convert_to(EnergyUnit::KilowattHour).value(),
+            Energy::new(250).convert_to(EnergyUnit::KilowattHour).unwrap().value(),
             dec!(0.25)
         );
         assert_eq!(energy, Energy::from_watt_hours(1500));
         assert!(Energy::from_watt_hours(1001) > Energy::from_kilowatt_hours(1));
-        assert_eq!(Period::from_years(1).convert_to(PeriodUnit::Month).value(), dec!(12));
+        assert_eq!(
+            Period::from_years(1).convert_to(PeriodUnit::Month).unwrap().value(),
+            dec!(12)
+        );
+    }
+
+    #[test]
+    fn metrics_reject_a_conversion_a_decimal_cannot_hold_exactly() {
+        let precise = dec!(7.0000000000000000000000000001);
+
+        assert_eq!(Period::from_years(precise).canonicalize(), Err(InexactError));
+        assert_eq!(
+            Period::from_months(precise).convert_to(PeriodUnit::Year),
+            Err(InexactError)
+        );
+        assert_eq!(Period::from_months(1).convert_to(PeriodUnit::Year), Err(InexactError));
+        assert_eq!(
+            Energy::new(Decimal::MAX)
+                .convert_to(EnergyUnit::KilowattHour)
+                .unwrap()
+                .value(),
+            Decimal::MAX / dec!(1000)
+        );
+        assert_ne!(Period::from_years(precise), Period::from_months(84));
+        assert!(Period::from_years(precise) > Period::from_months(84));
     }
 
     #[test]
     fn metric_arithmetic_keeps_quantities_exact() {
-        let energy = Energy::from_kilowatt_hours(1) + Energy::from_watt_hours(dec!(0.1));
+        let energy = Energy::from_kilowatt_hours(1)
+            .checked_add(Energy::from_watt_hours(dec!(0.1)))
+            .unwrap();
 
         assert_eq!(energy, Energy::new(dec!(1000.1)));
-        assert_eq!(energy - Energy::new(dec!(0.1)), Energy::from_kilowatt_hours(1));
         assert_eq!(
-            Energy::from_kilowatt_hours(2) * dec!(1.5),
+            energy.checked_sub(Energy::new(dec!(0.1))).unwrap(),
+            Energy::from_kilowatt_hours(1)
+        );
+        assert_eq!(
+            Energy::from_kilowatt_hours(2).checked_mul(dec!(1.5)).unwrap(),
             Energy::from_kilowatt_hours(3)
         );
-        assert_eq!(Energy::from_kilowatt_hours(3) / dec!(2), Energy::new(1500));
+        assert_eq!(
+            Energy::from_kilowatt_hours(3).checked_div(dec!(2)).unwrap(),
+            Energy::new(1500)
+        );
+    }
+
+    #[test]
+    fn metric_arithmetic_rejects_a_result_a_decimal_cannot_hold_exactly() {
+        assert_eq!(Energy::new(Decimal::MAX).checked_add(Energy::new(1)), Err(InexactError));
+        assert_eq!(
+            Energy::new(dec!(0.0000000000001)).checked_mul(dec!(0.0000000000000001)),
+            Err(InexactError)
+        );
+        assert_eq!(Energy::new(1).checked_div(dec!(3)), Err(InexactError));
+        assert_eq!(Energy::new(1).checked_div(Decimal::ZERO), Err(InexactError));
     }
 }

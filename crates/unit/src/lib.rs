@@ -2,7 +2,8 @@
 //!
 //! A [`Metric`] is a quantity of one dimension and a [`Ratio`] a rate of one dimension per another, each in a unit
 //! of its dimensions. Units are enums deriving [`Unit`](derive@Unit), and converting between them multiplies or
-//! divides a [`Decimal`] by whole factors, so no value goes through floating point.
+//! divides a [`Decimal`] by whole factors, so no value goes through floating point. Conversions and arithmetic
+//! give the exact result or fail with an [`InexactError`], never rounding nor panicking.
 //!
 //! A quantity is stored in its dimension's smallest unit, and a ratio in its numerator's smallest unit per its
 //! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
@@ -10,6 +11,7 @@
 
 extern crate self as acebau_unit;
 
+mod exact;
 mod metric;
 mod ratio;
 #[cfg(any(feature = "serde", feature = "utoipa"))]
@@ -19,7 +21,7 @@ mod unit;
 pub use acebau_unit_derive::Unit;
 pub use rust_decimal::Decimal;
 
-pub use crate::{metric::Metric, ratio::Ratio, unit::Unit};
+pub use crate::{exact::InexactError, metric::Metric, ratio::Ratio, unit::Unit};
 
 /// Money, excluding VAT.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
@@ -95,7 +97,15 @@ mod tests {
     fn quantities_serialize_as_exact_decimal_strings_in_their_storage_units() {
         let monthly = PricePerPeriod::with_units(dec!(450.50), PriceUnit::Euro, PeriodUnit::Month);
 
-        assert_eq!(serde_json::to_string(&monthly).unwrap(), r#""5406.00""#);
+        assert_eq!(serde_json::to_string(&monthly).unwrap(), r#""5406""#);
+        assert!(
+            serde_json::to_string(&PricePerPeriod::with_units(
+                dec!(7.0000000000000000000000000001),
+                PriceUnit::Euro,
+                PeriodUnit::Month
+            ))
+            .is_err()
+        );
         assert_eq!(
             serde_json::to_string(&Energy::from_kilowatt_hours(2)).unwrap(),
             r#""2000""#

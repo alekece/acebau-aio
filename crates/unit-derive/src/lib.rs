@@ -2,7 +2,8 @@
 //!
 //! On an enum, each variant is a unit `#[unit(symbol = "...", factor = N)]`, where the factor is how many of the
 //! smallest unit make one of it. The smallest unit is marked `#[default]` and has the factor 1, so converting to it
-//! only multiplies. The derive also adds a `from_<unit>s` constructor per unit to the dimension's `Metric`.
+//! only multiplies. The derive also adds a `from_<unit>s` constructor per unit to the dimension's `Metric`, through
+//! an extension trait named after the dimension, such as `EnergyMetric` for `EnergyUnit`, with the enum's visibility.
 //!
 //! On a unit struct, the dimension has a single unit, written with the optional `#[unit(symbol = "...")]`.
 
@@ -14,13 +15,14 @@ use darling::{
 use heck::ToSnakeCase;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Attribute, DeriveInput, Ident, parse_macro_input};
+use syn::{Attribute, DeriveInput, Ident, Visibility, parse_macro_input};
 
 /// A type deriving `Unit`.
 #[derive(FromDeriveInput)]
 #[darling(attributes(unit), supports(enum_unit, struct_unit))]
 struct UnitInput {
     ident: Ident,
+    vis: Visibility,
     data: Data<UnitVariant, Ignored>,
     #[darling(default)]
     symbol: String,
@@ -82,13 +84,17 @@ impl UnitInput {
         Self::check_factors(&self.ident, variants)?;
 
         let ident = &self.ident;
+        let vis = &self.vis;
         let name = self.name();
+        let extension = format_ident!("{name}Metric");
+        let extension_doc = format!("The constructors of a quantity of {name}, one per unit.");
         let idents: Vec<_> = variants.iter().map(|variant| &variant.ident).collect();
         let symbols = variants.iter().map(|variant| &variant.symbol);
         let factors = variants.iter().map(|variant| variant.factor);
-        let constructors = variants
+        let constructors: Vec<_> = variants
             .iter()
-            .map(|variant| format_ident!("from_{}s", variant.ident.to_string().to_snake_case()));
+            .map(|variant| format_ident!("from_{}s", variant.ident.to_string().to_snake_case()))
+            .collect();
         let docs = variants
             .iter()
             .map(|variant| format!("A quantity of `value` {}.", variant.symbol));
@@ -120,10 +126,17 @@ impl UnitInput {
                 }
             }
 
-            impl ::acebau_unit::Metric<#ident> {
+            #[doc = #extension_doc]
+            #vis trait #extension {
                 #(
                     #[doc = #docs]
-                    pub fn #constructors(value: impl ::core::convert::Into<::acebau_unit::Decimal>) -> Self {
+                    fn #constructors(value: impl ::core::convert::Into<::acebau_unit::Decimal>) -> Self;
+                )*
+            }
+
+            impl #extension for ::acebau_unit::Metric<#ident> {
+                #(
+                    fn #constructors(value: impl ::core::convert::Into<::acebau_unit::Decimal>) -> Self {
                         Self::with_unit(value, #ident::#idents)
                     }
                 )*

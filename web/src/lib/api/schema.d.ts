@@ -103,8 +103,8 @@ export interface components {
 		Environment: {
 			/** @description What electricity costs there. At least 0. */
 			electricity_price: components['schemas']['PricePerEnergy'];
-			/** @description Costs of the place, such as rent, shared across its machines' printing hours. At least 0; 0 when omitted. */
-			fixed_costs?: components['schemas']['PricePerPeriod'];
+			/** @description Costs of the place, such as rent, shared across its machines' printing hours. At least 0. */
+			fixed_costs: components['schemas']['PricePerPeriod'];
 			/** @description What an hour of work costs for the people who work there. At least 0. */
 			labour_rate: components['schemas']['PricePerTime'];
 			/** @description Unique among environments. */
