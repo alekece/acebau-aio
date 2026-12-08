@@ -1,5 +1,7 @@
 <script lang="ts">
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import InfoIcon from '@lucide/svelte/icons/info';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { untrack } from 'svelte';
 
 	import { goto } from '$app/navigation';
@@ -20,6 +22,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { SHOWN_COST } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -36,6 +39,7 @@
 		costBreakdown,
 		currentVersion,
 		estimatedCost,
+		productName,
 		products,
 		resellerPrice,
 		skuOf,
@@ -73,6 +77,9 @@
 	let index = $state(-1);
 	const variant = $derived(version && index >= 0 ? version.variants[index] : undefined);
 
+	// The price figures show the saved price, not the one being typed.
+	let savedPrice = $state('');
+
 	const breakdown = $derived(variant && costBreakdown(variant));
 
 	// What the API calculates from the recipe; nothing here is typed.
@@ -81,11 +88,11 @@
 			? [
 					{
 						label: m.product_price(),
-						value: euro.format(Number(variant.price || version.price)),
+						value: euro.format(Number(savedPrice || version.price)),
 						detail: [
 							{
 								label: m.product_reseller_price(),
-								value: euro.format(resellerPrice(version, variant))
+								value: euro.format(resellerPrice(version, { ...variant, price: savedPrice }))
 							}
 						]
 					},
@@ -105,7 +112,7 @@
 			: []
 	);
 
-	// The title shows the saved SKU: it changes once the field is left, not at each key.
+	// The title shows the saved SKU.
 	let title = $state('');
 	let newLine = $state<RecipeLine | null>(null);
 	let deletion = $state<{ title: string; remove: () => void }>();
@@ -117,23 +124,39 @@
 		untrack(() => {
 			index = version?.variants.findIndex((item) => item.sku === sku) ?? -1;
 			title = variant?.sku ?? '';
+			savedPrice = variant?.price ?? '';
 		});
 	});
 
 	function save() {
 		if (!product || !version || !variant) return;
 
-		variant.sku = skuOf(product.code, version, variant.options);
 		title = variant.sku;
+		savedPrice = variant.price;
 		void autosave.save();
 
-		// The address follows the SKU, so a renamed variant can still be reloaded and shared.
+		// The address follows the SKU, so a regenerated one can still be reloaded and shared.
 		if (variant.sku !== page.params.sku) {
 			void goto(resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku }), {
 				replace: true,
 				reset: false
 			});
 		}
+	}
+
+	// The SKU stays as created; when the options no longer match it, it can be made again on purpose.
+	const expectedSku = $derived(
+		product && version && variant ? skuOf(product, version, variant.options) : ''
+	);
+	const skuTaken = $derived(
+		Boolean(version?.variants.some((item) => item !== variant && item.sku === expectedSku))
+	);
+
+	function regenerateSku() {
+		if (!variant || skuTaken) return;
+
+		variant.sku = expectedSku;
+		save();
 	}
 
 	let photoInput = $state<HTMLInputElement | null>(null);
@@ -153,6 +176,11 @@
 		};
 		reader.readAsDataURL(file);
 	}
+
+	// One heading per filament, its colours under it, so the type is seen at once and the colour picked in a click.
+	const filamentGroups = $derived(
+		Object.entries(Object.groupBy(filaments, (filament) => `${filament.brand} ${filament.type}`))
+	);
 
 	function swatchOf(name: string) {
 		return filaments.find((item) => filamentName(item) === name)?.swatch ?? '';
@@ -217,7 +245,7 @@
 				<Breadcrumb.Separator />
 				<Breadcrumb.Item>
 					<Breadcrumb.Link href={resolve('/products/[slug]', { slug: product.slug })}>
-						{product.name}
+						{productName(product)}
 					</Breadcrumb.Link>
 				</Breadcrumb.Item>
 			{/if}
@@ -254,6 +282,31 @@
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
 				<SaveStatus {autosave} />
 			</div>
+			{#if expectedSku !== variant.sku}
+				<div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+					<span>{m.variant_sku_outdated()}</span>
+					<span class="font-mono">{expectedSku}</span>
+					{#if skuTaken}
+						<span class="text-destructive">{m.variant_sku_taken()}</span>
+					{:else}
+						<Button variant="outline" size="sm" onclick={regenerateSku}>
+							<RefreshCwIcon />{m.variant_sku_regenerate()}
+						</Button>
+					{/if}
+					<Tooltip.Provider delayDuration={300}>
+						<Tooltip.Root>
+							<Tooltip.Trigger
+								type="button"
+								class="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+								aria-label={m.more_info()}
+							>
+								<InfoIcon class="size-3.5" />
+							</Tooltip.Trigger>
+							<Tooltip.Content class="max-w-72">{m.variant_sku_regenerate_hint()}</Tooltip.Content>
+						</Tooltip.Root>
+					</Tooltip.Provider>
+				</div>
+			{/if}
 			{#if autosave.status === 'failed'}
 				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
 			{/if}
@@ -334,6 +387,7 @@
 			<Table.Cell class={requiredCell(pending)}>
 				<CreatableCombobox
 					id={`${id}-piece`}
+					mono
 					bind:value={
 						() => line.reference, (value) => ((line.reference = value), pending || save())
 					}
@@ -360,10 +414,15 @@
 						{/if}
 					</Select.Trigger>
 					<Select.Content>
-						{#each filaments as filament (filament)}
-							<Select.Item value={filamentName(filament)} label={filamentName(filament)}>
-								<SwatchDot color={filament.swatch} />{filamentName(filament)}
-							</Select.Item>
+						{#each filamentGroups as [kind, colours] (kind)}
+							<Select.Group>
+								<Select.GroupHeading>{kind}</Select.GroupHeading>
+								{#each colours as filament (filament)}
+									<Select.Item value={filamentName(filament)} label={filamentName(filament)}>
+										<SwatchDot color={filament.swatch} />{filament.color}
+									</Select.Item>
+								{/each}
+							</Select.Group>
 						{/each}
 					</Select.Content>
 				</Select.Root>

@@ -17,7 +17,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { spread } from '#lib/cost.js';
+	import { floor } from '#lib/cost.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
@@ -27,6 +27,7 @@
 		collections,
 		currentVersion,
 		productCategories,
+		productName,
 		products,
 		skuOf,
 		slugOf,
@@ -59,7 +60,7 @@
 	const wide = 'hidden xl:table-cell';
 
 	const view = new TableView(() => products, {
-		name: (product) => product.name,
+		name: (product) => productName(product),
 		collection: (product) => product.collection,
 		category: (product) => product.category,
 		variants: (product) => currentVersion(product).variants.length,
@@ -80,10 +81,10 @@
 	function blank(): Product {
 		return {
 			slug: '',
+			category: productCategories[0].name,
+			collection: collections[0].name,
 			name: '',
 			code: '',
-			collection: collections[0],
-			category: productCategories[0],
 			current: 1,
 			versions: [
 				{
@@ -92,6 +93,7 @@
 					price: '',
 					divider: '2.2',
 					description: '',
+					model: null,
 					files: [],
 					options: [],
 					variants: []
@@ -117,12 +119,10 @@
 	function startDuplicating(product: Product) {
 		const copy = structuredClone<Product>($state.snapshot(product));
 
-		copy.name = m.copy_of({ name: copy.name });
-		copy.code = `${copy.code}-COPIE`;
+		copy.name = copy.name ? m.copy_of({ name: copy.name }) : m.copy();
+		copy.code = suggestedCode(copy.name);
 		for (const version of copy.versions) {
-			for (const variant of version.variants) {
-				variant.sku = skuOf(copy.code, version, variant.options);
-			}
+			for (const variant of version.variants) variant.sku = skuOf(copy, version, variant.options);
 		}
 
 		draft = copy;
@@ -132,7 +132,7 @@
 	/** Creates the product, then opens it to fill in the rest. */
 	async function create() {
 		const product = $state.snapshot(draft);
-		const base = slugOf(product.name);
+		const base = slugOf(product);
 		let slug = base;
 
 		for (let suffix = 2; products.some((item) => item.slug === slug); suffix += 1) {
@@ -140,7 +140,6 @@
 		}
 
 		product.slug = slug;
-		product.code ||= suggestedCode(product.name);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
@@ -217,25 +216,25 @@
 									size="icon-sm"
 									class="text-muted-foreground aria-expanded:bg-transparent"
 									aria-expanded={open}
-									aria-label={m.product_show_variants({ name: product.name })}
+									aria-label={m.product_show_variants({ name: productName(product) })}
 									onclick={() => (open ? expanded.delete(product) : expanded.add(product))}
 								>
 									<ChevronRightIcon class="transition-transform {open ? 'rotate-90' : ''}" />
 								</Button>
 							{/if}
 						</Table.Cell>
-						<Table.Cell class="font-medium">{product.name}</Table.Cell>
+						<Table.Cell class="font-medium">{productName(product)}</Table.Cell>
 						<Table.Cell>{product.collection}</Table.Cell>
 						<Table.Cell>{product.category}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">
-							{spread(figures.price(version), euro)}
+							{floor(figures.price(version), euro)}
 						</Table.Cell>
 						<Table.Cell class="text-right tabular-nums {wide}">
-							{spread(figures.direct(version), percent)}
+							{floor(figures.direct(version), percent)}
 						</Table.Cell>
 						<Table.Cell class="text-right tabular-nums {wide}">
-							{spread(figures.reseller(version), percent)}
+							{floor(figures.reseller(version), percent)}
 						</Table.Cell>
 						<Table.Cell>
 							<RowMenu
@@ -315,7 +314,7 @@
 
 <DeleteDialog
 	bind:open={deleting}
-	title={m.delete_title({ name: deletion?.name ?? '' })}
+	title={m.delete_title({ name: deletion ? productName(deletion) : '' })}
 	description={m.product_delete_description()}
 	action={remove}
 />

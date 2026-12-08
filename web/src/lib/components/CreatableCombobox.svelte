@@ -14,7 +14,8 @@
 		options,
 		placeholder,
 		required = false,
-		oncreate
+		oncreate,
+		mono = false
 	}: {
 		id: string;
 		value?: string;
@@ -24,6 +25,8 @@
 		required?: boolean;
 		/** Adds a choice that does not exist yet, then selects it; without it, only existing choices are offered. */
 		oncreate?: (name: string) => void;
+		/** Writes the choices like codes and references, in the monospaced font. */
+		mono?: boolean;
 	} = $props();
 
 	let open = $state(false);
@@ -62,7 +65,7 @@
 				role="combobox"
 				aria-expanded={open}
 				aria-required={required}
-				class="w-full justify-between font-normal"
+				class="w-full justify-between font-normal {mono ? 'font-mono' : ''}"
 			>
 				<span class="truncate {value ? '' : 'text-muted-foreground'}">{value || placeholder}</span>
 				<ChevronsUpDownIcon class="text-muted-foreground" />
@@ -76,7 +79,11 @@
 			<Command.List>
 				<Command.Group>
 					{#each matching as option (option)}
-						<Command.Item value={option} onSelect={() => choose(option)}>
+						<Command.Item
+							value={option}
+							class={mono ? 'font-mono' : ''}
+							onSelect={() => choose(option)}
+						>
 							<CheckIcon class={option === value ? '' : 'invisible'} />
 							{option}
 						</Command.Item>

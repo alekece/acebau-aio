@@ -2,6 +2,9 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import EyeIcon from '@lucide/svelte/icons/eye';
+	import FileBoxIcon from '@lucide/svelte/icons/file-box';
+	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import { untrack } from 'svelte';
 
 	import { goto } from '$app/navigation';
@@ -19,6 +22,7 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import ValuePicker from '#lib/components/ValuePicker.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -40,9 +44,14 @@
 		blankVariant,
 		currentVersion,
 		fileKinds,
+		productName,
+		optionLibrary,
 		products,
 		resellerPrice,
 		skuOf,
+		suggestedValueCode,
+		type ProductOption,
+		type ProductVersion,
 		type Variant
 	} from '../example.svelte.js';
 	import ProductFields from '../ProductFields.svelte';
@@ -62,52 +71,59 @@
 	const version = $derived(product && currentVersion(product));
 	const versionIndex = $derived(product && version ? product.versions.indexOf(version) : -1);
 
-	const priceOf = (variant: Variant) => Number(variant.price || version?.price);
+	// The figures show what is saved, not what is being typed.
+	let saved = $state<ProductVersion>();
+
+	const priceOf = (variant: Variant) => Number(variant.price || saved?.price);
 
 	// What the API calculates for the version; each figure spans its variants, from the lowest to the highest.
-	const figures = $derived(
-		version && [
-			{ label: m.product_variants(), value: String(version.variants.length) },
-			{
-				label: m.product_price(),
-				value: version.variants.length
-					? spread(version.variants.map(priceOf), euro)
-					: euro.format(Number(version.price)),
-				detail: [
-					{
-						label: m.product_reseller_price(),
-						value: version.variants.length
-							? spread(
-									version.variants.map((variant) => resellerPrice(version, variant)),
-									euro
-								)
-							: euro.format(resellerPrice(version))
-					}
-				]
-			},
-			{
-				label: m.variant_manufacturing(),
-				value: spread(
-					version.variants.map((variant) => variant.manufacturing[SHOWN_COST]),
-					euro
-				)
-			},
-			{
-				label: m.variant_margin_direct(),
-				value: spread(
-					version.variants.map((variant) => variant.margins.direct),
-					percent
-				)
-			},
-			{
-				label: m.variant_margin_reseller(),
-				value: spread(
-					version.variants.map((variant) => variant.margins.reseller),
-					percent
-				)
-			}
-		]
-	);
+	const figures = $derived.by(() => {
+		const version = saved;
+
+		return (
+			version && [
+				{ label: m.product_variants(), value: String(version.variants.length) },
+				{
+					label: m.product_price(),
+					value: version.variants.length
+						? spread(version.variants.map(priceOf), euro)
+						: euro.format(Number(version.price)),
+					detail: [
+						{
+							label: m.product_reseller_price(),
+							value: version.variants.length
+								? spread(
+										version.variants.map((variant) => resellerPrice(version, variant)),
+										euro
+									)
+								: euro.format(resellerPrice(version))
+						}
+					]
+				},
+				{
+					label: m.variant_manufacturing(),
+					value: spread(
+						version.variants.map((variant) => variant.manufacturing[SHOWN_COST]),
+						euro
+					)
+				},
+				{
+					label: m.variant_margin_direct(),
+					value: spread(
+						version.variants.map((variant) => variant.margins.direct),
+						percent
+					)
+				},
+				{
+					label: m.variant_margin_reseller(),
+					value: spread(
+						version.variants.map((variant) => variant.margins.reseller),
+						percent
+					)
+				}
+			]
+		);
+	});
 
 	const variantView = new TableView(
 		() => version?.variants ?? [],
@@ -124,7 +140,9 @@
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
-	let newOption = $state<{ name: string; values: string } | null>(null);
+	let newOption = $state<ProductOption | null>(null);
+	let modelInput = $state<HTMLInputElement | null>(null);
+	let previewing = $state(false);
 	// What the variant dialog creates: a new variant, possibly with another one's recipe, or a copy of one.
 	let creating = $state<{ copy: boolean } | null>(null);
 	let draft = $state<Variant | null>(null);
@@ -152,11 +170,15 @@
 	// A new page starts from its saved name.
 	$effect.pre(() => {
 		void index;
-		title = untrack(() => product?.name ?? '');
+		untrack(() => {
+			title = product ? productName(product) : '';
+			saved = version && $state.snapshot(version);
+		});
 	});
 
 	function save() {
-		title = product?.name ?? '';
+		title = product ? productName(product) : '';
+		saved = version && $state.snapshot(version);
 		void autosave.save();
 	}
 
@@ -178,10 +200,68 @@
 		save();
 	}
 
+	function libraryValues(option: ProductOption) {
+		return optionLibrary.find((item) => item.name === option.source)?.values ?? [];
+	}
+
+	/** Takes a library option for the new one, named after it until renamed. */
+	function chooseSource(option: ProductOption, source: string) {
+		if (!option.name || option.name === option.source) option.name = source;
+		option.source = source;
+		option.values = [];
+	}
+
+	/** Picks a value, or unpicks it once its variants are deleted, after asking. */
+	function toggleValue(option: ProductOption, value: string, picked: boolean, pending: boolean) {
+		const order = libraryValues(option).map((item) => item.name);
+
+		if (picked) {
+			option.values = [...option.values, value].toSorted(
+				(left, right) => order.indexOf(left) - order.indexOf(right)
+			);
+			if (!pending) save();
+
+			return;
+		}
+
+		const using = version?.variants.filter((variant) => variant.options[option.name] === value);
+
+		if (pending || !using?.length) {
+			option.values = option.values.filter((item) => item !== value);
+			if (!pending) save();
+
+			return;
+		}
+
+		askDeletion({
+			title: m.delete_title({ name: value }),
+			description: m.option_value_delete_description(),
+			alsoDeleted: using.map((variant) => variant.sku),
+			remove: () => {
+				option.values = option.values.filter((item) => item !== value);
+				if (version) version.variants = version.variants.filter((item) => !using.includes(item));
+			}
+		});
+	}
+
+	/** Takes the chosen file as the version's model; the API stores it and renders its preview. */
+	function chooseModel(event: Event) {
+		const file = (event.currentTarget as HTMLInputElement).files?.[0];
+
+		if (!file || !version) return;
+
+		version.model = {
+			file: file.name,
+			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			added: '08/12/2026'
+		};
+		save();
+	}
+
 	function startVariant() {
 		if (!product || !version) return;
 
-		draft = blankVariant(product.code, version);
+		draft = blankVariant(product, version);
 		recipeFrom = '';
 		creating = { copy: false };
 	}
@@ -195,7 +275,7 @@
 	}
 
 	function updateSku() {
-		if (product && version && draft) draft.sku = skuOf(product.code, version, draft.options);
+		if (product && version && draft) draft.sku = skuOf(product, version, draft.options);
 	}
 
 	/** Creates the variant, then opens it to fill in the rest and its recipe. */
@@ -209,7 +289,7 @@
 		if (!product || !version || !chosen) return;
 
 		const variant = {
-			...blankVariant(product.code, version),
+			...blankVariant(product, version),
 			options: chosen.options,
 			sku: chosen.sku
 		};
@@ -259,6 +339,7 @@
 			price: copyDetails ? previous.price : '',
 			divider: previous.divider,
 			description: copyDetails ? previous.description : '',
+			model: copyDetails ? previous.model : null,
 			files: copyDetails ? previous.files : [],
 			options: copyVariants ? previous.options : [],
 			variants: copyVariants ? previous.variants : []
@@ -277,6 +358,7 @@
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		target?.remove();
+		save();
 	}
 
 	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
@@ -359,6 +441,56 @@
 			</Field.Group>
 
 			<section class="flex flex-col gap-3">
+				<h2 class="text-sm font-medium">{m.product_model()}</h2>
+				<input
+					bind:this={modelInput}
+					type="file"
+					accept=".3mf,.step,.stp,.stl"
+					class="sr-only"
+					tabindex="-1"
+					onchange={chooseModel}
+				/>
+				{#if version.model}
+					<div class="flex items-center gap-3 rounded-lg border p-3">
+						<FileBoxIcon class="size-5 text-muted-foreground" />
+						<div class="flex min-w-0 flex-1 flex-col">
+							<span class="truncate text-sm font-medium">{version.model.file}</span>
+							<span class="text-xs text-muted-foreground">
+								{m.piece_file_details({ size: version.model.size, date: version.model.added })}
+							</span>
+						</div>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							class="text-muted-foreground hover:text-foreground"
+							aria-label={m.piece_preview()}
+							onclick={() => (previewing = true)}
+						>
+							<EyeIcon />
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							class="text-muted-foreground hover:text-foreground"
+							aria-label={m.download()}
+						>
+							<DownloadIcon />
+						</Button>
+						<Button variant="outline" onclick={() => modelInput?.click()}>{m.replace()}</Button>
+					</div>
+				{:else}
+					<div
+						class="flex items-center justify-between gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground"
+					>
+						{m.product_model_none()}
+						<Button variant="outline" onclick={() => modelInput?.click()}>
+							<PlusIcon />{m.product_model_add()}
+						</Button>
+					</div>
+				{/if}
+			</section>
+
+			<section class="flex flex-col gap-3">
 				{@render sectionTitle(m.product_files(), m.product_file_add(), () => (addingFile = true))}
 				<div class="rounded-lg border">
 					<Table.Root>
@@ -410,20 +542,23 @@
 				{@render sectionTitle(
 					m.product_options(),
 					m.option_add(),
-					() => (newOption = { name: '', values: '' })
+					() => (newOption = { name: '', source: '', values: [] })
 				)}
 				<div class="rounded-lg border">
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								<Table.Head class="w-56 min-w-56">{m.option_name()}</Table.Head>
-								<Table.Head>
+								<Table.Head class="w-56 min-w-56">
+									{m.option_source()}
+								</Table.Head>
+								<Table.Head class="w-56 min-w-56">
 									<HintedLabel
-										for="option-0-values"
-										label={m.option_values()}
-										hint={m.option_values_hint()}
+										for="option-0-name"
+										label={m.option_name()}
+										hint={m.option_name_hint()}
 									/>
 								</Table.Head>
+								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
 								<Table.Head class="w-28 min-w-28">
 									<span class="sr-only">{m.row_actions()}</span>
 								</Table.Head>
@@ -435,7 +570,7 @@
 							{:else}
 								{#if !newOption}
 									<Table.Row>
-										<Table.Cell colspan={3} class="py-6 text-center text-muted-foreground">
+										<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
 											{m.product_no_option()}
 										</Table.Cell>
 									</Table.Row>
@@ -558,18 +693,40 @@
 	</div>
 {/snippet}
 
-{#snippet optionRow(option: { name: string; values: string }, id: string, pending: boolean)}
+<!-- An option takes its values from the library, where their SKU codes are set once for every product. -->
+{#snippet optionRow(option: ProductOption, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
+		<Table.Cell class={requiredCell(pending)}>
+			{#if pending}
+				<CreatableCombobox
+					id={`${id}-source`}
+					bind:value={() => option.source, (value) => chooseSource(option, value)}
+					options={optionLibrary.map((item) => item.name)}
+					placeholder={m.recipe_choose()}
+					oncreate={(name: string) => optionLibrary.push({ name, values: [] })}
+				/>
+			{:else}
+				<span class="px-1">{option.source}</span>
+			{/if}
+		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
 			<Input id={`${id}-name`} aria-label={m.option_name()} bind:value={option.name} />
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
-			<Input id={`${id}-values`} aria-label={m.option_values()} bind:value={option.values} />
+			<ValuePicker
+				id={`${id}-values`}
+				chosen={option.values}
+				options={libraryValues(option).map((item) => item.name)}
+				placeholder={m.recipe_choose()}
+				ontoggle={(value: string, picked: boolean) => toggleValue(option, value, picked, pending)}
+				oncreate={(name: string) =>
+					libraryValues(option).push({ name, code: suggestedValueCode(name) })}
+			/>
 		</Table.Cell>
 		<Table.Cell>
 			<RowEditActions
 				{pending}
-				ready={Boolean(option.name.trim() && option.values.trim())}
+				ready={Boolean(option.name.trim() && option.source && option.values.length)}
 				onconfirm={confirmOption}
 				oncancel={() => (newOption = null)}
 				onremove={() =>
@@ -599,7 +756,7 @@
 		{#if draft && version}
 			<Field.Group>
 				<VariantFields bind:variant={draft} {version} full={false} onchange={updateSku} />
-				<Field.Field data-invalid={taken || undefined}>
+				<Field.Field>
 					<HintedLabel for="variant-sku" label={m.variant_sku()} hint={m.variant_sku_hint()} />
 					<Input
 						id="variant-sku"
@@ -704,6 +861,25 @@
 			</Dialog.Close>
 			<ActionButton action={addVersion}>{m.create()}</ActionButton>
 		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={previewing}>
+	<Dialog.Content class="sm:max-w-3xl">
+		<Dialog.Header>
+			<Dialog.Title>
+				{product && version ? `${productName(product)} · v${version.number}` : ''}
+			</Dialog.Title>
+			<Dialog.Description>{m.piece_preview_description()}</Dialog.Description>
+		</Dialog.Header>
+		<div
+			class="grid aspect-video place-items-center rounded-lg border border-dashed bg-muted text-sm text-muted-foreground"
+		>
+			<div class="flex flex-col items-center gap-2">
+				<RotateCwIcon class="size-6" />
+				{m.piece_preview_placeholder()}
+			</div>
+		</div>
 	</Dialog.Content>
 </Dialog.Root>
 

@@ -5,7 +5,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { valuesOf, type ProductVersion, type Variant } from './example.svelte.js';
+	import type { ProductVersion, Variant } from './example.svelte.js';
 
 	let {
 		variant = $bindable(),
@@ -49,7 +49,7 @@
 						{variant.options[option.name] || m.recipe_choose()}
 					</Select.Trigger>
 					<Select.Content>
-						{#each valuesOf(option) as value (value)}
+						{#each option.values as value (value)}
 							<Select.Item {value} label={value} />
 						{/each}
 					</Select.Content>
@@ -60,7 +60,7 @@
 {/snippet}
 
 {#if full}
-	<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
+	<div class="grid items-start gap-4 sm:grid-cols-2">
 		<Field.Field>
 			<HintedLabel for="variant-price" label={m.product_price()} hint={m.variant_price_hint()} />
 			<QuantityInput

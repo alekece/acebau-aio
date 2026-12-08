@@ -10,8 +10,11 @@ export type RecipeLine =
 	| { kind: 'piece'; reference: string; filament: string; quantity: string; cost?: CostRange }
 	| { kind: 'material' | 'packaging'; name: string; quantity: string; cost?: number };
 
+/** A name with the short code that stands for it in SKUs. */
+export type Coded = { name: string; code: string };
+
 export type Variant = {
-	/** The product's code followed by the variant's option values. */
+	/** Made from the SKU pattern when the variant is created, then kept: sales channels, labels and stock use it. */
 	sku: string;
 	options: Record<string, string>;
 	/** A small picture of the variant, empty until one is chosen. */
@@ -30,6 +33,15 @@ export type Variant = {
 	margins: { direct: number; reseller: number };
 };
 
+/** An option of the library, defined once for every product, with its values and their SKU codes. */
+export type LibraryOption = { name: string; values: Coded[] };
+
+/**
+ * An option of a product: the values it takes from a library option, under a name of its own, so a lamp can have a
+ * base colour and a shade colour, both from the colours.
+ */
+export type ProductOption = { name: string; source: string; values: string[] };
+
 export type ProductFile = { name: string; kind: string; size: string; added: string };
 
 /** What changes from one version of a product to the next: its price, description, files, options and variants. */
@@ -39,24 +51,63 @@ export type ProductVersion = {
 	price: string;
 	divider: string;
 	description: string;
+	/** The assembled product in 3D, the same for every size and colour. */
+	model: { file: string; size: string; added: string } | null;
 	files: ProductFile[];
-	options: { name: string; values: string }[];
+	options: ProductOption[];
 	variants: Variant[];
 };
 
+/** A product is named after its category and collection, and a name of its own when they are not enough. */
 export type Product = {
 	slug: string;
-	name: string;
-	/** The start of its variants' SKUs. */
-	code: string;
-	collection: string;
 	category: string;
+	collection: string;
+	/** Optional, to tell apart products of the same category and collection. */
+	name: string;
+	/** The code of its own name, empty without one. */
+	code: string;
 	current: number;
 	versions: ProductVersion[];
 };
 
-export const collections = $state(['Ondra', 'Vela']);
-export const productCategories = $state(['Luminaire', 'Décoration']);
+export const collections = $state<Coded[]>([
+	{ name: 'Ondra', code: 'OND' },
+	{ name: 'Vela', code: 'VEL' }
+]);
+export const productCategories = $state<Coded[]>([
+	{ name: 'Lampe', code: 'LAM' },
+	{ name: 'Suspension', code: 'SUS' },
+	{ name: 'Applique', code: 'APP' }
+]);
+
+export const optionLibrary = $state<LibraryOption[]>([
+	{
+		name: 'Couleur',
+		values: [
+			{ name: 'Café', code: 'CA' },
+			{ name: 'Blé', code: 'BL' },
+			{ name: 'Lin', code: 'LI' },
+			{ name: 'Or', code: 'OR' },
+			{ name: 'Blanc', code: 'BA' },
+			{ name: 'Noir', code: 'NO' }
+		]
+	},
+	{
+		name: 'Taille',
+		values: ['S', 'M', 'L', 'XL'].map((size) => ({ name: size, code: size }))
+	},
+	{
+		name: 'Finition',
+		values: [
+			{ name: 'Mat', code: 'MA' },
+			{ name: 'Brillant', code: 'BR' }
+		]
+	}
+]);
+
+/** How every SKU is made, for the whole application; the API holds it, with a settings page to come. */
+export const SKU_PATTERN = '{collection}-{category}-{name}-{options}';
 export const fileKinds = $state(['Notice', 'Visuel', 'Étiquette']);
 
 const range = (median: number, spread: number) => ({
@@ -209,10 +260,10 @@ const lampFiles: ProductFile[] = [
 export const products = $state<Product[]>([
 	{
 		slug: 'lampe-ondra',
-		name: 'Lampe Ondra',
-		code: 'ONDRA-LAMPE',
+		category: 'Lampe',
 		collection: 'Ondra',
-		category: 'Luminaire',
+		name: '',
+		code: '',
 		current: 2,
 		versions: [
 			{
@@ -221,8 +272,9 @@ export const products = $state<Product[]>([
 				price: '149',
 				divider: '2.2',
 				description: 'Lampe à poser aux ondulations imprimées en 3D.',
+				model: null,
 				files: lampFiles.slice(0, 1),
-				options: [{ name: 'Couleur', values: 'Café' }],
+				options: [{ name: 'Couleur', source: 'Couleur', values: ['Café'] }],
 				variants: [lamp('M', 'Café')]
 			},
 			{
@@ -232,10 +284,11 @@ export const products = $state<Product[]>([
 				divider: '2.2',
 				description:
 					'Lampe à poser aux ondulations imprimées en 3D, livrée avec son ampoule LED E14.',
+				model: { file: 'lampe-ondra-v2.3mf', size: '8,4 Mo', added: '17/06/2026' },
 				files: lampFiles,
 				options: [
-					{ name: 'Taille', values: 'M, L' },
-					{ name: 'Couleur', values: 'Café, Blé, Lin' }
+					{ name: 'Taille', source: 'Taille', values: ['M', 'L'] },
+					{ name: 'Couleur', source: 'Couleur', values: ['Café', 'Blé', 'Lin'] }
 				],
 				variants: [
 					lamp('M', 'Café'),
@@ -249,10 +302,10 @@ export const products = $state<Product[]>([
 	},
 	{
 		slug: 'suspension-ondra',
-		name: 'Suspension Ondra',
-		code: 'ONDRA-SUSPENSION',
+		category: 'Suspension',
 		collection: 'Ondra',
-		category: 'Luminaire',
+		name: '',
+		code: '',
 		current: 1,
 		versions: [
 			{
@@ -261,18 +314,19 @@ export const products = $state<Product[]>([
 				price: '241.67',
 				divider: '2.2',
 				description: 'Suspension à trois abat-jour, en trois tailles.',
+				model: null,
 				files: [],
-				options: [{ name: 'Taille', values: 'S, M, L' }],
+				options: [{ name: 'Taille', source: 'Taille', values: ['S', 'M', 'L'] }],
 				variants: [suspension('S'), suspension('M'), suspension('L')]
 			}
 		]
 	},
 	{
 		slug: 'applique-vela',
-		name: 'Applique Vela',
-		code: 'VELA-APPLIQUE',
+		category: 'Applique',
 		collection: 'Vela',
-		category: 'Luminaire',
+		name: '',
+		code: '',
 		current: 1,
 		versions: [
 			{
@@ -281,6 +335,7 @@ export const products = $state<Product[]>([
 				price: '129',
 				divider: '2.2',
 				description: '',
+				model: null,
 				files: [],
 				options: [],
 				variants: []
@@ -293,7 +348,7 @@ export const products = $state<Product[]>([
 for (const product of products) {
 	for (const version of product.versions) {
 		for (const variant of version.variants) {
-			variant.sku = skuOf(product.code, version, variant.options);
+			variant.sku = skuOf(product, version, variant.options);
 		}
 	}
 }
@@ -305,16 +360,13 @@ export function currentVersion(product: Product) {
 	);
 }
 
-/** An option's values, as typed with commas between them. */
-export function valuesOf(option: { values: string }) {
-	return option.values
-		.split(',')
-		.map((value) => value.trim())
-		.filter(Boolean);
+/** A product's name: its category and collection, then its own name if it has one. */
+export function productName(product: Product) {
+	return [product.category, product.collection, product.name].filter(Boolean).join(' ');
 }
 
 /** Capitals without accents, words joined by dashes, as codes and SKUs are written. */
-function codeOf(text: string) {
+function capitals(text: string) {
 	return text
 		.normalize('NFD')
 		.replace(/\p{Diacritic}/gu, '')
@@ -324,30 +376,56 @@ function codeOf(text: string) {
 }
 
 /** A slug for the address of a product, from its name. */
-export function slugOf(name: string) {
-	return codeOf(name).toLowerCase();
+export function slugOf(product: Product) {
+	return capitals(productName(product)).toLowerCase();
 }
 
-/** A product's code as first suggested, from its name. */
+/** The code first suggested for a collection, category or name: its first three letters. */
 export function suggestedCode(name: string) {
-	return codeOf(name);
+	return capitals(name).replace(/-/g, '').slice(0, 3);
 }
 
-/** A variant's SKU: the product's code, then its option values in the order of the options. */
-export function skuOf(code: string, version: ProductVersion, options: Record<string, string>) {
-	return [code, ...version.options.map((option) => codeOf(options[option.name] ?? ''))]
+/** The code first suggested for an option value: two letters of each word, so Bleu ciel is BLCI. */
+export function suggestedValueCode(value: string) {
+	return capitals(value)
+		.split('-')
+		.map((word) => word.slice(0, 2))
+		.join('');
+}
+
+/** A SKU from the pattern: the codes of the collection, category, name and option values, without empty parts. */
+export function skuOf(product: Product, version: ProductVersion, options: Record<string, string>) {
+	const codeIn = (list: Coded[], name: string) =>
+		list.find((item) => item.name === name)?.code ?? '';
+	const parts: Record<string, string> = {
+		collection: codeIn(collections, product.collection),
+		category: codeIn(productCategories, product.category),
+		name: product.code,
+		options: version.options
+			.map((option) =>
+				codeIn(
+					optionLibrary.find((item) => item.name === option.source)?.values ?? [],
+					options[option.name] ?? ''
+				)
+			)
+			.filter(Boolean)
+			.join('-')
+	};
+
+	return SKU_PATTERN.replace(/\{(\w+)\}/g, (_, part: string) => parts[part] ?? '')
+		.split('-')
 		.filter(Boolean)
 		.join('-');
 }
 
 /** An empty variant of the version, with the first value of each option. */
-export function blankVariant(code: string, version: ProductVersion): Variant {
+export function blankVariant(product: Product, version: ProductVersion): Variant {
 	const options = Object.fromEntries(
-		version.options.map((option) => [option.name, valuesOf(option)[0] ?? ''])
+		version.options.map((option) => [option.name, option.values[0] ?? ''])
 	);
 
 	return {
-		sku: skuOf(code, version, options),
+		sku: skuOf(product, version, options),
 		options,
 		photo: '',
 		price: '',

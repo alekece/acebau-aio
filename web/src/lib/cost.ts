@@ -15,3 +15,14 @@ export function spread(values: number[], format: Intl.NumberFormat) {
 		? format.format(lowest)
 		: `${format.format(lowest)} – ${format.format(highest)}`;
 }
+
+/** The lowest of the values, marked as a floor when the others are higher; empty without any. */
+export function floor(values: number[], format: Intl.NumberFormat) {
+	if (!values.length) return '';
+
+	const lowest = Math.min(...values);
+
+	return values.every((value) => value === lowest)
+		? format.format(lowest)
+		: `≥ ${format.format(lowest)}`;
+}

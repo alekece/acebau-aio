@@ -10,6 +10,8 @@
 	import {
 		collections,
 		productCategories,
+		suggestedCode,
+		type Coded,
 		type Product,
 		type ProductVersion
 	} from './example.svelte.js';
@@ -30,45 +32,65 @@
 	} = $props();
 </script>
 
-<!-- On the page the fields go two by two; the dialog puts the three essential ones on one line. -->
-<div class="grid items-start gap-4 {full ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}">
+{#snippet coded(
+	id: string,
+	label: string,
+	placeholder: string,
+	list: Coded[],
+	get: () => string,
+	set: (value: string) => void
+)}
+	<!-- A new collection or category gets a code from its name, to change later in the settings. -->
 	<Field.Field>
-		<Field.Label for="product-name" required>{m.product_name()}</Field.Label>
-		<Input id="product-name" required bind:value={product.name} />
+		<Field.Label for={id} required>{label}</Field.Label>
+		<CreatableCombobox
+			required
+			{id}
+			bind:value={get, (value) => (set(value), onchange())}
+			options={list.map((item) => item.name)}
+			{placeholder}
+			oncreate={(name: string) => list.push({ name, code: suggestedCode(name) })}
+		/>
+	</Field.Field>
+{/snippet}
+
+<!-- On the page the fields go two by two; the dialog puts the three naming ones on one line. -->
+<div class="grid items-start gap-4 {full ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}">
+	{@render coded(
+		'product-category',
+		m.product_category(),
+		m.product_category_choose(),
+		productCategories,
+		() => product.category,
+		(value) => (product.category = value)
+	)}
+	{@render coded(
+		'product-collection',
+		m.product_collection(),
+		m.product_collection_choose(),
+		collections,
+		() => product.collection,
+		(value) => (product.collection = value)
+	)}
+	<Field.Field>
+		<HintedLabel for="product-name" label={m.product_name()} hint={m.product_name_hint()} />
+		<Input
+			id="product-name"
+			bind:value={product.name}
+			onchange={() => (product.code ||= suggestedCode(product.name))}
+		/>
 	</Field.Field>
 	{#if full}
 		<Field.Field>
-			<HintedLabel
-				for="product-code"
-				required
-				label={m.product_code()}
-				hint={m.product_code_hint()}
+			<HintedLabel for="product-code" label={m.product_code()} hint={m.product_code_hint()} />
+			<Input
+				id="product-code"
+				class="font-mono"
+				disabled={!product.name}
+				bind:value={product.code}
 			/>
-			<Input id="product-code" class="font-mono" required bind:value={product.code} />
 		</Field.Field>
 	{/if}
-	<Field.Field>
-		<Field.Label for="product-collection" required>{m.product_collection()}</Field.Label>
-		<CreatableCombobox
-			required
-			id="product-collection"
-			bind:value={() => product.collection, (value) => ((product.collection = value), onchange())}
-			options={collections}
-			placeholder={m.product_collection_choose()}
-			oncreate={(name: string) => collections.push(name)}
-		/>
-	</Field.Field>
-	<Field.Field>
-		<Field.Label for="product-category" required>{m.product_category()}</Field.Label>
-		<CreatableCombobox
-			required
-			id="product-category"
-			bind:value={() => product.category, (value) => ((product.category = value), onchange())}
-			options={productCategories}
-			placeholder={m.product_category_choose()}
-			oncreate={(name: string) => productCategories.push(name)}
-		/>
-	</Field.Field>
 </div>
 <div class="grid items-start gap-4 sm:grid-cols-2">
 	<Field.Field>
