@@ -6,8 +6,8 @@ version = 4
 name = "acebau-api"
 version = "0.1.0"
 dependencies = [
+ "acebau-core",
  "acebau-database",
- "acebau-machines",
  "axum",
  "clap",
  "clap-config-fallback",
@@ -29,19 +29,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "acebau-database"
-version = "0.1.0"
-dependencies = [
- "acebau-machines",
- "serde",
- "sqlx",
- "thiserror",
- "url",
- "utoipa",
-]
-
-[[package]]
-name = "acebau-machines"
+name = "acebau-core"
 version = "0.1.0"
 dependencies = [
  "acebau-unit",
@@ -54,10 +42,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "acebau-database"
+version = "0.1.0"
+dependencies = [
+ "acebau-core",
+ "sqlx",
+ "thiserror",
+ "url",
+]
+
+[[package]]
 name = "acebau-unit"
 version = "0.1.0"
 dependencies = [
- "acebau-unit-derive",
  "num-bigint",
  "num-rational",
  "num-traits",
@@ -67,18 +64,6 @@ dependencies = [
  "sqlx",
  "thiserror",
  "utoipa",
-]
-
-[[package]]
-name = "acebau-unit-derive"
-version = "0.1.0"
-dependencies = [
- "acebau-unit",
- "darling",
- "heck",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]

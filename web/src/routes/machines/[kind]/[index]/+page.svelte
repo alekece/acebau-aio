@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
@@ -35,8 +36,19 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type Model = components['schemas']['ModelRecord'];
-	type Environment = components['schemas']['EnvironmentRecord'];
+	type Model = components['schemas']['Model'];
+	type ModelChangeset = components['schemas']['ModelChangeset'];
+	type Environment = components['schemas']['Environment'];
+	type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
+
+	const MODEL_FIELDS: Array<keyof ModelChangeset> = ['brand', 'name', 'power', 'lifetime', 'maintenance'];
+	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentChangeset> = [
+		'name',
+		'electricity_price',
+		'utilization',
+		'fixed_costs',
+		'labour_rate'
+	];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -61,6 +73,9 @@
 	// A model or an environment comes from the API, found by its identifier in the address.
 	let model = $state<Model>();
 	let environment = $state<Environment>();
+	// Each model's and environment's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedModels = new SvelteMap<number, Required<ModelChangeset>>();
+	const savedEnvironments = new SvelteMap<number, Required<EnvironmentChangeset>>();
 	let loadError = $state<unknown>();
 	let loads = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
@@ -118,6 +133,7 @@
 
 			show(resourceOf(kind, id), read, (loaded) => {
 				model = loaded;
+				savedModels.set(id, loaded);
 				title = modelName(loaded);
 			});
 		} else if (kind === 'environments') {
@@ -126,6 +142,7 @@
 
 			show(resourceOf(kind, id), read, (loaded) => {
 				environment = loaded;
+				savedEnvironments.set(id, loaded);
 				title = loaded.name;
 			});
 		}
@@ -140,18 +157,66 @@
 		return `${saved.brand} ${saved.name}`;
 	}
 
-	/** Sends the captured fields of the model; the title then shows its name as saved. */
-	async function saveModel(id: number, body: components['schemas']['Model']) {
-		const request = api.PUT('/api/models/{id}', { params: { path: { id } }, body });
+	/**
+	 * The `fields` of `current` that differ from `saved`. A cleared `optional` field becomes 0, as the API sets it
+	 * when created without it; another cleared field is sent empty, for the API to reject.
+	 */
+	function changes<Field extends string>(
+		current: Partial<Record<Field, string>>,
+		saved: Record<Field, string>,
+		fields: Field[],
+		optional: Field
+	) {
+		const changeset: Partial<Record<Field, string>> = {};
 
-		title = modelName(await ApiError.unwrap(request));
+		for (const field of fields) {
+			const value = current[field] ?? (field === optional ? '0' : '');
+
+			if (value !== saved[field]) changeset[field] = value;
+		}
+
+		return changeset;
 	}
 
-	/** Sends the captured fields of the environment; the title then shows the name as saved. */
-	async function saveEnvironment(id: number, body: components['schemas']['Environment']) {
-		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows the name as saved.
+	 */
+	async function saveModel(current: Model) {
+		const saved = savedModels.get(current.id);
+
+		if (!saved) return;
+
+		const body = changes(current, saved, MODEL_FIELDS, 'maintenance');
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/models/{id}', { params: { path: { id: current.id } }, body });
+
+		title = modelName(await ApiError.unwrap(request));
+		savedModels.set(current.id, { ...saved, ...body });
+	}
+
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows the name as saved.
+	 */
+	async function saveEnvironment(current: Environment) {
+		const saved = savedEnvironments.get(current.id);
+
+		if (!saved) return;
+
+		const body = changes(current, saved, ENVIRONMENT_FIELDS, 'fixed_costs');
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/environments/{id}', {
+			params: { path: { id: current.id } },
+			body
+		});
 
 		title = (await ApiError.unwrap(request)).name;
+		savedEnvironments.set(current.id, { ...saved, ...body });
 	}
 
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
@@ -160,15 +225,15 @@
 		let resource: string | undefined;
 
 		if (kind === 'models' && model) {
-			const { id, ...body } = $state.snapshot(model);
+			const current = $state.snapshot(model);
 
-			persist = () => saveModel(id, body);
-			resource = resourceOf(kind, id);
+			persist = () => saveModel(current);
+			resource = resourceOf(kind, current.id);
 		} else if (kind === 'environments' && environment) {
-			const { id, ...body } = $state.snapshot(environment);
+			const current = $state.snapshot(environment);
 
-			persist = () => saveEnvironment(id, body);
-			resource = resourceOf(kind, id);
+			persist = () => saveEnvironment(current);
+			resource = resourceOf(kind, current.id);
 		} else if (machine) {
 			title = machine.name;
 		}

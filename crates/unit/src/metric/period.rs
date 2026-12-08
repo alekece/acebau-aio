@@ -1,0 +1,44 @@
+use crate::{Decimal, Metric, Unit};
+
+/// A calendar period, over which recurring costs such as rent are paid.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum PeriodUnit {
+    #[default]
+    Month,
+    Year,
+}
+
+impl Unit for PeriodUnit {
+    const NAME: &'static str = "Period";
+
+    fn factor(self) -> Decimal {
+        match self {
+            Self::Month => Decimal::ONE,
+            Self::Year => Decimal::from(12),
+        }
+    }
+
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Month => "month",
+            Self::Year => "year",
+        }
+    }
+
+    fn largest() -> Self {
+        Self::Year
+    }
+}
+
+/// A length of calendar time, stored in months.
+pub type Period = Metric<PeriodUnit>;
+
+impl Period {
+    pub fn from_months(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, PeriodUnit::Month)
+    }
+
+    pub fn from_years(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, PeriodUnit::Year)
+    }
+}

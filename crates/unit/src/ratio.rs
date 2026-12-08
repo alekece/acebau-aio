@@ -143,19 +143,19 @@ mod serde {
     use ::serde::{Deserialize, Deserializer, Serialize, Serializer, ser::Error};
 
     use super::*;
-    use crate::storage;
+    use crate::metric::serde::deserialize_decimal;
 
     impl<N: Unit, D: Unit> Serialize for Ratio<N, D> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             let ratio = self.canonicalize().map_err(S::Error::custom)?;
 
-            storage::serialize(ratio.value, serializer)
+            serializer.collect_str(&ratio.value)
         }
     }
 
     impl<'de, N: Unit, D: Unit> Deserialize<'de> for Ratio<N, D> {
         fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
-            storage::deserialize(deserializer).map(Self::new)
+            deserialize_decimal(deserializer).map(Self::new)
         }
     }
 }
@@ -208,11 +208,11 @@ mod utoipa {
     };
 
     use super::*;
-    use crate::storage;
+    use crate::metric::utoipa::decimal_schema;
 
     impl<N: Unit, D: Unit> PartialSchema for Ratio<N, D> {
         fn schema() -> RefOr<Schema> {
-            storage::schema(&format!("{}/{}", N::default(), D::largest()))
+            decimal_schema(&format!("{}/{}", N::default().symbol(), D::largest().symbol()))
         }
     }
 
@@ -228,8 +228,7 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyMetric, EnergyUnit, InexactError, PeriodUnit, Price, PricePerEnergy, PricePerPeriod,
-        PriceUnit,
+        Decimal, Energy, EnergyUnit, InexactError, PeriodUnit, Price, PricePerEnergy, PricePerPeriod, PriceUnit,
     };
 
     #[test]

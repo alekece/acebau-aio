@@ -153,24 +153,24 @@ test('saves cleared fixed costs as 0 on creation and on the page', async ({ page
 	await fixedCosts.fill('');
 	await fixedCosts.press('Tab');
 	await expect.poll(() => api.environments[0].fixed_costs).toBe('0');
-	expect(api.saved.at(-1)).not.toHaveProperty('fixed_costs');
+	expect(api.saved.at(-1)).toEqual({ fixed_costs: '0' });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 
 test('serializes delayed environment saves without losing the newer values', async ({ page }) => {
 	const api = new FakeApi([workshop]);
-	let startFirstPut!: () => void;
-	let finishFirstPut!: () => void;
-	const firstPutStarted = new Promise<void>((resolve) => (startFirstPut = resolve));
-	const firstPutFinished = new Promise<void>((resolve) => (finishFirstPut = resolve));
-	let puts = 0;
+	let startFirstPatch!: () => void;
+	let finishFirstPatch!: () => void;
+	const firstPatchStarted = new Promise<void>((resolve) => (startFirstPatch = resolve));
+	const firstPatchFinished = new Promise<void>((resolve) => (finishFirstPatch = resolve));
+	let patches = 0;
 
 	await open(page, api, '/machines/environments/1');
 	await page.route('**/api/environments/1', async (route) => {
-		if (route.request().method() !== 'PUT' || puts++ > 0) return route.fallback();
+		if (route.request().method() !== 'PATCH' || patches++ > 0) return route.fallback();
 
-		startFirstPut();
-		await firstPutFinished;
+		startFirstPatch();
+		await firstPatchFinished;
 
 		return route.fallback();
 	});
@@ -181,18 +181,14 @@ test('serializes delayed environment saves without losing the newer values', asy
 
 	await electricity.fill('0.25');
 	await electricity.press('Tab');
-	await firstPutStarted;
+	await firstPatchStarted;
 	await labourRate.fill('25');
 	await labourRate.press('Tab');
 	await fixedCosts.fill('-1');
-	finishFirstPut();
+	finishFirstPatch();
 
 	await expect.poll(() => api.saved.length).toBe(2);
-	expect(api.saved[1]).toMatchObject({
-		electricity_price: '0.25',
-		labour_rate: '25',
-		fixed_costs: '0'
-	});
+	expect(api.saved).toEqual([{ electricity_price: '0.25' }, { labour_rate: '25' }]);
 	await page.reload();
 	await expect(electricity).toHaveValue('0.25');
 	await expect(labourRate).toHaveValue('25');

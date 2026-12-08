@@ -1,7 +1,7 @@
 //! Exact quantities and money, each carrying its unit in its type.
 //!
 //! A [`Metric`] is a quantity of one dimension and a [`Ratio`] a rate of one dimension per another, each in a unit
-//! of its dimensions. Units are enums deriving [`Unit`](derive@Unit), and converting between them multiplies or
+//! of its dimensions. Units are enums implementing [`Unit`], and converting between them multiplies or
 //! divides a [`Decimal`] by whole factors, so no value goes through floating point. Conversions and arithmetic
 //! give the exact result or fail with an [`InexactError`], never rounding nor panicking.
 //!
@@ -9,76 +9,21 @@
 //! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
 //! `serde` feature, a quantity is written as an exact decimal string in those units and only read from one.
 
-extern crate self as acebau_unit;
-
 mod exact;
 mod metric;
 mod ratio;
-#[cfg(any(feature = "serde", feature = "utoipa"))]
-mod storage;
 mod unit;
 
-pub use acebau_unit_derive::Unit;
 pub use rust_decimal::Decimal;
 
-pub use crate::{exact::InexactError, metric::Metric, ratio::Ratio, unit::Unit};
-
-/// Money, excluding VAT.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
-pub enum PriceUnit {
-    #[default]
-    #[unit(symbol = "€", factor = 1)]
-    Euro,
-}
-
-/// Energy, such as the electricity a machine draws.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
-pub enum EnergyUnit {
-    #[default]
-    #[unit(symbol = "Wh", factor = 1)]
-    WattHour,
-    #[unit(symbol = "kWh", factor = 1000)]
-    KilowattHour,
-}
-
-/// Power, such as the electricity a machine draws while it prints.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
-pub enum PowerUnit {
-    #[default]
-    #[unit(symbol = "W", factor = 1)]
-    Watt,
-    #[unit(symbol = "kW", factor = 1000)]
-    Kilowatt,
-}
-
-/// Working time, such as the hours a person spends on a piece or a machine prints.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
-pub enum TimeUnit {
-    #[default]
-    #[unit(symbol = "h", factor = 1)]
-    Hour,
-}
-
-/// Calendar periods, over which recurring costs such as rent are paid.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
-pub enum PeriodUnit {
-    #[default]
-    #[unit(symbol = "month", factor = 1)]
-    Month,
-    #[unit(symbol = "year", factor = 12)]
-    Year,
-}
-
-/// A dimensionless share of a whole: 0.35 for 35 %.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
-pub struct FractionUnit;
-
-pub type Price = Metric<PriceUnit>;
-pub type Energy = Metric<EnergyUnit>;
-pub type Power = Metric<PowerUnit>;
-pub type Time = Metric<TimeUnit>;
-pub type Period = Metric<PeriodUnit>;
-pub type Fraction = Metric<FractionUnit>;
+pub use crate::{
+    exact::InexactError,
+    metric::{
+        Energy, EnergyUnit, Fraction, FractionUnit, Metric, Period, PeriodUnit, Price, PriceUnit, Time, TimeUnit,
+    },
+    ratio::Ratio,
+    unit::Unit,
+};
 
 /// A price of energy, stored in €/kWh.
 pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;
@@ -87,12 +32,32 @@ pub type PricePerTime = Ratio<PriceUnit, TimeUnit>;
 /// A recurring price, stored in €/year.
 pub type PricePerPeriod = Ratio<PriceUnit, PeriodUnit>;
 
-#[cfg(all(test, feature = "serde"))]
+#[cfg(test)]
 mod tests {
+    #[cfg(feature = "serde")]
     use rust_decimal::dec;
 
     use super::*;
 
+    /// Checks that `units`, all of a dimension's, have the smallest as default and the largest as `largest()`.
+    fn assert_scale<U: Unit>(units: &[U]) {
+        let largest = units.iter().map(|unit| unit.factor()).max();
+
+        assert_eq!(U::default().factor(), Decimal::ONE, "{}", U::NAME);
+        assert!(units.iter().all(|unit| unit.factor() >= Decimal::ONE), "{}", U::NAME);
+        assert_eq!(Some(U::largest().factor()), largest, "{}", U::NAME);
+    }
+
+    #[test]
+    fn every_dimension_stores_in_its_smallest_unit_and_divides_by_its_largest() {
+        assert_scale(&[PriceUnit::Euro]);
+        assert_scale(&[EnergyUnit::WattHour, EnergyUnit::KilowattHour]);
+        assert_scale(&[TimeUnit::Hour]);
+        assert_scale(&[PeriodUnit::Month, PeriodUnit::Year]);
+        assert_scale(&[FractionUnit]);
+    }
+
+    #[cfg(feature = "serde")]
     #[test]
     fn quantities_serialize_as_exact_decimal_strings_in_their_storage_units() {
         let monthly = PricePerPeriod::with_units(dec!(450.50), PriceUnit::Euro, PeriodUnit::Month);
@@ -117,6 +82,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "serde")]
     #[test]
     fn quantities_only_deserialize_from_exact_decimal_strings() {
         for json in ["0.1", r#""cheap""#, r#""1.00000000000000000000000000001""#] {

@@ -1,16 +1,10 @@
 //! The environments machines run in.
 
-use acebau_database::{Database, Record, Repository};
-use acebau_machines::Environment;
+use acebau_core::{Environment, EnvironmentChangeset, EnvironmentId, NewEnvironment};
+use acebau_database::{Database, Repository};
 use axum::{extract::State, http::StatusCode};
 
-use crate::{
-    extract::{Json, Path},
-    response::ErrorResponse,
-};
-
-/// A stored environment, named for the OpenAPI attributes, which only take generic types they can compose.
-type EnvironmentRecord = Record<Environment>;
+use crate::{json::Json, path::Path, response::ErrorResponse};
 
 /// Lists every environment, ordered by name.
 #[utoipa::path(
@@ -18,14 +12,12 @@ type EnvironmentRecord = Record<Environment>;
     path = "/api/environments",
     tag = "environments",
     responses(
-        (status = OK, description = "Every environment, ordered by name", body = Vec<EnvironmentRecord>),
+        (status = OK, description = "Every environment, ordered by name", body = Vec<Environment>),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_environments(
-    State(database): State<Database>,
-) -> Result<Json<Vec<Record<Environment>>>, ErrorResponse> {
-    Ok(Json(Repository::<Environment>::fetch_all(&database).await?))
+pub async fn list_environments(State(database): State<Database>) -> Result<Json<Vec<Environment>>, ErrorResponse> {
+    Ok(Json(database.fetch_all().await?))
 }
 
 /// Creates an environment.
@@ -33,9 +25,9 @@ pub async fn list_environments(
     post,
     path = "/api/environments",
     tag = "environments",
-    request_body = Environment,
+    request_body = NewEnvironment,
     responses(
-        (status = CREATED, description = "The created environment", body = EnvironmentRecord),
+        (status = CREATED, description = "The created environment", body = Environment),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another environment has this name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -43,9 +35,9 @@ pub async fn list_environments(
 )]
 pub async fn create_environment(
     State(database): State<Database>,
-    Json(environment): Json<Environment>,
-) -> Result<(StatusCode, Json<Record<Environment>>), ErrorResponse> {
-    Ok((StatusCode::CREATED, Json(database.insert(&environment).await?)))
+    Json(new): Json<NewEnvironment>,
+) -> Result<(StatusCode, Json<Environment>), ErrorResponse> {
+    Ok((StatusCode::CREATED, Json(database.insert(&new).await?)))
 }
 
 /// Reads an environment.
@@ -55,39 +47,40 @@ pub async fn create_environment(
     tag = "environments",
     params(("id" = i64, Path, description = "The environment's identifier")),
     responses(
-        (status = OK, description = "The environment", body = EnvironmentRecord),
+        (status = OK, description = "The environment", body = Environment),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_environment(
     State(database): State<Database>,
-    Path(id): Path<i64>,
-) -> Result<Json<Record<Environment>>, ErrorResponse> {
-    Ok(Json(Repository::<Environment>::fetch_by_id(&database, id).await?))
+    Path(id): Path<EnvironmentId>,
+) -> Result<Json<Environment>, ErrorResponse> {
+    Ok(Json(database.fetch_by_id(id).await?))
 }
 
-/// Replaces every field of an environment.
+/// Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+/// environment as it is.
 #[utoipa::path(
-    put,
+    patch,
     path = "/api/environments/{id}",
     tag = "environments",
     params(("id" = i64, Path, description = "The environment's identifier")),
-    request_body = Environment,
+    request_body = EnvironmentChangeset,
     responses(
-        (status = OK, description = "The environment as saved", body = EnvironmentRecord),
+        (status = OK, description = "The environment as saved", body = Environment),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another environment has this name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn replace_environment(
+pub async fn update_environment(
     State(database): State<Database>,
-    Path(id): Path<i64>,
-    Json(environment): Json<Environment>,
-) -> Result<Json<Record<Environment>>, ErrorResponse> {
-    Ok(Json(database.update(id, &environment).await?))
+    Path(id): Path<EnvironmentId>,
+    Json(changeset): Json<EnvironmentChangeset>,
+) -> Result<Json<Environment>, ErrorResponse> {
+    Ok(Json(database.update(id, &changeset).await?))
 }
 
 /// Deletes an environment for good.
@@ -104,7 +97,7 @@ pub async fn replace_environment(
 )]
 pub async fn delete_environment(
     State(database): State<Database>,
-    Path(id): Path<i64>,
+    Path(id): Path<EnvironmentId>,
 ) -> Result<StatusCode, ErrorResponse> {
     Repository::<Environment>::delete(&database, id).await?;
 

@@ -48,10 +48,10 @@
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
-	type Environment = components['schemas']['EnvironmentRecord'];
-	type EnvironmentInput = components['schemas']['Environment'];
-	type Model = components['schemas']['ModelRecord'];
-	type ModelInput = components['schemas']['Model'];
+	type Environment = components['schemas']['Environment'];
+	type NewEnvironment = components['schemas']['NewEnvironment'];
+	type Model = components['schemas']['Model'];
+	type NewModel = components['schemas']['NewModel'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -69,7 +69,7 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
-	let draft = $state<Machine | ModelInput | EnvironmentInput>(blank('machines'));
+	let draft = $state<Machine | NewModel | NewEnvironment>(blank('machines'));
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -158,14 +158,14 @@
 				power: '',
 				lifetime: '25000',
 				maintenance: '0'
-			} satisfies ModelInput,
+			} satisfies NewModel,
 			environments: {
 				name: '',
 				electricity_price: '',
 				utilization: '0.5',
 				fixed_costs: '0',
 				labour_rate: ''
-			} satisfies EnvironmentInput
+			} satisfies NewEnvironment
 		}[kind];
 	}
 
@@ -227,7 +227,7 @@
 		const item = $state.snapshot(draft);
 
 		if (kind === 'models') {
-			const body = item as ModelInput;
+			const body = item as NewModel;
 			const created = await ApiError.unwrap(api.POST('/api/models', { body })).catch(failed);
 
 			creating = null;
@@ -237,7 +237,7 @@
 		}
 
 		if (kind === 'environments') {
-			const body = item as EnvironmentInput;
+			const body = item as NewEnvironment;
 			const created = await ApiError.unwrap(api.POST('/api/environments', { body })).catch(failed);
 
 			creating = null;
@@ -610,9 +610,9 @@
 			{#if creating?.kind === 'machines'}
 				<MachineFields bind:machine={draft as Machine} full={creating.copy} onchange={() => {}} />
 			{:else if creating?.kind === 'models'}
-				<ModelFields bind:model={draft as ModelInput} />
+				<ModelFields bind:model={draft as NewModel} />
 			{:else if creating?.kind === 'environments'}
-				<EnvironmentFields bind:environment={draft as EnvironmentInput} />
+				<EnvironmentFields bind:environment={draft as NewEnvironment} />
 			{/if}
 		</Field.Group>
 		<Dialog.Footer>

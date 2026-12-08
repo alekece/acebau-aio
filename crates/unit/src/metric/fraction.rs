@@ -1,0 +1,24 @@
+use crate::{Decimal, Metric, Unit};
+
+/// The unit of a dimensionless share of a whole.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FractionUnit;
+
+impl Unit for FractionUnit {
+    const NAME: &'static str = "Fraction";
+
+    fn factor(self) -> Decimal {
+        Decimal::ONE
+    }
+
+    fn symbol(self) -> &'static str {
+        ""
+    }
+
+    fn largest() -> Self {
+        Self
+    }
+}
+
+/// A dimensionless share of a whole: 0.35 for 35 %.
+pub type Fraction = Metric<FractionUnit>;

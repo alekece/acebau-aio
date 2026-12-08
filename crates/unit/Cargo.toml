@@ -18,7 +18,6 @@ sqlx = ["dep:sqlx"]
 utoipa = ["dep:utoipa"]
 
 [dependencies]
-acebau-unit-derive.workspace = true
 num-bigint = "0.4"
 num-rational = "0.4.2"
 num-traits = "0.2.19"
