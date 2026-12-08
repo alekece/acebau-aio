@@ -10,20 +10,24 @@
 	import { categories, units, type Material, type Unit } from './example.svelte.js';
 
 	let {
+		wide = false,
 		material = $bindable(),
 		onchange
 	}: {
+		/** Puts the short fields side by side, on a page rather than a dialog. */
+		wide?: boolean;
 		material: Material;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
 	} = $props();
 </script>
 
-<Field.Field>
-	<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
-	<Input id="material-name" required bind:value={material.name} />
-</Field.Field>
-<div class="grid grid-cols-2 gap-4">
+<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
+<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
+	<Field.Field class={wide ? '' : 'sm:col-span-2'}>
+		<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
+		<Input id="material-name" required bind:value={material.name} />
+	</Field.Field>
 	<Field.Field>
 		<Field.Label for="material-category" required>{m.material_category()}</Field.Label>
 		<CreatableCombobox
@@ -57,8 +61,8 @@
 			</Select.Content>
 		</Select.Root>
 	</Field.Field>
+	<Field.Field class="sm:col-span-2 lg:col-span-3">
+		<Field.Label for="material-description">{m.description()}</Field.Label>
+		<Textarea id="material-description" bind:value={material.description} />
+	</Field.Field>
 </div>
-<Field.Field>
-	<Field.Label for="material-description">{m.description()}</Field.Label>
-	<Textarea id="material-description" bind:value={material.description} />
-</Field.Field>

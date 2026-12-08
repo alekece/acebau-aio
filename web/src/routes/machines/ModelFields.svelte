@@ -17,7 +17,8 @@
 	} = $props();
 </script>
 
-<div class="grid grid-cols-2 gap-4">
+<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
+<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'lg:grid-cols-3' : ''}">
 	<Field.Field>
 		<Field.Label for="model-brand" required>{m.model_brand()}</Field.Label>
 		<Input id="model-brand" required bind:value={model.brand} />
@@ -26,8 +27,6 @@
 		<Field.Label for="model-name" required>{m.model_name()}</Field.Label>
 		<Input id="model-name" required bind:value={model.name} />
 	</Field.Field>
-</div>
-<div class="grid grid-cols-2 gap-4">
 	<Field.Field>
 		<Field.Label for="model-power" required>{m.model_power()}</Field.Label>
 		<QuantityInput
@@ -54,14 +53,14 @@
 			units={[{ label: m.unit_hour(), factor: 1 }]}
 		/>
 	</Field.Field>
+	{#if full}
+		<Field.Field>
+			<Field.Label for="model-maintenance">{m.model_maintenance()}</Field.Label>
+			<QuantityInput
+				id="model-maintenance"
+				bind:value={model.maintenance}
+				units={[{ label: m.unit_excluding_vat_year(), factor: 1 }]}
+			/>
+		</Field.Field>
+	{/if}
 </div>
-{#if full}
-	<Field.Field>
-		<Field.Label for="model-maintenance">{m.model_maintenance()}</Field.Label>
-		<QuantityInput
-			id="model-maintenance"
-			bind:value={model.maintenance}
-			units={[{ label: m.unit_excluding_vat_year(), factor: 1 }]}
-		/>
-	</Field.Field>
-{/if}

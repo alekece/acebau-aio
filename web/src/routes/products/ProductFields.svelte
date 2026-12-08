@@ -74,7 +74,7 @@
 		<Input id="product-name" bind:value={product.name} />
 	</Field.Field>
 </div>
-<div class="grid items-start gap-4 sm:grid-cols-2">
+<div class="grid items-start gap-4 sm:grid-cols-3">
 	<Field.Field>
 		<Field.Label for="product-price" required>{m.product_price()}</Field.Label>
 		<QuantityInput

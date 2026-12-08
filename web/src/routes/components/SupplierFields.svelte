@@ -12,12 +12,13 @@
 		wide = false
 	}: {
 		supplier: Supplier;
-		/** Puts the short fields two by two, on a page rather than a dialog. */
+		/** Puts the short fields side by side, on a page rather than a dialog. */
 		wide?: boolean;
 	} = $props();
 </script>
 
-<div class={wide ? 'grid grid-cols-2 items-start gap-4' : 'contents'}>
+<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
+<div class="grid items-start gap-4 {wide ? 'sm:grid-cols-2' : ''}">
 	<Field.Field>
 		<Field.Label for="supplier-name" required>{m.supplier_name()}</Field.Label>
 		<Input id="supplier-name" required bind:value={supplier.name} />
@@ -26,8 +27,6 @@
 		<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
 		<Input id="supplier-site" type="url" bind:value={supplier.site} />
 	</Field.Field>
-</div>
-<div class={wide ? 'grid grid-cols-2 items-start gap-4' : 'contents'}>
 	<Field.Field>
 		<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>
 		<ContactInput id="supplier-email" kind="email" bind:value={supplier.email} />
@@ -36,8 +35,8 @@
 		<Field.Label for="supplier-phone">{m.supplier_phone()}</Field.Label>
 		<ContactInput id="supplier-phone" kind="phone" bind:value={supplier.phone} />
 	</Field.Field>
+	<Field.Field class={wide ? 'sm:col-span-2' : ''}>
+		<Field.Label for="supplier-note">{m.supplier_note()}</Field.Label>
+		<Textarea id="supplier-note" bind:value={supplier.note} />
+	</Field.Field>
 </div>
-<Field.Field>
-	<Field.Label for="supplier-note">{m.supplier_note()}</Field.Label>
-	<Textarea id="supplier-note" bind:value={supplier.note} />
-</Field.Field>

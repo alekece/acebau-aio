@@ -254,7 +254,7 @@
 								<Table.Cell colspan={3}>
 									<span class="flex items-center gap-3">
 										<Thumbnail src={variant.photo} alt={variant.sku} class="size-7" />
-										<span class="font-mono text-sm">{variant.sku}</span>
+										<span class="font-mono text-xs font-medium">{variant.sku}</span>
 										<span class="text-muted-foreground">
 											{Object.values(variant.options).join(' · ')}
 										</span>

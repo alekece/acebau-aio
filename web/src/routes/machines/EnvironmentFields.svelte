@@ -17,11 +17,12 @@
 	} = $props();
 </script>
 
-<Field.Field>
-	<Field.Label for="environment-name" required>{m.environment_name()}</Field.Label>
-	<Input id="environment-name" required bind:value={environment.name} />
-</Field.Field>
-<div class="grid grid-cols-2 gap-4">
+<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
+<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'lg:grid-cols-3' : ''}">
+	<Field.Field>
+		<Field.Label for="environment-name" required>{m.environment_name()}</Field.Label>
+		<Input id="environment-name" required bind:value={environment.name} />
+	</Field.Field>
 	<Field.Field>
 		<Field.Label for="environment-electricity" required>
 			{m.environment_electricity()}
@@ -47,35 +48,35 @@
 			units={[{ label: m.unit_percent(), factor: 1 }]}
 		/>
 	</Field.Field>
-</div>
-<Field.Field>
-	<HintedLabel
-		for="environment-labour-rate"
-		required
-		label={m.environment_labour_rate()}
-		hint={m.environment_labour_rate_hint()}
-	/>
-	<QuantityInput
-		id="environment-labour-rate"
-		required
-		bind:value={environment.labourRate}
-		units={[{ label: m.unit_excluding_vat_hour(), factor: 1 }]}
-	/>
-</Field.Field>
-{#if full}
 	<Field.Field>
 		<HintedLabel
-			for="environment-fixed-costs"
-			label={m.environment_fixed_costs()}
-			hint={m.environment_fixed_costs_hint()}
+			for="environment-labour-rate"
+			required
+			label={m.environment_labour_rate()}
+			hint={m.environment_labour_rate_hint()}
 		/>
 		<QuantityInput
-			id="environment-fixed-costs"
-			bind:value={environment.fixedCosts}
-			units={[
-				{ label: m.unit_excluding_vat_month(), factor: 12 },
-				{ label: m.unit_excluding_vat_year(), factor: 1 }
-			]}
+			id="environment-labour-rate"
+			required
+			bind:value={environment.labourRate}
+			units={[{ label: m.unit_excluding_vat_hour(), factor: 1 }]}
 		/>
 	</Field.Field>
-{/if}
+	{#if full}
+		<Field.Field>
+			<HintedLabel
+				for="environment-fixed-costs"
+				label={m.environment_fixed_costs()}
+				hint={m.environment_fixed_costs_hint()}
+			/>
+			<QuantityInput
+				id="environment-fixed-costs"
+				bind:value={environment.fixedCosts}
+				units={[
+					{ label: m.unit_excluding_vat_month(), factor: 12 },
+					{ label: m.unit_excluding_vat_year(), factor: 1 }
+				]}
+			/>
+		</Field.Field>
+	{/if}
+</div>

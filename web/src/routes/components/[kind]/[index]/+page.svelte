@@ -332,7 +332,7 @@
 			</section>
 
 			<Section title={m.section_information()} padded>
-				<Field.Group><PieceFields bind:piece={pieces[index]} /></Field.Group>
+				<Field.Group><PieceFields bind:piece={pieces[index]} wide /></Field.Group>
 			</Section>
 
 			<Section id="profiles" title={m.piece_profiles()}>
@@ -384,13 +384,13 @@
 		{:else if material}
 			<Section title={m.section_information()} padded>
 				<Field.Group>
-					<MaterialFields bind:material={materials[index]} onchange={save} />
+					<MaterialFields bind:material={materials[index]} onchange={save} wide />
 				</Field.Group>
 			</Section>
 			{@render offerTable(true)}
 		{:else if filament}
 			<Section title={m.section_information()} padded>
-				<Field.Group><FilamentFields bind:filament={filaments[index]} /></Field.Group>
+				<Field.Group><FilamentFields bind:filament={filaments[index]} wide /></Field.Group>
 			</Section>
 			{@render offerTable(false)}
 		{:else if supplier}

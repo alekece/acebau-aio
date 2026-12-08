@@ -589,7 +589,7 @@
 								<Table.Cell>
 									<Thumbnail src={variant.photo} alt={variant.sku} />
 								</Table.Cell>
-								<Table.Cell class="font-mono text-sm font-medium">{variant.sku}</Table.Cell>
+								<Table.Cell class="font-mono text-xs font-medium">{variant.sku}</Table.Cell>
 								<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(priceOf(variant))}

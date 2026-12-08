@@ -32,11 +32,12 @@
 	</Select.Root>
 {/snippet}
 
-<Field.Field>
-	<Field.Label for="machine-name" required>{m.machine_name()}</Field.Label>
-	<Input id="machine-name" required bind:value={machine.name} />
-</Field.Field>
-<div class="grid grid-cols-2 gap-4">
+<!-- Short fields share a line on a wide screen: who the machine is, then what it cost and has printed. -->
+<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'lg:grid-cols-3' : ''}">
+	<Field.Field>
+		<Field.Label for="machine-name" required>{m.machine_name()}</Field.Label>
+		<Input id="machine-name" required bind:value={machine.name} />
+	</Field.Field>
 	<Field.Field>
 		<Field.Label for="machine-model" required>{m.machine_model()}</Field.Label>
 		{@render choice('machine-model', machine.model, models.map(modelName), (value) => {
@@ -56,8 +57,6 @@
 			}
 		)}
 	</Field.Field>
-</div>
-<div class="grid grid-cols-2 gap-4">
 	<Field.Field>
 		<Field.Label for="machine-price" required>{m.machine_purchase_price()}</Field.Label>
 		<QuantityInput
@@ -67,32 +66,7 @@
 			units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 		/>
 	</Field.Field>
-	<Field.Field>
-		<Field.Label for="machine-nozzle" required>{m.machine_nozzle()}</Field.Label>
-		<QuantityInput
-			id="machine-nozzle"
-			required
-			bind:value={machine.nozzle}
-			units={[{ label: 'mm', factor: 1 }]}
-		/>
-	</Field.Field>
-</div>
-<Field.Field>
-	<HintedLabel
-		for="machine-printed-hours"
-		required
-		label={m.machine_printed_hours()}
-		hint={m.machine_printed_hours_hint()}
-	/>
-	<QuantityInput
-		id="machine-printed-hours"
-		required
-		bind:value={machine.printedHours}
-		units={[{ label: m.unit_hour(), factor: 1 }]}
-	/>
-</Field.Field>
-{#if full}
-	<div class="grid grid-cols-2 gap-4">
+	{#if full}
 		<Field.Field>
 			<Field.Label for="machine-parts">{m.machine_setup_parts()}</Field.Label>
 			<QuantityInput
@@ -105,5 +79,28 @@
 			<Field.Label for="machine-date">{m.machine_purchase_date()}</Field.Label>
 			<Input id="machine-date" type="date" bind:value={machine.purchased} />
 		</Field.Field>
-	</div>
-{/if}
+	{/if}
+	<Field.Field>
+		<Field.Label for="machine-nozzle" required>{m.machine_nozzle()}</Field.Label>
+		<QuantityInput
+			id="machine-nozzle"
+			required
+			bind:value={machine.nozzle}
+			units={[{ label: 'mm', factor: 1 }]}
+		/>
+	</Field.Field>
+	<Field.Field>
+		<HintedLabel
+			for="machine-printed-hours"
+			required
+			label={m.machine_printed_hours()}
+			hint={m.machine_printed_hours_hint()}
+		/>
+		<QuantityInput
+			id="machine-printed-hours"
+			required
+			bind:value={machine.printedHours}
+			units={[{ label: m.unit_hour(), factor: 1 }]}
+		/>
+	</Field.Field>
+</div>
