@@ -1,6 +1,6 @@
 use crate::{Decimal, Metric, Unit};
 
-/// A unit of working time, such as the hours a person spends on a piece.
+/// A unit of working time, such as the hours a person spends on a piece or a machine prints.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum TimeUnit {
     #[default]

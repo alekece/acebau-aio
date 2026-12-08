@@ -17,7 +17,7 @@ use crate::{json::Json, path::Path, response::ErrorResponse};
     ),
 )]
 pub async fn list_environments(State(database): State<Database>) -> Result<Json<Vec<Environment>>, ErrorResponse> {
-    Ok(Json(database.fetch_all().await?))
+    Ok(Json(Repository::<Environment>::fetch_all(&database).await?))
 }
 
 /// Creates an environment.
@@ -37,7 +37,10 @@ pub async fn create_environment(
     State(database): State<Database>,
     Json(new): Json<NewEnvironment>,
 ) -> Result<(StatusCode, Json<Environment>), ErrorResponse> {
-    Ok((StatusCode::CREATED, Json(database.insert(&new).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(Repository::<Environment>::insert(&database, &new).await?),
+    ))
 }
 
 /// Reads an environment.
@@ -56,7 +59,7 @@ pub async fn get_environment(
     State(database): State<Database>,
     Path(id): Path<EnvironmentId>,
 ) -> Result<Json<Environment>, ErrorResponse> {
-    Ok(Json(database.fetch_by_id(id).await?))
+    Ok(Json(Repository::<Environment>::fetch_by_id(&database, id).await?))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
@@ -80,7 +83,9 @@ pub async fn update_environment(
     Path(id): Path<EnvironmentId>,
     Json(changeset): Json<EnvironmentChangeset>,
 ) -> Result<Json<Environment>, ErrorResponse> {
-    Ok(Json(database.update(id, &changeset).await?))
+    Ok(Json(
+        Repository::<Environment>::update(&database, id, &changeset).await?,
+    ))
 }
 
 /// Deletes an environment for good.

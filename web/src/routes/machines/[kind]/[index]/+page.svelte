@@ -41,7 +41,13 @@
 	type Environment = components['schemas']['Environment'];
 	type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
 
-	const MODEL_FIELDS: Array<keyof ModelChangeset> = ['brand', 'name', 'power', 'lifetime', 'maintenance'];
+	const MODEL_FIELDS: Array<keyof ModelChangeset> = [
+		'brand',
+		'name',
+		'power',
+		'lifetime',
+		'maintenance'
+	];
 	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentChangeset> = [
 		'name',
 		'electricity_price',

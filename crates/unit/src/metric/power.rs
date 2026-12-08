@@ -1,0 +1,44 @@
+use crate::{Decimal, Metric, Unit};
+
+/// A unit of power, such as the electricity a machine draws while it prints.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum PowerUnit {
+    #[default]
+    Watt,
+    Kilowatt,
+}
+
+impl Unit for PowerUnit {
+    const NAME: &'static str = "Power";
+
+    fn factor(self) -> Decimal {
+        match self {
+            Self::Watt => Decimal::ONE,
+            Self::Kilowatt => Decimal::ONE_THOUSAND,
+        }
+    }
+
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Watt => "W",
+            Self::Kilowatt => "kW",
+        }
+    }
+
+    fn largest() -> Self {
+        Self::Kilowatt
+    }
+}
+
+/// A power, stored in watts.
+pub type Power = Metric<PowerUnit>;
+
+impl Power {
+    pub fn from_watts(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, PowerUnit::Watt)
+    }
+
+    pub fn from_kilowatts(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, PowerUnit::Kilowatt)
+    }
+}

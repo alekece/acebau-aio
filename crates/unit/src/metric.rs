@@ -1,6 +1,7 @@
 mod energy;
 mod fraction;
 mod period;
+mod power;
 mod price;
 mod time;
 
@@ -12,6 +13,7 @@ pub use self::{
     energy::{Energy, EnergyUnit},
     fraction::{Fraction, FractionUnit},
     period::{Period, PeriodUnit},
+    power::{Power, PowerUnit},
     price::{Price, PriceUnit},
     time::{Time, TimeUnit},
 };

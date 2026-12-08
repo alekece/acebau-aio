@@ -35,7 +35,7 @@ class Resource<Item extends { id: number }, New extends object, Changeset extend
 
 	/** The fields of a body as the API stores them, its text trimmed. */
 	stored(body: New | Changeset) {
-		const fields: Record<string, unknown> = { ...body };
+		const fields = { ...body } as Record<string, unknown>;
 
 		for (const text of this.texts) {
 			if (typeof fields[text] === 'string') fields[text] = fields[text].trim();

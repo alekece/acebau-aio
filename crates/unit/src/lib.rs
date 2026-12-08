@@ -19,7 +19,8 @@ pub use rust_decimal::Decimal;
 pub use crate::{
     exact::InexactError,
     metric::{
-        Energy, EnergyUnit, Fraction, FractionUnit, Metric, Period, PeriodUnit, Price, PriceUnit, Time, TimeUnit,
+        Energy, EnergyUnit, Fraction, FractionUnit, Metric, Period, PeriodUnit, Power, PowerUnit, Price, PriceUnit,
+        Time, TimeUnit,
     },
     ratio::Ratio,
     unit::Unit,
@@ -52,6 +53,7 @@ mod tests {
     fn every_dimension_stores_in_its_smallest_unit_and_divides_by_its_largest() {
         assert_scale(&[PriceUnit::Euro]);
         assert_scale(&[EnergyUnit::WattHour, EnergyUnit::KilowattHour]);
+        assert_scale(&[PowerUnit::Watt, PowerUnit::Kilowatt]);
         assert_scale(&[TimeUnit::Hour]);
         assert_scale(&[PeriodUnit::Month, PeriodUnit::Year]);
         assert_scale(&[FractionUnit]);
