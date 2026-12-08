@@ -6,6 +6,7 @@
 
 	import { resolve } from '$app/paths';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import ShownValue from '#lib/components/ShownValue.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import ColorInput from '#lib/components/ColorInput.svelte';
@@ -573,7 +574,7 @@
 						<Field.Field>
 							<Field.Label for="sku-example">{m.settings_sku_example()}</Field.Label>
 							<!-- What the pattern makes for a variant of the example; it is shown, not typed. -->
-							<Input id="sku-example" class="font-mono" readonly tabindex={-1} value={sample} />
+							<ShownValue id="sku-example" class="font-mono" value={sample} />
 						</Field.Field>
 					</div>
 				</Section>

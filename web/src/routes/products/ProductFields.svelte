@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ShownValue from '#lib/components/ShownValue.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
@@ -90,12 +91,7 @@
 		<!-- What resellers pay, from the price and the divider; the API calculates it. -->
 		<Field.Field>
 			<Field.Label for="product-reseller-price">{m.product_reseller_price()}</Field.Label>
-			<Input
-				id="product-reseller-price"
-				readonly
-				tabindex={-1}
-				value={euro.format(resellerPrice(version))}
-			/>
+			<ShownValue id="product-reseller-price" value={euro.format(resellerPrice(version))} />
 		</Field.Field>
 	</div>
 {/if}

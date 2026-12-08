@@ -26,7 +26,7 @@
 </script>
 
 <!-- A calculated figure in its own block; nothing in it is typed. -->
-<div class="flex flex-col gap-1 rounded-lg border bg-sidebar p-3">
+<div class="flex flex-col gap-1 rounded-lg border p-3">
 	<div class="flex items-center gap-1.5">
 		<span class="text-xs text-muted-foreground">{label}</span>
 		{#if detail.length}
@@ -54,6 +54,6 @@
 	{#if children}
 		{@render children()}
 	{:else}
-		<span class="text-xl font-semibold tabular-nums">{value || '—'}</span>
+		<span class="text-lg font-semibold tabular-nums">{value || '—'}</span>
 	{/if}
 </div>

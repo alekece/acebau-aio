@@ -14,6 +14,7 @@
 	import { page } from '$app/state';
 	import { euros, fileSize } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import ShownValue from '#lib/components/ShownValue.svelte';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -817,13 +818,7 @@
 				<VariantFields bind:variant={draft} {version} full={false} onchange={updateSku} />
 				<Field.Field>
 					<HintedLabel for="variant-sku" label={m.variant_sku()} hint={m.variant_sku_hint()} />
-					<Input
-						id="variant-sku"
-						class="font-mono"
-						readonly
-						value={draft.sku}
-						aria-invalid={taken || undefined}
-					/>
+					<ShownValue id="variant-sku" class="font-mono" value={draft.sku} invalid={taken} />
 					{#if taken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
 				</Field.Field>
 				{#if creating?.copy}
