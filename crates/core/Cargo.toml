@@ -1,6 +1,6 @@
 [package]
-name = "acebau-machines"
-description = "Machines, their models and the environments they run in"
+name = "acebau-core"
+description = "The business rules of the Acebau back office: environments, and later models and machines"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

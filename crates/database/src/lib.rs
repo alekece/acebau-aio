@@ -1,7 +1,6 @@
 //! Access to the PostgreSQL database that stores every business record.
 
 mod environments;
-mod record;
 mod repository;
 
 use std::time::Duration;
@@ -10,7 +9,7 @@ use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
 
-pub use crate::{record::Record, repository::Repository};
+pub use crate::repository::Repository;
 
 /// How long an operation waits for a free connection before failing, so an unreachable database is reported
 /// quickly.
@@ -37,9 +36,9 @@ pub enum DatabaseError {
     Query(#[source] sqlx::Error),
 }
 
-impl DatabaseError {
-    /// Reads the error of a query writing a record, telling a name already taken apart.
-    fn from_write(error: sqlx::Error) -> Self {
+/// A failed query, telling a name already taken apart: names are the only unique columns besides identifiers.
+impl From<sqlx::Error> for DatabaseError {
+    fn from(error: sqlx::Error) -> Self {
         match error.as_database_error() {
             Some(database_error) if database_error.is_unique_violation() => Self::NameTaken,
             _ => Self::Query(error),
@@ -70,10 +69,7 @@ impl Database {
 
     /// Checks that the database is reachable.
     pub async fn ping(&self) -> Result<(), DatabaseError> {
-        sqlx::query("SELECT 1")
-            .execute(&self.pool)
-            .await
-            .map_err(DatabaseError::Query)?;
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
 
         Ok(())
     }

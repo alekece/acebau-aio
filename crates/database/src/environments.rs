@@ -1,65 +1,64 @@
 //! The environments machines run in.
 
-use acebau_machines::Environment;
+use acebau_core::{Environment, EnvironmentChangeset, EnvironmentId, NewEnvironment};
 
-use crate::{Database, DatabaseError, Record, Repository};
+use crate::{Database, DatabaseError, Repository};
 
 impl Repository<Environment> for Database {
-    async fn fetch_all(&self) -> Result<Vec<Record<Environment>>, DatabaseError> {
-        sqlx::query_as("SELECT * FROM environments ORDER BY name")
+    async fn fetch_all(&self) -> Result<Vec<Environment>, DatabaseError> {
+        Ok(sqlx::query_as("SELECT * FROM environments ORDER BY name")
             .fetch_all(&self.pool)
-            .await
-            .map_err(DatabaseError::Query)
+            .await?)
     }
 
-    async fn fetch_by_id(&self, id: i64) -> Result<Record<Environment>, DatabaseError> {
+    async fn fetch_by_id(&self, id: EnvironmentId) -> Result<Environment, DatabaseError> {
         sqlx::query_as("SELECT * FROM environments WHERE id = $1")
             .bind(id)
             .fetch_optional(&self.pool)
-            .await
-            .map_err(DatabaseError::Query)?
+            .await?
             .ok_or(DatabaseError::NotFound)
     }
 
-    async fn insert(&self, environment: &Environment) -> Result<Record<Environment>, DatabaseError> {
+    async fn insert(&self, new: &NewEnvironment) -> Result<Environment, DatabaseError> {
         let query = "INSERT INTO environments (name, electricity_price, utilization, fixed_costs, labour_rate) \
                      VALUES ($1, $2, $3, $4, $5) RETURNING *";
 
-        sqlx::query_as(query)
-            .bind(environment.name.as_str())
-            .bind(environment.electricity_price.get())
-            .bind(environment.utilization.get())
-            .bind(environment.fixed_costs.get())
-            .bind(environment.labour_rate.get())
+        Ok(sqlx::query_as(query)
+            .bind(&new.name)
+            .bind(new.electricity_price)
+            .bind(new.utilization)
+            .bind(new.fixed_costs)
+            .bind(new.labour_rate)
             .fetch_one(&self.pool)
-            .await
-            .map_err(DatabaseError::from_write)
+            .await?)
     }
 
-    async fn update(&self, id: i64, environment: &Environment) -> Result<Record<Environment>, DatabaseError> {
-        let query = "UPDATE environments \
-                     SET name = $2, electricity_price = $3, utilization = $4, fixed_costs = $5, labour_rate = $6 \
+    async fn update(&self, id: EnvironmentId, changeset: &EnvironmentChangeset) -> Result<Environment, DatabaseError> {
+        let query = "UPDATE environments SET \
+                     name = COALESCE($2, name), \
+                     electricity_price = COALESCE($3, electricity_price), \
+                     utilization = COALESCE($4, utilization), \
+                     fixed_costs = COALESCE($5, fixed_costs), \
+                     labour_rate = COALESCE($6, labour_rate) \
                      WHERE id = $1 RETURNING *";
 
         sqlx::query_as(query)
             .bind(id)
-            .bind(environment.name.as_str())
-            .bind(environment.electricity_price.get())
-            .bind(environment.utilization.get())
-            .bind(environment.fixed_costs.get())
-            .bind(environment.labour_rate.get())
+            .bind(&changeset.name)
+            .bind(changeset.electricity_price)
+            .bind(changeset.utilization)
+            .bind(changeset.fixed_costs)
+            .bind(changeset.labour_rate)
             .fetch_optional(&self.pool)
-            .await
-            .map_err(DatabaseError::from_write)?
+            .await?
             .ok_or(DatabaseError::NotFound)
     }
 
-    async fn delete(&self, id: i64) -> Result<(), DatabaseError> {
+    async fn delete(&self, id: EnvironmentId) -> Result<(), DatabaseError> {
         let result = sqlx::query("DELETE FROM environments WHERE id = $1")
             .bind(id)
             .execute(&self.pool)
-            .await
-            .map_err(DatabaseError::Query)?;
+            .await?;
 
         if result.rows_affected() == 0 {
             return Err(DatabaseError::NotFound);

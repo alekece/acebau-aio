@@ -2,19 +2,20 @@ import type { Page, Route } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
 
-type Environment = components['schemas']['EnvironmentRecord'];
-type EnvironmentInput = components['schemas']['Environment'];
+type Environment = components['schemas']['Environment'];
+type NewEnvironment = components['schemas']['NewEnvironment'];
+type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** An in-memory stand-in for the API's environment routes, answering as the real API does. */
 export class FakeApi {
 	readonly environments: Environment[] = [];
-	/** Every request body sent to save an environment, in order. */
-	readonly saved: EnvironmentInput[] = [];
+	/** Every request body sent to create or change an environment, in order. */
+	readonly saved: Array<NewEnvironment | EnvironmentChangeset> = [];
 
 	#nextId = 1;
 
-	constructor(environments: EnvironmentInput[] = []) {
+	constructor(environments: NewEnvironment[] = []) {
 		for (const input of environments) this.#create(input);
 	}
 
@@ -36,7 +37,7 @@ export class FakeApi {
 		}
 
 		if (path === '/api/environments' && method === 'POST') {
-			const input = request.postDataJSON() as EnvironmentInput;
+			const input = request.postDataJSON() as NewEnvironment;
 
 			if (this.#taken(input.name)) return FakeApi.#error(route, 409, 'name_taken');
 
@@ -49,13 +50,16 @@ export class FakeApi {
 
 		if (method === 'GET') return route.fulfill({ json: existing });
 
-		if (method === 'PUT') {
-			const input = request.postDataJSON() as EnvironmentInput;
+		if (method === 'PATCH') {
+			const changeset = request.postDataJSON() as EnvironmentChangeset;
+			const name = changeset.name?.trim();
 
-			if (this.#taken(input.name, id)) return FakeApi.#error(route, 409, 'name_taken');
+			if (name !== undefined && this.#taken(name, id)) {
+				return FakeApi.#error(route, 409, 'name_taken');
+			}
 
-			this.saved.push(input);
-			Object.assign(existing, FakeApi.#fields(input));
+			this.saved.push(changeset);
+			Object.assign(existing, changeset, name === undefined ? {} : { name });
 
 			return route.fulfill({ json: existing });
 		}
@@ -69,7 +73,7 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
-	#create(input: EnvironmentInput) {
+	#create(input: NewEnvironment) {
 		const environment = { id: this.#nextId++, ...FakeApi.#fields(input) };
 
 		this.environments.push(environment);
@@ -83,7 +87,7 @@ export class FakeApi {
 		);
 	}
 
-	static #fields(input: EnvironmentInput) {
+	static #fields(input: NewEnvironment) {
 		return {
 			name: input.name.trim(),
 			electricity_price: input.electricity_price,

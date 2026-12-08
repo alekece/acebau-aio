@@ -9,8 +9,8 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+acebau-core = { path = "crates/core" }
 acebau-database = { path = "crates/database" }
-acebau-machines = { path = "crates/machines" }
 acebau-unit = { path = "crates/unit" }
 
 [workspace.lints.clippy]

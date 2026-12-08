@@ -1,7 +1,7 @@
-//! The request extractors and the JSON body of the API, whose rejections answer with the shared error response.
+//! JSON bodies, read from requests and written to responses.
 
 use axum::{
-    extract::{FromRequest, FromRequestParts},
+    extract::FromRequest,
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
@@ -18,8 +18,3 @@ impl<T: Serialize> IntoResponse for Json<T> {
         axum::Json(self.0).into_response()
     }
 }
-
-/// The parameters of a request's path; ones that do not parse are rejected as not found.
-#[derive(FromRequestParts)]
-#[from_request(via(axum::extract::Path), rejection(ErrorResponse))]
-pub struct Path<T>(pub T);

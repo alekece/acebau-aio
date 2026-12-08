@@ -48,8 +48,8 @@
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
-	type Environment = components['schemas']['EnvironmentRecord'];
-	type EnvironmentInput = components['schemas']['Environment'];
+	type Environment = components['schemas']['Environment'];
+	type NewEnvironment = components['schemas']['NewEnvironment'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -67,7 +67,7 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
-	let draft = $state<Machine | Model | EnvironmentInput>(blank('machines'));
+	let draft = $state<Machine | Model | NewEnvironment>(blank('machines'));
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -131,7 +131,7 @@
 				utilization: '0.5',
 				fixed_costs: '0',
 				labour_rate: ''
-			} satisfies EnvironmentInput
+			} satisfies NewEnvironment
 		}[kind];
 	}
 
@@ -197,7 +197,7 @@
 		const item = $state.snapshot(draft);
 
 		if (kind === 'environments') {
-			const body = item as EnvironmentInput;
+			const body = item as NewEnvironment;
 			const created = await ApiError.unwrap(api.POST('/api/environments', { body })).catch(failed);
 
 			creating = null;
@@ -526,7 +526,7 @@
 			{:else if creating?.kind === 'models'}
 				<ModelFields bind:model={draft as Model} full={creating.copy} />
 			{:else if creating?.kind === 'environments'}
-				<EnvironmentFields bind:environment={draft as EnvironmentInput} />
+				<EnvironmentFields bind:environment={draft as NewEnvironment} />
 			{/if}
 		</Field.Group>
 		<Dialog.Footer>

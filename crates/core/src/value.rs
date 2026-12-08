@@ -11,16 +11,15 @@ pub enum ValueError {
     BlankName,
     #[error("the name contains a NUL character")]
     NulInName,
-    #[error("the value is negative")]
-    Negative,
-    #[error("the utilization rate is not above 0 and at most 1")]
-    UtilizationOutOfRange,
+    #[error("the value is out of its range")]
+    OutOfRange,
 }
 
 /// A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text
 /// cannot hold.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
+#[cfg_attr(feature = "sqlx", derive(sqlx::Type), sqlx(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Name(String);
 
@@ -61,67 +60,33 @@ impl fmt::Display for Name {
 
 /// A quantity that is at least zero, such as a price.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NonNegative<Q>(Q);
+#[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
+#[cfg_attr(feature = "sqlx", derive(sqlx::Type), sqlx(transparent, no_pg_array))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NonNegative<T>(T);
 
-impl<Q: PartialOrd + Default> NonNegative<Q> {
-    pub fn new(quantity: Q) -> Result<Self, ValueError> {
-        if quantity < Q::default() {
-            return Err(ValueError::Negative);
+impl<T: PartialOrd + Default> NonNegative<T> {
+    pub fn new(quantity: T) -> Result<Self, ValueError> {
+        if quantity < T::default() {
+            return Err(ValueError::OutOfRange);
         }
 
         Ok(Self(quantity))
     }
 }
 
-impl<Q: Copy> NonNegative<Q> {
-    pub fn get(self) -> Q {
+impl<T: Copy> NonNegative<T> {
+    pub fn get(self) -> T {
         self.0
     }
 }
 
+// Not `#[serde(try_from = "T")]`: a generic `TryFrom<T> for NonNegative<T>` conflicts with the standard library's
+// blanket implementation.
 #[cfg(feature = "serde")]
-mod serde_impls {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
-
-    use super::NonNegative;
-
-    impl<Q: Serialize> Serialize for NonNegative<Q> {
-        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            self.0.serialize(serializer)
-        }
-    }
-
-    impl<'de, Q: Deserialize<'de> + PartialOrd + Default> Deserialize<'de> for NonNegative<Q> {
-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            Self::new(Q::deserialize(deserializer)?).map_err(D::Error::custom)
-        }
-    }
-}
-
-#[cfg(feature = "sqlx")]
-mod sqlx_impls {
-    use sqlx::{Database, Decode, Type, error::BoxDynError};
-
-    use super::NonNegative;
-
-    impl<Q: Type<DB>, DB: Database> Type<DB> for NonNegative<Q> {
-        fn type_info() -> DB::TypeInfo {
-            Q::type_info()
-        }
-
-        fn compatible(type_info: &DB::TypeInfo) -> bool {
-            Q::compatible(type_info)
-        }
-    }
-
-    impl<'r, Q, DB> Decode<'r, DB> for NonNegative<Q>
-    where
-        Q: Decode<'r, DB> + PartialOrd + Default,
-        DB: Database,
-    {
-        fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-            Ok(Self::new(Q::decode(value)?)?)
-        }
+impl<'de, T: Deserialize<'de> + PartialOrd + Default> Deserialize<'de> for NonNegative<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(T::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
 
@@ -147,7 +112,7 @@ mod tests {
         );
         assert_eq!(
             NonNegative::new(PricePerTime::new(dec!(-0.01))),
-            Err(ValueError::Negative)
+            Err(ValueError::OutOfRange)
         );
     }
 }

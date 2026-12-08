@@ -1,7 +1,8 @@
 //! REST API of the Acebau back office, described by an OpenAPI document.
 
 mod config;
-mod extract;
+mod json;
+mod path;
 mod response;
 mod routes;
 
@@ -30,7 +31,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub use crate::config::ApiConfig;
 use crate::{
-    extract::Json,
+    json::Json,
     response::ErrorResponse,
     routes::{environments, health},
 };
@@ -119,7 +120,7 @@ impl Api {
             ))
             .routes(routes!(
                 environments::get_environment,
-                environments::replace_environment,
+                environments::update_environment,
                 environments::delete_environment
             ))
     }
@@ -233,7 +234,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn environments_are_created_listed_read_replaced_and_deleted(pool: PgPool) {
+    async fn environments_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let router = Api::router(Database::from(pool));
         let lorient = environment(" Local Lorient ");
 
@@ -263,21 +264,25 @@ mod tests {
         assert_eq!(names, ["Atelier maison", "Local Lorient"]);
 
         let uri = format!("/api/environments/{}", created["id"]);
-        let mut replacement = environment("Local Lorient");
+        let changeset = json!({ "fixed_costs": "5400", "labour_rate": "22.50" });
 
-        replacement["fixed_costs"] = json!("5400");
-        replacement["labour_rate"] = json!("22.50");
-
-        let (status, replaced) = Api::json(router.clone(), "PUT", &uri, &replacement).await;
+        let (status, updated) = Api::json(router.clone(), "PATCH", &uri, &changeset).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(replaced["fixed_costs"], "5400");
+        assert_eq!(updated["fixed_costs"], "5400");
+        assert_eq!(updated["labour_rate"], "22.50");
+        assert_eq!(updated["name"], "Local Lorient", "fields left out keep their value");
+        assert_eq!(updated["electricity_price"], "0.2016");
+
+        let (status, unchanged) = Api::json(router.clone(), "PATCH", &uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged, updated, "an empty changeset changes nothing");
 
         let (status, read) = Api::get(router.clone(), &uri).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(read, replaced);
-        assert_eq!(read["labour_rate"], "22.50");
+        assert_eq!(read, updated);
 
         let (status, body) = Api::delete(router.clone(), &uri).await;
 
@@ -293,9 +298,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_environments_are_rejected_as_invalid_input(pool: PgPool) {
         let router = Api::router(Database::from(pool));
-        let mut invalid = Vec::new();
-
-        for (field, value) in [
+        let invalid_values = [
             ("name", json!("  ")),
             ("name", json!("Local\u{0}Lorient")),
             ("electricity_price", json!("-0.01")),
@@ -305,8 +308,10 @@ mod tests {
             ("utilization", json!("1.01")),
             ("utilization", json!("1.00000000000000000000000000001")),
             ("fixed_costs", json!("-1")),
-            ("labour_rate", json!(null)),
-        ] {
+        ];
+        let mut invalid = Vec::new();
+
+        for (field, value) in invalid_values.iter().cloned().chain([("labour_rate", json!(null))]) {
             let mut body = environment("Local Lorient");
 
             body[field] = value;
@@ -329,9 +334,25 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");
 
-        let (_, list) = Api::get(router, "/api/environments").await;
+        let (_, list) = Api::get(router.clone(), "/api/environments").await;
 
         assert_eq!(list, json!([]));
+
+        let atelier = environment("Atelier maison");
+        let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &atelier).await;
+        let uri = format!("/api/environments/{}", created["id"]);
+
+        for (field, value) in invalid_values {
+            let changeset = json!({ field: value });
+            let (status, error) = Api::json(router.clone(), "PATCH", &uri, &changeset).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{changeset}");
+            assert_eq!(error["code"], "invalid_input", "{changeset}");
+        }
+
+        let (_, read) = Api::get(router, &uri).await;
+
+        assert_eq!(read, created, "a rejected changeset changes nothing");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -368,14 +389,15 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
+        let rename = json!({ "name": "Local Lorient" });
         let uri = format!("/api/environments/{}", other["id"]);
-        let (status, error) = Api::json(router.clone(), "PUT", &uri, &lorient).await;
+        let (status, error) = Api::json(router.clone(), "PATCH", &uri, &rename).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
         let uri = format!("/api/environments/{}", created["id"]);
-        let (status, _) = Api::json(router, "PUT", &uri, &lorient).await;
+        let (status, _) = Api::json(router, "PATCH", &uri, &rename).await;
 
         assert_eq!(status, StatusCode::OK, "an environment keeps its own name");
     }
@@ -386,12 +408,12 @@ mod tests {
 
         for uri in ["/api/environments/1", "/api/environments/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
-            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &environment("Local Lorient")).await;
+            let (patch_status, patch_error) = Api::json(router.clone(), "PATCH", uri, &json!({})).await;
             let (delete_status, delete_error) = Api::delete(router.clone(), uri).await;
 
             for (status, error) in [
                 (get_status, get_error),
-                (put_status, put_error),
+                (patch_status, patch_error),
                 (delete_status, delete_error),
             ] {
                 assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");

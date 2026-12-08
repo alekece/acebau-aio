@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
@@ -41,6 +42,17 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
+	type Environment = components['schemas']['Environment'];
+	type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
+	type EnvironmentField = keyof EnvironmentChangeset;
+
+	const ENVIRONMENT_FIELDS: EnvironmentField[] = [
+		'name',
+		'electricity_price',
+		'utilization',
+		'fixed_costs',
+		'labour_rate'
+	];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -64,7 +76,9 @@
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
 	const model = $derived(kind === 'models' ? models[index] : undefined);
 	// An environment comes from the API, found by its identifier in the address.
-	let environment = $state<components['schemas']['EnvironmentRecord']>();
+	let environment = $state<Environment>();
+	// Each environment's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedEnvironments = new SvelteMap<number, Required<EnvironmentChangeset>>();
 	let loadError = $state<unknown>();
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
@@ -100,6 +114,7 @@
 				if (id !== index) return;
 
 				environment = loaded;
+				savedEnvironments.set(id, loaded);
 				title = loaded.name;
 			},
 			(error: unknown) => {
@@ -112,11 +127,42 @@
 		return machine?.name ?? (model ? modelName(model) : undefined) ?? '';
 	}
 
-	/** Sends the captured fields of the environment; the title then shows the name as saved. */
-	async function saveEnvironment(id: number, body: components['schemas']['Environment']) {
-		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
+	/**
+	 * The fields of `current` that differ from `saved`. Cleared fixed costs become 0; another cleared field is sent
+	 * empty, for the API to reject.
+	 */
+	function environmentChanges(current: Environment, saved: Required<EnvironmentChangeset>) {
+		const changeset: EnvironmentChangeset = {};
+
+		for (const field of ENVIRONMENT_FIELDS) {
+			const value = current[field] ?? (field === 'fixed_costs' ? '0' : '');
+
+			if (value !== saved[field]) changeset[field] = value;
+		}
+
+		return changeset;
+	}
+
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows the name as saved.
+	 */
+	async function saveEnvironment(current: Environment) {
+		const saved = savedEnvironments.get(current.id);
+
+		if (!saved) return;
+
+		const body = environmentChanges(current, saved);
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/environments/{id}', {
+			params: { path: { id: current.id } },
+			body
+		});
 
 		title = (await ApiError.unwrap(request)).name;
+		savedEnvironments.set(current.id, { ...saved, ...body });
 	}
 
 	/** A renamed model keeps its machines, which refer to it by name. */
@@ -124,9 +170,9 @@
 		let persist: (() => Promise<unknown>) | undefined;
 
 		if (kind === 'environments' && environment) {
-			const { id, ...body } = $state.snapshot(environment);
+			const current = $state.snapshot(environment);
 
-			persist = () => saveEnvironment(id, body);
+			persist = () => saveEnvironment(current);
 		}
 
 		if (kind !== 'environments') {

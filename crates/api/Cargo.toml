@@ -10,8 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-acebau-database = { workspace = true, features = ["serde", "utoipa"] }
-acebau-machines = { workspace = true, features = ["serde", "utoipa"] }
+acebau-database.workspace = true
+acebau-core = { workspace = true, features = ["serde", "utoipa"] }
 axum = { version = "0.8.9", features = ["macros"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 clap-config-fallback = { version = "0.3.0", features = ["derive"] }
