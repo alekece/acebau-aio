@@ -276,19 +276,20 @@
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								<Table.Head class="min-w-48">{m.profile_model()}</Table.Head>
-								<Table.Head class="w-32 min-w-32">{m.machine_nozzle()}</Table.Head>
-								<Table.Head class="w-40 min-w-40">{m.profile_time()}</Table.Head>
-								<Table.Head class="w-36 min-w-36">{m.piece_filament()}</Table.Head>
+								<Table.Head>{m.profile_model()}{@render mark()}</Table.Head>
+								<Table.Head class="w-32 min-w-32">{m.machine_nozzle()}{@render mark()}</Table.Head>
+								<Table.Head class="w-36 min-w-36">{m.profile_time()}{@render mark()}</Table.Head>
+								<Table.Head class="w-36 min-w-36">{m.piece_filament()}{@render mark()}</Table.Head>
 								<Table.Head class="w-36 min-w-36">
 									<HintedLabel
 										for="profile-0-plate"
+										required
 										label={m.profile_per_plate()}
 										hint={m.profile_per_plate_hint()}
 									/>
 								</Table.Head>
-								<Table.Head class="w-56 min-w-56">{m.profile_quality()}</Table.Head>
-								<Table.Head class="w-12"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+								<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
+								<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
@@ -355,6 +356,11 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
+<!-- Marks a column whose cells must be filled, as a required field's label does. -->
+{#snippet mark()}
+	<span class="ml-0.5 text-destructive" aria-hidden="true">*</span>
+{/snippet}
+
 {#snippet confirmation(ready: boolean, onconfirm: () => void, oncancel: () => void)}
 	<div class="flex justify-end gap-2">
 		<Button
@@ -405,12 +411,14 @@
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
-						<Table.Head class="w-52 min-w-52">{m.offer_supplier()}</Table.Head>
+						<Table.Head class="w-52 min-w-52">{m.offer_supplier()}{@render mark()}</Table.Head>
 						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_brand()}</Table.Head>{/if}
 						<Table.Head class="w-40 min-w-40">
-							{withLot ? m.offer_lot_price() : m.filament_price()}
+							{withLot ? m.offer_lot_price() : m.filament_price()}{@render mark()}
 						</Table.Head>
-						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_per_lot()}</Table.Head>{/if}
+						{#if withLot}<Table.Head class="w-40 min-w-40">
+								{m.offer_per_lot()}{@render mark()}
+							</Table.Head>{/if}
 						<Table.Head class="min-w-64">{m.offer_link()}</Table.Head>
 						<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 					</Table.Row>
@@ -440,14 +448,14 @@
 		<Table.Cell>
 			<Select.Root
 				type="single"
-				value={profile.model || m.recipe_choose()}
+				value={profile.model}
 				onValueChange={(value: string) => {
 					profile.model = value;
 					if (!pending) save();
 				}}
 			>
 				<Select.Trigger class="w-full" aria-label={m.profile_model()}>
-					{profile.model}
+					{profile.model || m.recipe_choose()}
 				</Select.Trigger>
 				<Select.Content>
 					{#each models as model (model)}
