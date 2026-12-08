@@ -1,6 +1,5 @@
 <script lang="ts">
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -30,6 +29,7 @@
 	import ValuePicker from '#lib/components/ValuePicker.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -501,7 +501,7 @@
 			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
-				<Section title={m.section_model()}>
+				<Section title={m.section_model()} framed={Boolean(version.model)}>
 					<input
 						bind:this={modelInput}
 						type="file"
@@ -519,9 +519,9 @@
 							onreplace={() => modelInput?.click()}
 						/>
 					{:else}
-						<div class="h-full p-4">
+						<div class="flex flex-1">
 							<FileDrop
-								class="h-full min-h-64"
+								class="min-h-64 flex-1"
 								accept=".3mf,.step,.stp,.stl"
 								label={m.product_model_drop()}
 								hint={m.file_formats_model()}
@@ -532,7 +532,7 @@
 				</Section>
 
 				<Section title={m.section_information()} padded class="xl:col-span-2">
-					<Field.Group class="h-full">
+					<Field.Group class="flex-1">
 						<ProductFields
 							bind:product={products[index]}
 							bind:version={product.versions[versionIndex]}
@@ -541,52 +541,115 @@
 						/>
 					</Field.Group>
 				</Section>
-			</div>
-
-			<Section title={m.product_options()}>
-				<Table.Root>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head class="w-56 min-w-56">
-								{m.option_source()}
-							</Table.Head>
-							<Table.Head class="w-56 min-w-56">
-								<HintedLabel
-									for="option-0-name"
-									label={m.option_name()}
-									hint={m.option_name_hint()}
-								/>
-							</Table.Head>
-							<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
-							<Table.Head class="w-28 min-w-28">
-								<span class="sr-only">{m.row_actions()}</span>
-							</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each version.options as option, row (option)}
-							{@render optionRow(option, `option-${row}`, false)}
-						{:else}
-							{#if !newOption}
+				<Section title={m.product_files()}>
+					{#snippet actions()}
+						<Button variant="outline" onclick={startFile}>
+							<PlusIcon />{m.product_file_add()}
+						</Button>
+					{/snippet}
+					<input
+						bind:this={fileInput}
+						type="file"
+						class="sr-only"
+						tabindex="-1"
+						onchange={replaceFile}
+					/>
+					<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
+					<Table.Root>
+						<Table.Body>
+							{#each version.files as file (file)}
 								<Table.Row>
-									<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
-										{m.product_no_option()}
+									<Table.Cell>
+										<span class="flex min-w-0 flex-col gap-1">
+											<span class="truncate font-medium">{file.name}</span>
+											<span class="flex items-center gap-2 text-xs text-muted-foreground">
+												{#if file.kind}
+													<Badge variant="secondary">{file.kind}</Badge>
+												{:else}
+													{@render toComplete()}
+												{/if}
+												{m.piece_file_details({ size: file.size, date: file.added })}
+											</span>
+										</span>
+									</Table.Cell>
+									<Table.Cell class="w-28">
+										<RowEditActions
+											pending={false}
+											onremove={() =>
+												askDeletion({
+													title: m.delete_title({ name: file.name }),
+													description: m.product_file_delete_description(),
+													remove: removeFrom(version.files, file)
+												})}
+										>
+											<IconButton label={m.download()}><DownloadIcon /></IconButton>
+											<IconButton
+												label={m.replace()}
+												onclick={() => {
+													replacing = file;
+													fileInput?.click();
+												}}
+											>
+												<FileUpIcon />
+											</IconButton>
+										</RowEditActions>
 									</Table.Cell>
 								</Table.Row>
+							{:else}
+								<Table.Row>
+									<Table.Cell colspan={2} class="py-6 text-center text-muted-foreground">
+										{m.product_no_file()}
+									</Table.Cell>
+								</Table.Row>
+							{/each}
+						</Table.Body>
+					</Table.Root>
+				</Section>
+				<Section title={m.product_options()} class="xl:col-span-2">
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head class="w-56 min-w-56">
+									{m.option_source()}
+								</Table.Head>
+								<Table.Head class="w-56 min-w-56">
+									<HintedLabel
+										for="option-0-name"
+										label={m.option_name()}
+										hint={m.option_name_hint()}
+									/>
+								</Table.Head>
+								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
+								<Table.Head class="w-28 min-w-28">
+									<span class="sr-only">{m.row_actions()}</span>
+								</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each version.options as option, row (option)}
+								{@render optionRow(option, `option-${row}`, false)}
+							{:else}
+								{#if !newOption}
+									<Table.Row>
+										<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
+											{m.product_no_option()}
+										</Table.Cell>
+									</Table.Row>
+								{/if}
+							{/each}
+							{#if newOption}
+								{@render optionRow(newOption, 'option-new', true)}
+							{:else}
+								<AddRow
+									columns={4}
+									label={m.option_add()}
+									onclick={() => (newOption = { name: '', source: '', values: [] })}
+								/>
 							{/if}
-						{/each}
-						{#if newOption}
-							{@render optionRow(newOption, 'option-new', true)}
-						{:else}
-							<AddRow
-								columns={4}
-								label={m.option_add()}
-								onclick={() => (newOption = { name: '', source: '', values: [] })}
-							/>
-						{/if}
-					</Table.Body>
-				</Table.Root>
-			</Section>
+						</Table.Body>
+					</Table.Root>
+				</Section>
+			</div>
 
 			<Section collapsible title={m.product_variants()}>
 				{#snippet actions()}
@@ -682,67 +745,6 @@
 					</Table.Body>
 				</Table.Root>
 				<TablePagination view={variantView} />
-			</Section>
-
-			<Section title={m.product_files()}>
-				{#snippet actions()}
-					<Button variant="outline" onclick={startFile}>
-						<PlusIcon />{m.product_file_add()}
-					</Button>
-				{/snippet}
-				<input
-					bind:this={fileInput}
-					type="file"
-					class="sr-only"
-					tabindex="-1"
-					onchange={replaceFile}
-				/>
-				<Table.Root>
-					<Table.Body>
-						{#each version.files as file (file)}
-							<Table.Row>
-								<Table.Cell class="w-12">
-									<FileTextIcon class="size-4 text-muted-foreground" />
-								</Table.Cell>
-								<Table.Cell class="font-medium">{file.name}</Table.Cell>
-								<Table.Cell>
-									{#if file.kind}{file.kind}{:else}{@render toComplete()}{/if}
-								</Table.Cell>
-								<Table.Cell class="text-muted-foreground">
-									{m.piece_file_details({ size: file.size, date: file.added })}
-								</Table.Cell>
-								<Table.Cell class="w-36">
-									<RowEditActions
-										pending={false}
-										onremove={() =>
-											askDeletion({
-												title: m.delete_title({ name: file.name }),
-												description: m.product_file_delete_description(),
-												remove: removeFrom(version.files, file)
-											})}
-									>
-										<IconButton label={m.download()}><DownloadIcon /></IconButton>
-										<IconButton
-											label={m.replace()}
-											onclick={() => {
-												replacing = file;
-												fileInput?.click();
-											}}
-										>
-											<FileUpIcon />
-										</IconButton>
-									</RowEditActions>
-								</Table.Cell>
-							</Table.Row>
-						{:else}
-							<Table.Row>
-								<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
-									{m.product_no_file()}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
 			</Section>
 		</form>
 

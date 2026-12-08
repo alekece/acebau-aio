@@ -27,7 +27,7 @@
 <!-- Short fields share a line on a wide screen; long texts take the whole line. -->
 <div
 	class="grid items-start gap-4 {wide ? 'lg:grid-cols-3' : ''} {fill
-		? 'h-full grid-rows-[auto_1fr]'
+		? 'flex-1 grid-rows-[auto_1fr]'
 		: ''}"
 >
 	<Field.Field>

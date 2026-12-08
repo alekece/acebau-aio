@@ -27,7 +27,7 @@
 </script>
 
 <!-- The model's picture fills the card; its file and actions run along the bottom. -->
-<div class="flex h-full flex-col">
+<div class="flex flex-1 flex-col">
 	<button
 		type="button"
 		class="grid min-h-72 flex-1 place-items-center rounded-t-lg bg-muted/50 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
