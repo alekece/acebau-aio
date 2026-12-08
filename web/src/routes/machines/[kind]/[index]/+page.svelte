@@ -4,13 +4,13 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { api } from '#lib/api/client.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
-	import { euros } from '#lib/format.js';
-	import { Autosave, settled } from '#lib/autosave.svelte.js';
+	import { euros, exactly } from '#lib/format.js';
+	import { Autosave, fresh, saves } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -70,6 +70,9 @@
 	let environment = $state<Environment>();
 	let loadError = $state<unknown>();
 	let loads = 0;
+	// The machine's state picked last while its save is in flight; the badge shows it until the API answers.
+	let pickedState = $state<MachineState>();
+	let picks = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
@@ -104,9 +107,25 @@
 		NESTED_PAGE_SIZE
 	);
 
-	onMount(() => {
-		void models.load().catch(() => {});
-		void environments.load().catch(() => {});
+	// Once a save ends, by this page or one left since, reads again what it may have changed and the page shows
+	// without editing it: the names, the attached machines and the machine's figures and state.
+	$effect(() => {
+		void saves.ended;
+		untrack(() => {
+			const shown = kind;
+			const id = index;
+			const load = loads;
+
+			void models.load().catch(() => {});
+			void environments.load().catch(() => {});
+			if (shown !== 'machines') void attached.load().catch(() => {});
+			else if (machine) {
+				fresh(() => readMachine(id)).then(
+					(read) => load === loads && showFigures(read),
+					() => {}
+				);
+			}
+		});
 	});
 
 	$effect(() => {
@@ -120,36 +139,35 @@
 		loadError = undefined;
 		title = '';
 		attached.items = [];
+		pickedState = undefined;
 
 		/**
-		 * Shows the item once its saves still in flight, even from a page left since, have ended, unless another page
+		 * Shows the item once every save still in flight, even from a page left since, has ended, unless another page
 		 * opened meanwhile.
 		 */
-		function show<Item>(resource: string, read: () => Promise<Item>, loaded: (item: Item) => void) {
-			settled(resource)
-				.then(read)
-				.then(
-					(item) => {
-						if (load === loads) loaded(item);
-					},
-					(error: unknown) => {
-						if (load === loads) loadError = error;
-					}
-				);
+		function show<Item>(read: () => Promise<Item>, loaded: (item: Item) => void) {
+			fresh(read).then(
+				(item) => {
+					if (load === loads) loaded(item);
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
 		}
 
 		if (shown === 'machines') {
-			const read = () =>
-				ApiError.unwrap(api.GET('/api/machines/{id}', { params: { path: { id } } }));
-
-			show(machineResource(id), read, (loaded) => {
-				machine = loaded;
-				title = loaded.nickname;
-			});
+			show(
+				() => readMachine(id),
+				(loaded) => {
+					machine = loaded;
+					title = loaded.nickname;
+				}
+			);
 		} else if (shown === 'models') {
 			const read = () => ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } }));
 
-			show(resourceOf(shown, id), read, (loaded) => {
+			show(read, (loaded) => {
 				model = loaded;
 				title = modelName(loaded);
 			});
@@ -157,7 +175,7 @@
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
-			show(resourceOf(shown, id), read, (loaded) => {
+			show(read, (loaded) => {
 				environment = loaded;
 				title = loaded.name;
 			});
@@ -165,6 +183,10 @@
 
 		if (shown !== 'machines') void attached.load().catch(() => {});
 	});
+
+	function readMachine(id: number) {
+		return ApiError.unwrap(api.GET('/api/machines/{id}', { params: { path: { id } } }));
+	}
 
 	/** The API address of a model or an environment, which names its saves and loads across pages. */
 	function resourceOf(kind: 'models' | 'environments', id: number) {
@@ -203,11 +225,14 @@
 		showFigures(await ApiError.unwrap(request));
 	}
 
-	/** Shows the saved nickname and what the API calculated, unless the page shows another machine by now. */
+	/**
+	 * Shows the saved nickname and state and what the API calculated, unless the page shows another machine by now.
+	 */
 	function showFigures(saved: Machine) {
 		if (machine?.id !== saved.id) return;
 
 		title = saved.nickname;
+		machine.state = saved.state;
 		machine.hourly_cost = saved.hourly_cost;
 		machine.lifetime_used = saved.lifetime_used;
 		machine.lifetime = saved.lifetime;
@@ -239,13 +264,21 @@
 		void autosave.save(persist, resource);
 	}
 
-	/** Shows the machine's new state at once, then saves it, and only it, after the machine's saves in flight. */
+	/**
+	 * Shows the machine's new state at once, then saves it, and only it, after the machine's saves in flight. Once the
+	 * latest pick is answered, the badge shows the state as saved: the one picked, or the previous one if it failed.
+	 */
 	function changeState(shown: Machine, state: MachineState) {
 		const id = shown.id;
+		const pick = ++picks;
 
-		shown.state = state;
+		pickedState = state;
 		void autosave.save(async () => {
-			showFigures(await saveState(id, state));
+			try {
+				showFigures(await saveState(id, state));
+			} finally {
+				if (pick === picks) pickedState = undefined;
+			}
 		}, machineResource(id));
 	}
 
@@ -320,7 +353,7 @@
 			<Figure label={m.machine_state()}>
 				<span>
 					<StateBadge
-						state={machine.state}
+						state={pickedState ?? machine.state}
 						onchange={(state: MachineState) => machine && changeState(machine, state)}
 					/>
 				</span>
@@ -330,7 +363,7 @@
 				label={m.machine_cost()}
 				value={machine.hourly_cost === null
 					? ''
-					: `${euro.format(Number(machine.hourly_cost))}${m.per_hour()}`}
+					: `${exactly(euro, machine.hourly_cost)}${m.per_hour()}`}
 			/>
 			<Figure label={m.machine_lifetime()}>
 				<div class="flex items-center gap-3">
@@ -340,7 +373,7 @@
 						aria-label={m.machine_lifetime()}
 					/>
 					<span class="font-medium tabular-nums">
-						{machine.lifetime_used === null ? '—' : percent.format(Number(machine.lifetime_used))}
+						{machine.lifetime_used === null ? '—' : exactly(percent, machine.lifetime_used)}
 					</span>
 				</div>
 			</Figure>

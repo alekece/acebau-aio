@@ -266,6 +266,7 @@
 	"error_not_found": "Cet élément n'existe plus.",
 	"error_method_not_allowed": "L'application ne correspond plus à l'API ; rechargez la page.",
 	"error_unavailable": "L'API ne peut pas répondre pour l'instant ; réessayez plus tard.",
+	"error_attachments_changed": "Les machines concernées ont changé ; vérifiez la nouvelle liste puis confirmez à nouveau.",
 	"error_unreachable": "L'API est injoignable ; vérifiez la connexion puis réessayez.",
 	"attached_none": "Aucune machine pour l'instant",
 	"duplicate_description": "Une copie pré-remplie, à ajuster avant de la créer.",

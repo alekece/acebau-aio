@@ -6,12 +6,27 @@ const SAVED_DURATION = 1500;
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const queues = new Map<unknown, Promise<void>>();
 
+/** How many saves, by any page, have ended; a page shows data a save may have changed again when it grows. */
+export const saves = $state({ ended: 0 });
+
+/** Waits until every save queued so far, of any resource and by any page, has ended. */
+async function settled() {
+	while (queues.size) await Promise.all(queues.values());
+}
+
 /**
- * Waits until every save of the resource queued so far, by any page, has ended, so a page reading it then never gets
- * values older than a save still in flight.
+ * Reads with `read` once no save is in flight, by any page, and again until no save has started or ended during a
+ * read, so what it gives is never older than a save.
  */
-export async function settled(resource: unknown) {
-	for (let queue = queues.get(resource); queue; queue = queues.get(resource)) await queue;
+export async function fresh<Data>(read: () => Promise<Data>) {
+	for (;;) {
+		await settled();
+
+		const ended = saves.ended;
+		const data = await read();
+
+		if (!queues.size && ended === saves.ended) return data;
+	}
 }
 
 /** Saves each change as it is made and tells how the latest save went. */
@@ -46,7 +61,10 @@ export class Autosave {
 		this.status = 'saving';
 		this.error = undefined;
 		queues.set(resource, queue);
-		void queue.then(() => queues.get(resource) === queue && queues.delete(resource));
+		void queue.then(() => {
+			if (queues.get(resource) === queue) queues.delete(resource);
+			saves.ended++;
+		});
 
 		return saved.then(
 			() => {

@@ -13,7 +13,7 @@
 		onchange
 	}: {
 		state: MachineState;
-		/** Called with the state picked, for the page showing it to save it. */
+		/** Called with each state picked, even the one shown, for the page showing it to save it. */
 		onchange: (state: MachineState) => void;
 	} = $props();
 
@@ -21,10 +21,6 @@
 
 	// The state reads like the other colours of the app: a dot of its colour, then its name.
 	const dots = { success: 'bg-success', warning: 'bg-warning', destructive: 'bg-destructive' };
-
-	function change(value: string) {
-		if (value !== state) onchange(value as MachineState);
-	}
 </script>
 
 <!-- The state is changed where it is shown, without opening the machine. -->
@@ -38,9 +34,9 @@
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="start" class="w-auto">
-		<DropdownMenu.RadioGroup value={state} onValueChange={change}>
+		<DropdownMenu.RadioGroup value={state}>
 			{#each Object.entries(states) as [key, option] (key)}
-				<DropdownMenu.RadioItem value={key}>
+				<DropdownMenu.RadioItem value={key} onSelect={() => onchange(key as MachineState)}>
 					<SwatchDot class={dots[option.variant]} />
 					{option.label()}
 				</DropdownMenu.RadioItem>

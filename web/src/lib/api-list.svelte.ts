@@ -1,5 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 
+import { fresh } from '#lib/autosave.svelte.js';
+
 /** Items listed by the API, which never shows again one deleted here, even from a list that answers late. */
 export class ApiList<Item extends { id: number }> {
 	items = $state<Item[]>([]);
@@ -13,10 +15,13 @@ export class ApiList<Item extends { id: number }> {
 		this.#list = list;
 	}
 
-	/** Lists the items again; an older request answering after a newer one is ignored. */
+	/**
+	 * Lists the items again once no save is in flight, so the list is never older than a save; an older request
+	 * answering after a newer one is ignored.
+	 */
 	async load() {
 		const load = ++this.#loads;
-		const loaded = await this.#list();
+		const loaded = await fresh(this.#list);
 
 		if (load === this.#loads) this.items = loaded.filter((item) => !this.#deleted.has(item.id));
 	}

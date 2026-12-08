@@ -12,7 +12,11 @@ use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
 
-pub use crate::{machines::MachineFilter, record::Record, repository::Repository};
+pub use crate::{
+    machines::{ConfirmedMachines, MachineFilter, MachineOwner},
+    record::Record,
+    repository::Repository,
+};
 
 /// How long an operation waits for a free connection before failing, so an unreachable database is reported
 /// quickly.
@@ -37,6 +41,9 @@ pub enum DatabaseError {
     /// The record refers to another, such as a machine to its model, that does not exist.
     #[error("the record refers to one that does not exist")]
     UnknownReference,
+    /// The machines of a record being deleted differ from those its deletion was confirmed with.
+    #[error("the machines attached to the record changed")]
+    AttachmentsChanged,
     /// The query failed, or a stored record breaks a rule of its domain type.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),

@@ -31,6 +31,8 @@ pub enum ErrorCode {
     InvalidInput,
     /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
+    /// The machines of a model or an environment changed since its deletion was confirmed, so it was kept.
+    AttachmentsChanged,
 }
 
 /// A failed request, as the client receives it.
@@ -82,6 +84,10 @@ impl ErrorResponse {
     pub fn name_taken() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::NameTaken)
     }
+
+    pub fn attachments_changed() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::AttachmentsChanged)
+    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -95,6 +101,7 @@ impl From<DatabaseError> for ErrorResponse {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
             DatabaseError::NameTaken => return Self::name_taken(),
+            DatabaseError::AttachmentsChanged => return Self::attachments_changed(),
             DatabaseError::UnknownReference => {
                 return Self::invalid_input().with_context("the record refers to one that does not exist");
             }

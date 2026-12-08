@@ -1,6 +1,7 @@
 import Big from 'big.js';
 
 import { api } from '#lib/api/client.js';
+import { exactly } from '#lib/format.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -83,7 +84,7 @@ export function nozzleText(machine: Pick<Machine, 'nozzle_diameter'>) {
 		minimumFractionDigits: 1
 	});
 
-	return millimetre.format(nozzleMillimetres(machine).toNumber());
+	return exactly(millimetre, nozzleMillimetres(machine));
 }
 
 /** A machine being created, whose model and environment may not be picked yet. */

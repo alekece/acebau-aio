@@ -1,9 +1,12 @@
 //! The machines, each of a model and running in an environment.
 
-use std::{collections::HashMap, num::NonZeroU32};
+use std::{
+    collections::{BTreeSet, HashMap},
+    num::NonZeroU32,
+};
 
 use acebau_machines::{Environment, Machine, MachineSetup, MachineState, Model};
-use sqlx::{FromRow, PgConnection};
+use sqlx::{AssertSqlSafe, FromRow, PgConnection};
 
 use crate::{Database, DatabaseError, Record, Repository};
 
@@ -18,6 +21,15 @@ pub struct MachineFilter {
     pub environment: Option<i64>,
 }
 
+/// The machines a deletion of their model or environment was confirmed with.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ConfirmedMachines {
+    /// The identifiers of every machine shown as deleted with it; empty when none was.
+    pub machines: BTreeSet<i64>,
+}
+
 /// A machine as its table stores it, before its model and environment join it.
 #[derive(FromRow)]
 struct StoredMachine {
@@ -27,7 +39,69 @@ struct StoredMachine {
     machines_in_environment: i64,
 }
 
+/// A kind of record machines belong to, which takes its machines with it when it is deleted.
+pub trait MachineOwner {
+    /// The table storing the records.
+    const TABLE: &'static str;
+    /// The column of `machines` referring to a record.
+    const MACHINE_COLUMN: &'static str;
+}
+
+impl MachineOwner for Model {
+    const TABLE: &'static str = "models";
+    const MACHINE_COLUMN: &'static str = "model_id";
+}
+
+impl MachineOwner for Environment {
+    const TABLE: &'static str = "environments";
+    const MACHINE_COLUMN: &'static str = "environment_id";
+}
+
 impl Database {
+    /// Deletes the record `id` of `T` for good with its machines, provided they are still exactly the `confirmed`
+    /// ones. Fails with [`DatabaseError::NotFound`] when it does not exist, and with
+    /// [`DatabaseError::AttachmentsChanged`], deleting nothing, when its machines differ from the confirmed ones.
+    pub async fn delete_with_machines<T: MachineOwner>(
+        &self,
+        id: i64,
+        confirmed: &ConfirmedMachines,
+    ) -> Result<(), DatabaseError> {
+        // The table and column names are constants, never input.
+        let lock = format!("SELECT id FROM {} WHERE id = $1 FOR UPDATE", T::TABLE);
+        let attached = format!("SELECT id FROM machines WHERE {} = $1", T::MACHINE_COLUMN);
+        let delete = format!("DELETE FROM {} WHERE id = $1", T::TABLE);
+
+        let mut transaction = self.pool.begin().await.map_err(DatabaseError::Query)?;
+
+        // Locking the record keeps machines from joining it until the deletion ends.
+        sqlx::query_scalar::<_, i64>(AssertSqlSafe(lock))
+            .bind(id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(DatabaseError::Query)?
+            .ok_or(DatabaseError::NotFound)?;
+
+        let attached: BTreeSet<i64> = sqlx::query_scalar(AssertSqlSafe(attached))
+            .bind(id)
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(DatabaseError::Query)?
+            .into_iter()
+            .collect();
+
+        if attached != confirmed.machines {
+            return Err(DatabaseError::AttachmentsChanged);
+        }
+
+        sqlx::query(AssertSqlSafe(delete))
+            .bind(id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(DatabaseError::Query)?;
+
+        transaction.commit().await.map_err(DatabaseError::Query)
+    }
+
     /// The machines `filter` keeps, ordered by nickname, with what their figures are calculated from, all read at the
     /// same moment.
     pub async fn fetch_machines(&self, filter: MachineFilter) -> Result<Vec<Record<MachineSetup>>, DatabaseError> {

@@ -1,6 +1,6 @@
 //! The printer models machines are bought as.
 
-use acebau_database::{Database, Record, Repository};
+use acebau_database::{ConfirmedMachines, Database, Record, Repository};
 use acebau_machines::Model;
 use axum::{extract::State, http::StatusCode};
 
@@ -89,19 +89,29 @@ pub async fn replace_model(
 }
 
 /// Deletes a model for good, with the machines of it.
+///
+/// The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,
+/// nothing is deleted.
 #[utoipa::path(
     delete,
     path = "/api/models/{id}",
     tag = "models",
     params(("id" = i64, Path, description = "The model's identifier")),
+    request_body = ConfirmedMachines,
     responses(
         (status = NO_CONTENT, description = "The model and its machines are deleted"),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed", body = ErrorResponse),
+        (status = CONFLICT, description = "Its machines are no longer those the deletion was confirmed with; nothing is deleted", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_model(State(database): State<Database>, Path(id): Path<i64>) -> Result<StatusCode, ErrorResponse> {
-    Repository::<Model>::delete(&database, id).await?;
+pub async fn delete_model(
+    State(database): State<Database>,
+    Path(id): Path<i64>,
+    Json(confirmed): Json<ConfirmedMachines>,
+) -> Result<StatusCode, ErrorResponse> {
+    database.delete_with_machines::<Model>(id, &confirmed).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

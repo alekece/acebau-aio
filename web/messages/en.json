@@ -266,6 +266,7 @@
 	"error_not_found": "This item no longer exists.",
 	"error_method_not_allowed": "The app no longer matches the API; reload the page.",
 	"error_unavailable": "The API cannot answer for now; try again later.",
+	"error_attachments_changed": "The machines involved have changed; check the new list, then confirm again.",
 	"error_unreachable": "The API cannot be reached; check the connection, then try again.",
 	"attached_none": "No machine yet",
 	"duplicate_description": "A prefilled copy, to adjust before creating it.",

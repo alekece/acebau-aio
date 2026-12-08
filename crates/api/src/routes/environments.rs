@@ -1,6 +1,6 @@
 //! The environments machines run in.
 
-use acebau_database::{Database, Record, Repository};
+use acebau_database::{ConfirmedMachines, Database, Record, Repository};
 use acebau_machines::Environment;
 use axum::{extract::State, http::StatusCode};
 
@@ -91,22 +91,29 @@ pub async fn replace_environment(
 }
 
 /// Deletes an environment for good, with the machines in it.
+///
+/// The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,
+/// nothing is deleted.
 #[utoipa::path(
     delete,
     path = "/api/environments/{id}",
     tag = "environments",
     params(("id" = i64, Path, description = "The environment's identifier")),
+    request_body = ConfirmedMachines,
     responses(
         (status = NO_CONTENT, description = "The environment and its machines are deleted"),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed", body = ErrorResponse),
+        (status = CONFLICT, description = "Its machines are no longer those the deletion was confirmed with; nothing is deleted", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_environment(
     State(database): State<Database>,
     Path(id): Path<i64>,
+    Json(confirmed): Json<ConfirmedMachines>,
 ) -> Result<StatusCode, ErrorResponse> {
-    Repository::<Environment>::delete(&database, id).await?;
+    database.delete_with_machines::<Environment>(id, &confirmed).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

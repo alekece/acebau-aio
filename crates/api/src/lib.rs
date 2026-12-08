@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(read, replaced);
         assert_eq!(read["labour_rate"], "22.50");
 
-        let (status, body) = Api::delete(router.clone(), &uri).await;
+        let (status, body) = Api::json(router.clone(), "DELETE", &uri, &json!({ "machines": [] })).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(body, Value::Null);
@@ -427,7 +427,8 @@ mod tests {
         for uri in ["/api/environments/1", "/api/environments/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
             let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &environment("Local Lorient")).await;
-            let (delete_status, delete_error) = Api::delete(router.clone(), uri).await;
+            let (delete_status, delete_error) =
+                Api::json(router.clone(), "DELETE", uri, &json!({ "machines": [] })).await;
 
             for (status, error) in [
                 (get_status, get_error),
@@ -507,7 +508,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(read, replaced);
 
-        let (status, body) = Api::delete(router.clone(), &uri).await;
+        let (status, body) = Api::json(router.clone(), "DELETE", &uri, &json!({ "machines": [] })).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(body, Value::Null);
@@ -601,7 +602,8 @@ mod tests {
         for uri in ["/api/models/1", "/api/models/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
             let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &model("Bambu Lab", "H2D")).await;
-            let (delete_status, delete_error) = Api::delete(router.clone(), uri).await;
+            let (delete_status, delete_error) =
+                Api::json(router.clone(), "DELETE", uri, &json!({ "machines": [] })).await;
 
             for (status, error) in [
                 (get_status, get_error),
@@ -974,10 +976,11 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_a_model_or_an_environment_deletes_its_machines(pool: PgPool) {
+    async fn deleting_a_model_or_an_environment_deletes_its_confirmed_machines(pool: PgPool) {
         let router = Api::router(Database::from(pool), MachineSettings::default());
         let (model_id, environment_id) = Api::create_model_and_environment(router.clone(), "A").await;
         let (other_model_id, other_environment_id) = Api::create_model_and_environment(router.clone(), "B").await;
+        let mut ids = Vec::new();
 
         for body in [
             machine("Of model A in A", &model_id, &environment_id),
@@ -985,10 +988,11 @@ mod tests {
             machine("Of model A in B", &model_id, &other_environment_id),
             machine("Of model B in B", &other_model_id, &other_environment_id),
         ] {
-            Api::create(router.clone(), "/api/machines", &body).await;
+            ids.push(Api::create(router.clone(), "/api/machines", &body).await["id"].clone());
         }
 
-        let (status, _) = Api::delete(router.clone(), &format!("/api/models/{model_id}")).await;
+        let uri = format!("/api/models/{model_id}");
+        let (status, _) = Api::json(router.clone(), "DELETE", &uri, &json!({ "machines": [ids[2], ids[0]] })).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
@@ -996,10 +1000,60 @@ mod tests {
             ["Of model B in A", "Of model B in B"]
         );
 
-        let (status, _) = Api::delete(router.clone(), &format!("/api/environments/{environment_id}")).await;
+        let uri = format!("/api/environments/{environment_id}");
+        let (status, _) = Api::json(router.clone(), "DELETE", &uri, &json!({ "machines": [ids[1]] })).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(Api::nicknames(router, "/api/machines").await, ["Of model B in B"]);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_model_or_an_environment_whose_machines_changed_keeps_everything(pool: PgPool) {
+        let router = Api::router(Database::from(pool), MachineSettings::default());
+        let (model_id, environment_id) = Api::create_model_and_environment(router.clone(), "A").await;
+        let (_, other_environment_id) = Api::create_model_and_environment(router.clone(), "B").await;
+        let bambi = Api::create(
+            router.clone(),
+            "/api/machines",
+            &machine("Bambi", &model_id, &environment_id),
+        )
+        .await;
+        let elsewhere = machine("Elsewhere", &model_id, &other_environment_id);
+        let elsewhere = Api::create(router.clone(), "/api/machines", &elsewhere).await;
+
+        for (uri, confirmed) in [
+            (format!("/api/environments/{environment_id}"), json!([])),
+            (
+                format!("/api/environments/{environment_id}"),
+                json!([bambi["id"], elsewhere["id"]]),
+            ),
+            (format!("/api/models/{model_id}"), json!([bambi["id"]])),
+            (
+                format!("/api/models/{model_id}"),
+                json!([bambi["id"], elsewhere["id"], 999]),
+            ),
+        ] {
+            let (status, error) = Api::json(router.clone(), "DELETE", &uri, &json!({ "machines": confirmed })).await;
+
+            assert_eq!(status, StatusCode::CONFLICT, "{uri} {confirmed}");
+            assert_eq!(error["code"], "attachments_changed", "{uri} {confirmed}");
+        }
+
+        for uri in [
+            format!("/api/environments/{environment_id}"),
+            format!("/api/models/{model_id}"),
+        ] {
+            let (status, error) = Api::delete(router.clone(), &uri).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+            assert_eq!(error["code"], "invalid_input", "{uri}");
+
+            let (status, _) = Api::get(router.clone(), &uri).await;
+
+            assert_eq!(status, StatusCode::OK, "{uri} is kept");
+        }
+
+        assert_eq!(Api::nicknames(router, "/api/machines").await, ["Bambi", "Elsewhere"]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

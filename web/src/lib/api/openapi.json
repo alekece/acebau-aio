@@ -241,6 +241,7 @@
           "environments"
         ],
         "summary": "Deletes an environment for good, with the machines in it.",
+        "description": "The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,\nnothing is deleted.",
         "operationId": "delete_environment",
         "parameters": [
           {
@@ -254,12 +255,42 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedMachines"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "The environment and its machines are deleted"
           },
           "404": {
             "description": "No environment has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its machines are no longer those the deletion was confirmed with; nothing is deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -912,6 +943,7 @@
           "models"
         ],
         "summary": "Deletes a model for good, with the machines of it.",
+        "description": "The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,\nnothing is deleted.",
         "operationId": "delete_model",
         "parameters": [
           {
@@ -925,12 +957,42 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedMachines"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "The model and its machines are deleted"
           },
           "404": {
             "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its machines are no longer those the deletion was confirmed with; nothing is deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -955,6 +1017,24 @@
   },
   "components": {
     "schemas": {
+      "ConfirmedMachines": {
+        "type": "object",
+        "description": "The machines a deletion of their model or environment was confirmed with.",
+        "required": [
+          "machines"
+        ],
+        "properties": {
+          "machines": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The identifiers of every machine shown as deleted with it; empty when none was.",
+            "uniqueItems": true
+          }
+        }
+      },
       "Environment": {
         "type": "object",
         "description": "A place machines run in, such as the home workshop. Prices exclude VAT.",
@@ -1014,7 +1094,8 @@
           "method_not_allowed",
           "unavailable",
           "invalid_input",
-          "name_taken"
+          "name_taken",
+          "attachments_changed"
         ]
       },
       "ErrorResponse": {

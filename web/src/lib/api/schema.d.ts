@@ -34,7 +34,11 @@ export interface paths {
 		/** Replaces every field of an environment. */
 		put: operations['replace_environment'];
 		post?: never;
-		/** Deletes an environment for good, with the machines in it. */
+		/**
+		 * Deletes an environment for good, with the machines in it.
+		 * @description The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,
+		 *     nothing is deleted.
+		 */
 		delete: operations['delete_environment'];
 		options?: never;
 		head?: never;
@@ -142,7 +146,11 @@ export interface paths {
 		/** Replaces every field of a model. */
 		put: operations['replace_model'];
 		post?: never;
-		/** Deletes a model for good, with the machines of it. */
+		/**
+		 * Deletes a model for good, with the machines of it.
+		 * @description The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,
+		 *     nothing is deleted.
+		 */
 		delete: operations['delete_model'];
 		options?: never;
 		head?: never;
@@ -153,6 +161,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** @description The machines a deletion of their model or environment was confirmed with. */
+		ConfirmedMachines: {
+			/** @description The identifiers of every machine shown as deleted with it; empty when none was. */
+			machines: number[];
+		};
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
 		Environment: {
 			/** @description What electricity costs there. At least 0. */
@@ -174,7 +187,13 @@ export interface components {
 		 *     breaks every client that knows it.
 		 * @enum {string}
 		 */
-		ErrorCode: 'not_found' | 'method_not_allowed' | 'unavailable' | 'invalid_input' | 'name_taken';
+		ErrorCode:
+			| 'not_found'
+			| 'method_not_allowed'
+			| 'unavailable'
+			| 'invalid_input'
+			| 'name_taken'
+			| 'attachments_changed';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
@@ -506,7 +525,11 @@ export interface operations {
 			};
 			cookie?: never;
 		};
-		requestBody?: never;
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ConfirmedMachines'];
+			};
+		};
 		responses: {
 			/** @description The environment and its machines are deleted */
 			204: {
@@ -517,6 +540,24 @@ export interface operations {
 			};
 			/** @description No environment has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Its machines are no longer those the deletion was confirmed with; nothing is deleted */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -1047,7 +1088,11 @@ export interface operations {
 			};
 			cookie?: never;
 		};
-		requestBody?: never;
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ConfirmedMachines'];
+			};
+		};
 		responses: {
 			/** @description The model and its machines are deleted */
 			204: {
@@ -1058,6 +1103,24 @@ export interface operations {
 			};
 			/** @description No model has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Its machines are no longer those the deletion was confirmed with; nothing is deleted */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

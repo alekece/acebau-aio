@@ -301,3 +301,156 @@ test('says why a machine request failed from its error code', async ({ page }) =
 	await page.goto('/machines/machines/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
 });
+
+/** Holds the requests `matches` keeps until `release` is called, then lets the fake API answer them. */
+async function hold(page: Page, url: string, matches: (method: string) => boolean) {
+	let release!: () => void;
+	let started!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const held = new Promise<void>((resolve) => (started = resolve));
+
+	await page.route(url, async (route) => {
+		if (!matches(route.request().method())) return route.fallback();
+
+		started();
+		await released;
+
+		return route.fallback();
+	});
+
+	return { held, release };
+}
+
+test('deleting an environment whose machines changed since the confirmation keeps it and asks again', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Ailleurs')]);
+
+	await open(page, api, '/machines?tab=environments');
+	await rows(page)
+		.filter({ hasText: 'Atelier maison' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText("L'environnement est supprimé définitivement.");
+	await expect(confirmation).not.toContainText('Ailleurs');
+
+	// Another tab adds a machine to the environment while the confirmation is open.
+	await page.evaluate(
+		async (body) => {
+			await fetch('/api/machines', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+		},
+		machine('Bambi', { environment_id: 2 })
+	);
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(
+		page.getByText(
+			'Les machines concernées ont changé ; vérifiez la nouvelle liste puis confirmez à nouveau.'
+		)
+	).toBeVisible();
+	await expect(confirmation).toContainText(
+		"L'environnement est supprimé définitivement, avec les machines qui s'y trouvent :"
+	);
+	await expect(confirmation).toContainText('Bambi');
+	expect(api.environments.map((item) => item.name)).toContain('Atelier maison');
+	expect(api.machines.map((item) => item.nickname)).toEqual(['Ailleurs', 'Bambi']);
+
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toHaveCount(0);
+	expect(api.machines.map((item) => item.nickname)).toEqual(['Ailleurs']);
+});
+
+test('a machine opened while its environment saves shows the figures of the saved environment', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi')]);
+
+	await open(page, api, '/machines/environments/1');
+
+	const save = await hold(page, '**/api/environments/1', (method) => method === 'PUT');
+
+	await page.locator('#environment-labour-rate').fill('25');
+	await page.getByRole('main').getByRole('link', { name: 'Bambi' }).click();
+	await save.held;
+	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
+	// The fake API only stores figures; the saved environment makes the machine cost more.
+	api.machines[0].hourly_cost = '1.03';
+	save.release();
+
+	await expect(page.getByText(/1,03\s€\/h/)).toBeVisible();
+	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
+});
+
+test('the list opened while a state saves shows the saved state', async ({ page }) => {
+	const api = fakeApi([machine('Bambi')]);
+
+	await open(page, api, '/machines/machines/1');
+	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
+
+	const save = await hold(page, '**/api/machines/1/state', (method) => method === 'PUT');
+
+	await changeState(page, content(page), 'En panne');
+	await save.held;
+	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await expect(page).toHaveURL(/\/machines$/);
+	save.release();
+
+	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
+});
+
+test('a failed state change shows the saved state again, and the state shown can be picked again', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi')]);
+	let failures = 1;
+
+	await open(page, api, '/machines/machines/1');
+	await page.route('**/api/machines/1/state', (route) =>
+		failures-- > 0
+			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
+			: route.fallback()
+	);
+
+	const badge = content(page).getByRole('button', { name: "Changer l'état" });
+
+	await changeState(page, content(page), 'En panne');
+	await expect(
+		page.getByText("L'API ne peut pas répondre pour l'instant ; réessayez plus tard.")
+	).toBeVisible();
+	await expect(badge).toHaveText('Disponible');
+
+	await page.locator('#machine-name').fill('Bambino');
+	await page.locator('#machine-name').press('Tab');
+	await expect(page.getByRole('heading', { name: 'Bambino' })).toBeVisible();
+	await expect(page.getByText("L'API ne peut pas répondre pour l'instant")).toHaveCount(0);
+	await expect(badge).toHaveText('Disponible');
+	expect(api.machines[0].state).toBe('available');
+
+	await changeState(page, content(page), 'Disponible');
+	await expect.poll(() => api.savedStates).toEqual([{ id: 1, state: 'available' }]);
+	await changeState(page, content(page), 'En panne');
+	await expect.poll(() => api.machines[0].state).toBe('broken');
+	await expect(badge).toHaveText('En panne');
+});
+
+test('shows exact amounts rounded only for display', async ({ page }) => {
+	const api = new FakeApi(
+		[{ ...environment, electricity_price: '0.064999999999999999987', labour_rate: '20.005' }],
+		[model],
+		[machine('Bambi', { hourly_cost: '0.064999999999999999987' })]
+	);
+
+	await open(page, api, '/machines/machines/1');
+	await expect(page.getByText(/^0,06\s€\/h$/)).toBeVisible();
+
+	await page.goto('/machines?tab=environments');
+	await expect(rows(page).first()).toContainText(/0,06\s€\/kWh/);
+	await expect(rows(page).first()).toContainText(/20,01\s€\/h/);
+});

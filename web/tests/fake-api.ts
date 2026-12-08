@@ -164,7 +164,7 @@ export class FakeApi {
 	#answer(route: Route) {
 		const path = new URL(route.request().url()).pathname;
 
-		if (route.request().method() === 'DELETE') this.#deleteMachinesOf(path);
+		if (route.request().method() === 'DELETE' && !this.#deleteMachinesOf(route, path)) return;
 
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
@@ -173,14 +173,40 @@ export class FakeApi {
 		return FakeApi.#error(route, 404, 'not_found');
 	}
 
-	/** Deletes the machines of the model or in the environment deleted at `path`, as the database cascades. */
-	#deleteMachinesOf(path: string) {
+	/**
+	 * Deletes the machines of the model or in the environment deleted at `path`, as the database cascades, if they are
+	 * exactly those the request confirmed; otherwise answers as the API does and tells the deletion to stop.
+	 */
+	#deleteMachinesOf(route: Route, path: string) {
 		const [, kind, id] = /^\/api\/(models|environments)\/(\d+)$/.exec(path) ?? [];
+
+		if (kind === undefined) return true;
+
 		const field = kind === 'models' ? 'model_id' : 'environment_id';
-		const owned = (item: Machine) => kind !== undefined && item[field] === Number(id);
+		const owned = (item: Machine) => item[field] === Number(id);
 		const machines = this.#machines.items;
+		const confirmed = (route.request().postDataJSON() as { machines?: number[] } | null)?.machines;
+
+		if (!confirmed) {
+			void FakeApi.#error(route, 422, 'invalid_input');
+
+			return false;
+		}
+
+		const attached = machines.filter(owned).map((item) => item.id);
+		const unchanged =
+			new Set(confirmed).size === attached.length &&
+			attached.every((item) => confirmed.includes(item));
+
+		if (!unchanged) {
+			void FakeApi.#error(route, 409, 'attachments_changed');
+
+			return false;
+		}
 
 		machines.splice(0, machines.length, ...machines.filter((item) => !owned(item)));
+
+		return true;
 	}
 
 	/** The machine routes: a list filtered by model or environment, a state route, and the shared record routes. */

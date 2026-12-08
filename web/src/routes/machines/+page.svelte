@@ -3,18 +3,18 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import Big from 'big.js';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
 	import { api } from '#lib/api/client.js';
-	import { Autosave } from '#lib/autosave.svelte.js';
+	import { Autosave, saves } from '#lib/autosave.svelte.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
-	import { euros } from '#lib/format.js';
+	import { euros, exactly } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -191,19 +191,10 @@
 		throw error;
 	}
 
-	onMount(() => {
-		machines
-			.load()
-			.catch(failed)
-			.catch(() => {});
-		models
-			.load()
-			.catch(failed)
-			.catch(() => {});
-		environments
-			.load()
-			.catch(failed)
-			.catch(() => {});
+	// Lists again once a save ends, by this page or one left since, so the lists never show values older than it.
+	$effect(() => {
+		void saves.ended;
+		untrack(() => void reload(machines, models, environments));
 	});
 
 	function startCreating(kind: Tab) {
@@ -277,7 +268,7 @@
 		return machines.items.filter((machine) => machine[field] === id);
 	}
 
-	/** Lists again what remains, without failing the deletion already done. */
+	/** Lists again, showing why a list failed without failing the action that asked for it. */
 	function reload(...lists: { load: () => Promise<void> }[]) {
 		return Promise.all(
 			lists.map((list) =>
@@ -300,43 +291,62 @@
 		};
 	}
 
-	/** Deletes the model for good, with its machines, then lists what remains. */
-	function deleteModel(model: Model, attached: Machine[]) {
-		return async () => {
-			const request = api.DELETE('/api/models/{id}', { params: { path: { id: model.id } } });
+	/**
+	 * Deletes the model for good with the machines listed, which the API checks are still all of its machines; then
+	 * lists what remains.
+	 */
+	async function deleteModel(model: Model, attached: Machine[]) {
+		const request = api.DELETE('/api/models/{id}', {
+			params: { path: { id: model.id } },
+			body: { machines: attached.map((machine) => machine.id) }
+		});
 
-			await ApiError.unwrap(request).catch(failed);
-			models.deleted(model.id);
-			for (const machine of attached) machines.deleted(machine.id);
-			await reload(models, machines);
-		};
-	}
-
-	/** Deletes the environment for good, with its machines, then lists what remains. */
-	function deleteEnvironment(environment: Environment, attached: Machine[]) {
-		return async () => {
-			const request = api.DELETE('/api/environments/{id}', {
-				params: { path: { id: environment.id } }
-			});
-
-			await ApiError.unwrap(request).catch(failed);
-			environments.deleted(environment.id);
-			for (const machine of attached) machines.deleted(machine.id);
-			await reload(environments, machines);
-		};
+		await ApiError.unwrap(request);
+		models.deleted(model.id);
+		for (const machine of attached) machines.deleted(machine.id);
+		await reload(models, machines);
 	}
 
 	/**
-	 * Asks to delete a model or an environment, listing the machines deleted with it as the API has them now.
+	 * Deletes the environment for good with the machines listed, which the API checks are still all of its machines;
+	 * then lists what remains.
+	 */
+	async function deleteEnvironment(environment: Environment, attached: Machine[]) {
+		const request = api.DELETE('/api/environments/{id}', {
+			params: { path: { id: environment.id } },
+			body: { machines: attached.map((machine) => machine.id) }
+		});
+
+		await ApiError.unwrap(request);
+		environments.deleted(environment.id);
+		for (const machine of attached) machines.deleted(machine.id);
+		await reload(environments, machines);
+	}
+
+	/**
+	 * Asks to delete a model or an environment, listing the machines deleted with it as the API has them now. When
+	 * they have changed by the time it is confirmed, nothing is deleted and the confirmation lists them again.
 	 */
 	async function askCascadeDeletion(
 		filter: { model: number } | { environment: number },
-		ask: (attached: Machine[]) => NonNullable<typeof deletion>
+		ask: (attached: Machine[]) => Omit<NonNullable<typeof deletion>, 'remove'>,
+		deleteWith: (attached: Machine[]) => Promise<void>
 	) {
 		const request = api.GET('/api/machines', { params: { query: filter } });
 		const attached = await ApiError.unwrap(request).catch(failed);
 
-		askDeletion(ask(attached));
+		askDeletion({
+			...ask(attached),
+			remove: () =>
+				deleteWith(attached).catch(async (error: unknown) => {
+					if (error instanceof ApiError && error.code === 'attachments_changed') {
+						void reload(machines);
+						await askCascadeDeletion(filter, ask, deleteWith).catch(() => {});
+					}
+
+					failed(error);
+				})
+		});
 	}
 
 	/** Shows the state picked at once, then saves it after the saves of the machine still in flight. */
@@ -361,27 +371,27 @@
 
 	// Each value as its table shows it, rounded only for display; the search looks in these texts too.
 	function powerText(model: Model) {
-		return m.model_power_value({ watts: number.format(Number(model.power)) });
+		return m.model_power_value({ watts: exactly(number, model.power) });
 	}
 
 	function lifetimeText(model: Model) {
-		return m.model_lifetime_value({ hours: number.format(Number(model.lifetime)) });
+		return m.model_lifetime_value({ hours: exactly(number, model.lifetime) });
 	}
 
 	function electricityText(environment: Environment) {
-		return `${euro.format(Number(environment.electricity_price))}/kWh`;
+		return `${exactly(euro, environment.electricity_price)}/kWh`;
 	}
 
 	function utilizationText(environment: Environment) {
-		return percent.format(Number(environment.utilization));
+		return exactly(percent, environment.utilization);
 	}
 
 	function fixedCostsText(environment: Environment) {
-		return `${euro.format(monthlyFixedCosts(environment).toNumber())}${m.per_month()}`;
+		return `${exactly(euro, monthlyFixedCosts(environment))}${m.per_month()}`;
 	}
 
 	function labourRateText(environment: Environment) {
-		return `${euro.format(Number(environment.labour_rate))}${m.per_hour()}`;
+		return `${exactly(euro, environment.labour_rate)}${m.per_hour()}`;
 	}
 </script>
 
@@ -530,14 +540,17 @@
 									<RowMenu
 										onduplicate={() => startDuplicating('models', model)}
 										ondelete={() =>
-											askCascadeDeletion({ model: model.id }, (attached) => ({
-												title: m.delete_title({ name: modelName(model) }),
-												description: attached.length
-													? m.model_delete_cascade_description()
-													: m.model_delete_description(),
-												alsoDeleted: attached.map((machine) => machine.nickname),
-												remove: deleteModel(model, attached)
-											}))}
+											askCascadeDeletion(
+												{ model: model.id },
+												(attached) => ({
+													title: m.delete_title({ name: modelName(model) }),
+													description: attached.length
+														? m.model_delete_cascade_description()
+														: m.model_delete_description(),
+													alsoDeleted: attached.map((machine) => machine.nickname)
+												}),
+												(attached) => deleteModel(model, attached)
+											)}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -623,14 +636,17 @@
 									<RowMenu
 										onduplicate={() => startDuplicating('environments', environment)}
 										ondelete={() =>
-											askCascadeDeletion({ environment: environment.id }, (attached) => ({
-												title: m.delete_title({ name: environment.name }),
-												description: attached.length
-													? m.environment_delete_cascade_description()
-													: m.environment_delete_description(),
-												alsoDeleted: attached.map((machine) => machine.nickname),
-												remove: deleteEnvironment(environment, attached)
-											}))}
+											askCascadeDeletion(
+												{ environment: environment.id },
+												(attached) => ({
+													title: m.delete_title({ name: environment.name }),
+													description: attached.length
+														? m.environment_delete_cascade_description()
+														: m.environment_delete_description(),
+													alsoDeleted: attached.map((machine) => machine.nickname)
+												}),
+												(attached) => deleteEnvironment(environment, attached)
+											)}
 									/>
 								</Table.Cell>
 							</Table.Row>
