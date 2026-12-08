@@ -1,7 +1,7 @@
 // Example data to validate the style; the real screens read it from the API, which also calculates every cost, margin
 // and SKU. Quantities are exact decimal strings in their smallest unit, as the API exchanges them.
 
-import type { CostRange } from '#lib/cost.js';
+import { SHOWN_COST, type CostRange } from '#lib/cost.js';
 
 import { filamentName, filaments, materials, pieces, units } from '../components/example.svelte.js';
 
@@ -14,6 +14,8 @@ export type Variant = {
 	/** The product's code followed by the variant's option values. */
 	sku: string;
 	options: Record<string, string>;
+	/** A small picture of the variant, empty until one is chosen. */
+	photo: string;
 	/** Set only when it differs from the version's price. */
 	price: string;
 	/** In grams. */
@@ -22,8 +24,8 @@ export type Variant = {
 	size: [string, string, string];
 	labourMinutes: string;
 	recipe: RecipeLine[];
+	/** The whole cost of making one: printed pieces, materials, packaging and labour. */
 	manufacturing: CostRange;
-	packaging: number;
 	/** Margins with the shown cost, for direct sales and for resellers. */
 	margins: { direct: number; reseller: number };
 };
@@ -36,7 +38,6 @@ export type ProductVersion = {
 	added: string;
 	price: string;
 	divider: string;
-	resellerPrice: number;
 	description: string;
 	files: ProductFile[];
 	options: { name: string; values: string }[];
@@ -85,6 +86,15 @@ const lampSizes = {
 	}
 };
 
+/** A placeholder picture in the colour of the filament, as the example has no photos. */
+function photoOf(filament: string) {
+	const color =
+		filaments.find((item) => filamentName(item) === filament)?.swatch ?? 'rgb(200 200 200)';
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="rgb(244 242 238)"/><path d="M11 25 Q20 6 29 25 Z" fill="${color}"/><rect x="19" y="25" width="2" height="8" fill="rgb(90 90 90)"/><rect x="14" y="33" width="12" height="2" fill="rgb(90 90 90)"/></svg>`;
+
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 const lampFilaments: Record<string, string> = {
 	Café: 'Elegoo PLA Matte Café',
 	Blé: 'Elegoo PLA Matte Blé',
@@ -98,6 +108,7 @@ function lamp(size: 'M' | 'L', color: string): Variant {
 	return {
 		sku: '',
 		options: { Taille: size, Couleur: color },
+		photo: photoOf(filament),
 		price: size === 'L' ? '189' : '',
 		weight: facts.weight,
 		size: facts.size,
@@ -130,7 +141,6 @@ function lamp(size: 'M' | 'L', color: string): Variant {
 			{ kind: 'packaging', name: 'Carton simple 30×20×20', quantity: '1', cost: 0.45 }
 		],
 		manufacturing: facts.manufacturing,
-		packaging: 0.45,
 		margins: facts.margins
 	};
 }
@@ -168,6 +178,7 @@ function suspension(size: 'S' | 'M' | 'L'): Variant {
 	return {
 		sku: '',
 		options: { Taille: size },
+		photo: photoOf('Francofil PLA Eco Lin'),
 		price: facts.price,
 		weight: facts.weight,
 		size: [facts.length, '200', '300'],
@@ -185,7 +196,6 @@ function suspension(size: 'S' | 'M' | 'L'): Variant {
 			{ kind: 'packaging', name: 'Carton simple 30×20×20', quantity: '1', cost: 0.45 }
 		],
 		manufacturing: range(facts.cost, 3),
-		packaging: 0.45,
 		margins: { direct: facts.margins[0], reseller: facts.margins[1] }
 	};
 }
@@ -210,7 +220,6 @@ export const products = $state<Product[]>([
 				added: '10/12/2024',
 				price: '149',
 				divider: '2.2',
-				resellerPrice: 67.73,
 				description: 'Lampe à poser aux ondulations imprimées en 3D.',
 				files: lampFiles.slice(0, 1),
 				options: [{ name: 'Couleur', values: 'Café' }],
@@ -221,7 +230,6 @@ export const products = $state<Product[]>([
 				added: '17/06/2026',
 				price: '157.5',
 				divider: '2.2',
-				resellerPrice: 71.59,
 				description:
 					'Lampe à poser aux ondulations imprimées en 3D, livrée avec son ampoule LED E14.',
 				files: lampFiles,
@@ -252,7 +260,6 @@ export const products = $state<Product[]>([
 				added: '10/12/2024',
 				price: '241.67',
 				divider: '2.2',
-				resellerPrice: 109.85,
 				description: 'Suspension à trois abat-jour, en trois tailles.',
 				files: [],
 				options: [{ name: 'Taille', values: 'S, M, L' }],
@@ -273,7 +280,6 @@ export const products = $state<Product[]>([
 				added: '02/11/2026',
 				price: '129',
 				divider: '2.2',
-				resellerPrice: 58.64,
 				description: '',
 				files: [],
 				options: [],
@@ -343,13 +349,13 @@ export function blankVariant(code: string, version: ProductVersion): Variant {
 	return {
 		sku: skuOf(code, version, options),
 		options,
+		photo: '',
 		price: '',
 		weight: '',
 		size: ['', '', ''],
 		labourMinutes: '',
 		recipe: [],
 		manufacturing: { lowest: 0, median: 0, highest: 0 },
-		packaging: 0,
 		margins: { direct: 0, reseller: 0 }
 	};
 }
@@ -376,4 +382,33 @@ export function estimatedCost(line: RecipeLine): CostRange | number | undefined 
 		Number(line.quantity);
 
 	return { lowest: median * 0.9, median, highest: median * 1.25 };
+}
+
+/** Stands in for the API's split of a variant's whole cost; labour is what the recipe leaves. */
+export function costBreakdown(variant: Variant) {
+	const sum = (kind: RecipeLine['kind']) =>
+		variant.recipe
+			.filter((line) => line.kind === kind)
+			.reduce((total, line) => {
+				const cost = line.cost ?? estimatedCost(line);
+
+				return (
+					total + (cost === undefined ? 0 : typeof cost === 'number' ? cost : cost[SHOWN_COST])
+				);
+			}, 0);
+	const printing = sum('piece');
+	const materials = sum('material');
+	const packaging = sum('packaging');
+
+	return {
+		printing,
+		materials,
+		packaging,
+		labour: Math.max(variant.manufacturing[SHOWN_COST] - printing - materials - packaging, 0)
+	};
+}
+
+/** Stands in for the API's reseller price: the selling price divided by the version's divider. */
+export function resellerPrice(version: ProductVersion, variant?: Variant) {
+	return Number(variant?.price || version.price) / Number(version.divider || 1);
 }

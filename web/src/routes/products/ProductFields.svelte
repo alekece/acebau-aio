@@ -6,7 +6,6 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	import {
 		collections,
@@ -29,11 +28,10 @@
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
 	} = $props();
-
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 </script>
 
-<div class="grid items-start gap-4 {full ? 'md:grid-cols-4' : 'sm:grid-cols-3'}">
+<!-- On the page the fields go two by two; the dialog puts the three essential ones on one line. -->
+<div class="grid items-start gap-4 {full ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}">
 	<Field.Field>
 		<Field.Label for="product-name" required>{m.product_name()}</Field.Label>
 		<Input id="product-name" required bind:value={product.name} />
@@ -72,7 +70,7 @@
 		/>
 	</Field.Field>
 </div>
-<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'md:grid-cols-4' : ''}">
+<div class="grid items-start gap-4 sm:grid-cols-2">
 	<Field.Field>
 		<Field.Label for="product-price" required>{m.product_price()}</Field.Label>
 		<QuantityInput
@@ -95,11 +93,6 @@
 			bind:value={version.divider}
 			units={[{ label: '÷', factor: 1 }]}
 		/>
-		{#if full}
-			<Field.Description>
-				{m.product_reseller_price()} : {euro.format(version.resellerPrice)}
-			</Field.Description>
-		{/if}
 	</Field.Field>
 </div>
 <Field.Field>

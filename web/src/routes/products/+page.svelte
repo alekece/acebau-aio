@@ -11,12 +11,13 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { SHOWN_COST, spread } from '#lib/cost.js';
+	import { spread } from '#lib/cost.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
@@ -50,15 +51,12 @@
 			version.variants.length
 				? version.variants.map((variant) => priceOf(version, variant))
 				: [Number(version.price)],
-		cost: (version: ProductVersion) =>
-			version.variants.map((variant) => variant.manufacturing[SHOWN_COST]),
 		direct: (version: ProductVersion) => version.variants.map((variant) => variant.margins.direct),
 		reseller: (version: ProductVersion) =>
 			version.variants.map((variant) => variant.margins.reseller)
 	};
-	// Shown on wide screens only, where the table has room for them: the cost first, then the margins.
-	const wide = 'hidden lg:table-cell';
-	const wider = 'hidden 2xl:table-cell';
+	// Shown on wide screens only, where the table has room for them.
+	const wide = 'hidden xl:table-cell';
 
 	const view = new TableView(() => products, {
 		name: (product) => product.name,
@@ -66,7 +64,6 @@
 		category: (product) => product.category,
 		variants: (product) => currentVersion(product).variants.length,
 		price: (product) => Math.min(...figures.price(currentVersion(product))),
-		cost: (product) => Math.min(...figures.cost(currentVersion(product))),
 		direct: (product) => Math.min(...figures.direct(currentVersion(product))),
 		reseller: (product) => Math.min(...figures.reseller(currentVersion(product)))
 	});
@@ -94,7 +91,6 @@
 					added: '08/12/2026',
 					price: '',
 					divider: '2.2',
-					resellerPrice: 0,
 					description: '',
 					files: [],
 					options: [],
@@ -190,23 +186,16 @@
 					<SortableHead {view} column="price" label={m.product_price()} class="w-40" end />
 					<SortableHead
 						{view}
-						column="cost"
-						label={m.variant_manufacturing()}
-						class="w-40 {wide}"
-						end
-					/>
-					<SortableHead
-						{view}
 						column="direct"
 						label={m.variant_margin_direct()}
-						class="w-36 {wider}"
+						class="w-36 {wide}"
 						end
 					/>
 					<SortableHead
 						{view}
 						column="reseller"
 						label={m.variant_margin_reseller()}
-						class="w-36 {wider}"
+						class="w-36 {wide}"
 						end
 					/>
 					<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
@@ -226,7 +215,7 @@
 								<Button
 									variant="ghost"
 									size="icon-sm"
-									class="text-muted-foreground"
+									class="text-muted-foreground aria-expanded:bg-transparent"
 									aria-expanded={open}
 									aria-label={m.product_show_variants({ name: product.name })}
 									onclick={() => (open ? expanded.delete(product) : expanded.add(product))}
@@ -243,12 +232,9 @@
 							{spread(figures.price(version), euro)}
 						</Table.Cell>
 						<Table.Cell class="text-right tabular-nums {wide}">
-							{spread(figures.cost(version), euro)}
-						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums {wider}">
 							{spread(figures.direct(version), percent)}
 						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums {wider}">
+						<Table.Cell class="text-right tabular-nums {wide}">
 							{spread(figures.reseller(version), percent)}
 						</Table.Cell>
 						<Table.Cell>
@@ -264,14 +250,17 @@
 					{#if open}
 						{#each variants as variant (variant)}
 							<Table.Row
-								class="cursor-pointer bg-muted/30"
+								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(product, variant)}
 							>
 								<Table.Cell></Table.Cell>
 								<Table.Cell colspan={3}>
-									<span class="font-mono text-sm">{variant.sku}</span>
-									<span class="ml-2 text-muted-foreground">
-										{Object.values(variant.options).join(' · ')}
+									<span class="flex items-center gap-3">
+										<Thumbnail src={variant.photo} alt={variant.sku} class="size-7" />
+										<span class="font-mono text-sm">{variant.sku}</span>
+										<span class="text-muted-foreground">
+											{Object.values(variant.options).join(' · ')}
+										</span>
 									</span>
 								</Table.Cell>
 								<Table.Cell></Table.Cell>
@@ -279,12 +268,9 @@
 									{euro.format(priceOf(version, variant))}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums {wide}">
-									{euro.format(variant.manufacturing[SHOWN_COST])}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums {wider}">
 									{percent.format(variant.margins.direct)}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums {wider}">
+								<Table.Cell class="text-right tabular-nums {wide}">
 									{percent.format(variant.margins.reseller)}
 								</Table.Cell>
 								<Table.Cell></Table.Cell>

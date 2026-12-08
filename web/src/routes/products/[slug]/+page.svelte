@@ -11,6 +11,7 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import Figure from '#lib/components/Figure.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
@@ -18,6 +19,7 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -39,6 +41,7 @@
 		currentVersion,
 		fileKinds,
 		products,
+		resellerPrice,
 		skuOf,
 		type Variant
 	} from '../example.svelte.js';
@@ -69,7 +72,18 @@
 				label: m.product_price(),
 				value: version.variants.length
 					? spread(version.variants.map(priceOf), euro)
-					: euro.format(Number(version.price))
+					: euro.format(Number(version.price)),
+				detail: [
+					{
+						label: m.product_reseller_price(),
+						value: version.variants.length
+							? spread(
+									version.variants.map((variant) => resellerPrice(version, variant)),
+									euro
+								)
+							: euro.format(resellerPrice(version))
+					}
+				]
 			},
 			{
 				label: m.variant_manufacturing(),
@@ -203,10 +217,10 @@
 		// A copy takes everything of its source when asked, a new variant only the recipe; the API then
 		// calculates the costs, which the example takes from the source.
 		if (source && (!copying || copyAll)) {
-			const { recipe, manufacturing, packaging, margins, price, weight, size, labourMinutes } =
+			const { recipe, manufacturing, margins, price, weight, size, labourMinutes } =
 				$state.snapshot(source);
 
-			Object.assign(variant, { recipe, manufacturing, packaging, margins });
+			Object.assign(variant, { recipe, manufacturing, margins });
 			if (copying) Object.assign(variant, { price, weight, size, labourMinutes });
 		}
 
@@ -244,7 +258,6 @@
 			added: '08/12/2026',
 			price: copyDetails ? previous.price : '',
 			divider: previous.divider,
-			resellerPrice: copyDetails ? previous.resellerPrice : 0,
 			description: copyDetails ? previous.description : '',
 			files: copyDetails ? previous.files : [],
 			options: copyVariants ? previous.options : [],
@@ -325,10 +338,7 @@
 
 		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
 			{#each figures as figure (figure.label)}
-				<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-					<span class="text-xs text-muted-foreground">{figure.label}</span>
-					<span class="font-medium tabular-nums">{figure.value || '—'}</span>
-				</div>
+				<Figure {...figure} />
 			{/each}
 		</section>
 
@@ -443,6 +453,9 @@
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
+								<Table.Head class="w-14">
+									<span class="sr-only">{m.variant_photo()}</span>
+								</Table.Head>
 								<SortableHead view={variantView} column="sku" label={m.variant_sku()} />
 								<SortableHead view={variantView} column="options" label={m.product_options()} />
 								<SortableHead
@@ -482,6 +495,9 @@
 									class="cursor-pointer"
 									onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
 								>
+									<Table.Cell>
+										<Thumbnail src={variant.photo} alt={variant.sku} />
+									</Table.Cell>
 									<Table.Cell class="font-mono text-sm font-medium">{variant.sku}</Table.Cell>
 									<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
 									<Table.Cell class="text-right tabular-nums">
@@ -510,7 +526,7 @@
 								</Table.Row>
 							{:else}
 								<Table.Row>
-									<Table.Cell colspan={7} class="py-6 text-center text-muted-foreground">
+									<Table.Cell colspan={8} class="py-6 text-center text-muted-foreground">
 										{m.product_no_variant()}
 									</Table.Cell>
 								</Table.Row>
@@ -584,8 +600,14 @@
 			<Field.Group>
 				<VariantFields bind:variant={draft} {version} full={false} onchange={updateSku} />
 				<Field.Field data-invalid={taken || undefined}>
-					<Field.Label>{m.variant_sku()}</Field.Label>
-					<p class="font-mono text-sm">{draft.sku}</p>
+					<HintedLabel for="variant-sku" label={m.variant_sku()} hint={m.variant_sku_hint()} />
+					<Input
+						id="variant-sku"
+						class="font-mono"
+						readonly
+						value={draft.sku}
+						aria-invalid={taken || undefined}
+					/>
 					{#if taken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
 				</Field.Field>
 				{#if creating?.copy}

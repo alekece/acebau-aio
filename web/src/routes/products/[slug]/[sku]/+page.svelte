@@ -8,10 +8,12 @@
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import Figure from '#lib/components/Figure.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
+	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -31,9 +33,11 @@
 		units
 	} from '../../../components/example.svelte.js';
 	import {
+		costBreakdown,
 		currentVersion,
 		estimatedCost,
 		products,
+		resellerPrice,
 		skuOf,
 		type RecipeLine
 	} from '../../example.svelte.js';
@@ -69,19 +73,32 @@
 	let index = $state(-1);
 	const variant = $derived(version && index >= 0 ? version.variants[index] : undefined);
 
+	const breakdown = $derived(variant && costBreakdown(variant));
+
 	// What the API calculates from the recipe; nothing here is typed.
 	const figures = $derived(
-		version && variant
+		version && variant && breakdown
 			? [
 					{
 						label: m.product_price(),
-						value: euro.format(Number(variant.price || version.price))
+						value: euro.format(Number(variant.price || version.price)),
+						detail: [
+							{
+								label: m.product_reseller_price(),
+								value: euro.format(resellerPrice(version, variant))
+							}
+						]
 					},
 					{
 						label: m.variant_manufacturing(),
-						value: euro.format(variant.manufacturing[SHOWN_COST])
+						value: euro.format(variant.manufacturing[SHOWN_COST]),
+						detail: [
+							{ label: m.cost_printing(), value: euro.format(breakdown.printing) },
+							{ label: m.cost_materials(), value: euro.format(breakdown.materials) },
+							{ label: m.recipe_packaging(), value: euro.format(breakdown.packaging) },
+							{ label: m.cost_labour(), value: euro.format(breakdown.labour) }
+						]
 					},
-					{ label: m.recipe_packaging(), value: euro.format(variant.packaging) },
 					{ label: m.variant_margin_direct(), value: percent.format(variant.margins.direct) },
 					{ label: m.variant_margin_reseller(), value: percent.format(variant.margins.reseller) }
 				]
@@ -117,6 +134,24 @@
 				reset: false
 			});
 		}
+	}
+
+	let photoInput = $state<HTMLInputElement | null>(null);
+
+	/** Shows the chosen picture at once; the API stores it and makes the small copy the lists show. */
+	function choosePhoto(event: Event) {
+		const file = (event.currentTarget as HTMLInputElement).files?.[0];
+
+		if (!file || !variant) return;
+
+		const reader = new FileReader();
+		const target = variant;
+
+		reader.onload = () => {
+			if (typeof reader.result === 'string') target.photo = reader.result;
+			save();
+		};
+		reader.readAsDataURL(file);
 	}
 
 	function swatchOf(name: string) {
@@ -197,7 +232,25 @@
 {#if product && version && variant}
 	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-3">
+				<!-- The photo is changed where it shows: a click opens the file picker. -->
+				<button
+					type="button"
+					class="rounded-md outline-none hover:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
+					aria-label={m.variant_photo_choose()}
+					title={m.variant_photo_choose()}
+					onclick={() => photoInput?.click()}
+				>
+					<Thumbnail src={variant.photo} alt={variant.sku} class="size-12" />
+				</button>
+				<input
+					bind:this={photoInput}
+					type="file"
+					accept="image/*"
+					class="sr-only"
+					tabindex="-1"
+					onchange={choosePhoto}
+				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
 				<SaveStatus {autosave} />
 			</div>
@@ -206,12 +259,9 @@
 			{/if}
 		</div>
 
-		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+		<section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 			{#each figures as figure (figure.label)}
-				<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-					<span class="text-xs text-muted-foreground">{figure.label}</span>
-					<span class="font-medium tabular-nums">{figure.value}</span>
-				</div>
+				<Figure {...figure} />
 			{/each}
 		</section>
 

@@ -28,8 +28,12 @@
 	];
 </script>
 
-{#if version.options.length}
-	<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'md:grid-cols-4' : ''}">
+{#snippet choices()}
+	<!-- The options share the line, however many the version has. -->
+	<div
+		class="grid items-start gap-4 sm:grid-cols-(--options)"
+		style:--options={`repeat(${Math.min(version.options.length, 4)}, minmax(0, 1fr))`}
+	>
 		{#each version.options as option (option.name)}
 			<Field.Field>
 				<Field.Label for={`variant-option-${option.name}`} required>{option.name}</Field.Label>
@@ -53,7 +57,8 @@
 			</Field.Field>
 		{/each}
 	</div>
-{/if}
+{/snippet}
+
 {#if full}
 	<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
 		<Field.Field>
@@ -77,9 +82,14 @@
 			/>
 		</Field.Field>
 	</div>
+	{#if version.options.length}
+		<Field.Set>
+			<Field.Legend variant="label">{m.product_options()}</Field.Legend>
+			{@render choices()}
+		</Field.Set>
+	{/if}
 	<Field.Set>
 		<Field.Legend variant="label">{m.variant_characteristics()}</Field.Legend>
-		<Field.Description>{m.variant_dimensions_hint()}</Field.Description>
 		<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
 			{#each [m.variant_length(), m.variant_width(), m.variant_height()] as label, axis (axis)}
 				<Field.Field>
@@ -106,4 +116,6 @@
 			</Field.Field>
 		</div>
 	</Field.Set>
+{:else if version.options.length}
+	{@render choices()}
 {/if}
