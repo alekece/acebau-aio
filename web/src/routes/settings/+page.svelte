@@ -570,9 +570,6 @@
 							<Field.Label for="sku-example">{m.settings_sku_example()}</Field.Label>
 							<!-- What the pattern makes for a variant of the example; it is shown, not typed. -->
 							<Input id="sku-example" class="font-mono" readonly tabindex={-1} value={sample} />
-							{#if !settings.skuPattern.includes('{options}')}
-								<Field.Description>{m.settings_sku_pattern_options()}</Field.Description>
-							{/if}
 						</Field.Field>
 					</div>
 				</Section>
