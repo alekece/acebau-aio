@@ -4,7 +4,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
 
-	import { Button } from '#lib/components/ui/button/index.js';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -31,34 +31,19 @@
 <div class="flex justify-end gap-2">
 	{@render children?.()}
 	{#if pending}
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="hover:text-success"
+		<IconButton
+			label={m.row_confirm()}
+			tone="success"
+			class="text-foreground"
 			disabled={!ready}
-			aria-label={m.row_confirm()}
 			onclick={onconfirm}
 		>
 			<CheckIcon />
-		</Button>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="text-muted-foreground hover:text-destructive"
-			aria-label={m.cancel()}
-			onclick={oncancel}
-		>
-			<XIcon />
-		</Button>
+		</IconButton>
+		<IconButton label={m.cancel()} tone="destructive" onclick={oncancel}><XIcon /></IconButton>
 	{:else}
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="text-muted-foreground hover:text-destructive"
-			aria-label={m.recipe_remove()}
-			onclick={onremove}
-		>
+		<IconButton label={m.recipe_remove()} tone="destructive" onclick={onremove}>
 			<Trash2Icon />
-		</Button>
+		</IconButton>
 	{/if}
 </div>

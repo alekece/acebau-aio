@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -212,16 +213,14 @@
 					>
 						<Table.Cell>
 							{#if variants.length}
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									class="text-muted-foreground aria-expanded:bg-transparent"
+								<IconButton
+									label={m.product_show_variants({ name: productName(product) })}
+									class="aria-expanded:bg-transparent"
 									aria-expanded={open}
-									aria-label={m.product_show_variants({ name: productName(product) })}
 									onclick={() => (open ? expanded.delete(product) : expanded.add(product))}
 								>
 									<ChevronRightIcon class="transition-transform {open ? 'rotate-90' : ''}" />
-								</Button>
+								</IconButton>
 							{/if}
 						</Table.Cell>
 						<Table.Cell class="font-medium">{productName(product)}</Table.Cell>

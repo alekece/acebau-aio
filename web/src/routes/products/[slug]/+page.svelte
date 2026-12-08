@@ -15,6 +15,7 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
@@ -519,26 +520,16 @@
 													remove: removeFrom(version.files, file)
 												})}
 										>
-											<Button
-												variant="ghost"
-												size="icon-sm"
-												class="text-muted-foreground hover:text-foreground"
-												aria-label={m.download()}
-											>
-												<DownloadIcon />
-											</Button>
-											<Button
-												variant="ghost"
-												size="icon-sm"
-												class="text-muted-foreground hover:text-foreground"
-												aria-label={m.replace()}
+											<IconButton label={m.download()}><DownloadIcon /></IconButton>
+											<IconButton
+												label={m.replace()}
 												onclick={() => {
 													replacing = file;
 													fileInput?.click();
 												}}
 											>
 												<FileUpIcon />
-											</Button>
+											</IconButton>
 										</RowEditActions>
 									</Table.Cell>
 								</Table.Row>

@@ -4,13 +4,10 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
+	import IconButton from '#lib/components/IconButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-
-	/** How long the pointer rests on an action before its label appears. */
-	const TOOLTIP_DELAY = 600;
 
 	let {
 		warning,
@@ -26,63 +23,22 @@
 
 <!-- The actions show as icons on a wide screen and gather in a menu on a narrow one. -->
 <div class="flex justify-end gap-2">
-	<Tooltip.Provider delayDuration={TOOLTIP_DELAY}>
-		{#if warning}
-			<Tooltip.Root>
-				<Tooltip.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="ghost"
-							size="icon-sm"
-							class="text-muted-foreground hover:text-foreground"
-							aria-label={warning.label}
-							onclick={warning.onclick}
-						>
-							<TriangleAlertIcon />
-						</Button>
-					{/snippet}
-				</Tooltip.Trigger>
-				<Tooltip.Content>{warning.label}</Tooltip.Content>
-			</Tooltip.Root>
-		{/if}
-		{#if onduplicate}
-			<Tooltip.Root>
-				<Tooltip.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="ghost"
-							size="icon-sm"
-							class="hidden text-muted-foreground hover:text-foreground md:inline-flex"
-							aria-label={m.duplicate()}
-							onclick={onduplicate}
-						>
-							<CopyIcon />
-						</Button>
-					{/snippet}
-				</Tooltip.Trigger>
-				<Tooltip.Content>{m.duplicate()}</Tooltip.Content>
-			</Tooltip.Root>
-		{/if}
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="ghost"
-						size="icon-sm"
-						class="hidden text-muted-foreground hover:text-destructive md:inline-flex"
-						aria-label={m.delete()}
-						onclick={ondelete}
-					>
-						<Trash2Icon />
-					</Button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content>{m.delete()}</Tooltip.Content>
-		</Tooltip.Root>
-	</Tooltip.Provider>
+	{#if warning}
+		<IconButton label={warning.label} onclick={warning.onclick}><TriangleAlertIcon /></IconButton>
+	{/if}
+	{#if onduplicate}
+		<IconButton label={m.duplicate()} class="hidden md:inline-flex" onclick={onduplicate}>
+			<CopyIcon />
+		</IconButton>
+	{/if}
+	<IconButton
+		label={m.delete()}
+		tone="destructive"
+		class="hidden md:inline-flex"
+		onclick={ondelete}
+	>
+		<Trash2Icon />
+	</IconButton>
 
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger>

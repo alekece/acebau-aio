@@ -13,6 +13,7 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
@@ -657,17 +658,9 @@
 					})}
 			>
 				{#if offer.link && !pending}
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						class="text-muted-foreground hover:text-foreground"
-						href={offer.link}
-						target="_blank"
-						rel="noreferrer"
-						aria-label={m.offer_open()}
-					>
+					<IconButton label={m.offer_open()} href={offer.link} target="_blank" rel="noreferrer">
 						<ExternalLinkIcon />
-					</Button>
+					</IconButton>
 				{/if}
 			</RowEditActions>
 		</Table.Cell>

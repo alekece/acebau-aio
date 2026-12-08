@@ -3,7 +3,7 @@
 	import FileBoxIcon from '@lucide/svelte/icons/file-box';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 
-	import { Button } from '#lib/components/ui/button/index.js';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -38,23 +38,8 @@
 			</span>
 		</span>
 	</button>
-	<Button
-		variant="ghost"
-		size="icon-sm"
-		class="text-muted-foreground hover:text-foreground"
-		aria-label={m.download()}
-	>
-		<DownloadIcon />
-	</Button>
+	<IconButton label={m.download()}><DownloadIcon /></IconButton>
 	{#if onreplace}
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="text-muted-foreground hover:text-foreground"
-			aria-label={m.replace()}
-			onclick={onreplace}
-		>
-			<FileUpIcon />
-		</Button>
+		<IconButton label={m.replace()} onclick={onreplace}><FileUpIcon /></IconButton>
 	{/if}
 </div>

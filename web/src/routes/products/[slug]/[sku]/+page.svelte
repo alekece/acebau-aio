@@ -308,52 +308,51 @@
 				<VariantFields bind:variant={version.variants[index]} {version} full onchange={save} />
 			</Field.Group>
 
-			{#each sections as section (section.kind)}
-				{@const lines = variant.recipe.filter((line) => line.kind === section.kind)}
-				<section class="flex flex-col gap-3">
-					<div class="flex items-center justify-between gap-2">
-						<h2 class="text-sm font-medium">{section.title()}</h2>
-						<Button variant="outline" onclick={() => addLine(section.kind)}>
-							<PlusIcon />{m.recipe_add()}
-						</Button>
-					</div>
-					<div class="rounded-lg border">
-						<Table.Root>
-							<Table.Header>
-								<Table.Row>
-									{#if section.kind === 'piece'}
-										<Table.Head>{m.piece_reference()}</Table.Head>
-										<Table.Head class="w-72 min-w-72">{m.piece_filament()}</Table.Head>
-									{:else}
-										<Table.Head>{m.material_name()}</Table.Head>
-									{/if}
-									<Table.Head class="w-40 min-w-40">{m.recipe_quantity()}</Table.Head>
-									<Table.Head class="w-32 text-right">{m.recipe_cost()}</Table.Head>
-									<Table.Head class="w-28 min-w-28">
-										<span class="sr-only">{m.row_actions()}</span>
-									</Table.Head>
+			<!-- One table for the whole recipe, a section per kind of line, each adding its own lines. -->
+			<section class="flex flex-col gap-3">
+				<h2 class="text-sm font-medium">{m.recipe()}</h2>
+				<div class="rounded-lg border">
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head>{m.recipe_item()}</Table.Head>
+								<Table.Head class="w-72 min-w-72">{m.piece_filament()}</Table.Head>
+								<Table.Head class="w-40 min-w-40">{m.recipe_quantity()}</Table.Head>
+								<Table.Head class="w-32 text-right">{m.recipe_cost()}</Table.Head>
+								<Table.Head class="w-32 min-w-32">
+									<span class="sr-only">{m.row_actions()}</span>
+								</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each sections as section (section.kind)}
+								{@const lines = variant.recipe.filter((line) => line.kind === section.kind)}
+								<Table.Row class="bg-muted/40 hover:bg-muted/40">
+									<Table.Cell colspan={4} class="py-1.5 text-xs font-medium text-muted-foreground">
+										{section.title()}
+									</Table.Cell>
+									<Table.Cell class="py-1.5 text-right">
+										<Button
+											variant="ghost"
+											size="sm"
+											disabled={newLine?.kind === section.kind}
+											onclick={() => addLine(section.kind)}
+										>
+											<PlusIcon />{m.recipe_add()}
+										</Button>
+									</Table.Cell>
 								</Table.Row>
-							</Table.Header>
-							<Table.Body>
 								{#each lines as line, row (line)}
 									{@render recipeRow(line, `${section.kind}-${row}`, false)}
-								{:else}
-									{#if newLine?.kind !== section.kind}
-										<Table.Row>
-											<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
-												{m.recipe_none()}
-											</Table.Cell>
-										</Table.Row>
-									{/if}
 								{/each}
 								{#if newLine?.kind === section.kind}
 									{@render recipeRow(newLine, `${section.kind}-new`, true)}
 								{/if}
-							</Table.Body>
-						</Table.Root>
-					</div>
-				</section>
-			{/each}
+							{/each}
+						</Table.Body>
+					</Table.Root>
+				</div>
+			</section>
 		</form>
 
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
@@ -407,7 +406,7 @@
 				</Select.Root>
 			</Table.Cell>
 		{:else}
-			<Table.Cell class={requiredCell(pending)}>
+			<Table.Cell colspan={2} class={requiredCell(pending)}>
 				<CreatableCombobox
 					id={`${id}-material`}
 					bind:value={() => line.name, (value) => ((line.name = value), pending || save())}
