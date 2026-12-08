@@ -222,12 +222,13 @@ mod tests {
         assert_eq!(body["code"], "unavailable");
     }
 
-    /// A valid environment body named `name`, without its optional fixed costs.
+    /// A valid environment body named `name`.
     fn environment(name: &str) -> Value {
         json!({
             "name": name,
             "electricity_price": "0.2016",
             "utilization": "0.35",
+            "fixed_costs": "0",
             "labour_rate": "20",
         })
     }
@@ -312,6 +313,11 @@ mod tests {
             body[field] = value;
             invalid.push(body);
         }
+
+        let mut without_fixed_costs = environment("Local Lorient");
+
+        without_fixed_costs.as_object_mut().unwrap().remove("fixed_costs");
+        invalid.push(without_fixed_costs);
 
         for body in &invalid {
             let (status, error) = Api::json(router.clone(), "POST", "/api/environments", body).await;

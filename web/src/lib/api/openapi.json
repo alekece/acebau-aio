@@ -315,6 +315,7 @@
           "name",
           "electricity_price",
           "utilization",
+          "fixed_costs",
           "labour_rate"
         ],
         "properties": {
@@ -324,7 +325,7 @@
           },
           "fixed_costs": {
             "$ref": "#/components/schemas/PricePerPeriod",
-            "description": "Costs of the place, such as rent, shared across its machines' printing hours. At least 0; 0 when omitted."
+            "description": "Costs of the place, such as rent, shared across its machines' printing hours. At least 0."
           },
           "labour_rate": {
             "$ref": "#/components/schemas/PricePerTime",
