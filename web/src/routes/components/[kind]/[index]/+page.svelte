@@ -1,8 +1,5 @@
 <script lang="ts">
-	import DownloadIcon from '@lucide/svelte/icons/download';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
-	import EyeIcon from '@lucide/svelte/icons/eye';
-	import FileBoxIcon from '@lucide/svelte/icons/file-box';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import { untrack } from 'svelte';
@@ -16,6 +13,7 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
+	import ModelCard from '#lib/components/ModelCard.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
@@ -298,26 +296,12 @@
 					</Button>
 				</div>
 				{#each piece.versions.filter((item) => item.number === piece.current) as shown (shown.number)}
-					<div class="flex items-center gap-3 rounded-lg border p-3">
-						<FileBoxIcon class="size-5 text-muted-foreground" />
-						<div class="flex min-w-0 flex-1 flex-col">
-							<span class="truncate text-sm font-medium">{shown.file}</span>
-							<span class="text-xs text-muted-foreground">
-								{m.piece_file_details({ size: shown.size, date: shown.added })}
-							</span>
-						</div>
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							aria-label={m.piece_preview()}
-							onclick={() => (previewing = true)}
-						>
-							<EyeIcon />
-						</Button>
-						<Button variant="ghost" size="icon-sm" aria-label={m.download()}>
-							<DownloadIcon />
-						</Button>
-					</div>
+					<ModelCard
+						file={shown.file}
+						size={shown.size}
+						added={shown.added}
+						onpreview={() => (previewing = true)}
+					/>
 				{/each}
 			</section>
 

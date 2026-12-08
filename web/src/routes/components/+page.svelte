@@ -9,7 +9,7 @@
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
-	import SwatchBadge from '#lib/components/SwatchBadge.svelte';
+	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -395,7 +395,9 @@
 								<Table.Cell class="font-medium">{filament.brand}</Table.Cell>
 								<Table.Cell>{filament.type}</Table.Cell>
 								<Table.Cell>
-									<SwatchBadge color={filament.swatch} label={filament.color} />
+									<span class="flex items-center gap-2">
+										<SwatchDot color={filament.swatch} />{filament.color}
+									</span>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(filament.price)}{m.per_kilogram()}

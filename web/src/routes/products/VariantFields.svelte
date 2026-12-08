@@ -82,40 +82,30 @@
 			/>
 		</Field.Field>
 	</div>
-	{#if version.options.length}
-		<Field.Set>
-			<Field.Legend variant="label">{m.product_options()}</Field.Legend>
-			{@render choices()}
-		</Field.Set>
-	{/if}
-	<Field.Set>
-		<Field.Legend variant="label">{m.variant_characteristics()}</Field.Legend>
-		<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
-			{#each [m.variant_length(), m.variant_width(), m.variant_height()] as label, axis (axis)}
-				<Field.Field>
-					<Field.Label for={`variant-size-${axis}`} required>{label}</Field.Label>
-					<QuantityInput
-						id={`variant-size-${axis}`}
-						required
-						bind:value={variant.size[axis]}
-						units={millimetres}
-					/>
-				</Field.Field>
-			{/each}
+	{#if version.options.length}{@render choices()}{/if}
+	<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
+		{#each [m.variant_length(), m.variant_width(), m.variant_height()] as label, axis (axis)}
 			<Field.Field>
-				<Field.Label for="variant-weight" required>{m.variant_weight()}</Field.Label>
+				<Field.Label for={`variant-size-${axis}`}>{label}</Field.Label>
 				<QuantityInput
-					id="variant-weight"
-					required
-					bind:value={variant.weight}
-					units={[
-						{ label: 'g', factor: 1 },
-						{ label: 'kg', factor: 1000 }
-					]}
+					id={`variant-size-${axis}`}
+					bind:value={variant.size[axis]}
+					units={millimetres}
 				/>
 			</Field.Field>
-		</div>
-	</Field.Set>
+		{/each}
+		<Field.Field>
+			<Field.Label for="variant-weight">{m.variant_weight()}</Field.Label>
+			<QuantityInput
+				id="variant-weight"
+				bind:value={variant.weight}
+				units={[
+					{ label: 'g', factor: 1 },
+					{ label: 'kg', factor: 1000 }
+				]}
+			/>
+		</Field.Field>
+	</div>
 {:else if version.options.length}
 	{@render choices()}
 {/if}

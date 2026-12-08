@@ -19,14 +19,11 @@
 	let {
 		product = $bindable(),
 		version = $bindable(),
-		full,
 		onchange
 	}: {
 		product: Product;
 		/** The version whose price and description are edited. */
 		version: ProductVersion;
-		/** Shows the fields set once the product exists too; creation asks only for the others. */
-		full: boolean;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
 	} = $props();
@@ -40,7 +37,7 @@
 	get: () => string,
 	set: (value: string) => void
 )}
-	<!-- A new collection or category gets a code from its name, to change later in the settings. -->
+	<!-- A new collection or category gets a code from its name, for its SKUs. -->
 	<Field.Field>
 		<Field.Label for={id} required>{label}</Field.Label>
 		<CreatableCombobox
@@ -54,8 +51,8 @@
 	</Field.Field>
 {/snippet}
 
-<!-- On the page the fields go two by two; the dialog puts the three naming ones on one line. -->
-<div class="grid items-start gap-4 {full ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}">
+<!-- What names the product shares a line. -->
+<div class="grid items-start gap-4 sm:grid-cols-3">
 	{@render coded(
 		'product-category',
 		m.product_category(),
@@ -74,23 +71,8 @@
 	)}
 	<Field.Field>
 		<HintedLabel for="product-name" label={m.product_name()} hint={m.product_name_hint()} />
-		<Input
-			id="product-name"
-			bind:value={product.name}
-			onchange={() => (product.code ||= suggestedCode(product.name))}
-		/>
+		<Input id="product-name" bind:value={product.name} />
 	</Field.Field>
-	{#if full}
-		<Field.Field>
-			<HintedLabel for="product-code" label={m.product_code()} hint={m.product_code_hint()} />
-			<Input
-				id="product-code"
-				class="font-mono"
-				disabled={!product.name}
-				bind:value={product.code}
-			/>
-		</Field.Field>
-	{/if}
 </div>
 <div class="grid items-start gap-4 sm:grid-cols-2">
 	<Field.Field>

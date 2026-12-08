@@ -65,7 +65,7 @@ export type Product = {
 	collection: string;
 	/** Optional, to tell apart products of the same category and collection. */
 	name: string;
-	/** The code of its own name, empty without one. */
+	/** The code of its own name in SKUs, set when the product is created; empty without a name. */
 	code: string;
 	current: number;
 	versions: ProductVersion[];
@@ -383,6 +383,27 @@ export function slugOf(product: Product) {
 /** The code first suggested for a collection, category or name: its first three letters. */
 export function suggestedCode(name: string) {
 	return capitals(name).replace(/-/g, '').slice(0, 3);
+}
+
+/**
+ * The code of a product's name: its first three letters, with a number after them when another product of the same
+ * category and collection already has them.
+ */
+export function nameCode(product: Product) {
+	const base = suggestedCode(product.name);
+	const taken = (code: string) =>
+		products.some(
+			(other) =>
+				other !== product &&
+				other.category === product.category &&
+				other.collection === product.collection &&
+				other.code === code
+		);
+	let code = base;
+
+	for (let number = 2; base && taken(code); number += 1) code = `${base}${number}`;
+
+	return code;
 }
 
 /** The code first suggested for an option value: two letters of each word, so Bleu ciel is BLCI. */

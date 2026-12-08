@@ -2,8 +2,7 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import EyeIcon from '@lucide/svelte/icons/eye';
-	import FileBoxIcon from '@lucide/svelte/icons/file-box';
+	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import { untrack } from 'svelte';
 
@@ -16,6 +15,7 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
+	import ModelCard from '#lib/components/ModelCard.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
@@ -50,6 +50,7 @@
 		resellerPrice,
 		skuOf,
 		suggestedValueCode,
+		type ProductFile,
 		type ProductOption,
 		type ProductVersion,
 		type Variant
@@ -142,6 +143,8 @@
 	let title = $state('');
 	let newOption = $state<ProductOption | null>(null);
 	let modelInput = $state<HTMLInputElement | null>(null);
+	let fileInput = $state<HTMLInputElement | null>(null);
+	let replacing: ProductFile | null = null;
 	let previewing = $state(false);
 	// What the variant dialog creates: a new variant, possibly with another one's recipe, or a copy of one.
 	let creating = $state<{ copy: boolean } | null>(null);
@@ -242,6 +245,21 @@
 				if (version) version.variants = version.variants.filter((item) => !using.includes(item));
 			}
 		});
+	}
+
+	/** Puts the chosen file in place of the one being replaced, keeping its type. */
+	function replaceFile(event: Event) {
+		const file = (event.currentTarget as HTMLInputElement).files?.[0];
+
+		if (!file || !replacing) return;
+
+		Object.assign(replacing, {
+			name: file.name,
+			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			added: '08/12/2026'
+		});
+		replacing = null;
+		save();
 	}
 
 	/** Takes the chosen file as the version's model; the API stores it and renders its preview. */
@@ -388,9 +406,25 @@
 {#if product && version && figures}
 	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
-			<!-- All but the name, code, collection and category belongs to the chosen version, the one on sale. -->
-			<div class="flex flex-wrap items-center gap-2">
+			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+				<SaveStatus {autosave} />
+			</div>
+			{#if autosave.status === 'failed'}
+				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+			{/if}
+		</div>
+
+		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+			{#each figures as figure (figure.label)}
+				<Figure {...figure} />
+			{/each}
+		</section>
+
+		<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
+		<section class="flex flex-col gap-3">
+			<div class="flex items-center gap-3">
+				<h2 class="text-sm font-medium">{m.piece_version()}</h2>
 				<Select.Root
 					type="single"
 					value={String(product.current)}
@@ -408,20 +442,34 @@
 						{/each}
 					</Select.Content>
 				</Select.Root>
-				<SaveStatus {autosave} />
-				<Button variant="outline" class="ml-auto" onclick={() => (addingVersion = true)}>
+				<Button variant="outline" size="sm" class="ml-auto" onclick={() => (addingVersion = true)}>
 					<PlusIcon />{m.piece_version_add()}
 				</Button>
 			</div>
-			{#if autosave.status === 'failed'}
-				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+			<input
+				bind:this={modelInput}
+				type="file"
+				accept=".3mf,.step,.stp,.stl"
+				class="sr-only"
+				tabindex="-1"
+				onchange={chooseModel}
+			/>
+			{#if version.model}
+				<ModelCard
+					{...version.model}
+					onpreview={() => (previewing = true)}
+					onreplace={() => modelInput?.click()}
+				/>
+			{:else}
+				<div
+					class="flex items-center justify-between gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground"
+				>
+					{m.product_model_none()}
+					<Button variant="outline" size="sm" onclick={() => modelInput?.click()}>
+						<PlusIcon />{m.product_model_add()}
+					</Button>
+				</div>
 			{/if}
-		</div>
-
-		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-			{#each figures as figure (figure.label)}
-				<Figure {...figure} />
-			{/each}
 		</section>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
@@ -435,63 +483,19 @@
 				<ProductFields
 					bind:product={products[index]}
 					bind:version={product.versions[versionIndex]}
-					full
 					onchange={save}
 				/>
 			</Field.Group>
 
 			<section class="flex flex-col gap-3">
-				<h2 class="text-sm font-medium">{m.product_model()}</h2>
+				{@render sectionTitle(m.product_files(), m.product_file_add(), () => (addingFile = true))}
 				<input
-					bind:this={modelInput}
+					bind:this={fileInput}
 					type="file"
-					accept=".3mf,.step,.stp,.stl"
 					class="sr-only"
 					tabindex="-1"
-					onchange={chooseModel}
+					onchange={replaceFile}
 				/>
-				{#if version.model}
-					<div class="flex items-center gap-3 rounded-lg border p-3">
-						<FileBoxIcon class="size-5 text-muted-foreground" />
-						<div class="flex min-w-0 flex-1 flex-col">
-							<span class="truncate text-sm font-medium">{version.model.file}</span>
-							<span class="text-xs text-muted-foreground">
-								{m.piece_file_details({ size: version.model.size, date: version.model.added })}
-							</span>
-						</div>
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							class="text-muted-foreground hover:text-foreground"
-							aria-label={m.piece_preview()}
-							onclick={() => (previewing = true)}
-						>
-							<EyeIcon />
-						</Button>
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							class="text-muted-foreground hover:text-foreground"
-							aria-label={m.download()}
-						>
-							<DownloadIcon />
-						</Button>
-						<Button variant="outline" onclick={() => modelInput?.click()}>{m.replace()}</Button>
-					</div>
-				{:else}
-					<div
-						class="flex items-center justify-between gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground"
-					>
-						{m.product_model_none()}
-						<Button variant="outline" onclick={() => modelInput?.click()}>
-							<PlusIcon />{m.product_model_add()}
-						</Button>
-					</div>
-				{/if}
-			</section>
-
-			<section class="flex flex-col gap-3">
-				{@render sectionTitle(m.product_files(), m.product_file_add(), () => (addingFile = true))}
 				<div class="rounded-lg border">
 					<Table.Root>
 						<Table.Body>
@@ -505,7 +509,7 @@
 									<Table.Cell class="text-muted-foreground">
 										{m.piece_file_details({ size: file.size, date: file.added })}
 									</Table.Cell>
-									<Table.Cell class="w-28">
+									<Table.Cell class="w-36">
 										<RowEditActions
 											pending={false}
 											onremove={() =>
@@ -522,6 +526,18 @@
 												aria-label={m.download()}
 											>
 												<DownloadIcon />
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												class="text-muted-foreground hover:text-foreground"
+												aria-label={m.replace()}
+												onclick={() => {
+													replacing = file;
+													fileInput?.click();
+												}}
+											>
+												<FileUpIcon />
 											</Button>
 										</RowEditActions>
 									</Table.Cell>

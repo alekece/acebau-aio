@@ -31,7 +31,7 @@
 		products,
 		skuOf,
 		slugOf,
-		suggestedCode,
+		nameCode,
 		type Product,
 		type ProductVersion,
 		type Variant
@@ -120,7 +120,7 @@
 		const copy = structuredClone<Product>($state.snapshot(product));
 
 		copy.name = copy.name ? m.copy_of({ name: copy.name }) : m.copy();
-		copy.code = suggestedCode(copy.name);
+		copy.code = nameCode(copy);
 		for (const version of copy.versions) {
 			for (const variant of version.variants) variant.sku = skuOf(copy, version, variant.options);
 		}
@@ -140,6 +140,7 @@
 		}
 
 		product.slug = slug;
+		product.code = nameCode(product);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
@@ -294,12 +295,7 @@
 			</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			<ProductFields
-				bind:product={draft}
-				bind:version={draft.versions[0]}
-				full={false}
-				onchange={() => {}}
-			/>
+			<ProductFields bind:product={draft} bind:version={draft.versions[0]} onchange={() => {}} />
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import InfoIcon from '@lucide/svelte/icons/info';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { untrack } from 'svelte';
 
@@ -22,7 +21,6 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { SHOWN_COST } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -281,32 +279,13 @@
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
 				<SaveStatus {autosave} />
+				<!-- Shown only when the options no longer match the SKU and the new one is free. -->
+				{#if expectedSku !== variant.sku && !skuTaken}
+					<Button variant="outline" class="ml-auto" onclick={regenerateSku}>
+						<RefreshCwIcon />{m.variant_sku_regenerate()}
+					</Button>
+				{/if}
 			</div>
-			{#if expectedSku !== variant.sku}
-				<div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-					<span>{m.variant_sku_outdated()}</span>
-					<span class="font-mono">{expectedSku}</span>
-					{#if skuTaken}
-						<span class="text-destructive">{m.variant_sku_taken()}</span>
-					{:else}
-						<Button variant="outline" size="sm" onclick={regenerateSku}>
-							<RefreshCwIcon />{m.variant_sku_regenerate()}
-						</Button>
-					{/if}
-					<Tooltip.Provider delayDuration={300}>
-						<Tooltip.Root>
-							<Tooltip.Trigger
-								type="button"
-								class="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-								aria-label={m.more_info()}
-							>
-								<InfoIcon class="size-3.5" />
-							</Tooltip.Trigger>
-							<Tooltip.Content class="max-w-72">{m.variant_sku_regenerate_hint()}</Tooltip.Content>
-						</Tooltip.Root>
-					</Tooltip.Provider>
-				</div>
-			{/if}
 			{#if autosave.status === 'failed'}
 				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
 			{/if}
