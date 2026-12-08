@@ -271,6 +271,7 @@
 								</Table.Head>
 								<Table.Head class="w-56 min-w-56">{m.option_name()}</Table.Head>
 								<Table.Head>{m.option_values()}</Table.Head>
+								<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
 								<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
 								<Table.Head class="w-28 min-w-28">
 									<span class="sr-only">{m.row_actions()}</span>
@@ -298,6 +299,7 @@
 									<Table.Cell class="text-muted-foreground">
 										{option.values.map((value) => value.name).join(' · ')}
 									</Table.Cell>
+									<Table.Cell></Table.Cell>
 									<Table.Cell class="text-right tabular-nums">{used}</Table.Cell>
 									<Table.Cell>
 										{#if !used}
@@ -322,7 +324,7 @@
 									{/if}
 									<Table.Row class="hover:bg-transparent">
 										<Table.Cell></Table.Cell>
-										<Table.Cell colspan={4}>
+										<Table.Cell colspan={5}>
 											<Button
 												variant="ghost"
 												size="sm"
@@ -347,7 +349,7 @@
 											bind:value={newOption.name}
 										/>
 									</Table.Cell>
-									<Table.Cell colspan={2}></Table.Cell>
+									<Table.Cell colspan={3}></Table.Cell>
 									<Table.Cell>
 										<RowEditActions
 											pending
@@ -615,6 +617,7 @@
 				onchange={() => (value.code ||= uniqueCode(option.values, suggestedValueCode(value.name)))}
 			/>
 		</Table.Cell>
+		<Table.Cell></Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
 			{@render codeField(`${id}-code`, value, clash(option.values, value))}
 		</Table.Cell>
