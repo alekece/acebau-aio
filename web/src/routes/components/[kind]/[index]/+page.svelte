@@ -351,7 +351,7 @@
 				<Field.Group><PieceFields bind:piece={pieces[index]} wide /></Field.Group>
 			</Section>
 
-			<Section id="profiles" title={m.piece_profiles()}>
+			<Section collapsible id="profiles" title={m.piece_profiles()}>
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -416,7 +416,7 @@
 			<Section title={m.section_information()} padded>
 				<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
 			</Section>
-			<Section title={m.offers()}>
+			<Section collapsible title={m.offers()}>
 				{#snippet actions()}
 					<SearchInput bind:value={soldView.search} />
 				{/snippet}
@@ -473,7 +473,7 @@
 </main>
 
 {#snippet offerTable(withLot: boolean)}
-	<Section title={m.offers()}>
+	<Section collapsible title={m.offers()}>
 		{#snippet actions()}
 			<SearchInput bind:value={offerView.search} />
 		{/snippet}

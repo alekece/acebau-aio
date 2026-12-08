@@ -582,7 +582,7 @@
 				</Table.Root>
 			</Section>
 
-			<Section title={m.product_variants()}>
+			<Section collapsible title={m.product_variants()}>
 				{#snippet actions()}
 					<SearchInput bind:value={variantView.search} />
 					<Button variant="outline" onclick={startVariant}><PlusIcon />{m.variant_add()}</Button>

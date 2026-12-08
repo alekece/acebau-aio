@@ -174,18 +174,32 @@
 	{/if}
 
 	<!-- A field saves when it is left or, for a choice, when it is picked. -->
-	<form onchange={save} onsubmit={(event) => event.preventDefault()}>
-		<Section title={m.section_information()} padded>
-			<Field.Group>
-				{#if kind === 'machines' && machine}
-					<MachineFields bind:machine={machines[index]} full wide onchange={save} />
-				{:else if kind === 'models' && model}
-					<ModelFields bind:model={models[index]} full wide />
-				{:else if kind === 'environments' && environment}
-					<EnvironmentFields bind:environment={environments[index]} full wide />
-				{/if}
-			</Field.Group>
-		</Section>
+	<!-- Cards share the line on a large screen and stack on a small one. -->
+	<form
+		class="grid items-start gap-8 xl:grid-cols-2"
+		onchange={save}
+		onsubmit={(event) => event.preventDefault()}
+	>
+		{#if kind === 'models' && model}
+			<Section title={m.section_information()} padded>
+				<ModelFields bind:model={models[index]} full part="identity" />
+			</Section>
+			<Section title={m.section_characteristics()} padded>
+				<ModelFields bind:model={models[index]} full wide part="characteristics" />
+			</Section>
+		{:else}
+			<div class="xl:col-span-2">
+				<Section title={m.section_information()} padded>
+					<Field.Group>
+						{#if kind === 'machines' && machine}
+							<MachineFields bind:machine={machines[index]} full wide onchange={save} />
+						{:else if kind === 'environments' && environment}
+							<EnvironmentFields bind:environment={environments[index]} full wide />
+						{/if}
+					</Field.Group>
+				</Section>
+			</div>
+		{/if}
 	</form>
 
 	{#if model || environment}

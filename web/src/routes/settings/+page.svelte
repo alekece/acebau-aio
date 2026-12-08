@@ -437,7 +437,7 @@
 			onsubmit={(event) => event.preventDefault()}
 		>
 			<Tabs.Content value="metadata" class="flex flex-col gap-8">
-				<Section title={m.settings_lists()}>
+				<Section collapsible title={m.settings_lists()}>
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
 						<nav
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
@@ -456,7 +456,7 @@
 					</div>
 				</Section>
 
-				<Section title={m.settings_attributes()}>
+				<Section collapsible title={m.settings_attributes()}>
 					{#snippet actions()}
 						<Button
 							variant="outline"

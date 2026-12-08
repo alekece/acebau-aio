@@ -325,5 +325,6 @@
 	"settings_sku_template": "Modèle",
 	"settings_sku_reset": "Rétablir le modèle par défaut",
 	"settings_tab_machines": "Machines",
-	"settings_machines_wear": "Usure"
+	"settings_machines_wear": "Usure",
+	"section_characteristics": "Caractéristiques"
 }

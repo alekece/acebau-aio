@@ -8,6 +8,7 @@
 		id,
 		title,
 		padded = false,
+		collapsible = false,
 		actions,
 		children
 	}: {
@@ -16,6 +17,8 @@
 		title: string;
 		/** Spaces fields from the frame; a table fills it edge to edge. */
 		padded?: boolean;
+		/** Lets a long section fold away, so the rest of the page is closer; short ones always stay open. */
+		collapsible?: boolean;
 		/** The search and buttons acting on the content, at the right of the title. */
 		actions?: Snippet;
 		children: Snippet;
@@ -24,11 +27,11 @@
 	let open = $state(true);
 </script>
 
-<!-- A part of a page: its title and actions, then its content in a frame, folded away when not needed. -->
+<!-- A part of a page: its title and actions, then its content in a frame, which a long section can fold away. -->
 <section {id} class="flex flex-col gap-3">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<div class="-ml-2 flex items-center gap-1">
-			<ExpandButton bind:open label={m.section_toggle({ title })} />
+		<div class="flex items-center gap-1 {collapsible ? '-ml-2' : ''}">
+			{#if collapsible}<ExpandButton bind:open label={m.section_toggle({ title })} />{/if}
 			<h2 class="text-sm font-medium">{title}</h2>
 		</div>
 		{#if actions && open}<div class="flex items-center gap-2">{@render actions()}</div>{/if}

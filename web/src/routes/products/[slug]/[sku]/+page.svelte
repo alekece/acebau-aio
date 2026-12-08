@@ -386,7 +386,7 @@
 				</Field.Group>
 			</Section>
 
-			<Section title={m.recipe()}>
+			<Section collapsible title={m.recipe()}>
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
