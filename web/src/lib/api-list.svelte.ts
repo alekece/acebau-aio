@@ -21,6 +21,15 @@ export class ApiList<Item extends { id: number }> {
 		if (load === this.#loads) this.items = loaded.filter((item) => !this.#deleted.has(item.id));
 	}
 
+	/**
+	 * Shows an item as the API saved it; a list requested before then is ignored, so it never brings back an older
+	 * version.
+	 */
+	saved(item: Item) {
+		this.#loads++;
+		this.items = this.items.map((listed) => (listed.id === item.id ? item : listed));
+	}
+
 	/** Removes an item the API deleted. */
 	deleted(id: number) {
 		this.#deleted.add(id);

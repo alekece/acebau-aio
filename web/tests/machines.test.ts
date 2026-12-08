@@ -1,0 +1,303 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { FakeApi, type MachineSeed } from './fake-api.js';
+
+const LIST = '/machines?tab=machines';
+
+const environment = {
+	name: 'Local Lorient',
+	electricity_price: '0.21',
+	utilization: '0.35',
+	fixed_costs: '5400',
+	labour_rate: '20'
+};
+
+const model = {
+	brand: 'Bambu Lab',
+	name: 'P1S',
+	power: '110',
+	lifetime: '21900',
+	maintenance: '55'
+};
+
+/** A machine nicknamed `nickname`, of the first model in the first environment unless `fields` say otherwise. */
+function machine(nickname: string, fields: Partial<MachineSeed> = {}): MachineSeed {
+	return {
+		nickname,
+		model_id: 1,
+		environment_id: 1,
+		purchase_price: '549',
+		additional_parts: '45',
+		nozzle_diameter: '400',
+		purchase_date: null,
+		printed_time: '0',
+		...fields
+	};
+}
+
+/** A fake API with two environments, two models and `machines`. */
+function fakeApi(machines: MachineSeed[] = []) {
+	return new FakeApi(
+		[environment, { ...environment, name: 'Atelier maison', fixed_costs: '0' }],
+		[model, { ...model, name: 'H2D', power: '200' }],
+		machines
+	);
+}
+
+async function open(page: Page, api: FakeApi, path = LIST) {
+	await api.install(page);
+	await page.goto(path);
+}
+
+function rows(page: Page) {
+	return page
+		.getByRole('tabpanel')
+		.getByRole('row')
+		.filter({ hasNot: page.getByRole('columnheader') });
+}
+
+/** The page's own content, inside the app's frame. */
+function content(page: Page) {
+	return page.getByRole('main').last();
+}
+
+/** Picks `state` from the state badge within `scope`. */
+async function changeState(page: Page, scope: ReturnType<Page['locator']>, state: string) {
+	await scope.getByRole('button', { name: "Changer l'état" }).click();
+	await page.getByRole('menuitemradio', { name: state }).click();
+}
+
+test('lists machines with their model and environment, sorting, search and pages of 15 rows', async ({
+	page
+}) => {
+	const api = fakeApi([
+		machine('Bambi'),
+		machine('Krakken', { model_id: 2, environment_id: 2, nozzle_diameter: '600' }),
+		...Array.from({ length: 14 }, (_, index) =>
+			machine(`Ferme ${String(index + 1).padStart(2, '0')}`, { nozzle_diameter: '200' })
+		)
+	]);
+
+	await open(page, api);
+
+	await expect(rows(page)).toHaveCount(15);
+	await expect(rows(page).first()).toHaveText(
+		/Bambi\s*Bambu Lab P1S\s*0,4\smm\s*Local Lorient\s*Disponible/
+	);
+	await expect(page.getByText(/Données d'exemple/)).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Buse' }).click();
+	await page.getByRole('button', { name: 'Buse' }).click();
+	await expect(rows(page).first()).toContainText('Krakken');
+
+	for (const shown of ['0,6 mm', '0.6', 'H2D', 'atelier']) {
+		await page.getByPlaceholder('Rechercher…').fill(shown);
+		await expect(rows(page)).toHaveCount(1);
+		await expect(rows(page).first()).toContainText('Krakken');
+	}
+
+	await page.getByPlaceholder('Rechercher…').fill('600');
+	await expect(rows(page)).toHaveText(["Aucune machine pour l'instant"]);
+});
+
+test('adds a machine, then shows its figures and saves its fields on its page', async ({
+	page
+}) => {
+	const api = fakeApi();
+
+	await open(page, api);
+	await expect(rows(page)).toContainText(["Aucune machine pour l'instant"]);
+	await page.getByRole('button', { name: 'Nouvelle machine' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#machine-name').fill('Bambi');
+	await dialog.locator('#machine-model').click();
+	await page.getByRole('option', { name: 'Bambu Lab P1S' }).click();
+	await dialog.locator('#machine-environment').click();
+	await page.getByRole('option', { name: 'Atelier maison' }).click();
+	await dialog.locator('#machine-nozzle').fill('0.6');
+	await dialog.locator('#machine-price').fill('549');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
+	expect(api.savedMachines[0]).toMatchObject({
+		nickname: 'Bambi',
+		model_id: 1,
+		environment_id: 2,
+		nozzle_diameter: '600',
+		purchase_price: '549',
+		printed_time: '0'
+	});
+	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
+	await expect(page.getByText('Disponible')).toBeVisible();
+	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
+	await expect(page.getByText(/^0\s%$/)).toBeVisible();
+
+	await page.locator('#machine-parts').fill('45');
+	await page.locator('#machine-parts').press('Tab');
+	await page.locator('#machine-date').fill('2025-03-14');
+	await page.locator('#machine-date').press('Tab');
+	await expect.poll(() => api.machines[0].purchase_date).toBe('2025-03-14');
+	expect(api.machines[0]).toMatchObject({ additional_parts: '45', state: 'available' });
+	expect(api.savedMachines.at(-1)).not.toHaveProperty('state');
+	expect(api.savedMachines.at(-1)).not.toHaveProperty('hourly_cost');
+
+	await page.reload();
+	await expect(page.locator('#machine-parts')).toHaveValue('45');
+	await expect(page.locator('#machine-nozzle')).toHaveValue('0.6');
+	await expect(page.locator('#machine-environment')).toHaveText('Atelier maison');
+});
+
+test('shows the lifetime used with the tone the API rates it', async ({ page }) => {
+	const api = fakeApi([
+		machine('Vieille', { printed_time: '18615', lifetime_used: '0.85', lifetime: 'ageing' }),
+		machine('Origine', { printed_time: '27375', lifetime_used: '1.25', lifetime: 'worn_out' })
+	]);
+
+	await open(page, api, '/machines/machines/1');
+	await expect(page.getByText(/^85\s%$/)).toBeVisible();
+	await expect(page.locator('[data-slot="progress"] > div')).toHaveClass(/bg-warning/);
+
+	await page.goto('/machines/machines/2');
+	await expect(page.getByText(/^125\s%$/)).toBeVisible();
+	await expect(page.locator('[data-slot="progress"] > div')).toHaveClass(/bg-destructive/);
+});
+
+test('changes a state from the list and from the page, through the state route', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+
+	await open(page, api);
+	await changeState(page, rows(page).filter({ hasText: 'Bambi' }), 'En panne');
+
+	await expect.poll(() => api.savedStates).toEqual([{ id: 1, state: 'broken' }]);
+	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
+	expect(api.savedMachines).toHaveLength(0);
+
+	await page.reload();
+	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
+
+	await rows(page).filter({ hasText: 'Krakken' }).getByRole('link').click();
+	await expect(page).toHaveURL(/\/machines\/machines\/2$/);
+	await changeState(page, content(page), 'En maintenance');
+
+	await expect.poll(() => api.machines[1].state).toBe('maintenance');
+	await page.reload();
+	await expect(content(page)).toContainText('En maintenance');
+});
+
+test('model and environment pages list their machines, and their lists count them', async ({
+	page
+}) => {
+	const api = fakeApi([
+		machine('Bambi'),
+		machine('Krakken', { environment_id: 2 }),
+		machine('Vieille', { model_id: 2 })
+	]);
+
+	await open(page, api, '/machines?tab=models');
+	await expect(rows(page).filter({ hasText: 'P1S' }).getByRole('cell').nth(4)).toHaveText('2');
+	await expect(rows(page).filter({ hasText: 'H2D' }).getByRole('cell').nth(4)).toHaveText('1');
+
+	await page.goto('/machines?tab=environments');
+	await expect(rows(page).filter({ hasText: 'Local Lorient' }).getByRole('cell').nth(5)).toHaveText(
+		'2'
+	);
+
+	await page.goto('/machines/models/1');
+
+	const attached = page
+		.getByRole('main')
+		.getByRole('row')
+		.filter({ hasNot: page.getByRole('columnheader') });
+
+	await expect(page.getByRole('columnheader', { name: 'Environnement' })).toBeVisible();
+	await expect(attached).toHaveCount(2);
+	await expect(attached.first()).toHaveText(/Bambi\s*Local Lorient\s*0,4\smm\s*Disponible/);
+	await page.getByPlaceholder('Rechercher…').fill('atelier');
+	await expect(attached).toHaveCount(1);
+	await expect(attached.first()).toContainText('Krakken');
+
+	await page.goto('/machines/environments/1');
+	await expect(page.getByRole('columnheader', { name: 'Modèle' })).toBeVisible();
+	await expect(attached).toHaveCount(2);
+	await expect(attached.last()).toHaveText(/Vieille\s*Bambu Lab H2D/);
+	await changeState(page, attached.last(), 'En panne');
+	await expect.poll(() => api.machines[2].state).toBe('broken');
+
+	await attached.last().getByRole('link').click();
+	await expect(page).toHaveURL(/\/machines\/machines\/3$/);
+	await expect(content(page)).toContainText('En panne');
+});
+
+test('deleting an environment lists the machines deleted with it', async ({ page }) => {
+	const api = fakeApi([
+		machine('Bambi'),
+		machine('Krakken'),
+		machine('Ailleurs', { environment_id: 2 })
+	]);
+
+	await open(page, api, '/machines?tab=environments');
+	await rows(page)
+		.filter({ hasText: 'Local Lorient' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText(
+		"L'environnement est supprimé définitivement, avec les machines qui s'y trouvent :"
+	);
+	await expect(confirmation).toContainText('Bambi');
+	await expect(confirmation).toContainText('Krakken');
+	await expect(confirmation).not.toContainText('Ailleurs');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	await page.getByRole('tab', { name: 'Machines' }).click();
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('Ailleurs');
+});
+
+test('deletes a machine from the list', async ({ page }) => {
+	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+
+	await open(page, api);
+	await rows(page).filter({ hasText: 'Bambi' }).getByRole('button', { name: 'Supprimer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(rows(page)).toHaveCount(1);
+	expect(api.machines.map((item) => item.nickname)).toEqual(['Krakken']);
+});
+
+test('says why a machine request failed from its error code', async ({ page }) => {
+	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+
+	await open(page, api);
+	await rows(page)
+		.filter({ hasText: 'Krakken' })
+		.getByRole('button', { name: 'Dupliquer' })
+		.click();
+
+	const dialog = page.getByRole('dialog');
+
+	await expect(dialog.locator('#machine-name')).toHaveValue('Krakken (copie)');
+	await expect(dialog.locator('#machine-parts')).toHaveValue('45');
+	await dialog.locator('#machine-name').fill('Bambi');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(dialog).toBeVisible();
+	expect(api.machines).toHaveLength(2);
+
+	await page.goto('/machines/machines/2');
+	await page.locator('#machine-name').fill('Bambi');
+	await page.locator('#machine-name').press('Tab');
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Krakken' })).toBeVisible();
+
+	await page.goto('/machines/machines/9');
+	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
+});

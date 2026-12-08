@@ -6,16 +6,28 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 
-	import { environments, modelName, models, type Machine } from './example.svelte.js';
+	import {
+		MICROMETRES_PER_MILLIMETRE,
+		modelName,
+		type Environment,
+		type MachineDraft,
+		type Model
+	} from './machines.js';
 
 	let {
 		machine = $bindable(),
+		models,
+		environments,
 		full,
 		wide = false,
 		onchange,
 		part
 	}: {
-		machine: Machine;
+		machine: MachineDraft;
+		/** The models it can be of. */
+		models: readonly Model[];
+		/** The environments it can run in. */
+		environments: readonly Environment[];
 		/** Shows the optional fields too; creation asks only for the essential ones. */
 		full: boolean;
 		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
@@ -27,12 +39,23 @@
 	} = $props();
 </script>
 
-{#snippet choice(id: string, value: string, options: string[], onchange: (value: string) => void)}
-	<Select.Root type="single" {value} onValueChange={onchange}>
-		<Select.Trigger {id} aria-required="true" class="w-full">{value}</Select.Trigger>
+{#snippet choice(
+	id: string,
+	value: number | undefined,
+	options: { value: number; label: string }[],
+	onchange: (value: number) => void
+)}
+	<Select.Root
+		type="single"
+		value={value === undefined ? '' : String(value)}
+		onValueChange={(picked) => onchange(Number(picked))}
+	>
+		<Select.Trigger {id} aria-required="true" class="w-full">
+			{options.find((option) => option.value === value)?.label ?? ''}
+		</Select.Trigger>
 		<Select.Content>
-			{#each options as option (option)}
-				<Select.Item value={option} label={option} />
+			{#each options as option (option.value)}
+				<Select.Item value={String(option.value)} label={option.label} />
 			{/each}
 		</Select.Content>
 	</Select.Root>
@@ -43,23 +66,28 @@
 	{#if !part || part === 'identity'}
 		<Field.Field>
 			<Field.Label for="machine-name" required>{m.machine_name()}</Field.Label>
-			<Input id="machine-name" required bind:value={machine.name} />
+			<Input id="machine-name" required bind:value={machine.nickname} />
 		</Field.Field>
 		<Field.Field>
 			<Field.Label for="machine-model" required>{m.machine_model()}</Field.Label>
-			{@render choice('machine-model', machine.model, models.map(modelName), (value) => {
-				machine.model = value;
-				onchange();
-			})}
+			{@render choice(
+				'machine-model',
+				machine.model_id,
+				models.map((model) => ({ value: model.id, label: modelName(model) })),
+				(value) => {
+					machine.model_id = value;
+					onchange();
+				}
+			)}
 		</Field.Field>
 		<Field.Field>
 			<Field.Label for="machine-environment" required>{m.machine_environment()}</Field.Label>
 			{@render choice(
 				'machine-environment',
-				machine.environment,
-				environments.map((environment) => environment.name),
+				machine.environment_id,
+				environments.map((environment) => ({ value: environment.id, label: environment.name })),
 				(value) => {
-					machine.environment = value;
+					machine.environment_id = value;
 					onchange();
 				}
 			)}
@@ -71,8 +99,8 @@
 			<QuantityInput
 				id="machine-nozzle"
 				required
-				bind:value={machine.nozzle}
-				units={[{ label: 'mm', factor: 1 }]}
+				bind:value={machine.nozzle_diameter}
+				units={[{ label: 'mm', factor: MICROMETRES_PER_MILLIMETRE }]}
 			/>
 		</Field.Field>
 		<Field.Field>
@@ -85,7 +113,7 @@
 			<QuantityInput
 				id="machine-printed-hours"
 				required
-				bind:value={machine.printedHours}
+				bind:value={machine.printed_time}
 				units={[{ label: m.unit_hour(), factor: 1 }]}
 			/>
 		</Field.Field>
@@ -96,7 +124,7 @@
 			<QuantityInput
 				id="machine-price"
 				required
-				bind:value={machine.price}
+				bind:value={machine.purchase_price}
 				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 			/>
 		</Field.Field>
@@ -105,13 +133,20 @@
 				<Field.Label for="machine-parts">{m.machine_setup_parts()}</Field.Label>
 				<QuantityInput
 					id="machine-parts"
-					bind:value={machine.parts}
+					bind:value={machine.additional_parts}
 					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 				/>
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="machine-date">{m.machine_purchase_date()}</Field.Label>
-				<Input id="machine-date" type="date" bind:value={machine.purchased} />
+				<!-- A cleared date is sent as none rather than as an empty text. -->
+				<Input
+					id="machine-date"
+					type="date"
+					bind:value={
+						() => machine.purchase_date ?? '', (date) => (machine.purchase_date = date || null)
+					}
+				/>
 			</Field.Field>
 		{/if}
 	{/if}

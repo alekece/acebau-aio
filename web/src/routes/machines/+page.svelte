@@ -10,6 +10,7 @@
 	import { resolve } from '$app/paths';
 
 	import { api } from '#lib/api/client.js';
+	import { Autosave } from '#lib/autosave.svelte.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
@@ -35,41 +36,44 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import EnvironmentFields from './EnvironmentFields.svelte';
-	import {
-		environments as exampleEnvironments,
-		machines,
-		modelName,
-		models as exampleModels,
-		states,
-		type Machine
-	} from './example.svelte.js';
 	import MachineFields from './MachineFields.svelte';
+	import {
+		machineInput,
+		machineResource,
+		modelName,
+		nozzleMillimetres,
+		nozzleText,
+		saveState,
+		states,
+		type Environment,
+		type Machine,
+		type MachineDraft,
+		type MachineInput,
+		type MachineState,
+		type Model
+	} from './machines.js';
 	import ModelFields from './ModelFields.svelte';
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
-	type Environment = components['schemas']['EnvironmentRecord'];
 	type EnvironmentInput = components['schemas']['Environment'];
-	type Model = components['schemas']['ModelRecord'];
 	type ModelInput = components['schemas']['Model'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
 	const number = new Intl.NumberFormat(getLocale());
-	const millimetre = new Intl.NumberFormat(getLocale(), {
-		style: 'unit',
-		unit: 'millimeter',
-		minimumFractionDigits: 1
-	});
 
 	const tab = new UrlTab<Tab>({
 		machines: m.machines_tab_machines,
 		models: m.machines_tab_models,
 		environments: m.machines_tab_environments
 	});
+	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')));
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')));
+	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
-	let draft = $state<Machine | ModelInput | EnvironmentInput>(blank('machines'));
+	let draft = $state<MachineDraft | ModelInput | EnvironmentInput>(blank('machines'));
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -77,18 +81,23 @@
 		remove: () => Promise<unknown>;
 	} | null>(null);
 	let deleting = $state(false);
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')));
-	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
+	// Saves each state change after the saves of its machine still in flight, from any page.
+	const stateSaves = new Autosave(() => Promise.resolve());
+
+	const modelNames = $derived(new Map(models.items.map((model) => [model.id, modelName(model)])));
+	const environmentNames = $derived(
+		new Map(environments.items.map((environment) => [environment.id, environment.name]))
+	);
 
 	const views = {
-		machines: new TableView(() => machines, {
-			name: (machine) => machine.name,
-			model: (machine) => machine.model,
+		machines: new TableView(() => machines.items, {
+			name: (machine) => machine.nickname,
+			model: (machine) => modelNames.get(machine.model_id) ?? '',
 			nozzle: {
-				key: (machine) => new Big(machine.nozzle || 0),
-				text: (machine) => [nozzleText(machine), machine.nozzle]
+				key: (machine) => new Big(machine.nozzle_diameter),
+				text: (machine) => [nozzleText(machine), nozzleMillimetres(machine).toString()]
 			},
-			environment: (machine) => machine.environment,
+			environment: (machine) => environmentNames.get(machine.environment_id) ?? '',
 			state: (machine) => states[machine.state].label()
 		}),
 		models: new TableView(() => models.items, {
@@ -102,7 +111,7 @@
 				key: (model) => new Big(model.lifetime),
 				text: (model) => [lifetimeText(model), model.lifetime]
 			},
-			machines: () => 0
+			machines: (model) => machinesOf('model_id', model.id).length
 		}),
 		environments: new TableView(() => environments.items, {
 			name: (environment) => environment.name,
@@ -128,7 +137,7 @@
 				key: (environment) => new Big(environment.labour_rate),
 				text: (environment) => [labourRateText(environment), environment.labour_rate]
 			},
-			machines: () => 0
+			machines: (environment) => machinesOf('environment_id', environment.id).length
 		})
 	};
 
@@ -141,17 +150,15 @@
 	function blank(kind: Tab) {
 		return {
 			machines: {
-				name: '',
-				model: modelName(exampleModels[0]),
-				environment: exampleEnvironments[0].name,
-				state: 'available',
-				price: '',
-				nozzle: '0.4',
-				purchased: '',
-				printedHours: '0',
-				cost: 0,
-				lifetimeUsed: 0
-			} satisfies Machine,
+				nickname: '',
+				model_id: models.items[0]?.id,
+				environment_id: environments.items[0]?.id,
+				purchase_price: '',
+				additional_parts: '0',
+				nozzle_diameter: '400',
+				purchase_date: null,
+				printed_time: '0'
+			} satisfies MachineDraft,
 			models: {
 				brand: '',
 				name: '',
@@ -169,11 +176,9 @@
 		}[kind];
 	}
 
-	/** The address of the item's own page, where all its fields are edited; one from the API is its identifier. */
+	/** The address of the item's own page, where all its fields are edited, found by its identifier. */
 	function pageOf(kind: Tab, item: Machine | Model | Environment) {
-		const index = 'id' in item ? item.id : machines.indexOf(item);
-
-		return resolve('/machines/[kind]/[index]', { kind, index: String(index) });
+		return resolve('/machines/[kind]/[index]', { kind, index: String(item.id) });
 	}
 
 	function open(kind: Tab, item: Machine | Model | Environment) {
@@ -187,6 +192,10 @@
 	}
 
 	onMount(() => {
+		machines
+			.load()
+			.catch(failed)
+			.catch(() => {});
 		models
 			.load()
 			.catch(failed)
@@ -204,7 +213,7 @@
 
 	/** Prefills the dialog with the item's fields, so the copy can be adjusted or cancelled before it exists. */
 	function startDuplicating(kind: Tab, item: Machine | Model | Environment) {
-		const name = m.copy_of({ name: item.name });
+		const name = m.copy_of({ name: 'nickname' in item ? item.nickname : item.name });
 
 		if (kind === 'models') {
 			const { brand, power, lifetime, maintenance } = item as Model;
@@ -215,7 +224,7 @@
 
 			draft = { name, electricity_price, utilization, fixed_costs, labour_rate };
 		} else {
-			draft = { ...(item as Machine), name };
+			draft = { ...machineInput(item as Machine), nickname: name };
 		}
 
 		creating = { kind, copy: true };
@@ -246,12 +255,12 @@
 			return;
 		}
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		setTimeout(() => {
-			machines.push(item as Machine);
-			open('machines', machines[machines.length - 1]);
-			creating = null;
-		}, 500);
+		// A model or an environment left unpicked is missing from the body, which the API rejects.
+		const body = item as MachineInput;
+		const created = await ApiError.unwrap(api.POST('/api/machines', { body })).catch(failed);
+
+		creating = null;
+		open('machines', created);
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -263,29 +272,48 @@
 		await deletion?.remove();
 	}
 
-	function without<Item>(items: Item[], item: Item) {
+	/** The machines listed of a model or in an environment. */
+	function machinesOf(field: 'model_id' | 'environment_id', id: number) {
+		return machines.items.filter((machine) => machine[field] === id);
+	}
+
+	/** Lists again what remains, without failing the deletion already done. */
+	function reload(...lists: { load: () => Promise<void> }[]) {
+		return Promise.all(
+			lists.map((list) =>
+				list
+					.load()
+					.catch(failed)
+					.catch(() => {})
+			)
+		);
+	}
+
+	/** Deletes the machine for good, then lists what remains. */
+	function deleteMachine(machine: Machine) {
 		return async () => {
-			await new Promise((resolve) => setTimeout(resolve, 800));
-			items.splice(items.indexOf(item), 1);
+			const request = api.DELETE('/api/machines/{id}', { params: { path: { id: machine.id } } });
+
+			await ApiError.unwrap(request).catch(failed);
+			machines.deleted(machine.id);
+			await reload(machines);
 		};
 	}
 
-	/** Deletes the model for good, then lists what remains. */
-	function deleteModel(model: Model) {
+	/** Deletes the model for good, with its machines, then lists what remains. */
+	function deleteModel(model: Model, attached: Machine[]) {
 		return async () => {
 			const request = api.DELETE('/api/models/{id}', { params: { path: { id: model.id } } });
 
 			await ApiError.unwrap(request).catch(failed);
 			models.deleted(model.id);
-			await models
-				.load()
-				.catch(failed)
-				.catch(() => {});
+			for (const machine of attached) machines.deleted(machine.id);
+			await reload(models, machines);
 		};
 	}
 
-	/** Deletes the environment for good, then lists what remains. */
-	function deleteEnvironment(environment: Environment) {
+	/** Deletes the environment for good, with its machines, then lists what remains. */
+	function deleteEnvironment(environment: Environment, attached: Machine[]) {
 		return async () => {
 			const request = api.DELETE('/api/environments/{id}', {
 				params: { path: { id: environment.id } }
@@ -293,11 +321,37 @@
 
 			await ApiError.unwrap(request).catch(failed);
 			environments.deleted(environment.id);
-			await environments
-				.load()
-				.catch(failed)
-				.catch(() => {});
+			for (const machine of attached) machines.deleted(machine.id);
+			await reload(environments, machines);
 		};
+	}
+
+	/**
+	 * Asks to delete a model or an environment, listing the machines deleted with it as the API has them now.
+	 */
+	async function askCascadeDeletion(
+		filter: { model: number } | { environment: number },
+		ask: (attached: Machine[]) => NonNullable<typeof deletion>
+	) {
+		const request = api.GET('/api/machines', { params: { query: filter } });
+		const attached = await ApiError.unwrap(request).catch(failed);
+
+		askDeletion(ask(attached));
+	}
+
+	/** Shows the state picked at once, then saves it after the saves of the machine still in flight. */
+	function changeState(machine: Machine, state: MachineState) {
+		const id = machine.id;
+
+		machines.saved({ ...machine, state });
+		void stateSaves.save(async () => {
+			try {
+				machines.saved(await saveState(id, state));
+			} catch (error) {
+				void reload(machines);
+				failed(error);
+			}
+		}, machineResource(id));
 	}
 
 	/** An environment's fixed costs per month, the period they are shown for. */
@@ -306,10 +360,6 @@
 	}
 
 	// Each value as its table shows it, rounded only for display; the search looks in these texts too.
-	function nozzleText(machine: Machine) {
-		return millimetre.format(Number(machine.nozzle));
-	}
-
 	function powerText(model: Model) {
 		return m.model_power_value({ watts: number.format(Number(model.power)) });
 	}
@@ -386,34 +436,39 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each views.machines.rows as machine (machine)}
+						{#each views.machines.rows as machine (machine.id)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('machines', machine)}
 							>
 								<Table.Cell>
-									<RowLink href={pageOf('machines', machine)}>{machine.name}</RowLink>
+									<RowLink href={pageOf('machines', machine)}>{machine.nickname}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{machine.model}</Table.Cell>
+								<Table.Cell>{modelNames.get(machine.model_id)}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{nozzleText(machine)}
 								</Table.Cell>
-								<Table.Cell>{machine.environment}</Table.Cell>
+								<Table.Cell>{environmentNames.get(machine.environment_id)}</Table.Cell>
 								<Table.Cell>
-									<StateBadge bind:machine={machines[machines.indexOf(machine)]} />
+									<StateBadge
+										state={machine.state}
+										onchange={(state: MachineState) => changeState(machine, state)}
+									/>
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('machines', machine)}
 										ondelete={() =>
 											askDeletion({
-												title: m.delete_title({ name: machine.name }),
+												title: m.delete_title({ name: machine.nickname }),
 												description: m.machine_delete_description(),
-												remove: without(machines, machine)
+												remove: deleteMachine(machine)
 											})}
 									/>
 								</Table.Cell>
 							</Table.Row>
+						{:else}
+							<EmptyRow columns={6} icon={PrinterIcon} label={m.attached_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -468,22 +523,21 @@
 								<Table.Cell class="text-right tabular-nums">
 									{lifetimeText(model)}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">0</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{machinesOf('model_id', model.id).length}
+								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('models', model)}
-										ondelete={() => {
-											const attached: string[] = [];
-
-											askDeletion({
-												title: m.delete_title({ name: `${model.brand} ${model.name}` }),
+										ondelete={() =>
+											askCascadeDeletion({ model: model.id }, (attached) => ({
+												title: m.delete_title({ name: modelName(model) }),
 												description: attached.length
 													? m.model_delete_cascade_description()
 													: m.model_delete_description(),
-												alsoDeleted: attached,
-												remove: deleteModel(model)
-											});
-										}}
+												alsoDeleted: attached.map((machine) => machine.nickname),
+												remove: deleteModel(model, attached)
+											}))}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -562,22 +616,21 @@
 								<Table.Cell class="text-right tabular-nums">
 									{labourRateText(environment)}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">0</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{machinesOf('environment_id', environment.id).length}
+								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('environments', environment)}
-										ondelete={() => {
-											const attached: string[] = [];
-
-											askDeletion({
+										ondelete={() =>
+											askCascadeDeletion({ environment: environment.id }, (attached) => ({
 												title: m.delete_title({ name: environment.name }),
 												description: attached.length
 													? m.environment_delete_cascade_description()
 													: m.environment_delete_description(),
-												alsoDeleted: attached,
-												remove: deleteEnvironment(environment)
-											});
-										}}
+												alsoDeleted: attached.map((machine) => machine.nickname),
+												remove: deleteEnvironment(environment, attached)
+											}))}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -590,10 +643,6 @@
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>
-
-	{#if tab.current === 'machines'}
-		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
-	{/if}
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
@@ -608,7 +657,13 @@
 		</Dialog.Header>
 		<Field.Group>
 			{#if creating?.kind === 'machines'}
-				<MachineFields bind:machine={draft as Machine} full={creating.copy} onchange={() => {}} />
+				<MachineFields
+					bind:machine={draft as MachineDraft}
+					models={models.items}
+					environments={environments.items}
+					full={creating.copy}
+					onchange={() => {}}
+				/>
 			{:else if creating?.kind === 'models'}
 				<ModelFields bind:model={draft as ModelInput} />
 			{:else if creating?.kind === 'environments'}

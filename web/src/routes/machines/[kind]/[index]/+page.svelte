@@ -4,8 +4,9 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import { api } from '#lib/api/client.js';
+	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros } from '#lib/format.js';
@@ -29,22 +30,28 @@
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
-	import { lifetimeTone, machines, states, type Machine } from '../../example.svelte.js';
 	import MachineFields from '../../MachineFields.svelte';
+	import {
+		lifetimeTones,
+		machineInput,
+		machineResource,
+		modelName,
+		nozzleMillimetres,
+		nozzleText,
+		saveState,
+		states,
+		type Environment,
+		type Machine,
+		type MachineState,
+		type Model
+	} from '../../machines.js';
 	import ModelFields from '../../ModelFields.svelte';
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type Model = components['schemas']['ModelRecord'];
-	type Environment = components['schemas']['EnvironmentRecord'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
-	const millimetre = new Intl.NumberFormat(getLocale(), {
-		style: 'unit',
-		unit: 'millimeter',
-		minimumFractionDigits: 1
-	});
 
 	const tabs: Record<Kind, () => string> = {
 		machines: m.machines_tab_machines,
@@ -52,13 +59,13 @@
 		environments: m.machines_tab_environments
 	};
 
-	// Each change is sent as soon as it is made; for machines, the example stands in for the API.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	// Each change is sent as soon as it is made, after the saves of the same item still in flight.
+	const autosave = new Autosave(() => Promise.resolve());
 
 	const kind = $derived(page.params.kind as Kind);
 	const index = $derived(Number(page.params.index));
-	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
-	// A model or an environment comes from the API, found by its identifier in the address.
+	// The item comes from the API, found by its identifier in the address.
+	let machine = $state<Machine>();
 	let model = $state<Model>();
 	let environment = $state<Environment>();
 	let loadError = $state<unknown>();
@@ -66,35 +73,53 @@
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
-	// No machine is stored in the API yet, so none is attached to a model or an environment.
-	const attached: Machine[] = [];
+	// The models and environments a machine can be of and run in, and the names its tables show.
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')));
+	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
+	const modelNames = $derived(new Map(models.items.map((item) => [item.id, modelName(item)])));
+	const environmentNames = $derived(
+		new Map(environments.items.map((item) => [item.id, item.name]))
+	);
+
+	// The machines of the model or in the environment the page shows.
+	const attached = new ApiList(() => {
+		const id = index;
+		const query = kind === 'models' ? { model: id } : { environment: id };
+
+		return ApiError.unwrap(api.GET('/api/machines', { params: { query } }));
+	});
+	/** What the attached machines show besides their nickname: their environment on a model, their model elsewhere. */
+	const otherColumn = $derived(kind === 'models' ? 'environment' : 'model');
 	const attachedView = new TableView(
-		() => attached,
+		() => attached.items,
 		{
-			name: (item) => item.name,
-			environment: (item) => item.environment,
+			name: (item) => item.nickname,
+			other: (item) => otherName(item),
 			nozzle: {
-				key: (item) => new Big(item.nozzle || 0),
-				text: (item) => [millimetre.format(Number(item.nozzle)), item.nozzle]
+				key: (item) => new Big(item.nozzle_diameter),
+				text: (item) => [nozzleText(item), nozzleMillimetres(item).toString()]
 			},
 			state: (item) => states[item.state].label()
 		},
 		NESTED_PAGE_SIZE
 	);
 
-	// A new page, even of another kind with the same index, starts from its saved name.
-	$effect.pre(() => {
-		void [kind, index];
-		title = untrack(() => machine?.name ?? '');
+	onMount(() => {
+		void models.load().catch(() => {});
+		void environments.load().catch(() => {});
 	});
 
 	$effect(() => {
 		const id = index;
+		const shown = kind;
 		const load = ++loads;
 
+		machine = undefined;
 		model = undefined;
 		environment = undefined;
 		loadError = undefined;
+		title = '';
+		attached.items = [];
 
 		/**
 		 * Shows the item once its saves still in flight, even from a page left since, have ended, unless another page
@@ -113,22 +138,32 @@
 				);
 		}
 
-		if (kind === 'models') {
+		if (shown === 'machines') {
+			const read = () =>
+				ApiError.unwrap(api.GET('/api/machines/{id}', { params: { path: { id } } }));
+
+			show(machineResource(id), read, (loaded) => {
+				machine = loaded;
+				title = loaded.nickname;
+			});
+		} else if (shown === 'models') {
 			const read = () => ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } }));
 
-			show(resourceOf(kind, id), read, (loaded) => {
+			show(resourceOf(shown, id), read, (loaded) => {
 				model = loaded;
 				title = modelName(loaded);
 			});
-		} else if (kind === 'environments') {
+		} else if (shown === 'environments') {
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
-			show(resourceOf(kind, id), read, (loaded) => {
+			show(resourceOf(shown, id), read, (loaded) => {
 				environment = loaded;
 				title = loaded.name;
 			});
 		}
+
+		if (shown !== 'machines') void attached.load().catch(() => {});
 	});
 
 	/** The API address of a model or an environment, which names its saves and loads across pages. */
@@ -136,8 +171,12 @@
 		return `/api/${kind}/${id}`;
 	}
 
-	function modelName(saved: Model) {
-		return `${saved.brand} ${saved.name}`;
+	function otherName(item: Machine) {
+		return (
+			(otherColumn === 'environment'
+				? environmentNames.get(item.environment_id)
+				: modelNames.get(item.model_id)) ?? ''
+		);
 	}
 
 	/** Sends the captured fields of the model; the title then shows its name as saved. */
@@ -152,6 +191,26 @@
 		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
 
 		title = (await ApiError.unwrap(request)).name;
+	}
+
+	/**
+	 * Sends the captured fields of the machine; the title then shows its nickname as saved, and the figures what the
+	 * API calculated from them.
+	 */
+	async function saveMachine(id: number, body: components['schemas']['Machine']) {
+		const request = api.PUT('/api/machines/{id}', { params: { path: { id } }, body });
+
+		showFigures(await ApiError.unwrap(request));
+	}
+
+	/** Shows the saved nickname and what the API calculated, unless the page shows another machine by now. */
+	function showFigures(saved: Machine) {
+		if (machine?.id !== saved.id) return;
+
+		title = saved.nickname;
+		machine.hourly_cost = saved.hourly_cost;
+		machine.lifetime_used = saved.lifetime_used;
+		machine.lifetime = saved.lifetime;
 	}
 
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
@@ -169,18 +228,44 @@
 
 			persist = () => saveEnvironment(id, body);
 			resource = resourceOf(kind, id);
-		} else if (machine) {
-			title = machine.name;
+		} else if (kind === 'machines' && machine) {
+			const id = machine.id;
+			const body = machineInput($state.snapshot(machine));
+
+			persist = () => saveMachine(id, body);
+			resource = machineResource(id);
 		}
 
 		void autosave.save(persist, resource);
 	}
 
+	/** Shows the machine's new state at once, then saves it, and only it, after the machine's saves in flight. */
+	function changeState(shown: Machine, state: MachineState) {
+		const id = shown.id;
+
+		shown.state = state;
+		void autosave.save(async () => {
+			showFigures(await saveState(id, state));
+		}, machineResource(id));
+	}
+
+	/** Shows the attached machine's new state at once, then saves it; a failure lists them again as saved. */
+	function changeAttachedState(item: Machine, state: MachineState) {
+		const id = item.id;
+
+		attached.saved({ ...item, state });
+		void autosave.save(async () => {
+			try {
+				attached.saved(await saveState(id, state));
+			} catch (error) {
+				void attached.load().catch(() => {});
+				throw error;
+			}
+		}, machineResource(id));
+	}
+
 	function machinePage(item: Machine) {
-		return resolve('/machines/[kind]/[index]', {
-			kind: 'machines',
-			index: String(machines.indexOf(item))
-		});
+		return resolve('/machines/[kind]/[index]', { kind: 'machines', index: String(item.id) });
 	}
 
 	function openMachine(item: Machine) {
@@ -233,17 +318,30 @@
 	{#if machine}
 		<section class="grid gap-3 sm:grid-cols-3">
 			<Figure label={m.machine_state()}>
-				<span><StateBadge bind:machine={machines[index]} onchange={save} /></span>
+				<span>
+					<StateBadge
+						state={machine.state}
+						onchange={(state: MachineState) => machine && changeState(machine, state)}
+					/>
+				</span>
 			</Figure>
-			<Figure label={m.machine_cost()} value={`${euro.format(machine.cost)}${m.per_hour()}`} />
+			<!-- Figures are rounded for display only; the API calculates them exactly. -->
+			<Figure
+				label={m.machine_cost()}
+				value={machine.hourly_cost === null
+					? ''
+					: `${euro.format(Number(machine.hourly_cost))}${m.per_hour()}`}
+			/>
 			<Figure label={m.machine_lifetime()}>
 				<div class="flex items-center gap-3">
 					<Progress
-						value={Math.min(machine.lifetimeUsed, 1) * 100}
-						tone={lifetimeTone(machine.lifetimeUsed)}
+						value={Math.min(Number(machine.lifetime_used ?? 1), 1) * 100}
+						tone={lifetimeTones[machine.lifetime]}
 						aria-label={m.machine_lifetime()}
 					/>
-					<span class="font-medium tabular-nums">{percent.format(machine.lifetimeUsed)}</span>
+					<span class="font-medium tabular-nums">
+						{machine.lifetime_used === null ? '—' : percent.format(Number(machine.lifetime_used))}
+					</span>
 				</div>
 			</Figure>
 		</section>
@@ -265,13 +363,34 @@
 			</Section>
 		{:else if kind === 'machines' && machine}
 			<Section title={m.section_information()} padded>
-				<MachineFields bind:machine={machines[index]} full part="identity" onchange={save} />
+				<MachineFields
+					bind:machine
+					models={models.items}
+					environments={environments.items}
+					full
+					part="identity"
+					onchange={save}
+				/>
 			</Section>
 			<Section title={m.section_purchase()} padded>
-				<MachineFields bind:machine={machines[index]} full part="purchase" onchange={save} />
+				<MachineFields
+					bind:machine
+					models={models.items}
+					environments={environments.items}
+					full
+					part="purchase"
+					onchange={save}
+				/>
 			</Section>
 			<Section title={m.section_usage()} padded>
-				<MachineFields bind:machine={machines[index]} full part="usage" onchange={save} />
+				<MachineFields
+					bind:machine
+					models={models.items}
+					environments={environments.items}
+					full
+					part="usage"
+					onchange={save}
+				/>
 			</Section>
 		{:else if kind === 'environments' && environment}
 			<div class="xl:col-span-2">
@@ -285,9 +404,9 @@
 	{#if kind !== 'machines'}
 		<Section title={m.environment_machines()}>
 			{#snippet actions()}
-				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
+				{#if attached.items.length}<SearchInput bind:value={attachedView.search} />{/if}
 			{/snippet}
-			{#if attached.length}
+			{#if attached.items.length}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -299,8 +418,8 @@
 							/>
 							<SortableHead
 								view={attachedView}
-								column="environment"
-								label={m.machine_environment()}
+								column="other"
+								label={otherColumn === 'environment' ? m.machine_environment() : m.machine_model()}
 								class="w-1/3"
 							/>
 							<SortableHead
@@ -318,18 +437,21 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each attachedView.rows as item (item)}
+						{#each attachedView.rows as item (item.id)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
 							>
-								<Table.Cell><RowLink href={machinePage(item)}>{item.name}</RowLink></Table.Cell>
-								<Table.Cell>{item.environment}</Table.Cell>
-								<Table.Cell class="tabular-nums">
-									{millimetre.format(Number(item.nozzle))}
-								</Table.Cell>
 								<Table.Cell>
-									<StateBadge bind:machine={machines[machines.indexOf(item)]} />
+									<RowLink href={machinePage(item)}>{item.nickname}</RowLink>
+								</Table.Cell>
+								<Table.Cell>{otherName(item)}</Table.Cell>
+								<Table.Cell class="tabular-nums">{nozzleText(item)}</Table.Cell>
+								<Table.Cell>
+									<StateBadge
+										state={item.state}
+										onchange={(state: MachineState) => changeAttachedState(item, state)}
+									/>
 								</Table.Cell>
 							</Table.Row>
 						{:else}
@@ -342,9 +464,5 @@
 				<EmptyState icon={PrinterIcon} label={m.attached_none()} />
 			{/if}
 		</Section>
-	{/if}
-
-	{#if kind === 'machines'}
-		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	{/if}
 </main>
