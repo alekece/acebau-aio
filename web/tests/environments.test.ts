@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 
 import { FakeApi } from './fake-api.js';
 
@@ -165,8 +165,8 @@ test('does not restore an environment from an older list response after deletion
 	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
 	let finishFirstRefresh!: () => void;
 	const firstRefreshFinished = new Promise<void>((resolve) => (finishFirstRefresh = resolve));
-	let markRefreshCaptured!: () => void;
-	const firstRefreshCaptured = new Promise<void>((resolve) => (markRefreshCaptured = resolve));
+	let captureRefresh!: (request: Request) => void;
+	const firstRefreshCaptured = new Promise<Request>((resolve) => (captureRefresh = resolve));
 	let holdNextRefresh = false;
 
 	await open(page, api);
@@ -180,30 +180,38 @@ test('does not restore an environment from an older list response after deletion
 		const stale = structuredClone(api.environments);
 
 		expect(stale).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
-		markRefreshCaptured();
+		captureRefresh(route.request());
 		await firstRefreshFinished;
 		return route.fulfill({ json: stale });
 	});
 
 	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
 	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
-	const staleResponse = page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/environments') && response.request().method() === 'GET'
-	);
 
 	await atelier.getByRole('button', { name: 'Supprimer' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect.poll(() => api.environments.length).toBe(1);
 	await expect(atelier).toHaveCount(0);
-	await firstRefreshCaptured;
+
+	const heldRefresh = await firstRefreshCaptured;
+
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Annuler' }).click();
 	await lorient.getByRole('button', { name: 'Supprimer' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect.poll(() => api.environments.length).toBe(0);
 	await expect(lorient).toHaveCount(0);
 	finishFirstRefresh();
-	await (await staleResponse).finished();
+
+	const staleResponse = await heldRefresh.response();
+
+	expect(await staleResponse?.json()).toContainEqual(
+		expect.objectContaining({ name: 'Local Lorient' })
+	);
+	await staleResponse?.finished();
+	// Two frames let the app apply the stale list it has just read, and render it.
+	await page.evaluate(
+		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+	);
 	await expect(atelier).toHaveCount(0);
 	await expect(lorient).toHaveCount(0);
 });
