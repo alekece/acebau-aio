@@ -329,6 +329,7 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
+	<SaveStatus {autosave} />
 </header>
 
 {#if product && version && variant}
@@ -354,7 +355,6 @@
 					onchange={choosePhoto}
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
-				<SaveStatus {autosave} />
 				<!-- Shown only when the options no longer match the SKU and the new one is free. -->
 				{#if expectedSku !== variant.sku && !skuTaken}
 					<Button variant="outline" class="ml-auto" onclick={regenerateSku}>

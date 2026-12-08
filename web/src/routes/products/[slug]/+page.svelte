@@ -451,6 +451,7 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
+	<SaveStatus {autosave} />
 </header>
 
 {#if product && version && figures}
@@ -458,7 +459,6 @@
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
-				<SaveStatus {autosave} />
 			</div>
 			{#if autosave.status === 'failed'}
 				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
