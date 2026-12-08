@@ -2,6 +2,7 @@
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { onMount } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
@@ -75,6 +76,8 @@
 	} | null>(null);
 	let deleting = $state(false);
 	let environments = $state<Environment[]>([]);
+	let environmentLoads = 0;
+	const deletedEnvironments = new SvelteSet<number>();
 
 	const views = {
 		machines: new TableView(() => machines, {
@@ -154,7 +157,12 @@
 	}
 
 	async function loadEnvironments() {
-		environments = await ApiError.unwrap(api.GET('/api/environments')).catch(failed);
+		const load = ++environmentLoads;
+		const loaded = await ApiError.unwrap(api.GET('/api/environments')).catch(failed);
+
+		if (load === environmentLoads) {
+			environments = loaded.filter((environment) => !deletedEnvironments.has(environment.id));
+		}
 	}
 
 	onMount(() => {
@@ -236,7 +244,8 @@
 			});
 
 			await ApiError.unwrap(request).catch(failed);
-			environments.splice(environments.indexOf(environment), 1);
+			deletedEnvironments.add(environment.id);
+			environments = environments.filter((item) => item.id !== environment.id);
 			await loadEnvironments().catch(() => {});
 		};
 	}

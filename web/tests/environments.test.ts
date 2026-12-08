@@ -137,18 +137,65 @@ test('serializes delayed environment saves without losing the newer values', asy
 
 	const electricity = page.locator('#environment-electricity');
 	const labourRate = page.locator('#environment-labour-rate');
+	const fixedCosts = page.locator('#environment-fixed-costs');
 
 	await electricity.fill('0.25');
 	await electricity.press('Tab');
 	await firstPutStarted;
 	await labourRate.fill('25');
 	await labourRate.press('Tab');
+	await fixedCosts.fill('-1');
 	finishFirstPut();
 
 	await expect.poll(() => api.saved.length).toBe(2);
+	expect(api.saved[1]).toMatchObject({
+		electricity_price: '0.25',
+		labour_rate: '25',
+		fixed_costs: '0'
+	});
 	await page.reload();
 	await expect(electricity).toHaveValue('0.25');
 	await expect(labourRate).toHaveValue('25');
+	await expect(fixedCosts).toHaveValue('0');
+});
+
+test('does not restore an environment from an older list response after deletion', async ({
+	page
+}) => {
+	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
+	let finishFirstRefresh!: () => void;
+	const firstRefreshFinished = new Promise<void>((resolve) => (finishFirstRefresh = resolve));
+	let refreshes = 0;
+
+	await open(page, api);
+	await page.route('**/api/environments', async (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+
+		const refresh = refreshes++;
+
+		if (refresh !== 1) return route.fallback();
+
+		const stale = structuredClone(api.environments);
+
+		await firstRefreshFinished;
+		return route.fulfill({ json: stale });
+	});
+
+	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
+	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+
+	await atelier.getByRole('button', { name: 'Supprimer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect.poll(() => api.environments.length).toBe(1);
+	await expect(atelier).toHaveCount(0);
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Annuler' }).click();
+	await lorient.getByRole('button', { name: 'Supprimer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect.poll(() => api.environments.length).toBe(0);
+	await expect(lorient).toHaveCount(0);
+	finishFirstRefresh();
+	await expect(atelier).toHaveCount(0);
+	await expect(lorient).toHaveCount(0);
 });
 
 test('duplicates an environment through the dialog, then opens the copy', async ({ page }) => {

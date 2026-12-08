@@ -8,8 +8,7 @@ export class Autosave {
 	error = $state<unknown>();
 
 	#timer: ReturnType<typeof setTimeout> | undefined;
-	#requested = 0;
-	#processed = 0;
+	#pending: Array<() => Promise<unknown>> = [];
 	#running: Promise<void> | undefined;
 
 	readonly #persist: () => Promise<unknown>;
@@ -19,32 +18,29 @@ export class Autosave {
 		this.#persist = persist;
 	}
 
-	save() {
+	save(persist: () => Promise<unknown> = this.#persist) {
 		clearTimeout(this.#timer);
 		this.status = 'saving';
 		this.error = undefined;
-		this.#requested += 1;
+		this.#pending.push(persist);
 		this.#running ??= this.#drain();
 
 		return this.#running;
 	}
 
 	async #drain() {
-		while (this.#processed < this.#requested) {
-			const request = this.#requested;
+		while (this.#pending.length) {
+			const persist = this.#pending.shift()!;
 
 			try {
-				await this.#persist();
-				this.#processed = request;
+				await persist();
 
-				if (this.#processed === this.#requested) {
+				if (!this.#pending.length) {
 					this.status = 'saved';
 					this.#timer = setTimeout(() => (this.status = 'idle'), SAVED_DURATION);
 				}
 			} catch (error) {
-				this.#processed = request;
-
-				if (this.#processed === this.#requested) {
+				if (!this.#pending.length) {
 					this.error = error;
 					this.status = 'failed';
 				}

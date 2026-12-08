@@ -57,9 +57,7 @@
 	};
 
 	// Each change is sent as soon as it is made; for machines and models, the example stands in for the API.
-	const autosave = new Autosave(() =>
-		kind === 'environments' ? saveEnvironment() : new Promise((resolve) => setTimeout(resolve, 500))
-	);
+	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const kind = $derived(page.params.kind as Kind);
 	const index = $derived(Number(page.params.index));
@@ -114,11 +112,8 @@
 		return machine?.name ?? (model ? modelName(model) : undefined) ?? '';
 	}
 
-	/** Sends every field of the environment; the title then shows the name as saved. */
-	async function saveEnvironment() {
-		if (!environment) return;
-
-		const { id, ...body } = $state.snapshot(environment);
+	/** Sends the captured fields of the environment; the title then shows the name as saved. */
+	async function saveEnvironment(id: number, body: components['schemas']['EnvironmentInput']) {
 		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
 
 		title = (await ApiError.unwrap(request)).name;
@@ -126,6 +121,14 @@
 
 	/** A renamed model keeps its machines, which refer to it by name. */
 	function save() {
+		let persist: (() => Promise<unknown>) | undefined;
+
+		if (kind === 'environments' && environment) {
+			const { id, ...body } = $state.snapshot(environment);
+
+			persist = () => saveEnvironment(id, body);
+		}
+
 		if (kind !== 'environments') {
 			const name = currentName();
 
@@ -133,7 +136,7 @@
 			title = name;
 		}
 
-		void autosave.save();
+		void autosave.save(persist);
 	}
 
 	function machinePage(item: Machine) {
