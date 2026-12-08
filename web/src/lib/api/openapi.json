@@ -675,7 +675,8 @@
           "brand",
           "name",
           "power",
-          "lifetime"
+          "lifetime",
+          "maintenance"
         ],
         "properties": {
           "brand": {
@@ -688,7 +689,7 @@
           },
           "maintenance": {
             "$ref": "#/components/schemas/PricePerPeriod",
-            "description": "What a machine of this model costs to maintain. At least 0; 0 when omitted."
+            "description": "What a machine of this model costs to maintain. At least 0."
           },
           "name": {
             "$ref": "#/components/schemas/Name",

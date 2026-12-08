@@ -68,7 +68,7 @@ export class FakeApi {
 			name: input.name.trim(),
 			power: input.power,
 			lifetime: input.lifetime,
-			maintenance: input.maintenance ?? '0'
+			maintenance: input.maintenance
 		}),
 		(model) => `${model.brand}\u0000${model.name}`
 	);

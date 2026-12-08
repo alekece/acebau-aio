@@ -139,8 +139,8 @@ export interface components {
 			brand: components['schemas']['Name'];
 			/** @description The printing hours a machine of this model is expected to last. Above 0. */
 			lifetime: components['schemas']['Time'];
-			/** @description What a machine of this model costs to maintain. At least 0; 0 when omitted. */
-			maintenance?: components['schemas']['PricePerPeriod'];
+			/** @description What a machine of this model costs to maintain. At least 0. */
+			maintenance: components['schemas']['PricePerPeriod'];
 			/** @description The name within the brand. */
 			name: components['schemas']['Name'];
 			/** @description The average power a machine of this model draws while printing. Above 0. */

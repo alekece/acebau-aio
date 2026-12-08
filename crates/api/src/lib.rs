@@ -428,13 +428,14 @@ mod tests {
         }
     }
 
-    /// A valid model body of `brand` named `name`, without its optional maintenance.
+    /// A valid model body of `brand` named `name`.
     fn model(brand: &str, name: &str) -> Value {
         json!({
             "brand": brand,
             "name": name,
             "power": "200",
             "lifetime": "21900",
+            "maintenance": "0",
         })
     }
 
@@ -524,6 +525,11 @@ mod tests {
             body[field] = value;
             invalid.push(body);
         }
+
+        let mut without_maintenance = model("Bambu Lab", "H2D");
+
+        without_maintenance.as_object_mut().unwrap().remove("maintenance");
+        invalid.push(without_maintenance);
 
         for body in &invalid {
             let (status, error) = Api::json(router.clone(), "POST", "/api/models", body).await;
