@@ -185,8 +185,8 @@ as the interface describes.
 ### Materials
 
 - A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category,
-  unit and an optional description. The unit says how a product uses it: by the piece, the metre or the gram.
-  Categories form a list that grows by typing a new one.
+  unit and an optional one-line note, such as a compatibility. The unit says how a product uses it: by the piece,
+  the metre or the gram. Categories form a list that grows by typing a new one.
 - Columns: name, category, best price per unit and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, quantity per lot in the material's
   unit, such as a 10 m roll, and link, opened from its row when there is one. The unit price is the lot price over
@@ -202,7 +202,7 @@ as the interface describes.
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
   cost differently. Fields: brand, type and colour, each picked from those already used or typed anew, the shade,
-  shown as a dot before the colour, and an optional description.
+  shown as a dot before the colour, and an optional one-line note.
 - Columns: brand, type, colour, best price per kilogram and number of offers.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
 
