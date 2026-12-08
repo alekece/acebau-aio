@@ -22,8 +22,8 @@
 		options: readonly string[];
 		placeholder: string;
 		required?: boolean;
-		/** Adds a choice that does not exist yet; it is then selected. */
-		oncreate: (name: string) => void;
+		/** Adds a choice that does not exist yet, then selects it; without it, only existing choices are offered. */
+		oncreate?: (name: string) => void;
 	} = $props();
 
 	let open = $state(false);
@@ -47,7 +47,7 @@
 	function create() {
 		const name = search.trim();
 
-		oncreate(name);
+		oncreate?.(name);
 		choose(name);
 	}
 </script>
@@ -81,7 +81,7 @@
 							{option}
 						</Command.Item>
 					{/each}
-					{#if search.trim() && !exists}
+					{#if oncreate && search.trim() && !exists}
 						<Command.Item value={`+ ${search}`} onSelect={create}>
 							<PlusIcon />
 							{m.create_named({ name: search.trim() })}

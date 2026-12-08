@@ -1,0 +1,351 @@
+<script lang="ts">
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { untrack } from 'svelte';
+
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { Autosave } from '#lib/autosave.svelte.js';
+	import CostRange from '#lib/components/CostRange.svelte';
+	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
+	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import RowEditActions from '#lib/components/RowEditActions.svelte';
+	import SaveStatus from '#lib/components/SaveStatus.svelte';
+	import SwatchBadge from '#lib/components/SwatchBadge.svelte';
+	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { editableRow, requiredCell } from '#lib/editable-row.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+
+	import {
+		filamentName,
+		filaments,
+		materials,
+		pieces,
+		units
+	} from '../../../components/example.svelte.js';
+	import { currentVersion, products, type RecipeLine } from '../../example.svelte.js';
+	import VariantFields from '../../VariantFields.svelte';
+
+	type Kind = RecipeLine['kind'];
+
+	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const percent = new Intl.NumberFormat(getLocale(), {
+		style: 'percent',
+		maximumFractionDigits: 1
+	});
+
+	const sections: { kind: Kind; title: () => string }[] = [
+		{ kind: 'piece', title: m.components_tab_pieces },
+		{ kind: 'material', title: m.components_tab_materials },
+		{ kind: 'packaging', title: m.recipe_packaging }
+	];
+
+	// Packaging is a material too: the categories whose name says so.
+	const isPackaging = (category: string) => category.startsWith('Emballage');
+	const choices: Record<Exclude<Kind, 'piece'>, string[]> = $derived({
+		material: materials.filter((item) => !isPackaging(item.category)).map((item) => item.name),
+		packaging: materials.filter((item) => isPackaging(item.category)).map((item) => item.name)
+	});
+
+	// Each change is sent as soon as it is made; the example stands in for the API.
+	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+
+	const product = $derived(products.find((item) => item.slug === page.params.slug));
+	const version = $derived(product && currentVersion(product));
+	// Found once per address, so the variant stays on the page while its SKU is being retyped.
+	let index = $state(-1);
+	const variant = $derived(version && index >= 0 ? version.variants[index] : undefined);
+
+	// The title shows the saved SKU: it changes once the field is left, not at each key.
+	let title = $state('');
+	let newLine = $state<RecipeLine | null>(null);
+	let deletion = $state<{ title: string; remove: () => void }>();
+	let deleting = $state(false);
+
+	$effect.pre(() => {
+		const sku = page.params.sku;
+
+		untrack(() => {
+			index = version?.variants.findIndex((item) => item.sku === sku) ?? -1;
+			title = variant?.sku ?? '';
+		});
+	});
+
+	function save() {
+		if (!product || !variant) return;
+
+		title = variant.sku;
+		void autosave.save();
+
+		// The address follows the SKU, so a renamed variant can still be reloaded and shared.
+		if (variant.sku !== page.params.sku) {
+			void goto(resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku }), {
+				replace: true,
+				reset: false
+			});
+		}
+	}
+
+	function swatchOf(name: string) {
+		return filaments.find((item) => filamentName(item) === name)?.swatch ?? '';
+	}
+
+	function unitsOf(name: string) {
+		return units[materials.find((item) => item.name === name)?.unit ?? 'piece'].entries();
+	}
+
+	// A new line stays apart until it is confirmed; its cost comes back from the API once saved.
+	function addLine(kind: Kind) {
+		newLine =
+			kind === 'piece'
+				? { kind, reference: '', filament: '', quantity: '1' }
+				: { kind, name: '', quantity: '' };
+	}
+
+	function lineReady(line: RecipeLine) {
+		return Boolean(
+			line.quantity && (line.kind === 'piece' ? line.reference && line.filament : line.name)
+		);
+	}
+
+	function confirmLine() {
+		if (!variant || !newLine) return;
+
+		variant.recipe.push(newLine);
+		newLine = null;
+		save();
+	}
+
+	function askDeletion(line: RecipeLine) {
+		const recipe = variant?.recipe;
+
+		deletion = {
+			title: m.delete_title({ name: line.kind === 'piece' ? line.reference : line.name }),
+			remove: () => recipe?.splice(recipe.indexOf(line), 1)
+		};
+		deleting = true;
+	}
+
+	async function remove() {
+		const target = deletion;
+
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		target?.remove();
+	}
+</script>
+
+<svelte:head>
+	<title>{title} · {m.app_name()}</title>
+</svelte:head>
+
+<header class="flex h-12 items-center gap-2 border-b px-4">
+	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+	<Breadcrumb.Root>
+		<Breadcrumb.List>
+			<Breadcrumb.Item>
+				<Breadcrumb.Link href={resolve('/products')}>{m.products_title()}</Breadcrumb.Link>
+			</Breadcrumb.Item>
+			{#if product}
+				<Breadcrumb.Separator />
+				<Breadcrumb.Item>
+					<Breadcrumb.Link href={resolve('/products/[slug]', { slug: product.slug })}>
+						{product.name}
+					</Breadcrumb.Link>
+				</Breadcrumb.Item>
+			{/if}
+			<Breadcrumb.Separator />
+			<Breadcrumb.Item>
+				<Breadcrumb.Page class="font-mono">{title}</Breadcrumb.Page>
+			</Breadcrumb.Item>
+		</Breadcrumb.List>
+	</Breadcrumb.Root>
+</header>
+
+{#if product && version && variant}
+	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+		<div class="flex flex-col gap-1">
+			<div class="flex items-center gap-2">
+				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
+				<SaveStatus {autosave} />
+			</div>
+			{#if autosave.status === 'failed'}
+				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+			{/if}
+		</div>
+
+		<!-- What the API calculates from the recipe; nothing here is typed. -->
+		<dl class="grid grid-cols-2 gap-4 rounded-lg border p-4 sm:grid-cols-5">
+			<div class="flex flex-col gap-1">
+				<dt class="text-xs text-muted-foreground">{m.product_price()}</dt>
+				<dd class="tabular-nums">{euro.format(Number(variant.price || product.price))}</dd>
+			</div>
+			<div class="flex flex-col items-start gap-1">
+				<dt class="text-xs text-muted-foreground">{m.variant_manufacturing()}</dt>
+				<dd><CostRange {...variant.manufacturing} /></dd>
+			</div>
+			<div class="flex flex-col gap-1">
+				<dt class="text-xs text-muted-foreground">{m.recipe_packaging()}</dt>
+				<dd class="tabular-nums">{euro.format(variant.packaging)}</dd>
+			</div>
+			<div class="flex flex-col gap-1">
+				<dt class="text-xs text-muted-foreground">{m.variant_margin_direct()}</dt>
+				<dd class="tabular-nums">{percent.format(variant.margins.direct)}</dd>
+			</div>
+			<div class="flex flex-col gap-1">
+				<dt class="text-xs text-muted-foreground">{m.variant_margin_reseller()}</dt>
+				<dd class="tabular-nums">{percent.format(variant.margins.reseller)}</dd>
+			</div>
+		</dl>
+
+		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
+		<form
+			class="flex flex-col gap-8"
+			onchange={(event) =>
+				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
+			onsubmit={(event) => event.preventDefault()}
+		>
+			<Field.Group>
+				<VariantFields bind:variant={version.variants[index]} {version} full onchange={save} />
+			</Field.Group>
+
+			{#each sections as section (section.kind)}
+				{@const lines = variant.recipe.filter((line) => line.kind === section.kind)}
+				<section class="flex flex-col gap-3">
+					<div class="flex items-center justify-between gap-2">
+						<h2 class="text-sm font-medium">{section.title()}</h2>
+						<Button variant="outline" onclick={() => addLine(section.kind)}>
+							<PlusIcon />{m.recipe_add()}
+						</Button>
+					</div>
+					<div class="rounded-lg border">
+						<Table.Root>
+							<Table.Header>
+								<Table.Row>
+									{#if section.kind === 'piece'}
+										<Table.Head>{m.piece_reference()}</Table.Head>
+										<Table.Head class="w-72 min-w-72">{m.piece_filament()}</Table.Head>
+									{:else}
+										<Table.Head>{m.material_name()}</Table.Head>
+									{/if}
+									<Table.Head class="w-40 min-w-40">{m.recipe_quantity()}</Table.Head>
+									<Table.Head class="w-32 text-right">{m.recipe_cost()}</Table.Head>
+									<Table.Head class="w-28 min-w-28">
+										<span class="sr-only">{m.row_actions()}</span>
+									</Table.Head>
+								</Table.Row>
+							</Table.Header>
+							<Table.Body>
+								{#each lines as line, row (line)}
+									{@render recipeRow(line, `${section.kind}-${row}`, false)}
+								{:else}
+									{#if newLine?.kind !== section.kind}
+										<Table.Row>
+											<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
+												{m.recipe_none()}
+											</Table.Cell>
+										</Table.Row>
+									{/if}
+								{/each}
+								{#if newLine?.kind === section.kind}
+									{@render recipeRow(newLine, `${section.kind}-new`, true)}
+								{/if}
+							</Table.Body>
+						</Table.Root>
+					</div>
+				</section>
+			{/each}
+		</form>
+
+		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
+	</main>
+{/if}
+
+{#snippet recipeRow(line: RecipeLine, id: string, pending: boolean)}
+	<Table.Row class={editableRow} data-pending={pending || undefined}>
+		{#if line.kind === 'piece'}
+			<Table.Cell class={requiredCell(pending)}>
+				<CreatableCombobox
+					id={`${id}-piece`}
+					bind:value={
+						() => line.reference, (value) => ((line.reference = value), pending || save())
+					}
+					options={pieces.map((item) => item.reference)}
+					placeholder={m.recipe_choose()}
+				/>
+			</Table.Cell>
+			<Table.Cell class={requiredCell(pending)}>
+				<Select.Root
+					type="single"
+					value={line.filament}
+					onValueChange={(value: string) => {
+						line.filament = value;
+						if (!pending) save();
+					}}
+				>
+					<Select.Trigger id={`${id}-filament`} class="w-full" aria-label={m.piece_filament()}>
+						{#if line.filament}
+							<SwatchBadge color={swatchOf(line.filament)} label={line.filament} />
+						{:else}
+							{m.recipe_choose()}
+						{/if}
+					</Select.Trigger>
+					<Select.Content>
+						{#each filaments as filament (filament)}
+							<Select.Item value={filamentName(filament)} label={filamentName(filament)}>
+								<SwatchBadge color={filament.swatch} label={filamentName(filament)} />
+							</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</Table.Cell>
+		{:else}
+			<Table.Cell class={requiredCell(pending)}>
+				<CreatableCombobox
+					id={`${id}-material`}
+					bind:value={() => line.name, (value) => ((line.name = value), pending || save())}
+					options={choices[line.kind]}
+					placeholder={m.recipe_choose()}
+				/>
+			</Table.Cell>
+		{/if}
+		<Table.Cell class={requiredCell(pending)}>
+			<QuantityInput
+				id={`${id}-quantity`}
+				bind:value={line.quantity}
+				units={line.kind === 'piece' ? [{ label: m.unit_piece(), factor: 1 }] : unitsOf(line.name)}
+			/>
+		</Table.Cell>
+		<Table.Cell class="text-right">
+			{#if line.cost === undefined}
+				<span class="text-muted-foreground">—</span>
+			{:else if typeof line.cost === 'number'}
+				<span class="tabular-nums">{euro.format(line.cost)}</span>
+			{:else}
+				<CostRange {...line.cost} />
+			{/if}
+		</Table.Cell>
+		<Table.Cell>
+			<RowEditActions
+				{pending}
+				ready={lineReady(line)}
+				onconfirm={confirmLine}
+				oncancel={() => (newLine = null)}
+				onremove={() => askDeletion(line)}
+			/>
+		</Table.Cell>
+	</Table.Row>
+{/snippet}
+
+<DeleteDialog
+	bind:open={deleting}
+	title={deletion?.title ?? ''}
+	description={m.recipe_remove_description()}
+	action={remove}
+/>

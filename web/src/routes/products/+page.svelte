@@ -1,66 +1,125 @@
 <script lang="ts">
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import { toast } from 'svelte-sonner';
+	import { SvelteSet } from 'svelte/reactivity';
 
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CostRange from '#lib/components/CostRange.svelte';
-	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import DetailSheet from '#lib/components/DetailSheet.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
-	import QuantityInput from '#lib/components/QuantityInput.svelte';
-	import RowActions from '#lib/components/RowActions.svelte';
+	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { isRowClick } from '#lib/row-click.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import { currentVersion, products, type Product } from './example.js';
+	import {
+		collections,
+		currentVersion,
+		productCategories,
+		products,
+		slugOf,
+		type Product,
+		type Variant
+	} from './example.svelte.js';
+	import ProductFields from './ProductFields.svelte';
 
 	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
-	const percent = new Intl.NumberFormat(getLocale(), {
-		style: 'percent',
-		maximumFractionDigits: 1
-	});
-
-	let collections = $state(['Ondra', 'Vela']);
-	let categories = $state(['Luminaire', 'Décoration']);
-	let opened = $state<Product | null>(null);
-	let editing = $state<boolean | null>(null);
-	let deletion = $state<Product | null>(null);
-	let deleting = $state(false);
-	let draft = $state({ collection: 'Ondra', category: 'Luminaire' });
 
 	const view = new TableView(() => products, {
 		name: (product) => product.name,
 		collection: (product) => product.collection,
 		category: (product) => product.category,
-		version: (product) => product.current,
 		variants: (product) => currentVersion(product).variants.length,
-		price: (product) => product.price
+		price: (product) => Number(product.price)
 	});
 
-	async function save() {
-		await new Promise((resolve) => setTimeout(resolve, 800));
-		toast.success(m.product_saved());
-		setTimeout(() => (editing = null), 700);
+	// Products whose variants show under them.
+	const expanded = new SvelteSet<Product>();
+
+	// What the dialog creates: a new product from its essential fields, or a copy of an existing one.
+	let creating = $state<{ copy: boolean } | null>(null);
+	let draft = $state<Product>(blank());
+	let deletion = $state<Product | null>(null);
+	let deleting = $state(false);
+
+	function blank(): Product {
+		return {
+			slug: '',
+			name: '',
+			collection: collections[0],
+			category: productCategories[0],
+			description: '',
+			files: [],
+			price: '',
+			divider: '2.2',
+			resellerPrice: 0,
+			current: 1,
+			versions: [{ number: 1, added: '08/12/2026', options: [], variants: [] }]
+		};
+	}
+
+	function openProduct(product: Product) {
+		void goto(resolve('/products/[slug]', { slug: product.slug }));
+	}
+
+	function openVariant(product: Product, variant: Variant) {
+		void goto(resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku }));
+	}
+
+	function startCreating() {
+		draft = blank();
+		creating = { copy: false };
+	}
+
+	/** Prefills the dialog with the product, so the copy can be adjusted or cancelled before it exists. */
+	function startDuplicating(product: Product) {
+		const copy = structuredClone<Product>($state.snapshot(product));
+
+		copy.name = m.copy_of({ name: copy.name });
+		for (const version of copy.versions) {
+			for (const variant of version.variants) variant.sku = `${variant.sku}-COPIE`;
+		}
+
+		draft = copy;
+		creating = { copy: true };
+	}
+
+	/** Creates the product, then opens it to fill in the rest. */
+	async function create() {
+		const product = $state.snapshot(draft);
+		const base = slugOf(product.name);
+		let slug = base;
+
+		for (let suffix = 2; products.some((item) => item.slug === slug); suffix += 1) {
+			slug = `${base}-${suffix}`;
+		}
+
+		product.slug = slug;
+
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		setTimeout(() => {
+			products.push(product);
+			openProduct(product);
+			creating = null;
+		}, 500);
 	}
 
 	async function remove() {
-		await new Promise((resolve) => setTimeout(resolve, 800));
-		toast.success(m.product_deleted());
+		const target = deletion;
+
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		if (target) products.splice(products.indexOf(target), 1);
 	}
 </script>
 
@@ -76,48 +135,55 @@
 <main class="flex flex-col gap-4 p-6">
 	<div class="flex items-center justify-end gap-2">
 		<SearchInput bind:value={view.search} />
-		<Button onclick={() => (editing = false)}><PlusIcon />{m.product_add()}</Button>
+		<Button onclick={startCreating}><PlusIcon />{m.product_add()}</Button>
 	</div>
 
 	<div class="rounded-lg border">
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
+					<Table.Head class="w-12"><span class="sr-only">{m.product_variants()}</span></Table.Head>
 					<SortableHead {view} column="name" label={m.product_name()} />
 					<SortableHead {view} column="collection" label={m.product_collection()} />
 					<SortableHead {view} column="category" label={m.product_category()} />
-					<SortableHead {view} column="version" label={m.piece_version()} class="w-28" />
 					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
 					<SortableHead {view} column="price" label={m.product_price()} class="w-32" end />
-					<Table.Head class="w-36"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+					<Table.Head class="w-32 text-right">{m.variant_manufacturing()}</Table.Head>
+					<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each view.rows as product (product.slug)}
+				{#each view.rows as product (product)}
+					{@const variants = currentVersion(product).variants}
+					{@const open = expanded.has(product)}
 					<Table.Row
 						class="cursor-pointer"
-						onclick={(event: MouseEvent) => isRowClick(event) && (opened = product)}
+						onclick={(event: MouseEvent) => isRowClick(event) && openProduct(product)}
 					>
 						<Table.Cell>
 							<Button
-								variant="link"
-								class="h-auto p-0 font-medium text-foreground hover:no-underline"
-								onclick={() => (opened = product)}
+								variant="ghost"
+								size="icon-sm"
+								class="text-muted-foreground"
+								disabled={!variants.length}
+								aria-expanded={open}
+								aria-label={m.product_show_variants({ name: product.name })}
+								onclick={() => (open ? expanded.delete(product) : expanded.add(product))}
 							>
-								{product.name}
+								<ChevronRightIcon class="transition-transform {open ? 'rotate-90' : ''}" />
 							</Button>
 						</Table.Cell>
+						<Table.Cell class="font-medium">{product.name}</Table.Cell>
 						<Table.Cell>{product.collection}</Table.Cell>
 						<Table.Cell>{product.category}</Table.Cell>
-						<Table.Cell><Badge variant="secondary">v{product.current}</Badge></Table.Cell>
+						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">
-							{currentVersion(product).variants.length}
+							{euro.format(Number(product.price))}
 						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums">{euro.format(product.price)}</Table.Cell>
+						<Table.Cell></Table.Cell>
 						<Table.Cell>
-							<RowActions
-								href={resolve('/products/[slug]', { slug: product.slug })}
-								onedit={() => (editing = true)}
+							<RowMenu
+								onduplicate={() => startDuplicating(product)}
 								ondelete={() => {
 									deletion = product;
 									deleting = true;
@@ -125,6 +191,28 @@
 							/>
 						</Table.Cell>
 					</Table.Row>
+					{#if open}
+						{#each variants as variant (variant)}
+							<Table.Row
+								class="cursor-pointer bg-muted/30"
+								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(product, variant)}
+							>
+								<Table.Cell></Table.Cell>
+								<Table.Cell colspan={3}>
+									<span class="font-mono text-sm">{variant.sku}</span>
+									<span class="ml-2 text-muted-foreground">
+										{Object.values(variant.options).join(' · ')}
+									</span>
+								</Table.Cell>
+								<Table.Cell></Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{euro.format(Number(variant.price || product.price))}
+								</Table.Cell>
+								<Table.Cell class="text-right"><CostRange {...variant.manufacturing} /></Table.Cell>
+								<Table.Cell></Table.Cell>
+							</Table.Row>
+						{/each}
+					{/if}
 				{/each}
 			</Table.Body>
 		</Table.Root>
@@ -134,145 +222,16 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-<DetailSheet
-	open={opened !== null}
-	title={opened?.name ?? ''}
-	description={opened ? `${opened.collection} · ${opened.category}` : undefined}
-	onclose={() => (opened = null)}
->
-	{#if opened}
-		{@const version = currentVersion(opened)}
-
-		<section class="grid grid-cols-3 gap-3">
-			<div class="flex flex-col gap-1 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.product_price()}</span>
-				<span class="text-lg font-medium tabular-nums">{euro.format(opened.price)}</span>
-			</div>
-			<div class="flex flex-col gap-1 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.product_reseller_price()}</span>
-				<span class="text-lg font-medium tabular-nums">{euro.format(opened.resellerPrice)}</span>
-			</div>
-			<div class="flex flex-col gap-1 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.piece_version()}</span>
-				<span class="text-lg font-medium">v{opened.current}</span>
-			</div>
-		</section>
-
-		{#if opened.description}
-			<section class="flex flex-col gap-1">
-				<h2 class="text-sm font-medium">{m.description()}</h2>
-				<p class="text-sm text-muted-foreground">{opened.description}</p>
-			</section>
-		{/if}
-
-		<section class="flex flex-col gap-3">
-			<div class="flex items-center justify-between gap-4">
-				<h2 class="text-sm font-medium">{m.product_variants()}</h2>
-				<Button
-					variant="outline"
-					size="sm"
-					href={resolve('/products/[slug]', { slug: opened.slug })}
-				>
-					{m.product_open()}
-				</Button>
-			</div>
-			{#if version.variants.length}
-				<div class="rounded-lg border">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.variant_sku()}</Table.Head>
-								<Table.Head class="text-right">{m.product_price()}</Table.Head>
-								<Table.Head class="text-right">{m.variant_manufacturing()}</Table.Head>
-								<Table.Head class="text-right">{m.variant_margin_direct()}</Table.Head>
-								<Table.Head class="text-right">{m.variant_margin_reseller()}</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each version.variants as variant (variant.sku)}
-								<Table.Row>
-									<Table.Cell class="font-medium">{variant.sku}</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{euro.format(variant.price ?? opened.price)}
-									</Table.Cell>
-									<Table.Cell class="text-right">
-										<CostRange {...variant.manufacturing} />
-									</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{percent.format(variant.margins.direct)}
-									</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{percent.format(variant.margins.reseller)}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
-				</div>
-			{:else}
-				<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-					{m.product_no_variant()}
-				</p>
-			{/if}
-		</section>
-	{/if}
-</DetailSheet>
-
-<Dialog.Root open={editing !== null} onOpenChange={(isOpen) => !isOpen && (editing = null)}>
-	<Dialog.Content class="sm:max-w-md">
+<Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
+	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{editing ? m.product_edit() : m.product_add()}</Dialog.Title>
-			<Dialog.Description>{m.product_add_description()}</Dialog.Description>
+			<Dialog.Title>{creating?.copy ? m.duplicate() : m.product_add()}</Dialog.Title>
+			<Dialog.Description>
+				{creating?.copy ? m.duplicate_description() : m.create_essentials()}
+			</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			<Field.Field>
-				<Field.Label for="product-name" required>{m.product_name()}</Field.Label>
-				<Input id="product-name" required value="Lampe Ondra" />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="product-collection" required>{m.product_collection()}</Field.Label>
-				<CreatableCombobox
-					required
-					id="product-collection"
-					bind:value={draft.collection}
-					options={collections}
-					placeholder={m.product_collection_choose()}
-					oncreate={(name: string) => collections.push(name)}
-				/>
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="product-category" required>{m.product_category()}</Field.Label>
-				<CreatableCombobox
-					required
-					id="product-category"
-					bind:value={draft.category}
-					options={categories}
-					placeholder={m.product_category_choose()}
-					oncreate={(name: string) => categories.push(name)}
-				/>
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="product-price" required>{m.product_price()}</Field.Label>
-				<QuantityInput
-					id="product-price"
-					required
-					value="157.5"
-					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-				/>
-			</Field.Field>
-			<Field.Field>
-				<HintedLabel
-					for="product-divider"
-					required
-					label={m.product_divider()}
-					hint={m.product_divider_hint()}
-				/>
-				<Input id="product-divider" required type="number" step="any" value="2.2" />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="product-description">{m.description()}</Field.Label>
-				<Textarea id="product-description" value={products[0].description} />
-			</Field.Field>
+			<ProductFields bind:product={draft} full={false} onchange={() => {}} />
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
@@ -280,7 +239,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={save}>{m.save()}</ActionButton>
+			<ActionButton action={create}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

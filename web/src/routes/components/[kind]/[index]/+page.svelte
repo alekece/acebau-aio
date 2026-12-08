@@ -1,25 +1,24 @@
 <script lang="ts">
-	import CheckIcon from '@lucide/svelte/icons/check';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import FileBoxIcon from '@lucide/svelte/icons/file-box';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -64,16 +63,6 @@
 	};
 
 	// Each change is sent as soon as it is made; the example stands in for the API.
-	// Rows grey on hover, but their fields keep the page background.
-	const editableRow =
-		'[&_[data-slot=input]]:bg-background [&_[data-slot=input-group]]:bg-background [&_[data-slot=select-trigger]]:bg-background [&_[data-slot=toggle-group]]:bg-background';
-
-	// Marks a required field of a new row with an asterisk on its top right corner.
-	const required = (pending: boolean) =>
-		pending
-			? "relative after:absolute after:top-0.5 after:right-1.5 after:text-destructive after:content-['*']"
-			: '';
-
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const kind = $derived(page.params.kind as Kind);
@@ -446,44 +435,6 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-{#snippet confirmation(ready: boolean, onconfirm: () => void, oncancel: () => void)}
-	<div class="flex justify-end gap-2">
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="hover:text-success"
-			disabled={!ready}
-			aria-label={m.row_confirm()}
-			onclick={onconfirm}
-		>
-			<CheckIcon />
-		</Button>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="text-muted-foreground hover:text-destructive"
-			aria-label={m.cancel()}
-			onclick={oncancel}
-		>
-			<XIcon />
-		</Button>
-	</div>
-{/snippet}
-
-{#snippet removal(onclick: () => void)}
-	<div class="flex justify-end">
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="text-muted-foreground hover:text-destructive"
-			aria-label={m.recipe_remove()}
-			{onclick}
-		>
-			<Trash2Icon />
-		</Button>
-	</div>
-{/snippet}
-
 <!-- A section's search narrows its table; its button, if any, adds a row. -->
 {#snippet sectionTitle(
 	title: string,
@@ -563,7 +514,7 @@
 
 {#snippet profileRow(profile: Profile, row: number | 'new', pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
-		<Table.Cell class={required(pending)}>
+		<Table.Cell class={requiredCell(pending)}>
 			<Select.Root
 				type="single"
 				value={profile.model}
@@ -582,14 +533,14 @@
 				</Select.Content>
 			</Select.Root>
 		</Table.Cell>
-		<Table.Cell class={required(pending)}>
+		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-nozzle`}
 				bind:value={profile.nozzle}
 				units={[{ label: 'mm', factor: 1 }]}
 			/>
 		</Table.Cell>
-		<Table.Cell class={required(pending)}>
+		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-time`}
 				bind:value={profile.minutes}
@@ -599,7 +550,7 @@
 				]}
 			/>
 		</Table.Cell>
-		<Table.Cell class={required(pending)}>
+		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-grams`}
 				bind:value={profile.grams}
@@ -609,7 +560,7 @@
 				]}
 			/>
 		</Table.Cell>
-		<Table.Cell class={required(pending)}>
+		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-plate`}
 				bind:value={profile.perPlate}
@@ -625,29 +576,26 @@
 			/>
 		</Table.Cell>
 		<Table.Cell>
-			{#if pending}
-				{@render confirmation(profileReady(profile), confirmProfile, () => (newProfile = null))}
-			{:else}
-				{@render removal(
-					() =>
-						piece &&
-						askDeletion({
-							title: m.profile_delete_title({
-								model: profile.model,
-								nozzle: `${profile.nozzle} mm`
-							}),
-							description: m.profile_delete_description(),
-							remove: removeFrom(piece.profiles, profile)
-						})
-				)}
-			{/if}
+			<RowEditActions
+				{pending}
+				ready={profileReady(profile)}
+				onconfirm={confirmProfile}
+				oncancel={() => (newProfile = null)}
+				onremove={() =>
+					piece &&
+					askDeletion({
+						title: m.profile_delete_title({ model: profile.model, nozzle: `${profile.nozzle} mm` }),
+						description: m.profile_delete_description(),
+						remove: removeFrom(piece.profiles, profile)
+					})}
+			/>
 		</Table.Cell>
 	</Table.Row>
 {/snippet}
 
 {#snippet offerRow(offer: Offer, id: string, withLot: boolean, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
-		<Table.Cell class={required(pending)}>
+		<Table.Cell class={requiredCell(pending)}>
 			<CreatableCombobox
 				id={`${id}-supplier`}
 				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), pending || save())}
@@ -662,7 +610,7 @@
 				<Input id={`${id}-brand`} aria-label={m.offer_brand()} bind:value={offer.brand} />
 			</Table.Cell>
 		{/if}
-		<Table.Cell class={required(pending)}>
+		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`${id}-price`}
 				bind:value={offer.price}
@@ -675,7 +623,7 @@
 			/>
 		</Table.Cell>
 		{#if withLot}
-			<Table.Cell class={required(pending)}>
+			<Table.Cell class={requiredCell(pending)}>
 				<QuantityInput
 					id={`${id}-lot`}
 					bind:value={offer.perLot}
@@ -687,7 +635,19 @@
 			<Input id={`${id}-link`} type="url" aria-label={m.offer_link()} bind:value={offer.link} />
 		</Table.Cell>
 		<Table.Cell>
-			<div class="flex justify-end gap-2">
+			<RowEditActions
+				{pending}
+				ready={offerReady(offer, withLot)}
+				onconfirm={confirmOffer}
+				oncancel={() => (newOffer = null)}
+				onremove={() =>
+					offers &&
+					askDeletion({
+						title: m.offer_delete_title({ name: offer.supplier }),
+						description: m.offer_delete_description(),
+						remove: removeFrom(offers, offer)
+					})}
+			>
 				{#if offer.link && !pending}
 					<Button
 						variant="ghost"
@@ -701,20 +661,7 @@
 						<ExternalLinkIcon />
 					</Button>
 				{/if}
-				{#if pending}
-					{@render confirmation(offerReady(offer, withLot), confirmOffer, () => (newOffer = null))}
-				{:else}
-					{@render removal(
-						() =>
-							offers &&
-							askDeletion({
-								title: m.offer_delete_title({ name: offer.supplier }),
-								description: m.offer_delete_description(),
-								remove: removeFrom(offers, offer)
-							})
-					)}
-				{/if}
-			</div>
+			</RowEditActions>
 		</Table.Cell>
 	</Table.Row>
 {/snippet}
