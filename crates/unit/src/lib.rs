@@ -72,6 +72,12 @@ quantity!(
 );
 
 quantity!(
+    /// A power, such as a printer's average draw, in watts.
+    Power,
+    example = "200"
+);
+
+quantity!(
     /// A price of energy, in euros per kilowatt-hour.
     PricePerEnergy,
     example = "0.18"
@@ -87,6 +93,12 @@ quantity!(
     /// A price over a year, such as yearly fixed costs, in euros per year.
     PricePerYear,
     example = "5400"
+);
+
+quantity!(
+    /// A length of time, such as a printer's lifetime in printing hours, in seconds.
+    Time,
+    example = "78840000"
 );
 
 #[cfg(test)]

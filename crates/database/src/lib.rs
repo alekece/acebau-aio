@@ -1,6 +1,7 @@
 //! Access to the PostgreSQL database that stores every business record.
 
 mod environments;
+mod models;
 
 use std::{error::Error, time::Duration};
 
@@ -22,7 +23,7 @@ pub enum DatabaseError {
     Connect(#[source] sqlx::Error),
     #[error("cannot migrate the database")]
     Migrate(#[source] sqlx::migrate::MigrateError),
-    /// Another record of the same kind already has this name.
+    /// Another record of the same kind already has this name; for a model, this brand and name.
     #[error("the name is already taken")]
     NameTaken,
     #[error("database query failed")]

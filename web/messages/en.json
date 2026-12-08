@@ -51,6 +51,7 @@
 	"model_lifetime": "Lifetime",
 	"model_lifetime_hint": "The printing hours a machine of this model can do; 5 years at 50% make 21,900 h.",
 	"model_maintenance": "Yearly maintenance",
+	"model_none": "No model yet",
 	"model_lifetime_value": "{hours} h",
 	"unit_excluding_vat": "excl. VAT",
 	"unit_excluding_vat_kwh": "excl. VAT/kWh",

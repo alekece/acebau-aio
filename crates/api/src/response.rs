@@ -5,7 +5,7 @@
 //! details.
 
 use acebau_database::DatabaseError;
-use acebau_machines::EnvironmentError;
+use acebau_machines::{EnvironmentError, ModelError};
 use axum::{
     Json,
     extract::rejection::{JsonRejection, PathRejection},
@@ -28,7 +28,7 @@ pub enum ErrorCode {
     Unavailable,
     /// The request's body is malformed or one of its values breaks a rule.
     InvalidInput,
-    /// Another record of the same kind already has this name.
+    /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
 }
 
@@ -116,6 +116,12 @@ impl From<PathRejection> for ErrorResponse {
 
 impl From<EnvironmentError> for ErrorResponse {
     fn from(error: EnvironmentError) -> Self {
+        Self::invalid_input().with_context(error.to_string())
+    }
+}
+
+impl From<ModelError> for ErrorResponse {
+    fn from(error: ModelError) -> Self {
         Self::invalid_input().with_context(error.to_string())
     }
 }

@@ -28,19 +28,14 @@
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
-	import {
-		lifetimeTone,
-		machines,
-		modelName,
-		models,
-		states,
-		type Machine
-	} from '../../example.svelte.js';
+	import { lifetimeTone, machines, states, type Machine } from '../../example.svelte.js';
 	import MachineFields from '../../MachineFields.svelte';
 	import ModelFields from '../../ModelFields.svelte';
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
+	type Model = components['schemas']['Model'];
+	type Environment = components['schemas']['Environment'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -56,21 +51,22 @@
 		environments: m.machines_tab_environments
 	};
 
-	// Each change is sent as soon as it is made; for machines and models, the example stands in for the API.
+	// Each change is sent as soon as it is made; for machines, the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const kind = $derived(page.params.kind as Kind);
 	const index = $derived(Number(page.params.index));
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
-	const model = $derived(kind === 'models' ? models[index] : undefined);
-	// An environment comes from the API, found by its identifier in the address.
-	let environment = $state<components['schemas']['Environment']>();
+	// A model or an environment comes from the API, found by its identifier in the address.
+	let model = $state<Model>();
+	let environment = $state<Environment>();
 	let loadError = $state<unknown>();
+	let loads = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
-	// Found by the saved name, which machines refer to.
-	const attached = $derived(model ? machines.filter((item) => item.model === title) : []);
+	// No machine is stored in the API yet, so none is attached to a model or an environment.
+	const attached: Machine[] = [];
 	const attachedView = new TableView(
 		() => attached,
 		{
@@ -85,31 +81,53 @@
 	// A new page, even of another kind with the same index, starts from its saved name.
 	$effect.pre(() => {
 		void [kind, index];
-		title = untrack(currentName);
+		title = untrack(() => machine?.name ?? '');
 	});
 
 	$effect(() => {
-		if (kind !== 'environments') return;
-
 		const id = index;
+		const load = ++loads;
 
+		model = undefined;
 		environment = undefined;
 		loadError = undefined;
-		ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } })).then(
-			(loaded) => {
-				if (id !== index) return;
 
+		/** Shows the loaded item, unless another page opened meanwhile. */
+		function show<Item>(request: Promise<Item>, loaded: (item: Item) => void) {
+			request.then(
+				(item) => {
+					if (load === loads) loaded(item);
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
+		}
+
+		if (kind === 'models') {
+			show(ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } })), (loaded) => {
+				model = loaded;
+				title = modelName(loaded);
+			});
+		} else if (kind === 'environments') {
+			const request = api.GET('/api/environments/{id}', { params: { path: { id } } });
+
+			show(ApiError.unwrap(request), (loaded) => {
 				environment = loaded;
 				title = loaded.name;
-			},
-			(error: unknown) => {
-				if (id === index) loadError = error;
-			}
-		);
+			});
+		}
 	});
 
-	function currentName() {
-		return machine?.name ?? (model ? modelName(model) : undefined) ?? '';
+	function modelName(saved: Model) {
+		return `${saved.brand} ${saved.name}`;
+	}
+
+	/** Sends the captured fields of the model; the title then shows its name as saved. */
+	async function saveModel(id: number, body: components['schemas']['ModelInput']) {
+		const request = api.PUT('/api/models/{id}', { params: { path: { id } }, body });
+
+		title = modelName(await ApiError.unwrap(request));
 	}
 
 	/** Sends the captured fields of the environment; the title then shows the name as saved. */
@@ -119,21 +137,20 @@
 		title = (await ApiError.unwrap(request)).name;
 	}
 
-	/** A renamed model keeps its machines, which refer to it by name. */
+	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
 	function save() {
 		let persist: (() => Promise<unknown>) | undefined;
 
-		if (kind === 'environments' && environment) {
+		if (kind === 'models' && model) {
+			const { id, ...body } = $state.snapshot(model);
+
+			persist = () => saveModel(id, body);
+		} else if (kind === 'environments' && environment) {
 			const { id, ...body } = $state.snapshot(environment);
 
 			persist = () => saveEnvironment(id, body);
-		}
-
-		if (kind !== 'environments') {
-			const name = currentName();
-
-			for (const item of attached) item.model = name;
-			title = name;
+		} else if (machine) {
+			title = machine.name;
 		}
 
 		void autosave.save(persist);
@@ -221,10 +238,10 @@
 	>
 		{#if kind === 'models' && model}
 			<Section title={m.section_information()} padded>
-				<ModelFields bind:model={models[index]} full part="identity" />
+				<ModelFields bind:model part="identity" />
 			</Section>
 			<Section title={m.section_characteristics()} padded>
-				<ModelFields bind:model={models[index]} full wide part="characteristics" />
+				<ModelFields bind:model wide part="characteristics" />
 			</Section>
 		{:else if kind === 'machines' && machine}
 			<Section title={m.section_information()} padded>
@@ -245,7 +262,7 @@
 		{/if}
 	</form>
 
-	{#if model || kind === 'environments'}
+	{#if kind !== 'machines'}
 		<Section title={m.environment_machines()}>
 			{#snippet actions()}
 				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
@@ -307,7 +324,7 @@
 		</Section>
 	{/if}
 
-	{#if kind !== 'environments'}
+	{#if kind === 'machines'}
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	{/if}
 </main>

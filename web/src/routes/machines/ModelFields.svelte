@@ -3,19 +3,15 @@
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import type { components } from '#lib/api/schema.js';
 	import { m } from '#lib/paraglide/messages.js';
-
-	import type { Model } from './example.svelte.js';
 
 	let {
 		model = $bindable(),
-		full,
 		wide = false,
 		part
 	}: {
-		model: Model;
-		/** Shows the optional fields too; creation asks only for the essential ones. */
-		full: boolean;
+		model: components['schemas']['ModelInput'];
 		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
 		wide?: boolean;
 		/** Shows only what names the model, or only its characteristics, for a page laid out in cards. */
@@ -59,18 +55,16 @@
 				id="model-lifetime"
 				required
 				bind:value={model.lifetime}
-				units={[{ label: m.unit_hour(), factor: 1 }]}
+				units={[{ label: m.unit_hour(), factor: 3600 }]}
 			/>
 		</Field.Field>
-		{#if full}
-			<Field.Field>
-				<Field.Label for="model-maintenance">{m.model_maintenance()}</Field.Label>
-				<QuantityInput
-					id="model-maintenance"
-					bind:value={model.maintenance}
-					units={[{ label: m.unit_excluding_vat_year(), factor: 1 }]}
-				/>
-			</Field.Field>
-		{/if}
+		<Field.Field>
+			<Field.Label for="model-maintenance">{m.model_maintenance()}</Field.Label>
+			<QuantityInput
+				id="model-maintenance"
+				bind:value={model.maintenance}
+				units={[{ label: m.unit_excluding_vat_year(), factor: 1 }]}
+			/>
+		</Field.Field>
 	{/if}
 </div>

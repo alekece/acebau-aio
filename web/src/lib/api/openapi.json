@@ -304,6 +304,277 @@
           }
         }
       }
+    },
+    "/api/models": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Lists every model, ordered by brand then name.",
+        "operationId": "list_models",
+        "responses": {
+          "200": {
+            "description": "Every model, ordered by brand then name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Model"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Creates a model.",
+        "operationId": "create_model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Model"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another model has this brand and name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/models/{id}": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Reads a model.",
+        "operationId": "get_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Model"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Replaces every field of a model.",
+        "operationId": "replace_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The model as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Model"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another model has this brand and name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Deletes a model for good.",
+        "operationId": "delete_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The model is deleted"
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -415,6 +686,82 @@
           "0.35"
         ]
       },
+      "Model": {
+        "type": "object",
+        "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Quantities are exact decimal strings,\nexcluding VAT.",
+        "required": [
+          "id",
+          "brand",
+          "name",
+          "power",
+          "lifetime",
+          "maintenance"
+        ],
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/Time",
+            "description": "Printing time a machine of this model is expected to last, in seconds."
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/PricePerYear",
+            "description": "Yearly maintenance, in euros per year."
+          },
+          "name": {
+            "type": "string"
+          },
+          "power": {
+            "$ref": "#/components/schemas/Power",
+            "description": "Average power while printing, in watts."
+          }
+        }
+      },
+      "ModelInput": {
+        "type": "object",
+        "description": "A model's fields, as sent to create or replace one. Quantities are exact decimal strings, excluding VAT.",
+        "required": [
+          "brand",
+          "name",
+          "power",
+          "lifetime"
+        ],
+        "properties": {
+          "brand": {
+            "type": "string",
+            "description": "Not blank; surrounding spaces are dropped."
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/Time",
+            "description": "Printing time a machine of this model is expected to last, in seconds, above 0: 78840000 for 21 900 h."
+          },
+          "maintenance": {
+            "$ref": "#/components/schemas/PricePerYear",
+            "description": "Yearly maintenance, in euros per year, at least 0; 0 when omitted."
+          },
+          "name": {
+            "type": "string",
+            "description": "Not blank, and unique among the brand's models; surrounding spaces are dropped."
+          },
+          "power": {
+            "$ref": "#/components/schemas/Power",
+            "description": "Average power while printing, in watts, above 0."
+          }
+        }
+      },
+      "Power": {
+        "type": "string",
+        "format": "decimal",
+        "description": "A power, such as a printer's average draw, in watts.",
+        "examples": [
+          "200"
+        ]
+      },
       "PricePerEnergy": {
         "type": "string",
         "format": "decimal",
@@ -437,6 +784,14 @@
         "description": "A price over a year, such as yearly fixed costs, in euros per year.",
         "examples": [
           "5400"
+        ]
+      },
+      "Time": {
+        "type": "string",
+        "format": "decimal",
+        "description": "A length of time, such as a printer's lifetime in printing hours, in seconds.",
+        "examples": [
+          "78840000"
         ]
       }
     }

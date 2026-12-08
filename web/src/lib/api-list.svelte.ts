@@ -1,0 +1,29 @@
+import { SvelteSet } from 'svelte/reactivity';
+
+/** Items listed by the API, which never shows again one deleted here, even from a list that answers late. */
+export class ApiList<Item extends { id: number }> {
+	items = $state<Item[]>([]);
+
+	#loads = 0;
+	readonly #deleted = new SvelteSet<number>();
+	readonly #list: () => Promise<Item[]>;
+
+	/** `list` requests every item; a rejection leaves the current items and rejects `load`. */
+	constructor(list: () => Promise<Item[]>) {
+		this.#list = list;
+	}
+
+	/** Lists the items again; an older request answering after a newer one is ignored. */
+	async load() {
+		const load = ++this.#loads;
+		const loaded = await this.#list();
+
+		if (load === this.#loads) this.items = loaded.filter((item) => !this.#deleted.has(item.id));
+	}
+
+	/** Removes an item the API deleted. */
+	deleted(id: number) {
+		this.#deleted.add(id);
+		this.items = this.items.filter((item) => item.id !== id);
+	}
+}

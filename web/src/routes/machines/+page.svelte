@@ -1,14 +1,16 @@
 <script lang="ts">
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import PrinterIcon from '@lucide/svelte/icons/printer';
+	import Big from 'big.js';
 	import { onMount } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
 	import { api } from '#lib/api/client.js';
+	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros } from '#lib/format.js';
@@ -36,12 +38,10 @@
 	import {
 		environments as exampleEnvironments,
 		machines,
-		machinesOf,
 		modelName,
-		models,
+		models as exampleModels,
 		states,
-		type Machine,
-		type Model
+		type Machine
 	} from './example.svelte.js';
 	import MachineFields from './MachineFields.svelte';
 	import ModelFields from './ModelFields.svelte';
@@ -50,6 +50,11 @@
 	type Tab = 'machines' | 'models' | 'environments';
 	type Environment = components['schemas']['Environment'];
 	type EnvironmentInput = components['schemas']['EnvironmentInput'];
+	type Model = components['schemas']['Model'];
+	type ModelInput = components['schemas']['ModelInput'];
+
+	/** Seconds in an hour: a model's lifetime is stored in seconds and shown in hours. */
+	const HOUR = 3600;
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -67,7 +72,7 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
-	let draft = $state<Machine | Model | EnvironmentInput>(blank('machines'));
+	let draft = $state<Machine | ModelInput | EnvironmentInput>(blank('machines'));
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -75,9 +80,8 @@
 		remove: () => Promise<unknown>;
 	} | null>(null);
 	let deleting = $state(false);
-	let environments = $state<Environment[]>([]);
-	let environmentLoads = 0;
-	const deletedEnvironments = new SvelteSet<number>();
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')));
+	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
 
 	const views = {
 		machines: new TableView(() => machines, {
@@ -87,14 +91,14 @@
 			environment: (machine) => machine.environment,
 			state: (machine) => states[machine.state].label()
 		}),
-		models: new TableView(() => models, {
+		models: new TableView(() => models.items, {
 			brand: (model) => model.brand,
 			name: (model) => model.name,
 			power: (model) => Number(model.power),
 			lifetime: (model) => Number(model.lifetime),
-			machines: (model) => machinesOf(model).length
+			machines: () => 0
 		}),
-		environments: new TableView(() => environments, {
+		environments: new TableView(() => environments.items, {
 			name: (environment) => environment.name,
 			electricity: (environment) => Number(environment.electricity_price),
 			utilization: (environment) => Number(environment.utilization),
@@ -114,7 +118,7 @@
 		return {
 			machines: {
 				name: '',
-				model: modelName(models[0]),
+				model: modelName(exampleModels[0]),
 				environment: exampleEnvironments[0].name,
 				state: 'available',
 				price: '',
@@ -124,7 +128,14 @@
 				cost: 0,
 				lifetimeUsed: 0
 			} satisfies Machine,
-			models: { brand: '', name: '', power: '', lifetime: '25000' } satisfies Model,
+			// 25 000 h, in seconds.
+			models: {
+				brand: '',
+				name: '',
+				power: '',
+				lifetime: '90000000',
+				maintenance: '0'
+			} satisfies ModelInput,
 			environments: {
 				name: '',
 				electricity_price: '',
@@ -135,13 +146,9 @@
 		}[kind];
 	}
 
-	/** The address of the item's own page, where all its fields are edited; an environment's is its identifier. */
+	/** The address of the item's own page, where all its fields are edited; one from the API is its identifier. */
 	function pageOf(kind: Tab, item: Machine | Model | Environment) {
-		let index;
-
-		if ('id' in item) index = item.id;
-		else if (kind === 'machines') index = machines.indexOf(item as Machine);
-		else index = models.indexOf(item as Model);
+		const index = 'id' in item ? item.id : machines.indexOf(item);
 
 		return resolve('/machines/[kind]/[index]', { kind, index: String(index) });
 	}
@@ -156,17 +163,15 @@
 		throw error;
 	}
 
-	async function loadEnvironments() {
-		const load = ++environmentLoads;
-		const loaded = await ApiError.unwrap(api.GET('/api/environments')).catch(failed);
-
-		if (load === environmentLoads) {
-			environments = loaded.filter((environment) => !deletedEnvironments.has(environment.id));
-		}
-	}
-
 	onMount(() => {
-		loadEnvironments().catch(() => {});
+		models
+			.load()
+			.catch(failed)
+			.catch(() => {});
+		environments
+			.load()
+			.catch(failed)
+			.catch(() => {});
 	});
 
 	function startCreating(kind: Tab) {
@@ -178,16 +183,18 @@
 	function startDuplicating(kind: Tab, item: Machine | Model | Environment) {
 		const name = m.copy_of({ name: item.name });
 
-		draft =
-			'id' in item
-				? {
-						name,
-						electricity_price: item.electricity_price,
-						utilization: item.utilization,
-						fixed_costs: item.fixed_costs,
-						labour_rate: item.labour_rate
-					}
-				: { ...item, name };
+		if (kind === 'models') {
+			const { brand, power, lifetime, maintenance } = item as Model;
+
+			draft = { brand, name, power, lifetime, maintenance };
+		} else if (kind === 'environments') {
+			const { electricity_price, utilization, fixed_costs, labour_rate } = item as Environment;
+
+			draft = { name, electricity_price, utilization, fixed_costs, labour_rate };
+		} else {
+			draft = { ...(item as Machine), name };
+		}
+
 		creating = { kind, copy: true };
 	}
 
@@ -195,6 +202,16 @@
 	async function create() {
 		const kind = creating?.kind;
 		const item = $state.snapshot(draft);
+
+		if (kind === 'models') {
+			const body = item as ModelInput;
+			const created = await ApiError.unwrap(api.POST('/api/models', { body })).catch(failed);
+
+			creating = null;
+			open(kind, created);
+
+			return;
+		}
 
 		if (kind === 'environments') {
 			const body = item as EnvironmentInput;
@@ -208,14 +225,8 @@
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
-			if (kind === 'machines') {
-				machines.push(item as Machine);
-				open(kind, machines[machines.length - 1]);
-			} else if (kind === 'models') {
-				models.push(item as Model);
-				open(kind, models[models.length - 1]);
-			}
-
+			machines.push(item as Machine);
+			open('machines', machines[machines.length - 1]);
 			creating = null;
 		}, 500);
 	}
@@ -236,6 +247,20 @@
 		};
 	}
 
+	/** Deletes the model for good, then lists what remains. */
+	function deleteModel(model: Model) {
+		return async () => {
+			const request = api.DELETE('/api/models/{id}', { params: { path: { id: model.id } } });
+
+			await ApiError.unwrap(request).catch(failed);
+			models.deleted(model.id);
+			await models
+				.load()
+				.catch(failed)
+				.catch(() => {});
+		};
+	}
+
 	/** Deletes the environment for good, then lists what remains. */
 	function deleteEnvironment(environment: Environment) {
 		return async () => {
@@ -244,10 +269,17 @@
 			});
 
 			await ApiError.unwrap(request).catch(failed);
-			deletedEnvironments.add(environment.id);
-			environments = environments.filter((item) => item.id !== environment.id);
-			await loadEnvironments().catch(() => {});
+			environments.deleted(environment.id);
+			await environments
+				.load()
+				.catch(failed)
+				.catch(() => {});
 		};
+	}
+
+	/** A model's lifetime in hours, for display. */
+	function lifetimeHours(model: Model) {
+		return new Big(model.lifetime).div(HOUR).toNumber();
 	}
 </script>
 
@@ -369,7 +401,7 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each views.models.rows as model (model)}
+						{#each views.models.rows as model (model.id)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('models', model)}
@@ -382,27 +414,29 @@
 									{m.model_power_value({ watts: number.format(Number(model.power)) })}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{m.model_lifetime_value({ hours: number.format(Number(model.lifetime)) })}
+									{m.model_lifetime_value({ hours: number.format(lifetimeHours(model)) })}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{machinesOf(model).length}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">0</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('models', model)}
 										ondelete={() => {
-											const used = machinesOf(model);
+											const attached: string[] = [];
 
 											askDeletion({
-												title: m.delete_title({ name: modelName(model) }),
-												description: used.length
+												title: m.delete_title({ name: `${model.brand} ${model.name}` }),
+												description: attached.length
 													? m.model_delete_cascade_description()
 													: m.model_delete_description(),
-												alsoDeleted: used.map((machine) => machine.name),
-												remove: without(models, model)
+												alsoDeleted: attached,
+												remove: deleteModel(model)
 											});
 										}}
 									/>
 								</Table.Cell>
 							</Table.Row>
+						{:else}
+							<EmptyRow columns={6} icon={PrinterIcon} label={m.model_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -505,7 +539,7 @@
 		</Tabs.Content>
 	</Tabs.Root>
 
-	{#if tab.current !== 'environments'}
+	{#if tab.current === 'machines'}
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	{/if}
 </main>
@@ -524,7 +558,7 @@
 			{#if creating?.kind === 'machines'}
 				<MachineFields bind:machine={draft as Machine} full={creating.copy} onchange={() => {}} />
 			{:else if creating?.kind === 'models'}
-				<ModelFields bind:model={draft as Model} full={creating.copy} />
+				<ModelFields bind:model={draft as ModelInput} />
 			{:else if creating?.kind === 'environments'}
 				<EnvironmentFields bind:environment={draft as EnvironmentInput} />
 			{/if}

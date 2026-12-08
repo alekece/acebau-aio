@@ -1,0 +1,157 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { FakeApi } from './fake-api.js';
+
+const LIST = '/machines?tab=models';
+
+const p1s = {
+	brand: 'Bambu Lab',
+	name: 'P1S',
+	power: '110',
+	lifetime: '90000000',
+	maintenance: '55'
+};
+
+async function open(page: Page, api: FakeApi, path = LIST) {
+	await api.install(page);
+	await page.goto(path);
+}
+
+function rows(page: Page) {
+	return page
+		.getByRole('tabpanel')
+		.getByRole('row')
+		.filter({ hasNot: page.getByRole('columnheader') });
+}
+
+test('lists models with sorting, search and pages of 15 rows', async ({ page }) => {
+	const api = new FakeApi(
+		[],
+		[
+			p1s,
+			{ brand: 'Prusa', name: 'MK3S+', power: '80', lifetime: '108000000', maintenance: '80' },
+			...Array.from({ length: 15 }, (_, index) => ({
+				...p1s,
+				brand: 'Creality',
+				name: `K${String(index + 1).padStart(2, '0')}`,
+				power: String(200 + index)
+			}))
+		]
+	);
+
+	await open(page, api);
+
+	await expect(rows(page)).toHaveCount(15);
+	await expect(rows(page).first()).toContainText('Bambu Lab');
+
+	await expect(rows(page).first()).toContainText(/110\sW/);
+	await expect(rows(page).first()).toContainText(/25\s000\sh/);
+	await expect(page.getByRole('columnheader', { name: 'Machines' })).toBeVisible();
+	await expect(rows(page).first().getByRole('cell').nth(4)).toHaveText('0');
+
+	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
+	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
+	await expect(rows(page).first()).toContainText('K15');
+
+	await page.getByPlaceholder('Rechercher…').fill('prusa');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('MK3S+');
+	await expect(rows(page).first()).toContainText(/30\s000\sh/);
+});
+
+test('adds a model in kilowatts, edits it on its page and deletes it from the list', async ({
+	page
+}) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await expect(rows(page)).toContainText(["Aucun modèle pour l'instant"]);
+
+	await page.getByRole('button', { name: 'Nouveau modèle' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#model-brand').fill('Bambu Lab');
+	await dialog.locator('#model-name').fill('H2D');
+	await dialog.getByRole('button', { name: 'W', exact: true }).click();
+	await page.getByRole('menuitemradio', { name: 'kW' }).click();
+	await dialog.locator('#model-power').fill('0.2');
+	await dialog.locator('#model-lifetime').fill('21900');
+	await dialog.locator('#model-maintenance').fill('165');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/models\/1$/);
+	await expect(page.getByRole('heading', { name: 'Bambu Lab H2D' })).toBeVisible();
+	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
+	expect(api.savedModels[0]).toMatchObject({
+		power: '200',
+		lifetime: '78840000',
+		maintenance: '165'
+	});
+
+	await page.locator('#model-maintenance').fill('180');
+	await page.locator('#model-maintenance').press('Tab');
+	await expect.poll(() => api.models[0].maintenance).toBe('180');
+
+	await page.reload();
+	await expect(page.locator('#model-maintenance')).toHaveValue('180');
+	await expect(page.locator('#model-power')).toHaveValue('200');
+	await expect(page.locator('#model-lifetime')).toHaveValue('21900');
+
+	await page.getByRole('link', { name: 'Modèles' }).click();
+
+	const h2d = rows(page).filter({ hasText: 'H2D' });
+
+	await expect(h2d).toContainText(/200\sW/);
+	await expect(h2d).toContainText(/21\s900\sh/);
+	await h2d.getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Le modèle est supprimé définitivement.');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(h2d).toHaveCount(0);
+	expect(api.models).toHaveLength(0);
+});
+
+test('duplicates a model through the dialog, then opens the copy', async ({ page }) => {
+	const api = new FakeApi([], [p1s]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await expect(dialog.locator('#model-name')).toHaveValue('P1S (copie)');
+	await expect(dialog.locator('#model-lifetime')).toHaveValue('25000');
+	await expect(dialog.locator('#model-maintenance')).toHaveValue('55');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/models\/2$/);
+	await expect(page.getByRole('heading', { name: 'Bambu Lab P1S (copie)' })).toBeVisible();
+	expect(api.models[1]).toMatchObject({ ...p1s, name: 'P1S (copie)' });
+});
+
+test('says why a model request failed from its error code', async ({ page }) => {
+	const api = new FakeApi([], [p1s, { ...p1s, name: 'H2D' }]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+	await page.getByRole('dialog').locator('#model-name').fill('P1S');
+	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	expect(api.models).toHaveLength(2);
+
+	await page.goto('/machines/models/2');
+	await page.locator('#model-name').fill('P1S');
+	await page.locator('#model-name').press('Tab');
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Bambu Lab H2D' })).toBeVisible();
+
+	await page.goto('/machines/models/9');
+	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
+});

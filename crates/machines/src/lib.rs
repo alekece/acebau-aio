@@ -1,6 +1,6 @@
 //! Machines, their models and the environments they run in.
 
-use acebau_unit::{Decimal, Fraction, PricePerEnergy, PricePerHour, PricePerYear};
+use acebau_unit::{Decimal, Fraction, Power, PricePerEnergy, PricePerHour, PricePerYear, Time};
 use thiserror::Error;
 
 /// Why an environment's fields were rejected.
@@ -16,6 +16,21 @@ pub enum EnvironmentError {
     NegativeFixedCosts,
     #[error("the labour rate is negative")]
     NegativeLabourRate,
+}
+
+/// Why a model's fields were rejected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ModelError {
+    #[error("the brand is empty")]
+    EmptyBrand,
+    #[error("the name is empty")]
+    EmptyName,
+    #[error("the power is not above 0")]
+    NonPositivePower,
+    #[error("the lifetime is not above 0")]
+    NonPositiveLifetime,
+    #[error("the maintenance is negative")]
+    NegativeMaintenance,
 }
 
 /// A place machines run in, such as the home workshop, as stored.
@@ -101,6 +116,91 @@ impl EnvironmentFields {
     }
 }
 
+/// A printer model machines are bought as, such as the Bambu Lab H2D, as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    pub id: i64,
+    pub fields: ModelFields,
+}
+
+/// The valid fields of a model, as created or replaced. Prices exclude VAT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelFields {
+    brand: String,
+    name: String,
+    power: Power,
+    lifetime: Time,
+    maintenance: PricePerYear,
+}
+
+impl ModelFields {
+    /// Validates a model's fields: a brand and a name that are not blank, once trimmed; a power and a lifetime
+    /// above 0; and a maintenance that is not negative.
+    pub fn new(
+        brand: &str,
+        name: &str,
+        power: Power,
+        lifetime: Time,
+        maintenance: PricePerYear,
+    ) -> Result<Self, ModelError> {
+        let brand = brand.trim();
+        let name = name.trim();
+
+        if brand.is_empty() {
+            return Err(ModelError::EmptyBrand);
+        }
+
+        if name.is_empty() {
+            return Err(ModelError::EmptyName);
+        }
+
+        if power.value() <= Decimal::ZERO {
+            return Err(ModelError::NonPositivePower);
+        }
+
+        if lifetime.value() <= Decimal::ZERO {
+            return Err(ModelError::NonPositiveLifetime);
+        }
+
+        if maintenance.value() < Decimal::ZERO {
+            return Err(ModelError::NegativeMaintenance);
+        }
+
+        Ok(Self {
+            brand: brand.to_owned(),
+            name: name.to_owned(),
+            power,
+            lifetime,
+            maintenance,
+        })
+    }
+
+    /// The brand; with the name, unique among models.
+    pub fn brand(&self) -> &str {
+        &self.brand
+    }
+
+    /// The name within the brand; with the brand, unique among models.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The average power a machine of this model draws while printing.
+    pub fn power(&self) -> Power {
+        self.power
+    }
+
+    /// The printing time a machine of this model is expected to last.
+    pub fn lifetime(&self) -> Time {
+        self.lifetime
+    }
+
+    /// What a machine of this model costs to maintain each year.
+    pub fn maintenance(&self) -> PricePerYear {
+        self.maintenance
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use acebau_unit::Decimal;
@@ -158,6 +258,57 @@ mod tests {
             (
                 EnvironmentFields::with("a", 0, half, 0, -1),
                 EnvironmentError::NegativeLabourRate,
+            ),
+        ];
+
+        for (result, error) in cases {
+            assert_eq!(result, Err(error));
+        }
+    }
+
+    impl ModelFields {
+        fn with(brand: &str, name: &str, power: i64, lifetime: i64, maintenance: i64) -> Result<Self, ModelError> {
+            Self::new(
+                brand,
+                name,
+                Power::new(power.into()),
+                Time::new(lifetime.into()),
+                PricePerYear::new(maintenance.into()),
+            )
+        }
+    }
+
+    #[test]
+    fn valid_model_fields_keep_their_values_and_a_trimmed_brand_and_name() {
+        let fields = ModelFields::with(" Bambu Lab ", " H2D  ", 200, 78_840_000, 0).unwrap();
+
+        assert_eq!(fields.brand(), "Bambu Lab");
+        assert_eq!(fields.name(), "H2D");
+        assert_eq!(fields.power(), Power::new(Decimal::from(200)));
+        assert_eq!(fields.lifetime(), Time::new(Decimal::from(78_840_000)));
+        assert_eq!(fields.maintenance(), PricePerYear::new(Decimal::ZERO));
+    }
+
+    #[test]
+    fn invalid_model_fields_are_rejected() {
+        let cases = [
+            (ModelFields::with(" ", "H2D", 1, 1, 0), ModelError::EmptyBrand),
+            (ModelFields::with("Bambu Lab", " ", 1, 1, 0), ModelError::EmptyName),
+            (
+                ModelFields::with("Bambu Lab", "H2D", 0, 1, 0),
+                ModelError::NonPositivePower,
+            ),
+            (
+                ModelFields::with("Bambu Lab", "H2D", 1, 0, 0),
+                ModelError::NonPositiveLifetime,
+            ),
+            (
+                ModelFields::with("Bambu Lab", "H2D", 1, -1, 0),
+                ModelError::NonPositiveLifetime,
+            ),
+            (
+                ModelFields::with("Bambu Lab", "H2D", 1, 1, -1),
+                ModelError::NegativeMaintenance,
             ),
         ];
 
