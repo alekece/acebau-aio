@@ -1,0 +1,224 @@
+use std::{cmp::Ordering, marker::PhantomData, ops::Add};
+
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::Zero;
+
+use crate::{
+    Decimal, Energy, Fraction, Metric, Power, Ratio, Time, Unit,
+    exact::{InexactError, ToDecimal, ToRational},
+};
+
+/// How many decimal places a result that a decimal cannot hold exactly, such as 10 € for 3, is carried to.
+const CARRIED_PLACES: u32 = 10;
+
+/// A quantity of type `Q`, a [`Metric`] or a [`Ratio`], in the middle of a calculation.
+///
+/// It holds its exact value with unbounded precision, so a chain of operations never rounds, overflows nor panics.
+/// Only `carried` turns it back into a quantity, carrying a value that a decimal cannot hold exactly to ten decimal
+/// places.
+#[derive(Debug, Clone)]
+pub struct Exact<Q> {
+    /// The value in the smallest unit of each dimension.
+    value: BigRational,
+    quantity: PhantomData<Q>,
+}
+
+impl<Q> Exact<Q> {
+    fn from_rational(value: BigRational) -> Self {
+        Self {
+            value,
+            quantity: PhantomData,
+        }
+    }
+
+    /// The quantity `factor` times.
+    pub fn scaled(self, factor: Decimal) -> Self {
+        Self::from_rational(self.value * factor.to_rational())
+    }
+
+    /// The quotient of `self` by `divisor`, failing only when `divisor` is zero.
+    fn divided(self, divisor: BigRational) -> Result<BigRational, InexactError> {
+        if divisor.is_zero() {
+            return Err(InexactError);
+        }
+
+        Ok(self.value / divisor)
+    }
+}
+
+impl<U: Unit> Exact<Metric<U>> {
+    /// The rate of `self` per `denominator`, such as a price per hour from a price and a time. Fails when
+    /// `denominator` is zero.
+    pub fn checked_per<D: Unit>(self, denominator: Exact<Metric<D>>) -> Result<Exact<Ratio<U, D>>, InexactError> {
+        self.divided(denominator.value).map(Exact::from_rational)
+    }
+
+    /// The share `self` is of `whole`, such as 0.5 for 1 h of 2 h. Fails when `whole` is zero.
+    pub fn checked_fraction_of(self, whole: Self) -> Result<Exact<Fraction>, InexactError> {
+        self.divided(whole.value).map(Exact::from_rational)
+    }
+
+    /// The quantity in the dimension's smallest unit, carried to ten decimal places when a decimal cannot hold it
+    /// exactly. Fails only when it is too large for a decimal.
+    pub fn carried(self) -> Result<Metric<U>, InexactError> {
+        carry(&self.value).map(Metric::new)
+    }
+}
+
+impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
+    /// The quantity of the numerator's dimension over `metric`, such as the price of some energy.
+    pub fn over(self, metric: Exact<Metric<D>>) -> Exact<Metric<N>> {
+        Exact::from_rational(self.value * metric.value)
+    }
+
+    /// The rate of `self` per `other`, both over the same dimension, such as a price per hour from a price and a
+    /// time per year. Fails when `other` is zero.
+    pub fn checked_per<E: Unit>(self, other: Exact<Ratio<E, D>>) -> Result<Exact<Ratio<N, E>>, InexactError> {
+        self.divided(other.value).map(Exact::from_rational)
+    }
+
+    /// The rate in the units ratios are stored in, carried to ten decimal places when a decimal cannot hold it
+    /// exactly. Fails only when it is too large for a decimal.
+    pub fn carried(self) -> Result<Ratio<N, D>, InexactError> {
+        carry(&(self.value * D::largest().factor().to_rational())).map(Ratio::new)
+    }
+}
+
+impl Exact<Power> {
+    /// The energy drawn at this power during `time`.
+    pub fn during(self, time: Exact<Time>) -> Exact<Energy> {
+        // W × h = Wh, each the smallest unit of its dimension.
+        Exact::from_rational(self.value * time.value)
+    }
+}
+
+impl<U: Unit> From<Metric<U>> for Exact<Metric<U>> {
+    fn from(metric: Metric<U>) -> Self {
+        Self::from_rational(metric.exact())
+    }
+}
+
+impl<N: Unit, D: Unit> From<Ratio<N, D>> for Exact<Ratio<N, D>> {
+    fn from(ratio: Ratio<N, D>) -> Self {
+        Self::from_rational(ratio.exact())
+    }
+}
+
+impl<Q> Add for Exact<Q> {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self::from_rational(self.value + other.value)
+    }
+}
+
+impl<Q> PartialEq for Exact<Q> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<Q> Eq for Exact<Q> {}
+
+impl<Q> PartialOrd for Exact<Q> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<Q> Ord for Exact<Q> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.value.cmp(&other.value)
+    }
+}
+
+/// `value` as a decimal, rounded half away from zero to [`CARRIED_PLACES`] when a decimal cannot hold it exactly.
+fn carry(value: &BigRational) -> Result<Decimal, InexactError> {
+    value.to_decimal().or_else(|_| {
+        let scale = BigRational::from_integer(BigInt::from(10).pow(CARRIED_PLACES));
+
+        ((value * &scale).round() / scale).to_decimal()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_decimal::dec;
+
+    use super::*;
+    use crate::{
+        EnergyMetric, Period, PeriodMetric, PeriodUnit, PowerMetric, Price, PricePerEnergy, PricePerPeriod,
+        PricePerTime, TimeMetric, TimePerPeriod, TimeUnit,
+    };
+
+    #[test]
+    fn calculations_stay_exact_until_carried_to_ten_decimal_places() {
+        let third = Exact::from(Price::new(10))
+            .checked_per(Exact::from(Time::from_hours(3)))
+            .unwrap();
+
+        assert_eq!(third.clone().carried().unwrap(), PricePerTime::new(dec!(3.3333333333)));
+        assert_eq!(
+            (third.clone() + third.clone() + third).carried().unwrap(),
+            PricePerTime::new(10),
+            "no intermediate rounding"
+        );
+        assert_eq!(
+            Exact::from(Price::new(2))
+                .checked_per(Exact::from(Time::from_hours(3)))
+                .unwrap()
+                .carried()
+                .unwrap(),
+            PricePerTime::new(dec!(0.6666666667))
+        );
+    }
+
+    #[test]
+    fn calculations_combine_dimensions_through_their_smallest_units() {
+        let monthly = PricePerPeriod::with_units(450, crate::PriceUnit::Euro, PeriodUnit::Month);
+        let hours = Exact::from(TimePerPeriod::with_units(730, TimeUnit::Hour, PeriodUnit::Month));
+
+        assert_eq!(
+            Exact::from(monthly).checked_per(hours).unwrap().carried().unwrap(),
+            PricePerTime::new(dec!(0.6164383562))
+        );
+        assert_eq!(
+            Exact::from(PricePerEnergy::new(dec!(0.21)))
+                .over(Exact::from(Energy::from_kilowatt_hours(2)))
+                .carried()
+                .unwrap(),
+            Price::new(dec!(0.42))
+        );
+        assert_eq!(
+            Exact::from(Power::from_watts(110))
+                .during(Exact::from(Time::from_hours(2)))
+                .carried()
+                .unwrap(),
+            Energy::from_kilowatt_hours(dec!(0.22))
+        );
+        assert_eq!(
+            Exact::from(Period::from_months(3))
+                .checked_fraction_of(Exact::from(Period::from_years(1)))
+                .unwrap()
+                .carried()
+                .unwrap(),
+            Fraction::new(dec!(0.25))
+        );
+    }
+
+    #[test]
+    fn calculations_fail_on_a_zero_divisor_or_a_result_too_large_for_a_decimal() {
+        assert_eq!(
+            Exact::from(Price::new(1))
+                .checked_per(Exact::from(Time::default()))
+                .err(),
+            Some(InexactError)
+        );
+        assert_eq!(
+            Exact::from(Price::new(Decimal::MAX)).scaled(dec!(2)).carried(),
+            Err(InexactError)
+        );
+        assert!(Exact::from(Time::from_hours(1)) < Exact::from(Time::from_hours(dec!(1.0000000000000000000000000001))));
+    }
+}

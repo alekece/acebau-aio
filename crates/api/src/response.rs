@@ -6,7 +6,7 @@
 
 use acebau_database::DatabaseError;
 use axum::{
-    extract::rejection::{JsonRejection, PathRejection},
+    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -26,7 +26,8 @@ pub enum ErrorCode {
     MethodNotAllowed,
     /// The API cannot serve requests for now; trying again later may work.
     Unavailable,
-    /// The request's body is malformed or one of its values breaks a rule.
+    /// The request's body or query is malformed, one of its values breaks a rule, or it refers to a record that
+    /// does not exist.
     InvalidInput,
     /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
@@ -94,6 +95,9 @@ impl From<DatabaseError> for ErrorResponse {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
             DatabaseError::NameTaken => return Self::name_taken(),
+            DatabaseError::UnknownReference => {
+                return Self::invalid_input().with_context("the record refers to one that does not exist");
+            }
             _ => {}
         }
 
@@ -107,6 +111,13 @@ impl From<DatabaseError> for ErrorResponse {
 impl From<JsonRejection> for ErrorResponse {
     fn from(_rejection: JsonRejection) -> Self {
         Self::invalid_input().with_context("the request body could not be read")
+    }
+}
+
+/// A query parameter that does not parse. The context never quotes it.
+impl From<QueryRejection> for ErrorResponse {
+    fn from(_rejection: QueryRejection) -> Self {
+        Self::invalid_input().with_context("the query parameters could not be read")
     }
 }
 

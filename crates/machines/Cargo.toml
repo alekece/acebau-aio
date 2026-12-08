@@ -1,6 +1,6 @@
 [package]
 name = "acebau-machines"
-description = "Machines, their models and the environments they run in"
+description = "Machines, their models, the environments they run in and their hourly cost"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,16 +11,18 @@ workspace = true
 
 [features]
 # Reads and writes the domain types, validating them when read.
-serde = ["dep:serde", "acebau-unit/serde"]
+serde = ["dep:serde", "acebau-unit/serde", "chrono/serde"]
 # Reads the domain types from PostgreSQL rows, validating them.
-sqlx = ["dep:sqlx", "acebau-unit/sqlx"]
+sqlx = ["dep:sqlx", "acebau-unit/sqlx", "sqlx/chrono"]
 # Describes the domain types in OpenAPI documents.
-utoipa = ["dep:utoipa", "acebau-unit/utoipa"]
+utoipa = ["dep:utoipa", "acebau-unit/utoipa", "utoipa/chrono"]
 
 [dependencies]
 acebau-unit.workspace = true
+# Dates without a time zone, such as a purchase date; widely supported by serde, SQLx and utoipa.
+chrono = { version = "0.4.45", default-features = false }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
-sqlx = { version = "0.9.1", default-features = false, features = ["derive"], optional = true }
+sqlx = { version = "0.9.1", default-features = false, features = ["derive", "postgres"], optional = true }
 thiserror = "2.0.21"
 utoipa = { version = "6.0.0", optional = true }
 

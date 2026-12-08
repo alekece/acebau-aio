@@ -12,12 +12,12 @@ use crate::Decimal;
 pub struct InexactError;
 
 /// Exact arithmetic on decimals, through rationals of unbounded precision.
-pub(crate) trait Exact {
+pub(crate) trait ToRational {
     /// The same number, exactly.
     fn to_rational(self) -> BigRational;
 }
 
-impl Exact for Decimal {
+impl ToRational for Decimal {
     fn to_rational(self) -> BigRational {
         BigRational::new(BigInt::from(self.mantissa()), BigInt::from(10).pow(self.scale()))
     }

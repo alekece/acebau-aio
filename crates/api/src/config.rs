@@ -1,9 +1,10 @@
 use std::{net::IpAddr, path::PathBuf};
 
+use acebau_machines::{LifetimeWarning, MachineSettings, OverheadFactor};
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 
-/// How the API listens and where it finds its database and the built web app.
+/// How the API listens, where it finds its database and the built web app, and the settings of its calculations.
 // Not `Debug`: the database URL may hold a password.
 #[derive(Args, ConfigArgs, Clone)]
 pub struct ApiConfig {
@@ -24,4 +25,22 @@ pub struct ApiConfig {
     /// Directory of the built web app. Without it, only the API is served.
     #[arg(long, env = "ACEBAU_WEB_DIR")]
     pub web_dir: Option<PathBuf>,
+
+    /// What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
+    #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR", default_value_t)]
+    pub overhead_factor: OverheadFactor,
+
+    /// The share of its model's lifetime from which a machine shows as ageing, above 0 and at most 1.
+    #[arg(long, env = "ACEBAU_LIFETIME_WARNING", default_value_t)]
+    pub lifetime_warning: LifetimeWarning,
+}
+
+impl ApiConfig {
+    /// The settings every machine's figures are calculated with.
+    pub fn machine_settings(&self) -> MachineSettings {
+        MachineSettings {
+            overhead_factor: self.overhead_factor,
+            lifetime_warning: self.lifetime_warning,
+        }
+    }
 }

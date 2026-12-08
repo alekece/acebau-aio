@@ -90,14 +90,14 @@ pub async fn replace_environment(
     Ok(Json(database.update(id, &environment).await?))
 }
 
-/// Deletes an environment for good.
+/// Deletes an environment for good, with the machines in it.
 #[utoipa::path(
     delete,
     path = "/api/environments/{id}",
     tag = "environments",
     params(("id" = i64, Path, description = "The environment's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The environment is deleted"),
+        (status = NO_CONTENT, description = "The environment and its machines are deleted"),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

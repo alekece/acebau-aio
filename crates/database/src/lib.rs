@@ -1,6 +1,7 @@
 //! Access to the PostgreSQL database that stores every business record.
 
 mod environments;
+mod machines;
 mod models;
 mod record;
 mod repository;
@@ -11,7 +12,7 @@ use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
 
-pub use crate::{record::Record, repository::Repository};
+pub use crate::{machines::MachineFilter, record::Record, repository::Repository};
 
 /// How long an operation waits for a free connection before failing, so an unreachable database is reported
 /// quickly.
@@ -33,16 +34,20 @@ pub enum DatabaseError {
     /// Another record of the same kind already has this name; for a model, this brand and name.
     #[error("the name is already taken")]
     NameTaken,
+    /// The record refers to another, such as a machine to its model, that does not exist.
+    #[error("the record refers to one that does not exist")]
+    UnknownReference,
     /// The query failed, or a stored record breaks a rule of its domain type.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),
 }
 
 impl DatabaseError {
-    /// Reads the error of a query writing a record, telling a name already taken apart.
+    /// Reads the error of a query writing a record, telling a name already taken and an unknown reference apart.
     fn from_write(error: sqlx::Error) -> Self {
         match error.as_database_error() {
             Some(database_error) if database_error.is_unique_violation() => Self::NameTaken,
+            Some(database_error) if database_error.is_foreign_key_violation() => Self::UnknownReference,
             _ => Self::Query(error),
         }
     }

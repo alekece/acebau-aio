@@ -10,6 +10,16 @@ pub struct Record<T> {
     pub data: T,
 }
 
+impl<T> Record<T> {
+    /// The record with its value turned by `transform`, such as a stored machine into the machine as it is shown.
+    pub fn map<U>(self, transform: impl FnOnce(T) -> U) -> Record<U> {
+        Record {
+            id: self.id,
+            data: transform(self.data),
+        }
+    }
+}
+
 #[cfg(feature = "utoipa")]
 mod utoipa_impls {
     use std::borrow::Cow;

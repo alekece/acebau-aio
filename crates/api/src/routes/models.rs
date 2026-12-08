@@ -88,14 +88,14 @@ pub async fn replace_model(
     Ok(Json(database.update(id, &model).await?))
 }
 
-/// Deletes a model for good.
+/// Deletes a model for good, with the machines of it.
 #[utoipa::path(
     delete,
     path = "/api/models/{id}",
     tag = "models",
     params(("id" = i64, Path, description = "The model's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The model is deleted"),
+        (status = NO_CONTENT, description = "The model and its machines are deleted"),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

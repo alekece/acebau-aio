@@ -19,6 +19,11 @@ impl<T: Serialize> IntoResponse for Json<T> {
     }
 }
 
+/// The parameters of a request's query; ones that do not parse are rejected as invalid input.
+#[derive(FromRequestParts)]
+#[from_request(via(axum::extract::Query), rejection(ErrorResponse))]
+pub struct Query<T>(pub T);
+
 /// The parameters of a request's path; ones that do not parse are rejected as not found.
 #[derive(FromRequestParts)]
 #[from_request(via(axum::extract::Path), rejection(ErrorResponse))]

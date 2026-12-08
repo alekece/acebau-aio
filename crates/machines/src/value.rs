@@ -17,6 +17,12 @@ pub enum ValueError {
     NotPositive,
     #[error("the utilization rate is not above 0 and at most 1")]
     UtilizationOutOfRange,
+    #[error("the overhead factor is below 1")]
+    OverheadBelowOne,
+    #[error("the lifetime warning is not above 0 and at most 1")]
+    LifetimeWarningOutOfRange,
+    #[error("the value is not an exact decimal number")]
+    NotADecimal,
 }
 
 /// A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text

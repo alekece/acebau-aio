@@ -7,3 +7,7 @@ port = 8080
 database_url = "postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau"
 # Serve the built web app too, after `pnpm --dir web build`.
 # web_dir = "web/build"
+# What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
+overhead_factor = "1.3"
+# The share of its model's lifetime from which a machine shows as ageing, above 0 and at most 1.
+lifetime_warning = "0.8"

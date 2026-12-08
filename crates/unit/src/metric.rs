@@ -4,7 +4,7 @@ use num_rational::BigRational;
 
 use crate::{
     Decimal, Unit,
-    exact::{Exact, InexactError, ToDecimal},
+    exact::{InexactError, ToDecimal, ToRational},
 };
 
 /// An exact quantity of a dimension, such as 450 € or 2 kWh, in one of its units.

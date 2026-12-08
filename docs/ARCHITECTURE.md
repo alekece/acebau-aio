@@ -17,11 +17,14 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
 - `acebau-api`: the HTTP server. Axum routes, their OpenAPI description, configuration and the serving of the
   built web app. It is the only crate that knows HTTP.
 - `acebau-database`: the connection pool, migrations and queries. A `Repository<T>` trait, implemented by hand for
-  each domain type, reads and writes `Record<T>`s: a value with its identifier.
+  each domain type, writes `T`s and reads `Record`s: a value with its identifier, and for a machine what is stored
+  with it, such as its state, model and environment.
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, declared by
-  enums deriving `Unit` from `acebau-unit-derive`, and is stored in its canonical units.
-- `acebau-machines`: the machines domain: environments, models and their rules, each field a type that only holds
-  valid values. Without HTTP; its `serde`, `sqlx` and `utoipa` features read, store and describe its types.
+  enums deriving `Unit` from `acebau-unit-derive`, and is stored in its canonical units. A calculation runs on
+  `Exact` values, rounding only its result, to ten decimal places, when a decimal cannot hold it.
+- `acebau-machines`: the machines domain: environments, models, machines and their rules, such as a machine's
+  hourly cost, each field a type that only holds valid values. Dates use [chrono](https://crates.io/crates/chrono).
+  Without HTTP; its `serde`, `sqlx` and `utoipa` features read, store and describe its types.
 
 Planned: more domain crates as screens need them, and an MCP server exposing the same operations as the REST API.
 

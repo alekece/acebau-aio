@@ -34,7 +34,7 @@ export interface paths {
 		/** Replaces every field of an environment. */
 		put: operations['replace_environment'];
 		post?: never;
-		/** Deletes an environment for good. */
+		/** Deletes an environment for good, with the machines in it. */
 		delete: operations['delete_environment'];
 		options?: never;
 		head?: never;
@@ -51,6 +51,60 @@ export interface paths {
 		/** Reports whether the API can serve requests. */
 		get: operations['health'];
 		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/machines': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the machines, ordered by nickname: every one, or only those of a model, in an environment, or both. */
+		get: operations['list_machines'];
+		put?: never;
+		/** Creates a machine, available. */
+		post: operations['create_machine'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/machines/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a machine. */
+		get: operations['get_machine'];
+		/** Replaces every field of a machine; its state stays as it is. */
+		put: operations['replace_machine'];
+		post?: never;
+		/** Deletes a machine for good. */
+		delete: operations['delete_machine'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/machines/{id}/state': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Changes only the state of a machine. */
+		put: operations['change_machine_state'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -88,7 +142,7 @@ export interface paths {
 		/** Replaces every field of a model. */
 		put: operations['replace_model'];
 		post?: never;
-		/** Deletes a model for good. */
+		/** Deletes a model for good, with the machines of it. */
 		delete: operations['delete_model'];
 		options?: never;
 		head?: never;
@@ -133,6 +187,62 @@ export interface components {
 		 * @example 0.5
 		 */
 		Fraction: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in µm.
+		 * @example 0.5
+		 */
+		Length: string;
+		/**
+		 * @description How far a machine is into its model's lifetime.
+		 * @enum {string}
+		 */
+		LifetimeStatus: 'sound' | 'ageing' | 'worn_out';
+		/** @description A physical printer of a model, running in an environment. Prices exclude VAT. */
+		Machine: {
+			/** @description What the parts it needed to start, such as a build plate, cost. At least 0; a request that omits it sets 0. */
+			additional_parts: components['schemas']['Price'];
+			/**
+			 * Format: int64
+			 * @description The identifier of the environment it runs in.
+			 */
+			environment_id: number;
+			/**
+			 * Format: int64
+			 * @description The identifier of the model it is.
+			 */
+			model_id: number;
+			/** @description Unique among machines. */
+			nickname: components['schemas']['Name'];
+			/** @description The diameter of its nozzle. Above 0. */
+			nozzle_diameter: components['schemas']['Length'];
+			/** @description The time it has printed, read from the printer. At least 0. */
+			printed_time: components['schemas']['Time'];
+			/**
+			 * Format: date
+			 * @description When it was bought, if known.
+			 */
+			purchase_date?: string | null;
+			/** @description What it was bought for. At least 0. */
+			purchase_price: components['schemas']['Price'];
+		};
+		/** @description A machine as it is shown: its fields, its state and its figures. The figures are calculated, never entered. */
+		MachineReport: components['schemas']['Machine'] & {
+			hourly_cost: components['schemas']['PricePerTime'] | null;
+			lifetime: components['schemas']['LifetimeStatus'];
+			lifetime_used: components['schemas']['Fraction'] | null;
+			state: components['schemas']['MachineState'];
+		};
+		MachineReportRecord: components['schemas']['MachineReport'] & {
+			/** Format: int64 */
+			id: number;
+		};
+		/**
+		 * @description Whether a machine can print: only an available one is used for production, but every machine shares its
+		 *     environment's fixed costs. A new machine is available.
+		 * @enum {string}
+		 */
+		MachineState: 'available' | 'maintenance' | 'broken';
 		/** @description A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT. */
 		Model: {
 			/** @description With the name, unique among models. */
@@ -161,6 +271,12 @@ export interface components {
 		 * @example 0.5
 		 */
 		Power: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €.
+		 * @example 0.5
+		 */
+		Price: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/kWh.
@@ -392,7 +508,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The environment is deleted */
+			/** @description The environment and its machines are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -436,6 +552,297 @@ export interface operations {
 				content?: never;
 			};
 			/** @description The API cannot serve requests for now */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_machines: {
+		parameters: {
+			query?: {
+				/** @description Only the machines of the model with this identifier. */
+				model?: number;
+				/** @description Only the machines in the environment with this identifier. */
+				environment?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The machines, ordered by nickname */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineReportRecord'][];
+				};
+			};
+			/** @description A query parameter is malformed */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_machine: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Machine'];
+			};
+		};
+		responses: {
+			/** @description The created machine */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineReportRecord'];
+				};
+			};
+			/** @description Another machine has this nickname */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the model or the environment does not exist */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_machine: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The machine's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The machine */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineReportRecord'];
+				};
+			};
+			/** @description No machine has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	replace_machine: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The machine's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Machine'];
+			};
+		};
+		responses: {
+			/** @description The machine as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineReportRecord'];
+				};
+			};
+			/** @description No machine has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another machine has this nickname */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the model or the environment does not exist */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_machine: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The machine's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The machine is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No machine has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	change_machine_state: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The machine's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MachineState'];
+			};
+		};
+		responses: {
+			/** @description The machine as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineReportRecord'];
+				};
+			};
+			/** @description No machine has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is not a state */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -642,7 +1049,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The model is deleted */
+			/** @description The model and its machines are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
