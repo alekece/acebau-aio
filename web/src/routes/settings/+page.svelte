@@ -1,6 +1,4 @@
 <script lang="ts">
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -18,7 +16,6 @@
 	import Section from '#lib/components/Section.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -34,13 +31,11 @@
 	import { categories, materials } from '../components/example.svelte.js';
 	import {
 		collections,
-		currentVersion,
 		fileKinds,
 		optionLibrary,
 		productCategories,
 		productName,
 		products,
-		skuOf,
 		suggestedCode,
 		suggestedValueCode,
 		uniqueCode,
@@ -48,7 +43,7 @@
 		type LibraryOption,
 		type OptionValue
 	} from '../products/example.svelte.js';
-	import { settings, type ShownCost, type SkuPart } from './example.svelte.js';
+	import { settings, type ShownCost } from './example.svelte.js';
 
 	type ListType = 'collection' | 'productCategory' | 'materialCategory' | 'fileKind';
 	/** Something using an entry of a list, which follows its renaming and is emptied by its deletion. */
@@ -57,12 +52,6 @@
 	// Each change is sent as soon as it is made; the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
-	const partLabels: Record<SkuPart, () => string> = {
-		collection: m.product_collection,
-		category: m.product_category,
-		name: m.product_name,
-		options: m.product_options
-	};
 	const shownCosts: Record<ShownCost, () => string> = {
 		lowest: m.settings_cost_lowest,
 		median: m.settings_cost_median,
@@ -141,7 +130,7 @@
 	const listTypes = Object.keys(lists) as ListType[];
 
 	const tab = new UrlTab({
-		lists: m.settings_tab_lists,
+		metadata: m.settings_tab_lists,
 		products: m.settings_tab_products,
 		display: m.settings_tab_display
 	});
@@ -165,15 +154,6 @@
 		remove: () => void;
 	}>();
 	let deleting = $state(false);
-
-	// A variant of the example, to show what the parts make.
-	const sample = $derived.by(() => {
-		const product = products[0];
-		const version = currentVersion(product);
-		const variant = version.variants[0];
-
-		return variant ? skuOf(product, version, variant.options) : '';
-	});
 
 	/** The count with its word, in the singular for one. */
 	function count(
@@ -264,13 +244,6 @@
 				list.plain?.splice(index, 1);
 			}
 		});
-	}
-
-	function move(at: number, by: number) {
-		const parts = settings.sku.parts;
-
-		[parts[at], parts[at + by]] = [parts[at + by], parts[at]];
-		save();
 	}
 
 	/** The options of the products made from the library option, each with its product. */
@@ -414,7 +387,7 @@
 
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
 		<Tabs.List>
-			<Tabs.Trigger value="lists">{m.settings_tab_lists()}</Tabs.Trigger>
+			<Tabs.Trigger value="metadata">{m.settings_tab_lists()}</Tabs.Trigger>
 			<Tabs.Trigger value="products">{m.settings_tab_products()}</Tabs.Trigger>
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
 		</Tabs.List>
@@ -426,8 +399,17 @@
 				(event.target as Element).closest('[data-pending]') ? undefined : save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Tabs.Content value="lists" class="flex flex-col gap-8">
+			<Tabs.Content value="metadata" class="flex flex-col gap-8">
 				<Section title={m.settings_lists()}>
+					{#snippet actions()}
+						<Button
+							variant="outline"
+							disabled={Boolean(newEntry)}
+							onclick={() => (newEntry = { name: '', code: '' })}
+						>
+							<PlusIcon />{m.settings_list_add()}
+						</Button>
+					{/snippet}
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
 						<nav
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
@@ -485,6 +467,14 @@
 								{@const option = shownAttribute}
 								<div class="flex flex-wrap items-end gap-4 border-b p-4">
 									{@render optionFields('option', option)}
+									<Button
+										variant="outline"
+										class="ml-auto"
+										disabled={newValue?.option === option}
+										onclick={() => startValue(option)}
+									>
+										<PlusIcon />{m.option_value_add()}
+									</Button>
 								</div>
 								<Table.Root>
 									<Table.Header>
@@ -506,10 +496,6 @@
 										{/each}
 										{#if newValue?.option === option}
 											{@render valueRow(option, newValue.value, 'option-value-new', true)}
-										{:else}
-											{@render addRow(option.kind === 'color' ? 5 : 4, m.option_value_add(), () =>
-												startValue(option)
-											)}
 										{/if}
 									</Table.Body>
 								</Table.Root>
@@ -520,71 +506,6 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="products" class="flex flex-col gap-8">
-				<Section title={m.settings_sku_pattern()} padded>
-					<div class="flex flex-wrap items-start gap-4">
-						<Field.Field class="w-32">
-							<HintedLabel
-								for="sku-prefix"
-								label={m.settings_sku_prefix()}
-								hint={m.settings_sku_prefix_hint()}
-							/>
-							<Input
-								id="sku-prefix"
-								class="font-mono"
-								bind:value={
-									() => settings.sku.prefix,
-									(prefix) => (settings.sku.prefix = prefix.toUpperCase())
-								}
-							/>
-						</Field.Field>
-						<Field.Field class="w-auto">
-							<HintedLabel
-								for="sku-part-0"
-								label={m.settings_sku_parts()}
-								hint={m.settings_sku_pattern_options()}
-							/>
-							<!-- The parts read in the SKU's order; the arrows move one before or after its neighbour. -->
-							<div class="flex flex-wrap items-center gap-2">
-								{#each settings.sku.parts as item, at (item.part)}
-									{@const label = partLabels[item.part]()}
-									<div class="flex h-9 items-center gap-2 rounded-md border pr-1 pl-3">
-										<Checkbox
-											id={`sku-part-${at}`}
-											checked={item.enabled}
-											onCheckedChange={(checked: boolean) => {
-												item.enabled = checked;
-												save();
-											}}
-										/>
-										<label for={`sku-part-${at}`} class="text-sm">{label}</label>
-										<IconButton
-											label={m.settings_sku_move_left({ name: label })}
-											disabled={at === 0}
-											onclick={() => move(at, -1)}
-										>
-											<ChevronLeftIcon />
-										</IconButton>
-										<IconButton
-											label={m.settings_sku_move_right({ name: label })}
-											disabled={at === settings.sku.parts.length - 1}
-											onclick={() => move(at, 1)}
-										>
-											<ChevronRightIcon />
-										</IconButton>
-									</div>
-								{/each}
-							</div>
-						</Field.Field>
-						<Field.Field class="w-64">
-							<HintedLabel
-								for="sku-example"
-								label={m.settings_sku_example()}
-								hint={m.settings_sku_pattern_hint()}
-							/>
-							<Input id="sku-example" class="font-mono" readonly value={sample} />
-						</Field.Field>
-					</div>
-				</Section>
 				<Section title={m.settings_costs()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						<Field.Field>
@@ -866,28 +787,9 @@
 						/>
 					</Table.Cell>
 				</Table.Row>
-			{:else}
-				{@render addRow(list.coded ? 4 : 3, m.settings_list_add(), () => {
-					newEntry = { name: '', code: '' };
-				})}
 			{/if}
 		</Table.Body>
 	</Table.Root>
-{/snippet}
-
-<!-- The last row of a table adds an entry: it turns into the row to fill in, and comes back under it once done. -->
-{#snippet addRow(columns: number, label: string, onclick: () => void)}
-	<Table.Row class="hover:bg-transparent">
-		<Table.Cell colspan={columns} class="p-1">
-			<button
-				type="button"
-				class="flex w-full items-center justify-center gap-2 rounded-md py-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4"
-				{onclick}
-			>
-				<PlusIcon />{label}
-			</button>
-		</Table.Cell>
-	</Table.Row>
 {/snippet}
 
 <!-- On a page the fields keep a set width; in a dialog they share its width. -->
@@ -987,7 +889,6 @@
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>{m.settings_attribute_add()}</Dialog.Title>
-			<Dialog.Description>{m.create_essentials()}</Dialog.Description>
 		</Dialog.Header>
 		{#if newOption}
 			{@const option = newOption}

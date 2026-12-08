@@ -39,7 +39,6 @@
 	import {
 		costBreakdown,
 		currentVersion,
-		distinctSku,
 		estimatedCost,
 		manufacturingOf,
 		marginsOf,
@@ -153,12 +152,7 @@
 
 	// The SKU stays as created; when the options no longer match it, it can be made again on purpose.
 	const expectedSku = $derived(
-		product && version && variant
-			? distinctSku(
-					skuOf(product, version, variant.options),
-					version.variants.filter((item) => item !== variant).map((item) => item.sku)
-				)
-			: ''
+		product && version && variant ? skuOf(product, version, variant.options) : ''
 	);
 	const skuTaken = $derived(
 		Boolean(version?.variants.some((item) => item !== variant && item.sku === expectedSku))

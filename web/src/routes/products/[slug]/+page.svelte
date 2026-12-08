@@ -55,7 +55,6 @@
 		optionLibrary,
 		products,
 		resellerPrice,
-		distinctSku,
 		skuOf,
 		suggestedValueCode,
 		uniqueCode,
@@ -329,12 +328,7 @@
 	}
 
 	function updateSku() {
-		if (product && version && draft) {
-			draft.sku = distinctSku(
-				skuOf(product, version, draft.options),
-				version.variants.map((variant) => variant.sku)
-			);
-		}
+		if (product && version && draft) draft.sku = skuOf(product, version, draft.options);
 	}
 
 	/** Creates the variant, then opens it to fill in the rest and its recipe. */
