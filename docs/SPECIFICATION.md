@@ -247,10 +247,11 @@ its own page under it.
   and its recipe.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
   changed in the settings. Each part is replaced by a code and empty parts are left out; `{options}` puts the code
-  of each option value, in the order of the options, with a dash between them: `OND-LAM-M-CA`. A collection, a
-  category and a product's name get the first three letters of their name, with a number when another one already
-  has them; an option value's code is set in the option library. Two variants cannot share their options, so
-  neither their SKU.
+  of each option value, in the order of the options, with a dash between them: `OND-LAM-M-CA`.
+- A collection, a category, a product's name and an option value get a code when they are created: the first three
+  letters of their name in capitals, two letters of each word for an option value (Bleu ciel is `BLCI`), with a
+  number when another one already has it. The settings list the collections, categories and option values to change
+  their code, for instance to the English word. Two variants cannot share their options, so neither their SKU.
 - A SKU is set when the variant is created and kept: the shop, labels and stock use it. When the options change, a
   button regenerates it, shown only when the new SKU is free.
 - Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
@@ -274,7 +275,7 @@ its own page under it.
 To be specified before it is built. It gathers what every screen shares:
 
 - the option library: its options, their values and the values' codes;
-- the SKU pattern;
+- the collections and categories of products with their codes, and the SKU pattern;
 - the cost shown (the cheapest, the median, the average or the dearest) and the target margin of each sales
   channel, under which a margin turns to a warning;
 - the lists grown from fields, such as material categories and file types, to rename or remove;
