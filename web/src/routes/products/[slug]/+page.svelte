@@ -56,6 +56,7 @@
 		resellerPrice,
 		skuOf,
 		suggestedValueCode,
+		uniqueCode,
 		type ProductFile,
 		type ProductOption,
 		type ProductVersion,
@@ -754,7 +755,10 @@
 				placeholder={m.recipe_choose()}
 				ontoggle={(value: string, picked: boolean) => toggleValue(option, value, picked, pending)}
 				oncreate={(name: string) =>
-					libraryValues(option).push({ name, code: suggestedValueCode(name) })}
+					libraryValues(option).push({
+						name,
+						code: uniqueCode(libraryValues(option), suggestedValueCode(name))
+					})}
 			/>
 		</Table.Cell>
 		<Table.Cell>

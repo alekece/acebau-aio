@@ -5,6 +5,7 @@
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { resetMode, setMode } from 'mode-watcher';
 
@@ -60,6 +61,19 @@
 
 	<Sidebar.Footer>
 		<Sidebar.Menu>
+			<Sidebar.MenuItem>
+				<Sidebar.MenuButton
+					isActive={page.url.pathname.startsWith(resolve('/settings'))}
+					tooltipContent={m.nav_settings()}
+				>
+					{#snippet child({ props })}
+						<a href={resolve('/settings')} {...props}>
+							<SettingsIcon />
+							<span>{m.nav_settings()}</span>
+						</a>
+					{/snippet}
+				</Sidebar.MenuButton>
+			</Sidebar.MenuItem>
 			<Sidebar.MenuItem>
 				<DropdownMenu.Root>
 					<DropdownMenu.Trigger>

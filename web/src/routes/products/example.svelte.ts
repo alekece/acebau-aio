@@ -12,6 +12,7 @@ import {
 	units
 } from '../components/example.svelte.js';
 import { environments } from '../machines/example.svelte.js';
+import { settings } from '../settings/example.svelte.js';
 
 /** What a variant is made of, by section; the API calculates each line's cost. */
 export type RecipeLine =
@@ -110,8 +111,6 @@ export const optionLibrary = $state<LibraryOption[]>([
 	}
 ]);
 
-/** How every SKU is made, for the whole application; the API holds it, with a settings page to come. */
-export const SKU_PATTERN = '{collection}-{category}-{name}-{options}';
 export const fileKinds = $state(['Notice', 'Visuel', 'Étiquette']);
 
 const lampSizes = {
@@ -379,6 +378,16 @@ export function nameCode(product: Product) {
 	return code;
 }
 
+/** A code not yet taken in the list: the suggested one, with a number after it when needed. */
+export function uniqueCode(list: Coded[], base: string) {
+	let code = base;
+
+	for (let number = 2; list.some((item) => item.code === code); number += 1)
+		code = `${base}${number}`;
+
+	return code;
+}
+
 /** The code first suggested for an option value: two letters of each word, so Bleu ciel is BLCI. */
 export function suggestedValueCode(value: string) {
 	return capitals(value)
@@ -406,7 +415,8 @@ export function skuOf(product: Product, version: ProductVersion, options: Record
 			.join('-')
 	};
 
-	return SKU_PATTERN.replace(/\{(\w+)\}/g, (_, part: string) => parts[part] ?? '')
+	return settings.skuPattern
+		.replace(/\{(\w+)\}/g, (_, part: string) => parts[part] ?? '')
 		.split('-')
 		.filter(Boolean)
 		.join('-');

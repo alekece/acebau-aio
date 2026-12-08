@@ -11,6 +11,7 @@
 		collections,
 		productCategories,
 		suggestedCode,
+		uniqueCode,
 		type Coded,
 		type Product,
 		type ProductVersion
@@ -46,7 +47,7 @@
 			bind:value={get, (value) => (set(value), onchange())}
 			options={list.map((item) => item.name)}
 			{placeholder}
-			oncreate={(name: string) => list.push({ name, code: suggestedCode(name) })}
+			oncreate={(name: string) => list.push({ name, code: uniqueCode(list, suggestedCode(name)) })}
 		/>
 	</Field.Field>
 {/snippet}
