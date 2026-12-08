@@ -275,8 +275,8 @@ its own page under it.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials whose category is a packaging one); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
-  new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows its cost as soon as it is complete. The table
-  sorts by any column and otherwise keeps the order of the groups.
+  new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows
+  its cost as soon as it is complete. The table sorts by any column and otherwise keeps the order of the groups.
 
 ### Acceptance
 
