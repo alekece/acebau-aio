@@ -1,7 +1,6 @@
 <script lang="ts">
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
@@ -19,7 +18,6 @@
 	import Section from '#lib/components/Section.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -49,7 +47,13 @@
 		type LibraryOption,
 		type OptionValue
 	} from '../products/example.svelte.js';
-	import { settings, type ShownCost, type SkuPart } from './example.svelte.js';
+	import {
+		DEFAULT_SKU_PATTERN,
+		settings,
+		skuParts,
+		type ShownCost,
+		type SkuPart
+	} from './example.svelte.js';
 
 	type ListType = 'collection' | 'productCategory' | 'materialCategory' | 'fileKind';
 	/** Something using an entry of a list, which follows its renaming and is emptied by its deletion. */
@@ -166,6 +170,7 @@
 		remove: () => void;
 	}>();
 	let deleting = $state(false);
+	let patternField = $state<HTMLInputElement | null>(null);
 
 	// A variant of the example, to show what the parts make.
 	const sample = $derived.by(() => {
@@ -267,11 +272,13 @@
 		});
 	}
 
-	function move(at: number, by: number) {
-		const parts = settings.sku.parts;
+	/** Puts a part where the cursor stands in the pattern, or at its end. */
+	function insertPart(part: SkuPart) {
+		const at = patternField?.selectionStart ?? settings.skuPattern.length;
 
-		[parts[at], parts[at + by]] = [parts[at + by], parts[at]];
+		settings.skuPattern = `${settings.skuPattern.slice(0, at)}{${part}}${settings.skuPattern.slice(at)}`;
 		save();
+		patternField?.focus();
 	}
 
 	/** The options of the products made from the library option, each with its product. */
@@ -524,69 +531,47 @@
 
 			<Tabs.Content value="products" class="flex flex-col gap-8">
 				<Section title={m.settings_sku_pattern()} padded>
-					<div class="flex flex-wrap items-start gap-4">
-						<Field.Field class="w-32">
-							<HintedLabel
-								for="sku-prefix"
-								label={m.settings_sku_prefix()}
-								hint={m.settings_sku_prefix_hint()}
-							/>
+					<Field.Field class="max-w-2xl">
+						<HintedLabel
+							for="sku-pattern"
+							label={m.settings_sku_template()}
+							hint={m.settings_sku_pattern_hint()}
+						/>
+						<div class="flex gap-2">
 							<Input
-								id="sku-prefix"
+								id="sku-pattern"
 								class="font-mono"
-								bind:value={
-									() => settings.sku.prefix,
-									(prefix) => (settings.sku.prefix = prefix.toUpperCase())
-								}
+								bind:ref={patternField}
+								bind:value={settings.skuPattern}
 							/>
-						</Field.Field>
-						<Field.Field class="w-auto">
-							<HintedLabel
-								for="sku-part-0"
-								label={m.settings_sku_parts()}
-								hint={m.settings_sku_pattern_options()}
-							/>
-							<!-- The parts read in the SKU's order; the arrows move one before or after its neighbour. -->
-							<div class="flex flex-wrap items-center gap-2">
-								{#each settings.sku.parts as item, at (item.part)}
-									{@const label = partLabels[item.part]()}
-									<div class="flex h-9 items-center gap-2 rounded-md border pr-1 pl-3">
-										<Checkbox
-											id={`sku-part-${at}`}
-											checked={item.enabled}
-											onCheckedChange={(checked: boolean) => {
-												item.enabled = checked;
-												save();
-											}}
-										/>
-										<label for={`sku-part-${at}`} class="text-sm">{label}</label>
-										<IconButton
-											label={m.settings_sku_move_left({ name: label })}
-											disabled={at === 0}
-											onclick={() => move(at, -1)}
-										>
-											<ChevronLeftIcon />
-										</IconButton>
-										<IconButton
-											label={m.settings_sku_move_right({ name: label })}
-											disabled={at === settings.sku.parts.length - 1}
-											onclick={() => move(at, 1)}
-										>
-											<ChevronRightIcon />
-										</IconButton>
-									</div>
-								{/each}
-							</div>
-						</Field.Field>
-						<Field.Field class="w-64">
-							<HintedLabel
-								for="sku-example"
-								label={m.settings_sku_example()}
-								hint={m.settings_sku_pattern_hint()}
-							/>
-							<Input id="sku-example" class="font-mono" readonly value={sample} />
-						</Field.Field>
-					</div>
+							{#if settings.skuPattern !== DEFAULT_SKU_PATTERN}
+								<IconButton
+									label={m.settings_sku_reset()}
+									onclick={() => {
+										settings.skuPattern = DEFAULT_SKU_PATTERN;
+										save();
+									}}
+								>
+									<RotateCcwIcon />
+								</IconButton>
+							{/if}
+						</div>
+						<!-- Each part goes in where the cursor stands, written in braces. -->
+						<div class="flex flex-wrap gap-2">
+							{#each skuParts as part (part)}
+								<Button variant="outline" size="sm" onclick={() => insertPart(part)}>
+									<PlusIcon />{partLabels[part]()}
+								</Button>
+							{/each}
+						</div>
+						<Field.Description>
+							{m.settings_sku_example()}
+							<span class="font-mono text-foreground">{sample}</span>
+							{#if !settings.skuPattern.includes('{options}')}
+								· {m.settings_sku_pattern_options()}
+							{/if}
+						</Field.Description>
+					</Field.Field>
 				</Section>
 				<Section title={m.settings_costs()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">

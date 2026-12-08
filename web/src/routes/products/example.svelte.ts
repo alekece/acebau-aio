@@ -433,12 +433,11 @@ export function skuOf(product: Product, version: ProductVersion, options: Record
 			.join('-')
 	};
 
-	return [
-		settings.sku.prefix,
-		...settings.sku.parts.filter((item) => item.enabled).map((item) => parts[item.part])
-	]
-		.filter(Boolean)
-		.join('-');
+	// An empty part leaves no doubled or dangling separator.
+	return settings.skuPattern
+		.replace(/\{(\w+)\}/g, (_, part: SkuPart) => parts[part] ?? '')
+		.replace(/([^\p{L}\p{N}])[^\p{L}\p{N}]+/gu, '$1')
+		.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 }
 
 /** The SKU, numbered when another variant of the version has it already, as happens without the options. */

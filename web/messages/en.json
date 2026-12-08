@@ -317,16 +317,13 @@
 	"delete_affected": "These items stay, with a field to fill in again:",
 	"to_complete": "To complete",
 	"add": "Add",
-	"settings_sku_prefix": "Prefix",
-	"settings_sku_prefix_hint": "Optional, put before every SKU.",
-	"settings_sku_parts": "Parts",
-	"settings_sku_move_left": "Put {name} before",
-	"settings_sku_move_right": "Put {name} after",
 	"settings_interface": "Interface",
 	"settings_theme": "Theme",
 	"settings_value_one": "{count} value",
 	"settings_value_other": "{count} values",
 	"settings_lists": "Lists",
 	"settings_attributes": "Attributes",
-	"settings_attribute_add": "New attribute"
+	"settings_attribute_add": "New attribute",
+	"settings_sku_template": "Pattern",
+	"settings_sku_reset": "Restore the default pattern"
 }
