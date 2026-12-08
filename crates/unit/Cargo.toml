@@ -1,0 +1,18 @@
+[package]
+name = "acebau-unit"
+description = "Exact quantities and money, each carrying its unit in its type"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rust_decimal = { version = "1.42.1", features = ["serde-with-str"] }
+serde = { version = "1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+rust_decimal = { version = "1.42.1", features = ["macros"] }
+serde_json = "1.0.157"

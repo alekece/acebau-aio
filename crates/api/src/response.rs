@@ -5,8 +5,10 @@
 //! details.
 
 use acebau_database::DatabaseError;
+use acebau_machines::EnvironmentError;
 use axum::{
     Json,
+    extract::rejection::{JsonRejection, PathRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -24,6 +26,10 @@ pub enum ErrorCode {
     MethodNotAllowed,
     /// The API cannot serve requests for now; trying again later may work.
     Unavailable,
+    /// The request's body is malformed or one of its values breaks a rule.
+    InvalidInput,
+    /// Another record of the same kind already has this name.
+    NameTaken,
 }
 
 /// A failed request, as the client receives it.
@@ -67,6 +73,14 @@ impl ErrorResponse {
     pub fn unavailable() -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable)
     }
+
+    pub fn invalid_input() -> Self {
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::InvalidInput)
+    }
+
+    pub fn name_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::NameTaken)
+    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -77,8 +91,31 @@ impl IntoResponse for ErrorResponse {
 
 impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
+        if let DatabaseError::NameTaken = error {
+            return Self::name_taken();
+        }
+
         tracing::error!(%error, "database operation failed");
 
         Self::unavailable().with_context("the database operation failed")
+    }
+}
+
+impl From<JsonRejection> for ErrorResponse {
+    fn from(rejection: JsonRejection) -> Self {
+        Self::invalid_input().with_context(rejection.body_text())
+    }
+}
+
+/// A path parameter that does not parse names no existing record.
+impl From<PathRejection> for ErrorResponse {
+    fn from(rejection: PathRejection) -> Self {
+        Self::not_found().with_context(rejection.body_text())
+    }
+}
+
+impl From<EnvironmentError> for ErrorResponse {
+    fn from(error: EnvironmentError) -> Self {
+        Self::invalid_input().with_context(error.to_string())
     }
 }

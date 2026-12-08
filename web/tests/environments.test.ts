@@ -1,0 +1,150 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { FakeApi } from './fake-api.js';
+
+const LIST = '/machines?tab=environments';
+
+const workshop = {
+	name: 'Atelier maison',
+	electricity_price: '0.18',
+	utilization: '0.5',
+	fixed_costs: '0',
+	labour_rate: '15'
+};
+
+async function open(page: Page, api: FakeApi, path = LIST) {
+	await api.install(page);
+	await page.goto(path);
+}
+
+function rows(page: Page) {
+	return page
+		.getByRole('tabpanel')
+		.getByRole('row')
+		.filter({ hasNot: page.getByRole('columnheader') });
+}
+
+test('lists environments with sorting, search and pages of 15 rows', async ({ page }) => {
+	const api = new FakeApi([
+		workshop,
+		{ ...workshop, name: 'Local Lorient', labour_rate: '20', fixed_costs: '5400' },
+		...Array.from({ length: 15 }, (_, index) => ({
+			...workshop,
+			name: `Usine ${String(index + 1).padStart(2, '0')}`,
+			labour_rate: String(30 + index)
+		}))
+	]);
+
+	await open(page, api);
+
+	await expect(rows(page)).toHaveCount(15);
+	await expect(rows(page).first()).toContainText('Atelier maison');
+
+	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+
+	await expect(lorient).toContainText(/450,00\s€\/mois/);
+	await expect(lorient).toContainText(/50\s%/);
+
+	await page.getByRole('button', { name: "Main d'œuvre" }).click();
+	await page.getByRole('button', { name: "Main d'œuvre" }).click();
+	await expect(rows(page).first()).toContainText('Usine 15');
+
+	await page.getByPlaceholder('Rechercher…').fill('lorient');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('Local Lorient');
+});
+
+test('adds an environment, edits it on its page and deletes it from the list', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await expect(rows(page)).toContainText(["Aucun environnement pour l'instant"]);
+
+	await page.getByRole('button', { name: 'Nouvel environnement' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#environment-name').fill('Local Lorient');
+	await dialog.locator('#environment-electricity').fill('0.2016');
+	await dialog.locator('#environment-utilization').fill('35');
+	await dialog.locator('#environment-labour-rate').fill('20');
+	await dialog.locator('#environment-fixed-costs').fill('450');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
+	await expect(page.getByRole('heading', { name: 'Local Lorient' })).toBeVisible();
+	expect(api.saved[0]).toMatchObject({ utilization: '0.35', fixed_costs: '5400' });
+
+	await page.locator('#environment-labour-rate').fill('22.5');
+	await page.locator('#environment-labour-rate').press('Tab');
+	await expect.poll(() => api.environments[0].labour_rate).toBe('22.5');
+
+	const fixedCosts = page.locator('#environment-fixed-costs');
+
+	await expect(fixedCosts).toHaveValue('450');
+	await page.getByRole('button', { name: 'HT/mois' }).click();
+	await page.getByRole('menuitemradio', { name: 'HT/an' }).click();
+	await expect(fixedCosts).toHaveValue('5400');
+
+	await page.reload();
+	await expect(page.locator('#environment-labour-rate')).toHaveValue('22.5');
+	await expect(page.locator('#environment-utilization')).toHaveValue('35');
+	await page.getByRole('button', { name: 'HT/mois' }).click();
+	await page.getByRole('menuitemradio', { name: 'HT/an' }).click();
+	await expect(fixedCosts).toHaveValue('5400');
+
+	await page.getByRole('link', { name: 'Environnements' }).click();
+
+	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+
+	await expect(lorient).toContainText(/450,00\s€\/mois/);
+	await lorient.getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText("L'environnement est supprimé définitivement.");
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(lorient).toHaveCount(0);
+	expect(api.environments).toHaveLength(0);
+});
+
+test('duplicates an environment through the dialog, then opens the copy', async ({ page }) => {
+	const api = new FakeApi([workshop]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await expect(dialog.locator('#environment-name')).toHaveValue('Atelier maison (copie)');
+	await expect(dialog.locator('#environment-utilization')).toHaveValue('50');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/environments\/2$/);
+	await expect(page.getByRole('heading', { name: 'Atelier maison (copie)' })).toBeVisible();
+	expect(api.environments[1]).toMatchObject({ ...workshop, name: 'Atelier maison (copie)' });
+});
+
+test('says why a request failed from its error code', async ({ page }) => {
+	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+	await page.getByRole('dialog').locator('#environment-name').fill('Local Lorient');
+	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	expect(api.environments).toHaveLength(2);
+
+	await page.goto('/machines/environments/1');
+	await page.locator('#environment-name').fill('Local Lorient');
+	await page.locator('#environment-name').press('Tab');
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Atelier maison' })).toBeVisible();
+
+	await page.goto('/machines/environments/9');
+	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
+});

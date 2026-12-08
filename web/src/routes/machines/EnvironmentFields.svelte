@@ -3,18 +3,14 @@
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import type { components } from '#lib/api/schema.js';
 	import { m } from '#lib/paraglide/messages.js';
-
-	import type { Environment } from './example.svelte.js';
 
 	let {
 		environment = $bindable(),
-		full,
 		wide = false
 	}: {
-		environment: Environment;
-		/** Shows the optional fields too; creation asks only for the essential ones. */
-		full: boolean;
+		environment: components['schemas']['EnvironmentInput'];
 		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
 		wide?: boolean;
 	} = $props();
@@ -33,7 +29,7 @@
 		<QuantityInput
 			id="environment-electricity"
 			required
-			bind:value={environment.electricity}
+			bind:value={environment.electricity_price}
 			units={[{ label: m.unit_excluding_vat_kwh(), factor: 1 }]}
 		/>
 	</Field.Field>
@@ -48,7 +44,7 @@
 			id="environment-utilization"
 			required
 			bind:value={environment.utilization}
-			units={[{ label: m.unit_percent(), factor: 1 }]}
+			units={[{ label: m.unit_percent(), factor: 0.01 }]}
 		/>
 	</Field.Field>
 	<Field.Field>
@@ -61,25 +57,23 @@
 		<QuantityInput
 			id="environment-labour-rate"
 			required
-			bind:value={environment.labourRate}
+			bind:value={environment.labour_rate}
 			units={[{ label: m.unit_excluding_vat_hour(), factor: 1 }]}
 		/>
 	</Field.Field>
-	{#if full}
-		<Field.Field>
-			<HintedLabel
-				for="environment-fixed-costs"
-				label={m.environment_fixed_costs()}
-				hint={m.environment_fixed_costs_hint()}
-			/>
-			<QuantityInput
-				id="environment-fixed-costs"
-				bind:value={environment.fixedCosts}
-				units={[
-					{ label: m.unit_excluding_vat_month(), factor: 12 },
-					{ label: m.unit_excluding_vat_year(), factor: 1 }
-				]}
-			/>
-		</Field.Field>
-	{/if}
+	<Field.Field>
+		<HintedLabel
+			for="environment-fixed-costs"
+			label={m.environment_fixed_costs()}
+			hint={m.environment_fixed_costs_hint()}
+		/>
+		<QuantityInput
+			id="environment-fixed-costs"
+			bind:value={environment.fixed_costs}
+			units={[
+				{ label: m.unit_excluding_vat_month(), factor: 12 },
+				{ label: m.unit_excluding_vat_year(), factor: 1 }
+			]}
+		/>
+	</Field.Field>
 </div>

@@ -7,7 +7,7 @@
 
 	type Unit = {
 		label: string;
-		/** How many of the quantity's own unit one of this unit is worth, a whole number so conversions stay exact. */
+		/** How many of the quantity's own unit one of this unit is worth, such as 12 or 0.01, exact in decimal. */
 		factor: number;
 	};
 

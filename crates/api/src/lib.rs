@@ -1,6 +1,7 @@
 //! REST API of the Acebau back office, described by an OpenAPI document.
 
 mod config;
+mod extract;
 mod response;
 mod routes;
 
@@ -28,7 +29,10 @@ use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub use crate::config::ApiConfig;
-use crate::{response::ErrorResponse, routes::health};
+use crate::{
+    response::ErrorResponse,
+    routes::{environments, health},
+};
 
 /// The API failed to start or stopped on an error.
 #[derive(Debug, Error)]
@@ -106,7 +110,17 @@ impl Api {
     }
 
     fn routes() -> OpenApiRouter<Database> {
-        OpenApiRouter::with_openapi(ApiDoc::openapi()).routes(routes!(health::health))
+        OpenApiRouter::with_openapi(ApiDoc::openapi())
+            .routes(routes!(health::health))
+            .routes(routes!(
+                environments::list_environments,
+                environments::create_environment
+            ))
+            .routes(routes!(
+                environments::get_environment,
+                environments::replace_environment,
+                environments::delete_environment
+            ))
     }
 
     /// Every route of the API, its OpenAPI document included.
@@ -143,7 +157,7 @@ mod tests {
         http::{HeaderMap, Request, StatusCode, header},
     };
     use http_body_util::BodyExt;
-    use serde_json::Value;
+    use serde_json::{Value, json};
     use sqlx::PgPool;
     use tower::ServiceExt;
 
@@ -152,6 +166,25 @@ mod tests {
     impl Api {
         async fn get(router: Router, uri: &str) -> (StatusCode, Value) {
             let (status, _, body) = Self::send(router, Request::get(uri).body(Body::empty()).unwrap()).await;
+
+            (status, body)
+        }
+
+        async fn json(router: Router, method: &str, uri: &str, body: &Value) -> (StatusCode, Value) {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+
+            let (status, _, body) = Self::send(router, request).await;
+
+            (status, body)
+        }
+
+        async fn delete(router: Router, uri: &str) -> (StatusCode, Value) {
+            let (status, _, body) = Self::send(router, Request::delete(uri).body(Body::empty()).unwrap()).await;
 
             (status, body)
         }
@@ -186,6 +219,166 @@ mod tests {
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["code"], "unavailable");
+    }
+
+    fn lorient() -> Value {
+        json!({
+            "name": " Local Lorient ",
+            "electricity_price": "0.2016",
+            "utilization": "0.35",
+            "labour_rate": "20",
+        })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn environments_are_created_listed_read_replaced_and_deleted(pool: PgPool) {
+        let router = Api::router(Database::from(pool));
+
+        let (status, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["name"], "Local Lorient");
+        assert_eq!(created["electricity_price"], "0.2016");
+        assert_eq!(created["utilization"], "0.35");
+        assert_eq!(created["fixed_costs"], "0");
+        assert_eq!(created["labour_rate"], "20");
+
+        let workshop = json!({
+            "name": "Atelier maison",
+            "electricity_price": "0.18",
+            "utilization": "1",
+            "fixed_costs": "0",
+            "labour_rate": "15",
+        });
+        let (status, _) = Api::json(router.clone(), "POST", "/api/environments", &workshop).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, list) = Api::get(router.clone(), "/api/environments").await;
+        let names: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].clone())
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names, ["Atelier maison", "Local Lorient"]);
+
+        let uri = format!("/api/environments/{}", created["id"]);
+        let mut replacement = lorient();
+
+        replacement["fixed_costs"] = json!("5400");
+        replacement["labour_rate"] = json!("22.50");
+
+        let (status, replaced) = Api::json(router.clone(), "PUT", &uri, &replacement).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(replaced["fixed_costs"], "5400");
+
+        let (status, read) = Api::get(router.clone(), &uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read, replaced);
+        assert_eq!(read["labour_rate"], "22.50");
+
+        let (status, body) = Api::delete(router.clone(), &uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, Value::Null);
+
+        let (status, body) = Api::get(router, &uri).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invalid_environments_are_rejected_as_invalid_input(pool: PgPool) {
+        let router = Api::router(Database::from(pool));
+        let mut invalid = Vec::new();
+
+        for (field, value) in [
+            ("name", json!("  ")),
+            ("electricity_price", json!("-0.01")),
+            ("electricity_price", json!(0.18)),
+            ("electricity_price", json!("cheap")),
+            ("utilization", json!("0")),
+            ("utilization", json!("1.01")),
+            ("fixed_costs", json!("-1")),
+            ("labour_rate", json!(null)),
+        ] {
+            let mut body = lorient();
+
+            body[field] = value;
+            invalid.push(body);
+        }
+
+        for body in &invalid {
+            let (status, error) = Api::json(router.clone(), "POST", "/api/environments", body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let request = Request::post("/api/environments")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{"))
+            .unwrap();
+        let (status, _, error) = Api::send(router.clone(), request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+
+        let (_, list) = Api::get(router, "/api/environments").await;
+
+        assert_eq!(list, json!([]));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn environment_names_are_unique(pool: PgPool) {
+        let router = Api::router(Database::from(pool));
+        let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
+        let mut other = lorient();
+
+        other["name"] = json!("Atelier maison");
+
+        let (_, other) = Api::json(router.clone(), "POST", "/api/environments", &other).await;
+        let (status, error) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let uri = format!("/api/environments/{}", other["id"]);
+        let (status, error) = Api::json(router.clone(), "PUT", &uri, &lorient()).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let uri = format!("/api/environments/{}", created["id"]);
+        let (status, _) = Api::json(router, "PUT", &uri, &lorient()).await;
+
+        assert_eq!(status, StatusCode::OK, "an environment keeps its own name");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn unknown_environments_are_not_found(pool: PgPool) {
+        let router = Api::router(Database::from(pool));
+
+        for uri in ["/api/environments/1", "/api/environments/unknown"] {
+            let (get_status, get_error) = Api::get(router.clone(), uri).await;
+            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &lorient()).await;
+            let (delete_status, delete_error) = Api::delete(router.clone(), uri).await;
+
+            for (status, error) in [
+                (get_status, get_error),
+                (put_status, put_error),
+                (delete_status, delete_error),
+            ] {
+                assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+                assert_eq!(error["code"], "not_found", "{uri}");
+            }
+        }
     }
 
     #[tokio::test]

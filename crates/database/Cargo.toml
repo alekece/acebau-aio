@@ -9,6 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres"] }
+acebau-machines.workspace = true
+acebau-unit.workspace = true
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "derive", "rust_decimal"] }
 thiserror = "2.0.21"
 url = "2.5.9"

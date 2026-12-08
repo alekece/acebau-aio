@@ -4,6 +4,43 @@
  */
 
 export interface paths {
+	'/api/environments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every environment, ordered by name. */
+		get: operations['list_environments'];
+		put?: never;
+		/** Creates an environment. */
+		post: operations['create_environment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/environments/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads an environment. */
+		get: operations['get_environment'];
+		/** Replaces every field of an environment. */
+		put: operations['replace_environment'];
+		post?: never;
+		/** Deletes an environment for good. */
+		delete: operations['delete_environment'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/health': {
 		parameters: {
 			query?: never;
@@ -25,12 +62,71 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** @description A place machines run in, such as the home workshop. Quantities are exact decimal strings, excluding VAT. */
+		Environment: {
+			/**
+			 * Format: decimal
+			 * @description In euros per kilowatt-hour.
+			 * @example 0.18
+			 */
+			electricity_price: string;
+			/**
+			 * Format: decimal
+			 * @description In euros per year.
+			 * @example 5400
+			 */
+			fixed_costs: string;
+			/** Format: int64 */
+			id: number;
+			/**
+			 * Format: decimal
+			 * @description In euros per hour.
+			 * @example 20
+			 */
+			labour_rate: string;
+			name: string;
+			/**
+			 * Format: decimal
+			 * @description Share of the time its machines are expected to print: 0.35 for 35 %.
+			 * @example 0.35
+			 */
+			utilization: string;
+		};
+		/** @description An environment's fields, as sent to create or replace one. Quantities are exact decimal strings, excluding VAT. */
+		EnvironmentInput: {
+			/**
+			 * Format: decimal
+			 * @description In euros per kilowatt-hour, at least 0.
+			 * @example 0.18
+			 */
+			electricity_price: string;
+			/**
+			 * Format: decimal
+			 * @description In euros per year, at least 0; 0 when omitted.
+			 * @example 5400
+			 */
+			fixed_costs?: string;
+			/**
+			 * Format: decimal
+			 * @description In euros per hour, at least 0.
+			 * @example 20
+			 */
+			labour_rate: string;
+			/** @description Unique among environments, and not blank; surrounding spaces are dropped. */
+			name: string;
+			/**
+			 * Format: decimal
+			 * @description Share of the time its machines are expected to print, above 0 and at most 1: 0.35 for 35 %.
+			 * @example 0.35
+			 */
+			utilization: string;
+		};
 		/**
 		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
 		 *     breaks every client that knows it.
 		 * @enum {string}
 		 */
-		ErrorCode: 'not_found' | 'method_not_allowed' | 'unavailable';
+		ErrorCode: 'not_found' | 'method_not_allowed' | 'unavailable' | 'invalid_input' | 'name_taken';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
@@ -46,6 +142,229 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	list_environments: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Every environment, ordered by name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Environment'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EnvironmentInput'];
+			};
+		};
+		responses: {
+			/** @description The created environment */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Environment'];
+				};
+			};
+			/** @description Another environment has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The environment */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Environment'];
+				};
+			};
+			/** @description No environment has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	replace_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EnvironmentInput'];
+			};
+		};
+		responses: {
+			/** @description The environment as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Environment'];
+				};
+			};
+			/** @description No environment has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another environment has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The environment is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No environment has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	health: {
 		parameters: {
 			query?: never;

@@ -1,8 +1,10 @@
 //! Access to the PostgreSQL database that stores every business record.
 
-use std::time::Duration;
+mod environments;
 
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::{error::Error, time::Duration};
+
+use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
 
@@ -10,13 +12,34 @@ use url::Url;
 /// quickly.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The migrations that bring a database to the current schema. They only add to it.
+pub static MIGRATOR: Migrator = sqlx::migrate!();
+
 /// A database operation that failed.
 #[derive(Debug, Error)]
 pub enum DatabaseError {
     #[error("cannot connect to the database")]
     Connect(#[source] sqlx::Error),
+    #[error("cannot migrate the database")]
+    Migrate(#[source] sqlx::migrate::MigrateError),
+    /// Another record of the same kind already has this name.
+    #[error("the name is already taken")]
+    NameTaken,
     #[error("database query failed")]
     Query(#[source] sqlx::Error),
+    /// A stored record breaks a rule of its domain type.
+    #[error("a stored record is invalid")]
+    InvalidRecord(#[source] Box<dyn Error + Send + Sync>),
+}
+
+impl DatabaseError {
+    /// Reads the error of a query writing a record, telling a name already taken apart.
+    fn from_write(error: sqlx::Error) -> Self {
+        match error.as_database_error() {
+            Some(database_error) if database_error.is_unique_violation() => Self::NameTaken,
+            _ => Self::Query(error),
+        }
+    }
 }
 
 /// Shared handle to the database. Cloning it is cheap and reuses the same connections.
@@ -27,13 +50,15 @@ pub struct Database {
 }
 
 impl Database {
-    /// Connects to the database at `url`.
+    /// Connects to the database at `url` and applies the migrations it lacks.
     pub async fn connect(url: &Url) -> Result<Self, DatabaseError> {
         let pool = PgPoolOptions::new()
             .acquire_timeout(ACQUIRE_TIMEOUT)
             .connect(url.as_str())
             .await
             .map_err(DatabaseError::Connect)?;
+
+        MIGRATOR.run(&pool).await.map_err(DatabaseError::Migrate)?;
 
         Ok(Self { pool })
     }

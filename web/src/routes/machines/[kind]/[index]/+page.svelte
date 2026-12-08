@@ -4,6 +4,9 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { api } from '#lib/api/client.js';
+	import { ApiError } from '#lib/api/errors.js';
+	import type { components } from '#lib/api/schema.js';
 	import { euros } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
@@ -26,7 +29,6 @@
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
 	import {
-		environments,
 		lifetimeTone,
 		machines,
 		modelName,
@@ -54,28 +56,28 @@
 		environments: m.machines_tab_environments
 	};
 
-	// Each change is sent as soon as it is made; the example stands in for the API.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	// Each change is sent as soon as it is made; for machines and models, the example stands in for the API.
+	const autosave = new Autosave(() =>
+		kind === 'environments' ? saveEnvironment() : new Promise((resolve) => setTimeout(resolve, 500))
+	);
 
 	const kind = $derived(page.params.kind as Kind);
 	const index = $derived(Number(page.params.index));
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
 	const model = $derived(kind === 'models' ? models[index] : undefined);
-	const environment = $derived(kind === 'environments' ? environments[index] : undefined);
+	// An environment comes from the API, found by its identifier in the address.
+	let environment = $state<components['schemas']['Environment']>();
+	let loadError = $state<unknown>();
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
 	// Found by the saved name, which machines refer to.
-	const attached = $derived(
-		model || environment
-			? machines.filter((item) => (model ? item.model : item.environment) === title)
-			: []
-	);
+	const attached = $derived(model ? machines.filter((item) => item.model === title) : []);
 	const attachedView = new TableView(
 		() => attached,
 		{
 			name: (item) => item.name,
-			other: (item) => (model ? item.environment : item.model),
+			environment: (item) => item.environment,
 			nozzle: (item) => Number(item.nozzle),
 			state: (item) => states[item.state].label()
 		},
@@ -88,19 +90,49 @@
 		title = untrack(currentName);
 	});
 
+	$effect(() => {
+		if (kind !== 'environments') return;
+
+		const id = index;
+
+		environment = undefined;
+		loadError = undefined;
+		ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } })).then(
+			(loaded) => {
+				if (id !== index) return;
+
+				environment = loaded;
+				title = loaded.name;
+			},
+			(error: unknown) => {
+				if (id === index) loadError = error;
+			}
+		);
+	});
+
 	function currentName() {
-		return machine?.name ?? (model ? modelName(model) : undefined) ?? environment?.name ?? '';
+		return machine?.name ?? (model ? modelName(model) : undefined) ?? '';
 	}
 
-	/** A renamed model or environment keeps its machines, which refer to it by name. */
-	function save() {
-		const name = currentName();
+	/** Sends every field of the environment; the title then shows the name as saved. */
+	async function saveEnvironment() {
+		if (!environment) return;
 
-		for (const item of attached) {
-			if (model) item.model = name;
-			else item.environment = name;
+		const { id, ...body } = $state.snapshot(environment);
+		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
+
+		title = (await ApiError.unwrap(request)).name;
+	}
+
+	/** A renamed model keeps its machines, which refer to it by name. */
+	function save() {
+		if (kind !== 'environments') {
+			const name = currentName();
+
+			for (const item of attached) item.model = name;
+			title = name;
 		}
-		title = name;
+
 		void autosave.save();
 	}
 
@@ -150,7 +182,11 @@
 			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
 		</div>
 		{#if autosave.status === 'failed'}
-			<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+			<p class="text-sm text-destructive">
+				{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
+			</p>
+		{:else if loadError}
+			<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
 		{/if}
 	</div>
 
@@ -200,13 +236,13 @@
 		{:else if kind === 'environments' && environment}
 			<div class="xl:col-span-2">
 				<Section title={m.section_information()} padded>
-					<EnvironmentFields bind:environment={environments[index]} full wide />
+					<EnvironmentFields bind:environment wide />
 				</Section>
 			</div>
 		{/if}
 	</form>
 
-	{#if model || environment}
+	{#if model}
 		<Section title={m.environment_machines()}>
 			{#snippet actions()}
 				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
@@ -223,8 +259,8 @@
 							/>
 							<SortableHead
 								view={attachedView}
-								column="other"
-								label={model ? m.machine_environment() : m.machine_model()}
+								column="environment"
+								label={m.machine_environment()}
 								class="w-1/3"
 							/>
 							<SortableHead
@@ -248,7 +284,7 @@
 								onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
 							>
 								<Table.Cell><RowLink href={machinePage(item)}>{item.name}</RowLink></Table.Cell>
-								<Table.Cell>{model ? item.environment : item.model}</Table.Cell>
+								<Table.Cell>{item.environment}</Table.Cell>
 								<Table.Cell class="tabular-nums">
 									{millimetre.format(Number(item.nozzle))}
 								</Table.Cell>
@@ -268,5 +304,7 @@
 		</Section>
 	{/if}
 
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
+	{#if kind !== 'environments'}
+		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
+	{/if}
 </main>

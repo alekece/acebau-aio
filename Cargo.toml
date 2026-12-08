@@ -10,6 +10,8 @@ publish = false
 
 [workspace.dependencies]
 acebau-database = { path = "crates/database" }
+acebau-machines = { path = "crates/machines" }
+acebau-unit = { path = "crates/unit" }
 
 [workspace.lints.clippy]
 unwrap_used = "warn"
