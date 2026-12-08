@@ -289,7 +289,6 @@
 	"settings_overhead_factor_hint": "Multiplies the machines' hourly cost, for unexpected expenses.",
 	"settings_margins": "Target margins",
 	"settings_margin_hint": "Below it, the margin shows in orange.",
-	"settings_machines": "Machines",
 	"settings_lifetime_warning": "Lifetime warning threshold",
 	"settings_lifetime_warning_hint": "Above it, a machine's lifetime used shows in orange.",
 	"settings_tables": "Tables",
@@ -324,5 +323,7 @@
 	"settings_attributes": "Attributes",
 	"settings_attribute_add": "New attribute",
 	"settings_sku_template": "Pattern",
-	"settings_sku_reset": "Restore the default pattern"
+	"settings_sku_reset": "Restore the default pattern",
+	"settings_tab_machines": "Machines",
+	"settings_machines_wear": "Wear"
 }

@@ -280,7 +280,8 @@ its own page under it.
 
 ## Settings screen
 
-One page, **Settings**, opened from the bottom of the sidebar, with three tabs: Metadata, Products and Display.
+One page, **Settings**, opened from the bottom of the sidebar, with four tabs: Metadata, Products, Machines and
+Display.
 
 ### Metadata
 
@@ -303,7 +304,10 @@ One page, **Settings**, opened from the bottom of the sidebar, with three tabs: 
   catalogue shows beside it.
 - **Costs:** the cost shown, the loss factor and the overhead factor.
 - **Target margins:** the direct and reseller margins, in percent, under which a margin shows as a warning.
-- **Machines:** the share of a model's lifetime from which a machine shows as ageing.
+
+### Machines
+
+- The share of a model's lifetime from which a machine shows as ageing. Maintenance settings will join it.
 
 ### Display
 

@@ -289,7 +289,6 @@
 	"settings_overhead_factor_hint": "Multiplie le coût horaire des machines, pour les dépenses imprévues.",
 	"settings_margins": "Marges cibles",
 	"settings_margin_hint": "En dessous, la marge s'affiche en orange.",
-	"settings_machines": "Machines",
 	"settings_lifetime_warning": "Seuil d'alerte de durée de vie",
 	"settings_lifetime_warning_hint": "Au-delà, la durée de vie utilisée d'une machine s'affiche en orange.",
 	"settings_tables": "Tableaux",
@@ -324,5 +323,7 @@
 	"settings_attributes": "Attributs",
 	"settings_attribute_add": "Nouvel attribut",
 	"settings_sku_template": "Modèle",
-	"settings_sku_reset": "Rétablir le modèle par défaut"
+	"settings_sku_reset": "Rétablir le modèle par défaut",
+	"settings_tab_machines": "Machines",
+	"settings_machines_wear": "Usure"
 }

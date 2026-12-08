@@ -148,6 +148,7 @@
 	const tab = new UrlTab({
 		metadata: m.settings_tab_lists,
 		products: m.settings_tab_products,
+		machines: m.settings_tab_machines,
 		display: m.settings_tab_display
 	});
 
@@ -424,6 +425,7 @@
 		<Tabs.List>
 			<Tabs.Trigger value="metadata">{m.settings_tab_lists()}</Tabs.Trigger>
 			<Tabs.Trigger value="products">{m.settings_tab_products()}</Tabs.Trigger>
+			<Tabs.Trigger value="machines">{m.settings_tab_machines()}</Tabs.Trigger>
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
 		</Tabs.List>
 
@@ -641,7 +643,10 @@
 						</Field.Field>
 					</div>
 				</Section>
-				<Section title={m.settings_machines()} padded>
+			</Tabs.Content>
+
+			<Tabs.Content value="machines" class="flex flex-col gap-8">
+				<Section title={m.settings_machines_wear()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						<Field.Field>
 							<HintedLabel
