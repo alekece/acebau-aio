@@ -295,5 +295,7 @@
 	"model_power_value": "{watts} W",
 	"create_essentials": "L'essentiel pour commencer ; le reste se complète ensuite dans sa fiche.",
 	"create": "Créer",
-	"duplicated": "{name} créée"
+	"duplicated": "{name} créée",
+	"autosave_failed_hint": "La dernière modification n'a pas été enregistrée ; vérifiez la connexion à l'API puis modifiez à nouveau le champ.",
+	"attached_none": "Aucune machine pour l'instant."
 }

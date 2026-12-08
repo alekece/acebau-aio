@@ -295,5 +295,7 @@
 	"model_power_value": "{watts} W",
 	"create_essentials": "The essentials to start; the rest is filled in afterwards on its panel.",
 	"create": "Create",
-	"duplicated": "{name} created"
+	"duplicated": "{name} created",
+	"autosave_failed_hint": "The last change was not saved; check the connection to the API, then change the field again.",
+	"attached_none": "No machine yet."
 }
