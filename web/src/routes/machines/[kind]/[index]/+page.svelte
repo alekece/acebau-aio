@@ -1,9 +1,11 @@
 <script lang="ts">
+	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -256,11 +258,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<Table.Row>
-								<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
-									{m.attached_none()}
-								</Table.Cell>
-							</Table.Row>
+							<EmptyRow columns={4} icon={PrinterIcon} label={m.attached_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>

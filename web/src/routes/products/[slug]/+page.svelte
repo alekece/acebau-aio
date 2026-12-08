@@ -1,4 +1,7 @@
 <script lang="ts">
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
@@ -9,6 +12,8 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
@@ -554,56 +559,54 @@
 						tabindex="-1"
 						onchange={replaceFile}
 					/>
-					<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
-					<Table.Root>
-						<Table.Body>
-							{#each version.files as file (file)}
-								<Table.Row>
-									<Table.Cell>
-										<span class="flex min-w-0 flex-col gap-1">
-											<span class="truncate font-medium">{file.name}</span>
-											<span class="flex items-center gap-2 text-xs text-muted-foreground">
-												{#if file.kind}
-													<Badge variant="secondary">{file.kind}</Badge>
-												{:else}
-													{@render toComplete()}
-												{/if}
-												{m.piece_file_details({ size: file.size, date: file.added })}
+					{#if version.files.length}
+						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
+						<Table.Root>
+							<Table.Body>
+								{#each version.files as file (file)}
+									<Table.Row>
+										<Table.Cell>
+											<span class="flex min-w-0 flex-col gap-1">
+												<span class="truncate font-medium">{file.name}</span>
+												<span class="flex items-center gap-2 text-xs text-muted-foreground">
+													{#if file.kind}
+														<Badge variant="secondary">{file.kind}</Badge>
+													{:else}
+														{@render toComplete()}
+													{/if}
+													{m.piece_file_details({ size: file.size, date: file.added })}
+												</span>
 											</span>
-										</span>
-									</Table.Cell>
-									<Table.Cell class="w-28">
-										<RowEditActions
-											pending={false}
-											onremove={() =>
-												askDeletion({
-													title: m.delete_title({ name: file.name }),
-													description: m.product_file_delete_description(),
-													remove: removeFrom(version.files, file)
-												})}
-										>
-											<IconButton label={m.download()}><DownloadIcon /></IconButton>
-											<IconButton
-												label={m.replace()}
-												onclick={() => {
-													replacing = file;
-													fileInput?.click();
-												}}
+										</Table.Cell>
+										<Table.Cell class="w-28">
+											<RowEditActions
+												pending={false}
+												onremove={() =>
+													askDeletion({
+														title: m.delete_title({ name: file.name }),
+														description: m.product_file_delete_description(),
+														remove: removeFrom(version.files, file)
+													})}
 											>
-												<FileUpIcon />
-											</IconButton>
-										</RowEditActions>
-									</Table.Cell>
-								</Table.Row>
-							{:else}
-								<Table.Row>
-									<Table.Cell colspan={2} class="py-6 text-center text-muted-foreground">
-										{m.product_no_file()}
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+												<IconButton label={m.download()}><DownloadIcon /></IconButton>
+												<IconButton
+													label={m.replace()}
+													onclick={() => {
+														replacing = file;
+														fileInput?.click();
+													}}
+												>
+													<FileUpIcon />
+												</IconButton>
+											</RowEditActions>
+										</Table.Cell>
+									</Table.Row>
+								{/each}
+							</Table.Body>
+						</Table.Root>
+					{:else}
+						<EmptyState class="flex-1" icon={FileTextIcon} label={m.product_no_file()} />
+					{/if}
 				</Section>
 				<Section title={m.product_options()} class="xl:col-span-2">
 					<Table.Root>
@@ -630,11 +633,7 @@
 								{@render optionRow(option, `option-${row}`, false)}
 							{:else}
 								{#if !newOption}
-									<Table.Row>
-										<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
-											{m.product_no_option()}
-										</Table.Cell>
-									</Table.Row>
+									<EmptyRow columns={4} icon={ListTreeIcon} label={m.product_no_option()} />
 								{/if}
 							{/each}
 							{#if newOption}
@@ -736,11 +735,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<Table.Row>
-								<Table.Cell colspan={8} class="py-6 text-center text-muted-foreground">
-									{m.product_no_variant()}
-								</Table.Cell>
-							</Table.Row>
+							<EmptyRow columns={8} icon={LayersIcon} label={m.product_no_variant()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>

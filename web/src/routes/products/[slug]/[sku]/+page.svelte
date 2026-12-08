@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ListIcon from '@lucide/svelte/icons/list';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { untrack } from 'svelte';
 
@@ -6,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -449,11 +451,7 @@
 							{@render recipeRow(line, `line-${row}`, false)}
 						{:else}
 							{#if !newLine}
-								<Table.Row>
-									<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
-										{m.recipe_none()}
-									</Table.Cell>
-								</Table.Row>
+								<EmptyRow columns={5} icon={ListIcon} label={m.recipe_none()} />
 							{/if}
 						{/each}
 						{#if newLine}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import StoreIcon from '@lucide/svelte/icons/store';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -9,6 +11,7 @@
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -385,11 +388,7 @@
 							{@render profileRow(profile, row, false)}
 						{:else}
 							{#if !newProfile}
-								<Table.Row>
-									<Table.Cell colspan={7} class="py-6 text-center text-muted-foreground">
-										{m.piece_no_profile()}
-									</Table.Cell>
-								</Table.Row>
+								<EmptyRow columns={7} icon={SlidersHorizontalIcon} label={m.piece_no_profile()} />
 							{/if}
 						{/each}
 						{#if newProfile}
@@ -454,11 +453,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<Table.Row>
-								<Table.Cell colspan={3} class="py-6 text-center text-muted-foreground">
-									{m.offer_none()}
-								</Table.Cell>
-							</Table.Row>
+							<EmptyRow columns={3} icon={StoreIcon} label={m.offer_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -517,11 +512,7 @@
 					{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
 				{:else}
 					{#if !newOffer}
-						<Table.Row>
-							<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
-								{m.offer_none()}
-							</Table.Cell>
-						</Table.Row>
+						<EmptyRow columns={6} icon={StoreIcon} label={m.offer_none()} />
 					{/if}
 				{/each}
 				{#if newOffer}
