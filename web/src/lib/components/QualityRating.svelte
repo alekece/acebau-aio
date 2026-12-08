@@ -10,14 +10,12 @@
 	let {
 		id,
 		value = $bindable(0),
-		editable = false,
-		required = false
+		editable = false
 	}: {
 		id?: string;
 		value?: number;
 		/** Lets a click on a star set the rating. */
 		editable?: boolean;
-		required?: boolean;
 	} = $props();
 
 	function starClass(index: number) {
@@ -33,7 +31,6 @@
 		variant="outline"
 		class="w-full"
 		aria-label={m.profile_quality()}
-		aria-required={required}
 		bind:value={() => String(value), (chosen) => chosen && (value = Number(chosen))}
 	>
 		{#each { length: MAXIMUM }, index (index)}
