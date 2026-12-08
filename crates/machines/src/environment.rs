@@ -18,8 +18,9 @@ pub struct Environment {
     pub electricity_price: NonNegative<PricePerEnergy>,
     #[cfg_attr(feature = "sqlx", sqlx(try_from = "Fraction"))]
     pub utilization: Utilization,
-    /// Costs of the place, such as rent, shared across its machines' printing hours. At least 0.
-    #[cfg_attr(feature = "utoipa", schema(value_type = PricePerPeriod))]
+    /// Costs of the place, such as rent, shared across its machines' printing hours. At least 0; a request that omits it sets 0.
+    #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = PricePerPeriod, required = true))]
     pub fixed_costs: NonNegative<PricePerPeriod>,
     /// What an hour of work costs for the people who work there. At least 0.
     #[cfg_attr(feature = "utoipa", schema(value_type = PricePerTime))]
@@ -75,9 +76,9 @@ mod tests {
 
     #[cfg(feature = "serde")]
     #[test]
-    fn environments_deserialize_only_when_valid_and_complete() {
+    fn environments_deserialize_only_when_valid_with_fixed_costs_defaulting_to_0() {
         let environment: Environment = serde_json::from_str(
-            r#"{"name": " Local ", "electricity_price": "0.2016", "utilization": "0.35", "fixed_costs": "0", "labour_rate": "20"}"#,
+            r#"{"name": " Local ", "electricity_price": "0.2016", "utilization": "0.35", "labour_rate": "20"}"#,
         )
         .unwrap();
 
@@ -86,11 +87,10 @@ mod tests {
         assert_eq!(environment.labour_rate.get(), PricePerTime::new(20));
 
         for invalid in [
-            r#"{"name": " ", "electricity_price": "0", "utilization": "1", "fixed_costs": "0", "labour_rate": "0"}"#,
-            r#"{"name": "a", "electricity_price": "-1", "utilization": "1", "fixed_costs": "0", "labour_rate": "0"}"#,
-            r#"{"name": "a", "electricity_price": "0", "utilization": "0", "fixed_costs": "0", "labour_rate": "0"}"#,
-            r#"{"name": "a", "electricity_price": "0", "utilization": "1", "fixed_costs": "-1", "labour_rate": "0"}"#,
-            r#"{"name": "a", "electricity_price": "0", "utilization": "1", "labour_rate": "0"}"#,
+            r#"{"name": " ", "electricity_price": "0", "utilization": "1", "labour_rate": "0"}"#,
+            r#"{"name": "a", "electricity_price": "-1", "utilization": "1", "labour_rate": "0"}"#,
+            r#"{"name": "a", "electricity_price": "0", "utilization": "0", "labour_rate": "0"}"#,
+            r#"{"name": "a", "electricity_price": "0", "utilization": "1", "labour_rate": "0", "fixed_costs": "-1"}"#,
         ] {
             assert!(serde_json::from_str::<Environment>(invalid).is_err(), "{invalid}");
         }
