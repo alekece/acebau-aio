@@ -22,8 +22,9 @@ pub struct Model {
     /// The printing hours a machine of this model is expected to last. Above 0.
     #[cfg_attr(feature = "utoipa", schema(value_type = Time))]
     pub lifetime: Positive<Time>,
-    /// What a machine of this model costs to maintain. At least 0.
-    #[cfg_attr(feature = "utoipa", schema(value_type = PricePerPeriod))]
+    /// What a machine of this model costs to maintain. At least 0; 0 when omitted, so clearing it never fails.
+    #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = PricePerPeriod, required = true))]
     pub maintenance: NonNegative<PricePerPeriod>,
 }
 
@@ -35,11 +36,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn models_deserialize_only_when_valid_and_complete() {
-        let model: Model = serde_json::from_str(
-            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power": "200", "lifetime": "21900", "maintenance": "0"}"#,
-        )
-        .unwrap();
+    fn models_deserialize_only_when_valid_with_maintenance_defaulting_to_0() {
+        let model: Model =
+            serde_json::from_str(r#"{"brand": " Bambu Lab ", "name": " H2D ", "power": "200", "lifetime": "21900"}"#)
+                .unwrap();
 
         assert_eq!(model.brand.as_str(), "Bambu Lab");
         assert_eq!(model.name.as_str(), "H2D");
@@ -53,7 +53,6 @@ mod tests {
             r#"{"brand": "a", "name": "H2D", "power": "0", "lifetime": "1", "maintenance": "0"}"#,
             r#"{"brand": "a", "name": "H2D", "power": "1", "lifetime": "-1", "maintenance": "0"}"#,
             r#"{"brand": "a", "name": "H2D", "power": "1", "lifetime": "1", "maintenance": "-1"}"#,
-            r#"{"brand": "a", "name": "H2D", "power": "1", "lifetime": "1"}"#,
         ] {
             assert!(serde_json::from_str::<Model>(invalid).is_err(), "{invalid}");
         }

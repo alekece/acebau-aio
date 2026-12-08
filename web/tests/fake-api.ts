@@ -68,7 +68,8 @@ export class FakeApi {
 			name: input.name.trim(),
 			power: input.power,
 			lifetime: input.lifetime,
-			maintenance: input.maintenance
+			// The schema requires it, but the API reads an omitted one as 0.
+			maintenance: input.maintenance ?? '0'
 		}),
 		(model) => `${model.brand}\u0000${model.name}`
 	);

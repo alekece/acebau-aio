@@ -689,7 +689,7 @@
           },
           "maintenance": {
             "$ref": "#/components/schemas/PricePerPeriod",
-            "description": "What a machine of this model costs to maintain. At least 0."
+            "description": "What a machine of this model costs to maintain. At least 0; 0 when omitted, so clearing it never fails."
           },
           "name": {
             "$ref": "#/components/schemas/Name",

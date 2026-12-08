@@ -443,7 +443,10 @@ mod tests {
     async fn models_are_created_listed_read_replaced_and_deleted(pool: PgPool) {
         let router = Api::router(Database::from(pool));
 
-        let h2d = model(" Bambu Lab ", " H2D ");
+        let mut h2d = model(" Bambu Lab ", " H2D ");
+
+        h2d.as_object_mut().unwrap().remove("maintenance");
+
         let (status, created) = Api::json(router.clone(), "POST", "/api/models", &h2d).await;
 
         assert_eq!(status, StatusCode::CREATED);
@@ -525,11 +528,6 @@ mod tests {
             body[field] = value;
             invalid.push(body);
         }
-
-        let mut without_maintenance = model("Bambu Lab", "H2D");
-
-        without_maintenance.as_object_mut().unwrap().remove("maintenance");
-        invalid.push(without_maintenance);
 
         for body in &invalid {
             let (status, error) = Api::json(router.clone(), "POST", "/api/models", body).await;
