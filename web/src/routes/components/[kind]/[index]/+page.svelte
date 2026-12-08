@@ -10,6 +10,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
 
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
@@ -20,6 +21,7 @@
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
+	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -32,10 +34,10 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import {
-		blank,
 		filamentName,
 		filaments,
 		materials,
@@ -43,9 +45,7 @@
 		pieces,
 		suppliers,
 		units,
-		type Filament,
 		type Kind,
-		type Material,
 		type Offer,
 		type Profile
 	} from '../../example.svelte.js';
@@ -53,6 +53,8 @@
 	import MaterialFields from '../../MaterialFields.svelte';
 	import PieceFields from '../../PieceFields.svelte';
 	import SupplierFields from '../../SupplierFields.svelte';
+
+	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
 
 	const tabs: Record<Kind, () => string> = {
 		pieces: m.components_tab_pieces,
@@ -81,46 +83,49 @@
 	const filament = $derived(kind === 'filaments' ? filaments[index] : undefined);
 	const supplier = $derived(kind === 'suppliers' ? suppliers[index] : undefined);
 
-	// An offer with the index of the material or filament it is for; a supplier page lists both kinds.
-	type Sold = { offer: Offer; at: number };
-
-	const soldBy = (items: { offers: Offer[] }[], name: string) =>
-		items.flatMap((item, at) =>
-			item.offers.filter((offer) => offer.supplier === name).map((offer) => ({ offer, at }))
-		);
-
-	const materialOffers = $derived<Sold[]>(
-		material
-			? material.offers.map((offer) => ({ offer, at: index }))
-			: supplier
-				? soldBy(materials, supplier.name)
-				: []
-	);
-	const filamentOffers = $derived<Sold[]>(
-		filament
-			? filament.offers.map((offer) => ({ offer, at: index }))
-			: supplier
-				? soldBy(filaments, supplier.name)
-				: []
+	const offers = $derived(material?.offers ?? filament?.offers);
+	const sold = $derived(
+		supplier
+			? [
+					...materials.flatMap((item, at) =>
+						item.offers
+							.filter((offer) => offer.supplier === supplier.name)
+							.map((offer) => ({ name: item.name, kind: 'materials' as const, at, offer }))
+					),
+					...filaments.flatMap((item, at) =>
+						item.offers
+							.filter((offer) => offer.supplier === supplier.name)
+							.map((offer) => ({ name: filamentName(item), kind: 'filaments' as const, at, offer }))
+					)
+				]
+			: []
 	);
 
-	const itemName = (withLot: boolean, at: number) =>
-		withLot ? materials[at].name : filamentName(filaments[at]);
-	const columns = (withLot: boolean) => ({
-		party: ({ offer, at }: Sold) => (supplier ? itemName(withLot, at) : offer.supplier),
-		brand: ({ offer }: Sold) => offer.brand,
-		price: ({ offer }: Sold) => Number(offer.price),
-		lot: ({ offer }: Sold) => Number(offer.perLot)
-	});
-
-	const materialView = new TableView(() => materialOffers, columns(true), NESTED_PAGE_SIZE);
-	const filamentView = new TableView(() => filamentOffers, columns(false), NESTED_PAGE_SIZE);
+	const offerView = new TableView(
+		() => offers ?? [],
+		{
+			supplier: (offer) => offer.supplier,
+			brand: (offer) => offer.brand,
+			price: (offer) => Number(offer.price),
+			lot: (offer) => Number(offer.perLot)
+		},
+		NESTED_PAGE_SIZE
+	);
+	const soldView = new TableView(
+		() => sold,
+		{
+			name: (entry) => entry.name,
+			brand: (entry) => entry.offer.brand,
+			price: (entry) => Number(entry.offer.price)
+		},
+		NESTED_PAGE_SIZE
+	);
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 	let adding = $state(false);
 	let newProfile = $state<Profile | null>(null);
-	let newOffer = $state<(Sold & { withLot: boolean }) | null>(null);
+	let newOffer = $state<Offer | null>(null);
 	let previewing = $state(false);
 
 	// A new page, even of another kind with the same index, starts from its saved name.
@@ -145,61 +150,24 @@
 	}
 
 	// A new row stays apart until it is confirmed, so nothing half-filled is ever saved.
-	function addOffer(withLot: boolean) {
-		newOffer = {
-			offer: { supplier: supplier?.name ?? '', brand: '', price: '', perLot: '', link: '' },
-			at: supplier ? -1 : index,
-			withLot
-		};
+	function addOffer() {
+		newOffer = { supplier: '', brand: '', price: '', perLot: '', link: '' };
 	}
 
-	function offerReady({ offer, at }: Sold, withLot: boolean) {
-		return Boolean(at >= 0 && offer.supplier && offer.price && (!withLot || offer.perLot));
+	function offerReady(offer: Offer, withLot: boolean) {
+		return Boolean(offer.supplier && offer.price && (!withLot || offer.perLot));
 	}
 
-	function offersOf({ at }: Sold, withLot: boolean) {
-		return (withLot ? materials : filaments)[at].offers;
-	}
-
-	// The new offer shows on the page where it lands, the last one on an item, by item on a supplier.
+	// The new offer shows on the page where it lands in the chosen order.
 	function confirmOffer() {
-		if (!newOffer) return;
+		if (!offers || !newOffer) return;
 
-		const { offer, withLot } = newOffer;
-		const view = withLot ? materialView : filamentView;
+		const offer = newOffer;
 
-		offersOf(newOffer, withLot).push(offer);
+		offers.push(offer);
 		newOffer = null;
-
-		const position = view.matching.findIndex((entry) => entry.offer === offer);
-
-		view.page = Math.floor(position / view.perPage) + 1;
+		offerView.page = Math.floor(offerView.matching.indexOf(offer) / offerView.perPage) + 1;
 		save();
-	}
-
-	// An item missing from the new offer row is created from its essential fields, then chosen.
-	let draft = $state<{ withLot: boolean; item: Material | Filament } | null>(null);
-
-	function startItem(withLot: boolean, name: string) {
-		const item = blank(withLot ? 'materials' : 'filaments') as Material | Filament;
-
-		if ('name' in item) item.name = name;
-		else item.brand = name;
-
-		draft = { withLot, item };
-	}
-
-	async function createItem() {
-		await new Promise((resolve) => setTimeout(resolve, 600));
-
-		if (!draft || !newOffer) return;
-
-		const item = $state.snapshot(draft.item);
-
-		newOffer.at = draft.withLot
-			? materials.push(item as Material) - 1
-			: filaments.push(item as Filament) - 1;
-		setTimeout(() => (draft = null), 500);
 	}
 
 	function addProfile() {
@@ -299,7 +267,8 @@
 	<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 	<form
 		class="flex flex-col gap-8"
-		onchange={(event) => ((event.target as Element).closest('[data-pending]') ? undefined : save())}
+		onchange={(event) =>
+			(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
 		onsubmit={(event) => event.preventDefault()}
 	>
 		{#if piece}
@@ -354,7 +323,7 @@
 			<Field.Group><PieceFields bind:piece={pieces[index]} /></Field.Group>
 
 			<section id="profiles" class="flex flex-col gap-3">
-				{@render sectionTitle(m.piece_profiles(), m.profile_add(), addProfile)}
+				{@render sectionTitle(m.piece_profiles(), undefined, m.profile_add(), addProfile)}
 				<div class="rounded-lg border">
 					<Table.Root>
 						<Table.Header>
@@ -401,14 +370,64 @@
 			</section>
 		{:else if material}
 			<Field.Group><MaterialFields bind:material={materials[index]} onchange={save} /></Field.Group>
-			{@render offerTable(true, m.offers())}
+			{@render offerTable(true)}
 		{:else if filament}
 			<Field.Group><FilamentFields bind:filament={filaments[index]} /></Field.Group>
-			{@render offerTable(false, m.offers())}
+			{@render offerTable(false)}
 		{:else if supplier}
 			<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
-			{@render offerTable(true, m.components_tab_materials())}
-			{@render offerTable(false, m.components_tab_filaments())}
+			<section class="flex flex-col gap-3">
+				{@render sectionTitle(m.offers(), soldView)}
+				<div class="rounded-lg border">
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<SortableHead view={soldView} column="name" label={m.offer_item()} />
+								<SortableHead view={soldView} column="brand" label={m.offer_brand()} class="w-48" />
+								<SortableHead
+									view={soldView}
+									column="price"
+									label={m.offer_price()}
+									class="w-40"
+									end
+								/>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each soldView.rows as entry (entry.offer)}
+								<Table.Row
+									class="cursor-pointer"
+									onclick={() =>
+										goto(
+											resolve('/components/[kind]/[index]', {
+												kind: entry.kind,
+												index: String(entry.at)
+											})
+										)}
+								>
+									<Table.Cell class="font-medium">{entry.name}</Table.Cell>
+									<Table.Cell>{entry.offer.brand}</Table.Cell>
+									<Table.Cell class="text-right tabular-nums">
+										{euro.format(Number(entry.offer.price))}
+										<span class="text-muted-foreground">
+											{entry.kind === 'materials'
+												? m.unit_excluding_vat()
+												: m.unit_excluding_vat_kilogram()}
+										</span>
+									</Table.Cell>
+								</Table.Row>
+							{:else}
+								<Table.Row>
+									<Table.Cell colspan={3} class="py-6 text-center text-muted-foreground">
+										{m.offer_none()}
+									</Table.Cell>
+								</Table.Row>
+							{/each}
+						</Table.Body>
+					</Table.Root>
+					<TablePagination view={soldView} />
+				</div>
+			</section>
 		{/if}
 	</form>
 
@@ -453,41 +472,56 @@
 	</div>
 {/snippet}
 
-{#snippet sectionTitle(title: string, action: string, onclick: () => void)}
-	<div class="flex items-center justify-between gap-4">
+<!-- A section's search narrows its table; its button, if any, adds a row. -->
+{#snippet sectionTitle(
+	title: string,
+	view?: { search: string },
+	action?: string,
+	onclick?: () => void
+)}
+	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 class="text-sm font-medium">{title}</h2>
-		<Button variant="outline" size="sm" {onclick}><PlusIcon />{action}</Button>
+		<div class="flex items-center gap-2">
+			{#if view}<SearchInput bind:value={view.search} />{/if}
+			{#if action}<Button variant="outline" {onclick}><PlusIcon />{action}</Button>{/if}
+		</div>
 	</div>
 {/snippet}
 
-<!-- On a supplier page the supplier is implied: the first column is the item instead. -->
-{#snippet offerTable(withLot: boolean, title: string)}
-	{@const view = withLot ? materialView : filamentView}
-	{@const all = withLot ? materialOffers : filamentOffers}
-	{@const prefix = supplier ? (withLot ? 'material-offer' : 'filament-offer') : 'offer'}
+{#snippet offerTable(withLot: boolean)}
 	<section class="flex flex-col gap-3">
-		{@render sectionTitle(title, m.offer_add(), () => addOffer(withLot))}
+		{@render sectionTitle(m.offers(), offerView, m.offer_add(), addOffer)}
 		<div class="rounded-lg border">
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
 						<SortableHead
-							{view}
-							column="party"
-							label={supplier ? m.offer_item() : m.offer_supplier()}
+							view={offerView}
+							column="supplier"
+							label={m.offer_supplier()}
 							class="w-56 min-w-56"
 						/>
 						{#if withLot}
-							<SortableHead {view} column="brand" label={m.offer_brand()} class="w-40 min-w-40" />
+							<SortableHead
+								view={offerView}
+								column="brand"
+								label={m.offer_brand()}
+								class="w-40 min-w-40"
+							/>
 						{/if}
 						<SortableHead
-							{view}
+							view={offerView}
 							column="price"
 							label={withLot ? m.offer_lot_price() : m.filament_price()}
 							class="w-40 min-w-40"
 						/>
 						{#if withLot}
-							<SortableHead {view} column="lot" label={m.offer_per_lot()} class="w-40 min-w-40" />
+							<SortableHead
+								view={offerView}
+								column="lot"
+								label={m.offer_per_lot()}
+								class="w-40 min-w-40"
+							/>
 						{/if}
 						<Table.Head class="min-w-48">{m.offer_link()}</Table.Head>
 						<Table.Head class="w-28 min-w-28">
@@ -496,10 +530,10 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each view.rows as entry (entry.offer)}
-						{@render offerRow(entry, `${prefix}-${all.indexOf(entry)}`, withLot, false)}
+					{#each offerView.rows as offer (offer)}
+						{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
 					{:else}
-						{#if newOffer?.withLot !== withLot}
+						{#if !newOffer}
 							<Table.Row>
 								<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
 									{m.offer_none()}
@@ -507,12 +541,10 @@
 							</Table.Row>
 						{/if}
 					{/each}
-					{#if newOffer?.withLot === withLot}
-						{@render offerRow(newOffer, `${prefix}-new`, withLot, true)}
-					{/if}
+					{#if newOffer}{@render offerRow(newOffer, 'offer-new', withLot, true)}{/if}
 				</Table.Body>
 			</Table.Root>
-			<TablePagination {view} />
+			<TablePagination view={offerView} />
 		</div>
 	</section>
 {/snippet}
@@ -601,45 +633,17 @@
 	</Table.Row>
 {/snippet}
 
-{#snippet offerRow(entry: Sold, id: string, withLot: boolean, pending: boolean)}
-	{@const offer = entry.offer}
-	{@const items = withLot ? materials : filaments}
-	{@const name = (at: number) => itemName(withLot, at)}
+{#snippet offerRow(offer: Offer, id: string, withLot: boolean, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={required(pending)}>
-			{#if !supplier}
-				<CreatableCombobox
-					id={`${id}-supplier`}
-					bind:value={
-						() => offer.supplier, (value) => ((offer.supplier = value), pending || save())
-					}
-					options={suppliers.map((item) => item.name)}
-					placeholder={m.offer_supplier_choose()}
-					oncreate={(name: string) =>
-						suppliers.push({ name, site: '', email: '', phone: '', note: '' })}
-				/>
-			{:else if pending}
-				<CreatableCombobox
-					id={`${id}-item`}
-					bind:value={
-						() => (entry.at < 0 ? '' : name(entry.at)),
-						(value) => (entry.at = items.findIndex((_, at) => name(at) === value))
-					}
-					options={items.map((_, at) => name(at))}
-					placeholder={m.recipe_choose()}
-					oncreate={(typed: string) => startItem(withLot, typed)}
-				/>
-			{:else}
-				<a
-					class="font-medium hover:underline"
-					href={resolve('/components/[kind]/[index]', {
-						kind: withLot ? 'materials' : 'filaments',
-						index: String(entry.at)
-					})}
-				>
-					{name(entry.at)}
-				</a>
-			{/if}
+			<CreatableCombobox
+				id={`${id}-supplier`}
+				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), pending || save())}
+				options={suppliers.map((item) => item.name)}
+				placeholder={m.offer_supplier_choose()}
+				oncreate={(name: string) =>
+					suppliers.push({ name, site: '', email: '', phone: '', note: '' })}
+			/>
 		</Table.Cell>
 		{#if withLot}
 			<Table.Cell>
@@ -663,7 +667,7 @@
 				<QuantityInput
 					id={`${id}-lot`}
 					bind:value={offer.perLot}
-					units={units[materials[entry.at]?.unit ?? 'piece'].entries()}
+					units={units[material?.unit ?? 'piece'].entries()}
 				/>
 			</Table.Cell>
 		{/if}
@@ -686,14 +690,16 @@
 					</Button>
 				{/if}
 				{#if pending}
-					{@render confirmation(offerReady(entry, withLot), confirmOffer, () => (newOffer = null))}
+					{@render confirmation(offerReady(offer, withLot), confirmOffer, () => (newOffer = null))}
 				{:else}
-					{@render removal(() =>
-						askDeletion({
-							title: m.offer_delete_title({ name: supplier ? name(entry.at) : offer.supplier }),
-							description: m.offer_delete_description(),
-							remove: removeFrom(offersOf(entry, withLot), offer)
-						})
+					{@render removal(
+						() =>
+							offers &&
+							askDeletion({
+								title: m.offer_delete_title({ name: offer.supplier }),
+								description: m.offer_delete_description(),
+								remove: removeFrom(offers, offer)
+							})
 					)}
 				{/if}
 			</div>
@@ -747,30 +753,6 @@
 				{m.piece_preview_placeholder()}
 			</div>
 		</div>
-	</Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root open={draft !== null} onOpenChange={(isOpen) => !isOpen && (draft = null)}>
-	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>{draft?.withLot ? m.material_add() : m.filament_add()}</Dialog.Title>
-			<Dialog.Description>{m.create_essentials()}</Dialog.Description>
-		</Dialog.Header>
-		<Field.Group>
-			{#if draft && 'name' in draft.item}
-				<MaterialFields bind:material={draft.item} onchange={() => {}} />
-			{:else if draft}
-				<FilamentFields bind:filament={draft.item as Filament} />
-			{/if}
-		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={createItem}>{m.create()}</ActionButton>
-		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
 

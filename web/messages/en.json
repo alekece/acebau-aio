@@ -142,6 +142,7 @@
 	"offer_item": "Item",
 	"offer_supplier_choose": "Choose a supplier",
 	"offer_brand": "Brand",
+	"offer_price": "Price",
 	"offer_lot_price": "Lot price",
 	"offer_per_lot": "Quantity per lot",
 	"offer_link": "Link",

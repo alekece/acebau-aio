@@ -5,6 +5,9 @@
 	import { untrack } from 'svelte';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import SortableHead from '#lib/components/SortableHead.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -13,6 +16,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
+	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
 	import {
@@ -23,6 +27,7 @@
 		machinesOf,
 		modelName,
 		models,
+		states,
 		type Machine
 	} from '../../example.svelte.js';
 	import MachineFields from '../../MachineFields.svelte';
@@ -54,6 +59,17 @@
 	const model = $derived(kind === 'models' ? models[index] : undefined);
 	const environment = $derived(kind === 'environments' ? environments[index] : undefined);
 	const attached = $derived(model ? machinesOf(model) : environment ? machinesIn(environment) : []);
+	const attachedView = new TableView(
+		() => attached,
+		{
+			name: (item) => item.name,
+			other: (item) => (model ? item.environment : item.model),
+			nozzle: (item) => Number(item.nozzle),
+			state: (item) => states[item.state].label()
+		},
+		NESTED_PAGE_SIZE
+	);
+
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
@@ -158,22 +174,43 @@
 
 	{#if model || environment}
 		<section class="flex flex-col gap-3">
-			<h2 class="text-sm font-medium">{m.environment_machines()}</h2>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-sm font-medium">{m.environment_machines()}</h2>
+				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
+			</div>
 			{#if attached.length}
 				<div class="rounded-lg border">
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								<Table.Head class="w-1/3">{m.machine_name()}</Table.Head>
-								<Table.Head class="w-1/3">
-									{model ? m.machine_environment() : m.machine_model()}
-								</Table.Head>
-								<Table.Head class="w-24">{m.machine_nozzle()}</Table.Head>
-								<Table.Head class="w-44">{m.machine_state()}</Table.Head>
+								<SortableHead
+									view={attachedView}
+									column="name"
+									label={m.machine_name()}
+									class="w-1/3"
+								/>
+								<SortableHead
+									view={attachedView}
+									column="other"
+									label={model ? m.machine_environment() : m.machine_model()}
+									class="w-1/3"
+								/>
+								<SortableHead
+									view={attachedView}
+									column="nozzle"
+									label={m.machine_nozzle()}
+									class="w-24"
+								/>
+								<SortableHead
+									view={attachedView}
+									column="state"
+									label={m.machine_state()}
+									class="w-44"
+								/>
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{#each attached as item (item)}
+							{#each attachedView.rows as item (item)}
 								<Table.Row
 									class="cursor-pointer"
 									onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
@@ -187,9 +224,16 @@
 										<StateBadge bind:machine={machines[machines.indexOf(item)]} />
 									</Table.Cell>
 								</Table.Row>
+							{:else}
+								<Table.Row>
+									<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
+										{m.attached_none()}
+									</Table.Cell>
+								</Table.Row>
 							{/each}
 						</Table.Body>
 					</Table.Root>
+					<TablePagination view={attachedView} />
 				</div>
 			{:else}
 				<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">

@@ -5,7 +5,7 @@ type Value = string | number;
 const PAGE_SIZE = 15;
 
 /** How many rows a table nested in a page shows at once, so the page stays short. */
-export const NESTED_PAGE_SIZE = 5;
+export const NESTED_PAGE_SIZE = 10;
 
 /** Rows narrowed by a search, ordered by a column and shown a page at a time, as a table shows them. */
 export class TableView<Row> {
