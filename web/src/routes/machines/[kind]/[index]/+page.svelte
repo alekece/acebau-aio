@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PrinterIcon from '@lucide/svelte/icons/printer';
+	import Big from 'big.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -8,7 +9,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros } from '#lib/format.js';
-	import { Autosave } from '#lib/autosave.svelte.js';
+	import { Autosave, settled } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -72,7 +73,10 @@
 		{
 			name: (item) => item.name,
 			environment: (item) => item.environment,
-			nozzle: (item) => Number(item.nozzle),
+			nozzle: {
+				key: (item) => new Big(item.nozzle || 0),
+				text: (item) => [millimetre.format(Number(item.nozzle)), item.nozzle]
+			},
 			state: (item) => states[item.state].label()
 		},
 		NESTED_PAGE_SIZE
@@ -92,32 +96,45 @@
 		environment = undefined;
 		loadError = undefined;
 
-		/** Shows the loaded item, unless another page opened meanwhile. */
-		function show<Item>(request: Promise<Item>, loaded: (item: Item) => void) {
-			request.then(
-				(item) => {
-					if (load === loads) loaded(item);
-				},
-				(error: unknown) => {
-					if (load === loads) loadError = error;
-				}
-			);
+		/**
+		 * Shows the item once its saves still in flight, even from a page left since, have ended, unless another page
+		 * opened meanwhile.
+		 */
+		function show<Item>(resource: string, read: () => Promise<Item>, loaded: (item: Item) => void) {
+			settled(resource)
+				.then(read)
+				.then(
+					(item) => {
+						if (load === loads) loaded(item);
+					},
+					(error: unknown) => {
+						if (load === loads) loadError = error;
+					}
+				);
 		}
 
 		if (kind === 'models') {
-			show(ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } })), (loaded) => {
+			const read = () => ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } }));
+
+			show(resourceOf(kind, id), read, (loaded) => {
 				model = loaded;
 				title = modelName(loaded);
 			});
 		} else if (kind === 'environments') {
-			const request = api.GET('/api/environments/{id}', { params: { path: { id } } });
+			const read = () =>
+				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
-			show(ApiError.unwrap(request), (loaded) => {
+			show(resourceOf(kind, id), read, (loaded) => {
 				environment = loaded;
 				title = loaded.name;
 			});
 		}
 	});
+
+	/** The API address of a model or an environment, which names its saves and loads across pages. */
+	function resourceOf(kind: 'models' | 'environments', id: number) {
+		return `/api/${kind}/${id}`;
+	}
 
 	function modelName(saved: Model) {
 		return `${saved.brand} ${saved.name}`;
@@ -140,20 +157,23 @@
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
 	function save() {
 		let persist: (() => Promise<unknown>) | undefined;
+		let resource: string | undefined;
 
 		if (kind === 'models' && model) {
 			const { id, ...body } = $state.snapshot(model);
 
 			persist = () => saveModel(id, body);
+			resource = resourceOf(kind, id);
 		} else if (kind === 'environments' && environment) {
 			const { id, ...body } = $state.snapshot(environment);
 
 			persist = () => saveEnvironment(id, body);
+			resource = resourceOf(kind, id);
 		} else if (machine) {
 			title = machine.name;
 		}
 
-		void autosave.save(persist);
+		void autosave.save(persist, resource);
 	}
 
 	function machinePage(item: Machine) {

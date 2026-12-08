@@ -1,6 +1,19 @@
 /** How long "Saved" stays visible after a save succeeds. */
 const SAVED_DURATION = 1500;
 
+/** The latest queued save of each resource, settled once it and every save queued before it have ended. */
+// Nothing displays the queues, so they need no reactivity.
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const queues = new Map<unknown, Promise<void>>();
+
+/**
+ * Waits until every save of the resource queued so far, by any page, has ended, so a page reading it then never gets
+ * values older than a save still in flight.
+ */
+export async function settled(resource: unknown) {
+	for (let queue = queues.get(resource); queue; queue = queues.get(resource)) await queue;
+}
+
 /** Saves each change as it is made and tells how the latest save went. */
 export class Autosave {
 	status = $state<'idle' | 'saving' | 'saved' | 'failed'>('idle');
@@ -8,8 +21,7 @@ export class Autosave {
 	error = $state<unknown>();
 
 	#timer: ReturnType<typeof setTimeout> | undefined;
-	#pending: Array<() => Promise<unknown>> = [];
-	#running: Promise<void> | undefined;
+	#saves = 0;
 
 	readonly #persist: () => Promise<unknown>;
 
@@ -18,35 +30,37 @@ export class Autosave {
 		this.#persist = persist;
 	}
 
-	save(persist: () => Promise<unknown> = this.#persist) {
+	/**
+	 * Saves once every earlier save of the same resource, by any page, has ended, so saves reach the API in the order
+	 * they were made. `resource` names what is saved, such as its API address; by default, what this page saves.
+	 */
+	save(persist: () => Promise<unknown> = this.#persist, resource: unknown = this) {
+		const save = ++this.#saves;
+		const saved = (queues.get(resource) ?? Promise.resolve()).then(() => persist());
+		const queue = saved.then(
+			() => {},
+			() => {}
+		);
+
 		clearTimeout(this.#timer);
 		this.status = 'saving';
 		this.error = undefined;
-		this.#pending.push(persist);
-		this.#running ??= this.#drain();
+		queues.set(resource, queue);
+		void queue.then(() => queues.get(resource) === queue && queues.delete(resource));
 
-		return this.#running;
-	}
+		return saved.then(
+			() => {
+				if (save !== this.#saves) return;
 
-	async #drain() {
-		while (this.#pending.length) {
-			const persist = this.#pending.shift()!;
+				this.status = 'saved';
+				this.#timer = setTimeout(() => (this.status = 'idle'), SAVED_DURATION);
+			},
+			(error: unknown) => {
+				if (save !== this.#saves) return;
 
-			try {
-				await persist();
-
-				if (!this.#pending.length) {
-					this.status = 'saved';
-					this.#timer = setTimeout(() => (this.status = 'idle'), SAVED_DURATION);
-				}
-			} catch (error) {
-				if (!this.#pending.length) {
-					this.error = error;
-					this.status = 'failed';
-				}
+				this.error = error;
+				this.status = 'failed';
 			}
-		}
-
-		this.#running = undefined;
+		);
 	}
 }
