@@ -3,21 +3,21 @@
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
 
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
+	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { UrlTab } from '#lib/url-tab.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
@@ -51,7 +51,11 @@
 		minimumFractionDigits: 1
 	});
 
-	let tab = $state<Tab>((page.url.searchParams.get('tab') as Tab | null) ?? 'machines');
+	const tab = new UrlTab<Tab>({
+		machines: m.machines_tab_machines,
+		models: m.machines_tab_models,
+		environments: m.machines_tab_environments
+	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
 	let draft = $state<Machine | Model | Environment>(blank('machines'));
@@ -186,13 +190,10 @@
 	<title>{m.machines_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
-	<h1 class="text-sm font-medium">{m.machines_title()}</h1>
-</header>
+<TabbedHeader title={m.machines_title()} href={resolve('/machines')} {tab} />
 
 <main class="flex flex-col gap-4 p-6">
-	<Tabs.Root bind:value={tab}>
+	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
 		<div class="flex items-center justify-between gap-4">
 			<Tabs.List>
 				<Tabs.Trigger value="machines">{m.machines_tab_machines()}</Tabs.Trigger>
@@ -200,9 +201,9 @@
 				<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
 			</Tabs.List>
 			<div class="flex items-center gap-2">
-				<SearchInput bind:value={views[tab].search} />
-				<Button onclick={() => startCreating(tab)}>
-					<PlusIcon />{addLabels[tab]()}
+				<SearchInput bind:value={views[tab.current].search} />
+				<Button onclick={() => startCreating(tab.current)}>
+					<PlusIcon />{addLabels[tab.current]()}
 				</Button>
 			</div>
 		</div>

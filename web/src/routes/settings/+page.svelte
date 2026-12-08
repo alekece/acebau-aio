@@ -5,8 +5,9 @@
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
-	import { replaceState } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import ActionButton from '#lib/components/ActionButton.svelte';
 	import ColorInput from '#lib/components/ColorInput.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
@@ -14,23 +15,21 @@
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
-	import SearchInput from '#lib/components/SearchInput.svelte';
 	import Section from '#lib/components/Section.svelte';
-	import SortableHead from '#lib/components/SortableHead.svelte';
-	import TablePagination from '#lib/components/TablePagination.svelte';
+	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { changeLanguage, language } from '#lib/language.svelte.js';
 	import { locales } from '#lib/paraglide/runtime.js';
-	import { TableView } from '#lib/table-view.svelte.js';
+	import { UrlTab } from '#lib/url-tab.svelte.js';
 
 	import { categories, materials } from '../components/example.svelte.js';
 	import {
@@ -51,11 +50,9 @@
 	} from '../products/example.svelte.js';
 	import { settings, type ShownCost, type SkuPart } from './example.svelte.js';
 
-	type Tab = 'lists' | 'options' | 'products' | 'display';
 	type ListType = 'collection' | 'productCategory' | 'materialCategory' | 'fileKind';
 	/** Something using an entry of a list, which follows its renaming and is emptied by its deletion. */
 	type Use = { label: string; set: (name: string) => void };
-	type ListRow = { type: ListType; index: number };
 
 	// Each change is sent as soon as it is made; the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
@@ -143,29 +140,22 @@
 	};
 	const listTypes = Object.keys(lists) as ListType[];
 
-	const tabs: Tab[] = ['lists', 'options', 'products', 'display'];
-	// The tab is part of the address, so a reload or a redraw in another language opens it again.
-	const asked = new URL(location.href).searchParams.get('tab') as Tab;
-	let tab = $state<Tab>(tabs.includes(asked) ? asked : 'lists');
+	const tab = new UrlTab({
+		lists: m.settings_tab_lists,
+		products: m.settings_tab_products,
+		display: m.settings_tab_display
+	});
 
-	function openTab(value: string) {
-		const url = new URL(location.href);
-
-		tab = value as Tab;
-		url.searchParams.set('tab', value);
-		// Only the query of the current address changes, so there is nothing to resolve.
-		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void replaceState(url, {});
-	}
-
-	let typeFilter = $state<ListType | ''>('');
 	// A new entry stays apart until confirmed, so nothing half-filled is ever saved.
-	let newEntry = $state<{ type: ListType; name: string; code: string } | null>(null);
+	let newEntry = $state<{ name: string; code: string } | null>(null);
 	let newOption = $state<LibraryOption | null>(null);
-	// The option shown on the right, the first one until another is chosen.
-	let selected = $state<LibraryOption>();
-	const shown = $derived(
-		selected && optionLibrary.includes(selected) ? selected : optionLibrary[0]
+	// The list and the attribute shown on the right of their section, the first ones until others are chosen.
+	let shownList = $state<ListType>('collection');
+	let selectedAttribute = $state<LibraryOption>();
+	const shownAttribute = $derived(
+		selectedAttribute && optionLibrary.includes(selectedAttribute)
+			? selectedAttribute
+			: optionLibrary[0]
 	);
 	let newValue = $state<{ option: LibraryOption; value: OptionValue } | null>(null);
 	let deletion = $state<{
@@ -176,18 +166,6 @@
 	}>();
 	let deleting = $state(false);
 
-	const rows = $derived(
-		listTypes
-			.filter((type) => !typeFilter || type === typeFilter)
-			.flatMap((type) => namesOf(type).map((_, index): ListRow => ({ type, index })))
-	);
-	const listView = new TableView(() => rows, {
-		type: (row) => lists[row.type].label(),
-		name: (row) => nameOf(row),
-		code: (row) => lists[row.type].coded?.[row.index].code ?? '',
-		uses: (row) => lists[row.type].uses(nameOf(row)).length
-	});
-
 	// A variant of the example, to show what the parts make.
 	const sample = $derived.by(() => {
 		const product = products[0];
@@ -196,6 +174,15 @@
 
 		return variant ? skuOf(product, version, variant.options) : '';
 	});
+
+	/** The count with its word, in the singular for one. */
+	function count(
+		number: number,
+		one: (inputs: { count: number }) => string,
+		other: (inputs: { count: number }) => string
+	) {
+		return (number === 1 ? one : other)({ count: number });
+	}
 
 	function save() {
 		void autosave.save();
@@ -207,36 +194,42 @@
 		return list.coded?.map((entry) => entry.name) ?? list.plain ?? [];
 	}
 
-	function nameOf(row: ListRow) {
-		return namesOf(row.type)[row.index] ?? '';
+	/** Renames an entry, and the same name wherever it is used. */
+	function rename(type: ListType, index: number, name: string) {
+		const list = lists[type];
+
+		for (const use of list.uses(namesOf(type)[index])) use.set(name);
+		if (list.coded) list.coded[index].name = name;
+		else if (list.plain) list.plain[index] = name;
 	}
 
-	/** Renames an entry, and the same name wherever it is used. */
-	function rename(row: ListRow, name: string) {
-		const list = lists[row.type];
+	function chooseList(type: ListType) {
+		shownList = type;
+		newEntry = null;
+	}
 
-		for (const use of list.uses(nameOf(row))) use.set(name);
-		if (list.coded) list.coded[row.index].name = name;
-		else if (list.plain) list.plain[row.index] = name;
+	function chooseAttribute(option: LibraryOption) {
+		selectedAttribute = option;
+		newValue = null;
 	}
 
 	function clash(list: Coded[], entry: Coded) {
 		return list.some((other) => other !== entry && other.code === entry.code);
 	}
 
-	function entryReady(entry: { type: ListType; name: string; code: string }) {
+	function entryReady(entry: { name: string; code: string }) {
 		const name = entry.name.trim();
-		const coded = lists[entry.type].coded;
+		const coded = lists[shownList].coded;
 
 		return Boolean(
 			name &&
-			!namesOf(entry.type).includes(name) &&
+			!namesOf(shownList).includes(name) &&
 			(!coded || (entry.code && !coded.some((other) => other.code === entry.code)))
 		);
 	}
 
 	function suggestEntryCode() {
-		const coded = newEntry && lists[newEntry.type].coded;
+		const coded = lists[shownList].coded;
 
 		if (newEntry && coded && !newEntry.code)
 			newEntry.code = uniqueCode(coded, suggestedCode(newEntry.name));
@@ -245,7 +238,7 @@
 	function confirmEntry() {
 		if (!newEntry) return;
 
-		const list = lists[newEntry.type];
+		const list = lists[shownList];
 		const name = newEntry.name.trim();
 
 		if (list.coded) list.coded.push({ name, code: newEntry.code });
@@ -255,20 +248,20 @@
 	}
 
 	/** Deletes the entry; what used it stays, with the field to fill in again. */
-	function askEntryDeletion(row: ListRow) {
-		const name = nameOf(row);
-		const uses = lists[row.type].uses(name);
+	function askEntryDeletion(type: ListType, index: number) {
+		const name = namesOf(type)[index];
+		const uses = lists[type].uses(name);
 
 		askDeletion({
 			title: m.delete_title({ name }),
 			description: m.settings_entry_delete_description(),
 			affected: uses.map((use) => use.label),
 			remove: () => {
-				const list = lists[row.type];
+				const list = lists[type];
 
 				for (const use of uses) use.set('');
-				list.coded?.splice(row.index, 1);
-				list.plain?.splice(row.index, 1);
+				list.coded?.splice(index, 1);
+				list.plain?.splice(index, 1);
 			}
 		});
 	}
@@ -352,13 +345,16 @@
 		});
 	}
 
-	function confirmOption() {
-		if (!newOption) return;
+	async function createOption() {
+		const option = newOption && { ...$state.snapshot(newOption), name: newOption.name.trim() };
 
-		optionLibrary.push({ ...newOption, name: newOption.name.trim() });
-		selected = optionLibrary[optionLibrary.length - 1];
-		newOption = null;
-		save();
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		if (!option) return;
+
+		optionLibrary.push(option);
+		chooseAttribute(optionLibrary[optionLibrary.length - 1]);
+		setTimeout(() => (newOption = null), 500);
 	}
 
 	function startValue(option: LibraryOption) {
@@ -407,21 +403,18 @@
 	<title>{m.settings_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
-	<h1 class="text-sm font-medium">{m.settings_title()}</h1>
+<TabbedHeader title={m.settings_title()} href={resolve('/settings')} {tab}>
 	<SaveStatus {autosave} />
-</header>
+</TabbedHeader>
 
 <main class="flex flex-col gap-4 p-6">
 	{#if autosave.status === 'failed'}
 		<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
 	{/if}
 
-	<Tabs.Root value={tab} onValueChange={openTab}>
+	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
 		<Tabs.List>
 			<Tabs.Trigger value="lists">{m.settings_tab_lists()}</Tabs.Trigger>
-			<Tabs.Trigger value="options">{m.settings_tab_options()}</Tabs.Trigger>
 			<Tabs.Trigger value="products">{m.settings_tab_products()}</Tabs.Trigger>
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
 		</Tabs.List>
@@ -434,229 +427,64 @@
 			onsubmit={(event) => event.preventDefault()}
 		>
 			<Tabs.Content value="lists" class="flex flex-col gap-8">
-				<Section title={m.settings_tab_lists()}>
-					{#snippet actions()}
-						<SearchInput bind:value={listView.search} />
-						<Select.Root
-							type="single"
-							bind:value={() => typeFilter, (value) => (typeFilter = value)}
-						>
-							<Select.Trigger class="w-52" aria-label={m.settings_list_type()}>
-								{typeFilter ? lists[typeFilter].label() : m.settings_all_types()}
-							</Select.Trigger>
-							<Select.Content>
-								<Select.Item value="" label={m.settings_all_types()} />
-								{#each listTypes as type (type)}
-									<Select.Item value={type} label={lists[type].label()} />
-								{/each}
-							</Select.Content>
-						</Select.Root>
-						<Button
-							variant="outline"
-							disabled={Boolean(newEntry)}
-							onclick={() => (newEntry = { type: typeFilter || 'collection', name: '', code: '' })}
-						>
-							<PlusIcon />{m.settings_list_add()}
-						</Button>
-					{/snippet}
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<SortableHead
-									view={listView}
-									column="type"
-									label={m.settings_list_type()}
-									class="w-56 min-w-56"
-								/>
-								<SortableHead view={listView} column="name" label={m.option_name()} />
-								<SortableHead
-									view={listView}
-									column="code"
-									label={m.settings_code()}
-									class="w-40 min-w-40"
-								/>
-								<SortableHead
-									view={listView}
-									column="uses"
-									label={m.settings_used_by()}
-									class="w-32"
-									end
-								/>
-								<Table.Head class="w-28 min-w-28">
-									<span class="sr-only">{m.row_actions()}</span>
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each listView.rows as row (`${row.type}-${row.index}`)}
-								{@const coded = lists[row.type].coded?.[row.index]}
-								{@const id = `${row.type}-${row.index}`}
-								<Table.Row class={editableRow}>
-									<Table.Cell class="text-muted-foreground">{lists[row.type].label()}</Table.Cell>
-									<Table.Cell>
-										<Input
-											id={`${id}-name`}
-											aria-label={m.option_name()}
-											bind:value={() => nameOf(row), (name) => rename(row, name)}
-										/>
-									</Table.Cell>
-									<Table.Cell>
-										{#if coded}
-											{@render codeField(
-												`${id}-code`,
-												() => coded.code,
-												(code) => (coded.code = code),
-												clash(lists[row.type].coded ?? [], coded)
-											)}
-										{/if}
-									</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
-										{lists[row.type].uses(nameOf(row)).length}
-									</Table.Cell>
-									<Table.Cell>
-										<RowEditActions pending={false} onremove={() => askEntryDeletion(row)} />
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-							{#if newEntry}
-								{@const entry = newEntry}
-								<Table.Row class={editableRow} data-pending>
-									<Table.Cell class={requiredCell(true)}>
-										<Select.Root
-											type="single"
-											bind:value={
-												() => entry.type,
-												(type) => {
-													entry.type = type;
-													entry.code = '';
-													suggestEntryCode();
-												}
-											}
-										>
-											<Select.Trigger
-												id="entry-new-type"
-												class="w-full"
-												aria-label={m.settings_list_type()}
-											>
-												{lists[entry.type].label()}
-											</Select.Trigger>
-											<Select.Content>
-												{#each listTypes as type (type)}
-													<Select.Item value={type} label={lists[type].label()} />
-												{/each}
-											</Select.Content>
-										</Select.Root>
-									</Table.Cell>
-									<Table.Cell class={requiredCell(true)}>
-										<Input
-											id="entry-new-name"
-											aria-label={m.option_name()}
-											bind:value={entry.name}
-											onchange={suggestEntryCode}
-										/>
-									</Table.Cell>
-									<Table.Cell class={lists[entry.type].coded ? requiredCell(true) : ''}>
-										{#if lists[entry.type].coded}
-											{@render codeField(
-												'entry-new-code',
-												() => entry.code,
-												(code) => (entry.code = code),
-												Boolean(lists[entry.type].coded?.some((other) => other.code === entry.code))
-											)}
-										{/if}
-									</Table.Cell>
-									<Table.Cell></Table.Cell>
-									<Table.Cell>
-										<RowEditActions
-											pending
-											ready={entryReady(entry)}
-											onconfirm={confirmEntry}
-											oncancel={() => (newEntry = null)}
-											onremove={() => {}}
-										/>
-									</Table.Cell>
-								</Table.Row>
-							{/if}
-						</Table.Body>
-					</Table.Root>
-					<TablePagination view={listView} />
-				</Section>
-			</Tabs.Content>
-
-			<Tabs.Content value="options" class="flex flex-col gap-8">
-				<Section title={m.settings_options()}>
-					{#snippet actions()}
-						<Button
-							variant="outline"
-							disabled={Boolean(newOption)}
-							onclick={() => (newOption = { name: '', kind: 'text', values: [] })}
-						>
-							<PlusIcon />{m.option_add()}
-						</Button>
-					{/snippet}
-					<!-- The options on the left; the chosen one on the right, with its values. -->
+				<Section title={m.settings_lists()}>
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
 						<nav
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
-							aria-label={m.settings_options()}
+							aria-label={m.settings_lists()}
 						>
-							{#each optionLibrary as option (option)}
-								<button
-									type="button"
-									class="flex flex-col items-start rounded-md px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 {option ===
-										shown && !newOption
-										? 'bg-muted font-medium'
-										: ''}"
-									aria-current={option === shown && !newOption ? 'true' : undefined}
-									onclick={() => {
-										newOption = null;
-										selected = option;
-									}}
-								>
-									{option.name}
-									<span class="text-xs font-normal text-muted-foreground">
-										{optionKinds[option.kind]()} · {(option.values.length === 1
-											? m.settings_value_one
-											: m.settings_value_other)({
-											count: option.values.length
-										})}
-									</span>
-								</button>
+							{#each listTypes as type (type)}
+								{@render navItem(
+									lists[type].label(),
+									count(namesOf(type).length, m.settings_entry_one, m.settings_entry_other),
+									type === shownList,
+									() => chooseList(type)
+								)}
 							{/each}
 						</nav>
-						<div class="flex min-w-0 flex-col">
-							{#if newOption}
-								{@const option = newOption}
-								<div class="flex flex-wrap items-end gap-4 p-4" data-pending>
-									{@render optionFields('option-new', option)}
-									<div class="ml-auto">
-										<RowEditActions
-											pending
-											ready={Boolean(
-												option.name.trim() &&
-												!optionLibrary.some((other) => other.name === option.name.trim())
-											)}
-											onconfirm={confirmOption}
-											oncancel={() => (newOption = null)}
-											onremove={() => {}}
-										/>
+						{@render listEntries(shownList)}
+					</div>
+				</Section>
+
+				<Section title={m.settings_attributes()}>
+					{#snippet actions()}
+						<Button
+							variant="outline"
+							onclick={() => (newOption = { name: '', kind: 'text', values: [] })}
+						>
+							<PlusIcon />{m.settings_attribute_add()}
+						</Button>
+					{/snippet}
+					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
+						<nav
+							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
+							aria-label={m.settings_attributes()}
+						>
+							{#each optionLibrary as option (option)}
+								<div class="flex items-center gap-1">
+									<div class="min-w-0 flex-1">
+										{@render navItem(
+											option.name,
+											`${optionKinds[option.kind]()} · ${count(option.values.length, m.settings_value_one, m.settings_value_other)}`,
+											option === shownAttribute,
+											() => chooseAttribute(option)
+										)}
 									</div>
-								</div>
-							{:else if shown}
-								{@const option = shown}
-								<div class="flex flex-wrap items-end gap-4 border-b p-4">
-									{@render optionFields('option', option)}
-									<span class="ml-auto self-center text-sm text-muted-foreground">
-										{m.settings_option_used({ count: productsUsing(option).length })}
-									</span>
 									<IconButton
 										label={m.delete()}
 										tone="destructive"
-										class="self-center"
 										onclick={() => askOptionDeletion(option)}
 									>
 										<Trash2Icon />
 									</IconButton>
+								</div>
+							{/each}
+						</nav>
+						<div class="flex min-w-0 flex-col">
+							{#if shownAttribute}
+								{@const option = shownAttribute}
+								<div class="flex flex-wrap items-end gap-4 border-b p-4">
+									{@render optionFields('option', option)}
 								</div>
 								<Table.Root>
 									<Table.Header>
@@ -675,36 +503,22 @@
 									<Table.Body>
 										{#each option.values as value, at (value)}
 											{@render valueRow(option, value, `option-value-${at}`, false)}
-										{:else}
-											{#if newValue?.option !== option}
-												<Table.Row>
-													<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
-														{m.settings_no_value()}
-													</Table.Cell>
-												</Table.Row>
-											{/if}
 										{/each}
 										{#if newValue?.option === option}
 											{@render valueRow(option, newValue.value, 'option-value-new', true)}
+										{:else}
+											{@render addRow(option.kind === 'color' ? 5 : 4, m.option_value_add(), () =>
+												startValue(option)
+											)}
 										{/if}
 									</Table.Body>
 								</Table.Root>
-								<div class="border-t p-2">
-									<Button
-										variant="ghost"
-										size="sm"
-										class="text-muted-foreground"
-										disabled={newValue?.option === option}
-										onclick={() => startValue(option)}
-									>
-										<PlusIcon />{m.option_value_add()}
-									</Button>
-								</div>
 							{/if}
 						</div>
 					</div>
 				</Section>
 			</Tabs.Content>
+
 			<Tabs.Content value="products" class="flex flex-col gap-8">
 				<Section title={m.settings_sku_pattern()} padded>
 					<div class="flex flex-wrap items-start gap-4">
@@ -963,8 +777,122 @@
 	</Field.Field>
 {/snippet}
 
-{#snippet optionFields(id: string, option: LibraryOption)}
-	<Field.Field class="w-64">
+{#snippet navItem(label: string, detail: string, current: boolean, onclick: () => void)}
+	<button
+		type="button"
+		class="flex w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 {current
+			? 'bg-muted font-medium'
+			: ''}"
+		aria-current={current ? 'true' : undefined}
+		{onclick}
+	>
+		{label}
+		<span class="text-xs font-normal text-muted-foreground">{detail}</span>
+	</button>
+{/snippet}
+
+{#snippet listEntries(type: ListType)}
+	{@const list = lists[type]}
+	<Table.Root>
+		<Table.Header>
+			<Table.Row>
+				<Table.Head>{m.option_name()}</Table.Head>
+				{#if list.coded}
+					<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
+				{/if}
+				<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
+				<Table.Head class="w-28 min-w-28">
+					<span class="sr-only">{m.row_actions()}</span>
+				</Table.Head>
+			</Table.Row>
+		</Table.Header>
+		<Table.Body>
+			{#each namesOf(type) as name, index (`${type}-${index}`)}
+				{@const coded = list.coded?.[index]}
+				{@const id = `${type}-${index}`}
+				<Table.Row class={editableRow}>
+					<Table.Cell>
+						<Input
+							id={`${id}-name`}
+							aria-label={m.option_name()}
+							bind:value={() => name, (value) => rename(type, index, value)}
+						/>
+					</Table.Cell>
+					{#if coded}
+						<Table.Cell>
+							{@render codeField(
+								`${id}-code`,
+								() => coded.code,
+								(code) => (coded.code = code),
+								clash(list.coded ?? [], coded)
+							)}
+						</Table.Cell>
+					{/if}
+					<Table.Cell class="text-right tabular-nums">{list.uses(name).length}</Table.Cell>
+					<Table.Cell>
+						<RowEditActions pending={false} onremove={() => askEntryDeletion(type, index)} />
+					</Table.Cell>
+				</Table.Row>
+			{/each}
+			{#if newEntry}
+				{@const entry = newEntry}
+				<Table.Row class={editableRow} data-pending>
+					<Table.Cell class={requiredCell(true)}>
+						<Input
+							id="entry-new-name"
+							aria-label={m.option_name()}
+							bind:value={entry.name}
+							onchange={suggestEntryCode}
+						/>
+					</Table.Cell>
+					{#if list.coded}
+						<Table.Cell class={requiredCell(true)}>
+							{@render codeField(
+								'entry-new-code',
+								() => entry.code,
+								(code) => (entry.code = code),
+								Boolean(list.coded.some((other) => other.code === entry.code))
+							)}
+						</Table.Cell>
+					{/if}
+					<Table.Cell></Table.Cell>
+					<Table.Cell>
+						<RowEditActions
+							pending
+							ready={entryReady(entry)}
+							onconfirm={confirmEntry}
+							oncancel={() => (newEntry = null)}
+							onremove={() => {}}
+						/>
+					</Table.Cell>
+				</Table.Row>
+			{:else}
+				{@render addRow(list.coded ? 4 : 3, m.settings_list_add(), () => {
+					newEntry = { name: '', code: '' };
+				})}
+			{/if}
+		</Table.Body>
+	</Table.Root>
+{/snippet}
+
+<!-- The last row of a table adds an entry: it turns into the row to fill in, and comes back under it once done. -->
+{#snippet addRow(columns: number, label: string, onclick: () => void)}
+	<Table.Row class="hover:bg-transparent">
+		<Table.Cell colspan={columns} class="p-1">
+			<button
+				type="button"
+				class="flex w-full items-center justify-center gap-2 rounded-md py-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4"
+				{onclick}
+			>
+				<PlusIcon />{label}
+			</button>
+		</Table.Cell>
+	</Table.Row>
+{/snippet}
+
+<!-- On a page the fields keep a set width; in a dialog they share its width. -->
+{#snippet optionFields(id: string, option: LibraryOption, inline = true)}
+	<Field.Field class={inline ? 'w-64' : ''}>
 		<Field.Label for={`${id}-name`} required>{m.option_name()}</Field.Label>
 		<Input
 			id={`${id}-name`}
@@ -974,7 +902,7 @@
 			}
 		/>
 	</Field.Field>
-	<Field.Field class="w-40">
+	<Field.Field class={inline ? 'w-40' : ''}>
 		<Field.Label for={`${id}-kind`}>{m.option_kind()}</Field.Label>
 		<Select.Root
 			type="single"
@@ -1054,6 +982,35 @@
 		{#if taken}<p class="text-xs text-destructive">{m.settings_code_taken()}</p>{/if}
 	</div>
 {/snippet}
+
+<Dialog.Root open={newOption !== null} onOpenChange={(open) => !open && (newOption = null)}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{m.settings_attribute_add()}</Dialog.Title>
+			<Dialog.Description>{m.create_essentials()}</Dialog.Description>
+		</Dialog.Header>
+		{#if newOption}
+			{@const option = newOption}
+			<div class="grid gap-4 sm:grid-cols-2">
+				{@render optionFields('option-new', option, false)}
+			</div>
+			<Dialog.Footer>
+				<Dialog.Close>
+					{#snippet child({ props })}
+						<Button variant="outline" {...props}>{m.cancel()}</Button>
+					{/snippet}
+				</Dialog.Close>
+				<ActionButton
+					action={createOption}
+					disabled={!option.name.trim() ||
+						optionLibrary.some((other) => other.name === option.name.trim())}
+				>
+					{m.create()}
+				</ActionButton>
+			</Dialog.Footer>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>
 
 <DeleteDialog
 	bind:open={deleting}
