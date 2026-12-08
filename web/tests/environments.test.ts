@@ -165,35 +165,45 @@ test('does not restore an environment from an older list response after deletion
 	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
 	let finishFirstRefresh!: () => void;
 	const firstRefreshFinished = new Promise<void>((resolve) => (finishFirstRefresh = resolve));
-	let refreshes = 0;
+	let markRefreshCaptured!: () => void;
+	const firstRefreshCaptured = new Promise<void>((resolve) => (markRefreshCaptured = resolve));
+	let holdNextRefresh = false;
 
 	await open(page, api);
+	await expect(rows(page)).toHaveCount(2);
+	holdNextRefresh = true;
 	await page.route('**/api/environments', async (route) => {
-		if (route.request().method() !== 'GET') return route.fallback();
+		if (route.request().method() !== 'GET' || !holdNextRefresh) return route.fallback();
 
-		const refresh = refreshes++;
-
-		if (refresh !== 1) return route.fallback();
+		holdNextRefresh = false;
 
 		const stale = structuredClone(api.environments);
 
+		expect(stale).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
+		markRefreshCaptured();
 		await firstRefreshFinished;
 		return route.fulfill({ json: stale });
 	});
 
 	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
 	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+	const staleResponse = page.waitForResponse(
+		(response) =>
+			response.url().endsWith('/api/environments') && response.request().method() === 'GET'
+	);
 
 	await atelier.getByRole('button', { name: 'Supprimer' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect.poll(() => api.environments.length).toBe(1);
 	await expect(atelier).toHaveCount(0);
+	await firstRefreshCaptured;
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Annuler' }).click();
 	await lorient.getByRole('button', { name: 'Supprimer' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect.poll(() => api.environments.length).toBe(0);
 	await expect(lorient).toHaveCount(0);
 	finishFirstRefresh();
+	await (await staleResponse).finished();
 	await expect(atelier).toHaveCount(0);
 	await expect(lorient).toHaveCount(0);
 });
