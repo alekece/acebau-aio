@@ -61,6 +61,16 @@
 	};
 
 	// Each change is sent as soon as it is made; the example stands in for the API.
+	// Rows grey on hover, but their fields keep the page background.
+	const editableRow =
+		'[&_input]:bg-background [&_[data-slot=input-group]]:bg-background [&_[data-slot=select-trigger]]:bg-background [&_[data-slot=toggle-group]]:bg-background';
+
+	// Marks a required field of a new row with an asterisk on its top right corner.
+	const required = (pending: boolean) =>
+		pending
+			? "relative after:absolute after:top-0.5 after:right-2.5 after:text-destructive after:content-['*']"
+			: '';
+
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const kind = $derived(page.params.kind as Kind);
@@ -276,20 +286,19 @@
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								<Table.Head>{m.profile_model()}{@render mark(Boolean(newProfile))}</Table.Head>
+								<Table.Head>{m.profile_model()}</Table.Head>
 								<Table.Head class="w-32 min-w-32">
-									{m.machine_nozzle()}{@render mark(Boolean(newProfile))}
+									{m.machine_nozzle()}
 								</Table.Head>
 								<Table.Head class="w-36 min-w-36">
-									{m.profile_time()}{@render mark(Boolean(newProfile))}
+									{m.profile_time()}
 								</Table.Head>
 								<Table.Head class="w-36 min-w-36">
-									{m.piece_filament()}{@render mark(Boolean(newProfile))}
+									{m.piece_filament()}
 								</Table.Head>
 								<Table.Head class="w-36 min-w-36">
 									<HintedLabel
 										for="profile-0-plate"
-										required={Boolean(newProfile)}
 										label={m.profile_per_plate()}
 										hint={m.profile_per_plate_hint()}
 									/>
@@ -362,11 +371,6 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-<!-- Shown only while a new row is being filled in, when it explains why it cannot be confirmed yet. -->
-{#snippet mark(adding: boolean)}
-	{#if adding}<span class="ml-0.5 text-destructive" aria-hidden="true">*</span>{/if}
-{/snippet}
-
 {#snippet confirmation(ready: boolean, onconfirm: () => void, oncancel: () => void)}
 	<div class="flex justify-end gap-2">
 		<Button
@@ -420,14 +424,14 @@
 				<Table.Header>
 					<Table.Row>
 						<Table.Head class="w-52 min-w-52">
-							{m.offer_supplier()}{@render mark(Boolean(newOffer))}
+							{m.offer_supplier()}
 						</Table.Head>
 						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_brand()}</Table.Head>{/if}
 						<Table.Head class="w-40 min-w-40">
-							{withLot ? m.offer_lot_price() : m.filament_price()}{@render mark(Boolean(newOffer))}
+							{withLot ? m.offer_lot_price() : m.filament_price()}
 						</Table.Head>
 						{#if withLot}<Table.Head class="w-40 min-w-40">
-								{m.offer_per_lot()}{@render mark(Boolean(newOffer))}
+								{m.offer_per_lot()}
 							</Table.Head>{/if}
 						<Table.Head class="min-w-64">{m.offer_link()}</Table.Head>
 						<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
@@ -454,8 +458,8 @@
 {/snippet}
 
 {#snippet profileRow(profile: Profile, row: number | 'new', pending: boolean)}
-	<Table.Row class="hover:bg-transparent" data-pending={pending || undefined}>
-		<Table.Cell>
+	<Table.Row class={editableRow} data-pending={pending || undefined}>
+		<Table.Cell class={required(pending)}>
 			<Select.Root
 				type="single"
 				value={profile.model}
@@ -474,14 +478,14 @@
 				</Select.Content>
 			</Select.Root>
 		</Table.Cell>
-		<Table.Cell>
+		<Table.Cell class={required(pending)}>
 			<QuantityInput
 				id={`profile-${row}-nozzle`}
 				bind:value={profile.nozzle}
 				units={[{ label: 'mm', factor: 1 }]}
 			/>
 		</Table.Cell>
-		<Table.Cell>
+		<Table.Cell class={required(pending)}>
 			<QuantityInput
 				id={`profile-${row}-time`}
 				bind:value={profile.minutes}
@@ -491,7 +495,7 @@
 				]}
 			/>
 		</Table.Cell>
-		<Table.Cell>
+		<Table.Cell class={required(pending)}>
 			<QuantityInput
 				id={`profile-${row}-grams`}
 				bind:value={profile.grams}
@@ -501,7 +505,7 @@
 				]}
 			/>
 		</Table.Cell>
-		<Table.Cell>
+		<Table.Cell class={required(pending)}>
 			<QuantityInput
 				id={`profile-${row}-plate`}
 				bind:value={profile.perPlate}
@@ -527,8 +531,8 @@
 {/snippet}
 
 {#snippet offerRow(offer: Offer, row: number | 'new', withLot: boolean, pending: boolean)}
-	<Table.Row class="hover:bg-transparent" data-pending={pending || undefined}>
-		<Table.Cell>
+	<Table.Row class={editableRow} data-pending={pending || undefined}>
+		<Table.Cell class={required(pending)}>
 			<CreatableCombobox
 				id={`offer-${row}-supplier`}
 				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), pending || save())}
@@ -543,7 +547,7 @@
 				<Input id={`offer-${row}-brand`} aria-label={m.offer_brand()} bind:value={offer.brand} />
 			</Table.Cell>
 		{/if}
-		<Table.Cell>
+		<Table.Cell class={required(pending)}>
 			<QuantityInput
 				id={`offer-${row}-price`}
 				bind:value={offer.price}
@@ -556,7 +560,7 @@
 			/>
 		</Table.Cell>
 		{#if withLot && material}
-			<Table.Cell>
+			<Table.Cell class={required(pending)}>
 				<QuantityInput
 					id={`offer-${row}-lot`}
 					bind:value={offer.perLot}
