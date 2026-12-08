@@ -1,119 +1,105 @@
 //! Exact quantities and money, each carrying its unit in its type.
 //!
-//! A quantity holds a [`Decimal`] in the smallest unit of its dimension; a ratio uses the smallest numerator unit
-//! over the largest denominator unit. Converting from another unit therefore only multiplies and never loses
-//! precision. Each quantity serializes as a decimal string in its own unit, and only deserializes from one.
+//! A [`Metric`] is a quantity of one dimension and a [`Ratio`] a rate of one dimension per another, each in a unit
+//! of its dimensions. Units are enums deriving [`Unit`](derive@Unit), and converting between them multiplies or
+//! divides a [`Decimal`] by whole factors, so no value goes through floating point.
+//!
+//! A quantity is stored in its dimension's smallest unit, and a ratio in its numerator's smallest unit per its
+//! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
+//! `serde` feature, a quantity is written as an exact decimal string in those units and only read from one.
 
+extern crate self as acebau_unit;
+
+mod metric;
+mod ratio;
+#[cfg(any(feature = "serde", feature = "utoipa"))]
+mod storage;
+mod unit;
+
+pub use acebau_unit_derive::Unit;
 pub use rust_decimal::Decimal;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-mod decimal_string {
-    use super::*;
+pub use crate::{metric::Metric, ratio::Ratio, unit::Unit};
 
-    pub fn serialize<S>(value: &Decimal, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(&value.to_string())
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Decimal, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let value = String::deserialize(deserializer)?;
-
-        Decimal::from_str_exact(&value).map_err(serde::de::Error::custom)
-    }
+/// Money, excluding VAT.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
+pub enum PriceUnit {
+    #[default]
+    #[unit(symbol = "€", factor = 1)]
+    Euro,
 }
 
-/// Defines a quantity type over a [`Decimal`] in its own unit, with its constructor, accessor and serde format,
-/// and with the `utoipa` feature, its OpenAPI schema: a decimal string described by `$doc` with `$example`.
-macro_rules! quantity {
-    (#[doc = $doc:literal] $name:ident, example = $example:literal) => {
-        #[doc = $doc]
-        #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-        #[serde(transparent)]
-        pub struct $name(#[serde(with = "decimal_string")] Decimal);
-
-        impl $name {
-            /// The quantity of `value` in the type's own unit.
-            pub const fn new(value: Decimal) -> Self {
-                Self(value)
-            }
-
-            /// The quantity's value in the type's own unit.
-            pub const fn value(self) -> Decimal {
-                self.0
-            }
-        }
-
-        #[cfg(feature = "utoipa")]
-        impl utoipa::PartialSchema for $name {
-            fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
-                utoipa::openapi::ObjectBuilder::new()
-                    .schema_type(utoipa::openapi::schema::Type::String)
-                    .format(Some(utoipa::openapi::SchemaFormat::Custom("decimal".to_owned())))
-                    .description(Some($doc.trim()))
-                    .examples([$example])
-                    .into()
-            }
-        }
-
-        #[cfg(feature = "utoipa")]
-        impl utoipa::ToSchema for $name {}
-    };
+/// Energy, such as the electricity a machine draws.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
+pub enum EnergyUnit {
+    #[default]
+    #[unit(symbol = "Wh", factor = 1)]
+    WattHour,
+    #[unit(symbol = "kWh", factor = 1000)]
+    KilowattHour,
 }
 
-quantity!(
-    /// A dimensionless share, such as a utilization rate: 0.35 for 35 %.
-    Fraction,
-    example = "0.35"
-);
+/// Working time, such as the hours a person spends on a piece.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
+pub enum TimeUnit {
+    #[default]
+    #[unit(symbol = "h", factor = 1)]
+    Hour,
+}
 
-quantity!(
-    /// A power, such as a printer's average draw, in watts.
-    Power,
-    example = "200"
-);
+/// Calendar periods, over which recurring costs such as rent are paid.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
+pub enum PeriodUnit {
+    #[default]
+    #[unit(symbol = "month", factor = 1)]
+    Month,
+    #[unit(symbol = "year", factor = 12)]
+    Year,
+}
 
-quantity!(
-    /// A price of energy, in euros per kilowatt-hour.
-    PricePerEnergy,
-    example = "0.18"
-);
+/// A dimensionless share of a whole: 0.35 for 35 %.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Unit)]
+pub struct FractionUnit;
 
-quantity!(
-    /// A price of time, in euros per hour.
-    PricePerHour,
-    example = "20"
-);
+pub type Price = Metric<PriceUnit>;
+pub type Energy = Metric<EnergyUnit>;
+pub type Time = Metric<TimeUnit>;
+pub type Period = Metric<PeriodUnit>;
+pub type Fraction = Metric<FractionUnit>;
 
-quantity!(
-    /// A price over a year, such as yearly fixed costs, in euros per year.
-    PricePerYear,
-    example = "5400"
-);
+/// A price of energy, stored in €/kWh.
+pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;
+/// A price of working time, stored in €/h.
+pub type PricePerTime = Ratio<PriceUnit, TimeUnit>;
+/// A recurring price, stored in €/year.
+pub type PricePerPeriod = Ratio<PriceUnit, PeriodUnit>;
 
-quantity!(
-    /// A length of time, such as a printer's lifetime in printing hours, in seconds.
-    Time,
-    example = "78840000"
-);
-
-#[cfg(test)]
+#[cfg(all(test, feature = "serde"))]
 mod tests {
     use rust_decimal::dec;
 
     use super::*;
 
     #[test]
-    fn quantities_serialize_as_exact_decimal_strings() {
-        let price = PricePerEnergy::new(dec!(0.1));
+    fn quantities_serialize_as_exact_decimal_strings_in_their_storage_units() {
+        let monthly = PricePerPeriod::with_units(dec!(450.50), PriceUnit::Euro, PeriodUnit::Month);
 
-        assert_eq!(serde_json::to_string(&price).unwrap(), r#""0.1""#);
-        assert_eq!(serde_json::from_str::<PricePerEnergy>(r#""0.1""#).unwrap(), price);
-        assert!(serde_json::from_str::<PricePerEnergy>("0.1").is_err());
-        assert!(serde_json::from_str::<PricePerEnergy>(r#""1.00000000000000000000000000001""#).is_err());
+        assert_eq!(serde_json::to_string(&monthly).unwrap(), r#""5406.00""#);
+        assert_eq!(
+            serde_json::to_string(&Energy::from_kilowatt_hours(2)).unwrap(),
+            r#""2000""#
+        );
+        assert_eq!(serde_json::to_string(&Fraction::new(dec!(0.35))).unwrap(), r#""0.35""#);
+        assert_eq!(
+            serde_json::from_str::<PricePerEnergy>(r#""0.1""#).unwrap(),
+            PricePerEnergy::new(dec!(0.1))
+        );
+    }
+
+    #[test]
+    fn quantities_only_deserialize_from_exact_decimal_strings() {
+        for json in ["0.1", r#""cheap""#, r#""1.00000000000000000000000000001""#] {
+            assert!(serde_json::from_str::<PricePerEnergy>(json).is_err(), "{json}");
+        }
     }
 }

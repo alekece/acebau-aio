@@ -11,7 +11,7 @@
 		wide = false,
 		part
 	}: {
-		model: components['schemas']['ModelInput'];
+		model: components['schemas']['Model'];
 		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
 		wide?: boolean;
 		/** Shows only what names the model, or only its characteristics, for a page laid out in cards. */

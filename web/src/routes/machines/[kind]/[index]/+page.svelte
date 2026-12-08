@@ -35,8 +35,8 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type Model = components['schemas']['Model'];
-	type Environment = components['schemas']['Environment'];
+	type Model = components['schemas']['ModelRecord'];
+	type Environment = components['schemas']['EnvironmentRecord'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -141,14 +141,14 @@
 	}
 
 	/** Sends the captured fields of the model; the title then shows its name as saved. */
-	async function saveModel(id: number, body: components['schemas']['ModelInput']) {
+	async function saveModel(id: number, body: components['schemas']['Model']) {
 		const request = api.PUT('/api/models/{id}', { params: { path: { id } }, body });
 
 		title = modelName(await ApiError.unwrap(request));
 	}
 
 	/** Sends the captured fields of the environment; the title then shows the name as saved. */
-	async function saveEnvironment(id: number, body: components['schemas']['EnvironmentInput']) {
+	async function saveEnvironment(id: number, body: components['schemas']['Environment']) {
 		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
 
 		title = (await ApiError.unwrap(request)).name;

@@ -1,13 +1,16 @@
 //! Access to the PostgreSQL database that stores every business record.
 
 mod environments;
-mod models;
+mod record;
+mod repository;
 
-use std::{error::Error, time::Duration};
+use std::time::Duration;
 
 use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
+
+pub use crate::{record::Record, repository::Repository};
 
 /// How long an operation waits for a free connection before failing, so an unreachable database is reported
 /// quickly.
@@ -23,14 +26,15 @@ pub enum DatabaseError {
     Connect(#[source] sqlx::Error),
     #[error("cannot migrate the database")]
     Migrate(#[source] sqlx::migrate::MigrateError),
-    /// Another record of the same kind already has this name; for a model, this brand and name.
+    /// No record has the requested identifier.
+    #[error("the record does not exist")]
+    NotFound,
+    /// Another record of the same kind already has this name.
     #[error("the name is already taken")]
     NameTaken,
+    /// The query failed, or a stored record breaks a rule of its domain type.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),
-    /// A stored record breaks a rule of its domain type.
-    #[error("a stored record is invalid")]
-    InvalidRecord(#[source] Box<dyn Error + Send + Sync>),
 }
 
 impl DatabaseError {

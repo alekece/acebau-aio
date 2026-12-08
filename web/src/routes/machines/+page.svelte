@@ -48,10 +48,10 @@
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
-	type Environment = components['schemas']['Environment'];
-	type EnvironmentInput = components['schemas']['EnvironmentInput'];
-	type Model = components['schemas']['Model'];
-	type ModelInput = components['schemas']['ModelInput'];
+	type Environment = components['schemas']['EnvironmentRecord'];
+	type EnvironmentInput = components['schemas']['Environment'];
+	type Model = components['schemas']['ModelRecord'];
+	type ModelInput = components['schemas']['Model'];
 
 	/** Seconds in an hour: a model's lifetime is stored in seconds and shown in hours. */
 	const HOUR = 3600;

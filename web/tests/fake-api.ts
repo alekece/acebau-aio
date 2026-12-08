@@ -2,10 +2,10 @@ import type { Page, Route } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
 
-type Environment = components['schemas']['Environment'];
-type EnvironmentInput = components['schemas']['EnvironmentInput'];
-type Model = components['schemas']['Model'];
-type ModelInput = components['schemas']['ModelInput'];
+type Environment = components['schemas']['EnvironmentRecord'];
+type EnvironmentInput = components['schemas']['Environment'];
+type Model = components['schemas']['ModelRecord'];
+type ModelInput = components['schemas']['Model'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** The records of one API resource, such as `/api/models`, and how the API stores and orders them. */

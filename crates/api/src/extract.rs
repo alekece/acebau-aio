@@ -1,13 +1,23 @@
-//! Request extractors whose rejections answer with the shared error response.
+//! The request extractors and the JSON body of the API, whose rejections answer with the shared error response.
 
-use axum::extract::{FromRequest, FromRequestParts};
+use axum::{
+    extract::{FromRequest, FromRequestParts},
+    response::{IntoResponse, Response},
+};
+use serde::Serialize;
 
 use crate::response::ErrorResponse;
 
-/// A JSON request body; a malformed one is rejected as invalid input.
-#[derive(FromRequest)]
+/// A JSON body: read from a request, rejecting a malformed one as invalid input, or written to a response.
+#[derive(Debug, FromRequest)]
 #[from_request(via(axum::Json), rejection(ErrorResponse))]
 pub struct Json<T>(pub T);
+
+impl<T: Serialize> IntoResponse for Json<T> {
+    fn into_response(self) -> Response {
+        axum::Json(self.0).into_response()
+    }
+}
 
 /// The parameters of a request's path; ones that do not parse are rejected as not found.
 #[derive(FromRequestParts)]

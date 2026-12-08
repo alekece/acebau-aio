@@ -8,9 +8,16 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Writes records with their domain data flattened next to their identifier.
+serde = ["dep:serde", "acebau-machines/serde"]
+# Describes records in OpenAPI documents.
+utoipa = ["dep:utoipa", "acebau-machines/utoipa"]
+
 [dependencies]
-acebau-machines.workspace = true
-acebau-unit.workspace = true
+acebau-machines = { workspace = true, features = ["sqlx"] }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "derive", "rust_decimal"] }
 thiserror = "2.0.21"
 url = "2.5.9"
+utoipa = { version = "6.0.0", optional = true }
