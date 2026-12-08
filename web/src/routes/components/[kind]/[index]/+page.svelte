@@ -90,12 +90,24 @@
 					...materials.flatMap((item, at) =>
 						item.offers
 							.filter((offer) => offer.supplier === supplier.name)
-							.map((offer) => ({ name: item.name, kind: 'materials' as const, at, offer }))
+							.map((offer) => ({
+								name: item.name,
+								brand: offer.brand,
+								kind: 'materials' as const,
+								at,
+								offer
+							}))
 					),
 					...filaments.flatMap((item, at) =>
 						item.offers
 							.filter((offer) => offer.supplier === supplier.name)
-							.map((offer) => ({ name: filamentName(item), kind: 'filaments' as const, at, offer }))
+							.map((offer) => ({
+								name: `${item.type} ${item.color}`,
+								brand: item.brand,
+								kind: 'filaments' as const,
+								at,
+								offer
+							}))
 					)
 				]
 			: []
@@ -115,7 +127,7 @@
 		() => sold,
 		{
 			name: (entry) => entry.name,
-			brand: (entry) => entry.offer.brand,
+			brand: (entry) => entry.brand,
 			price: (entry) => Number(entry.offer.price)
 		},
 		NESTED_PAGE_SIZE
@@ -406,7 +418,7 @@
 										)}
 								>
 									<Table.Cell class="font-medium">{entry.name}</Table.Cell>
-									<Table.Cell>{entry.offer.brand}</Table.Cell>
+									<Table.Cell>{entry.brand}</Table.Cell>
 									<Table.Cell class="text-right tabular-nums">
 										{euro.format(Number(entry.offer.price))}
 										<span class="text-muted-foreground">
