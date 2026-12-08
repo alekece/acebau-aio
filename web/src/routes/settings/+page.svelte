@@ -531,47 +531,50 @@
 
 			<Tabs.Content value="products" class="flex flex-col gap-8">
 				<Section title={m.settings_sku_pattern()} padded>
-					<Field.Field class="max-w-2xl">
-						<HintedLabel
-							for="sku-pattern"
-							label={m.settings_sku_template()}
-							hint={m.settings_sku_pattern_hint()}
-						/>
-						<div class="flex gap-2">
-							<Input
-								id="sku-pattern"
-								class="font-mono"
-								bind:ref={patternField}
-								bind:value={settings.skuPattern}
+					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						<Field.Field class="lg:col-span-2">
+							<HintedLabel
+								for="sku-pattern"
+								label={m.settings_sku_template()}
+								hint={m.settings_sku_pattern_hint()}
 							/>
-							{#if settings.skuPattern !== DEFAULT_SKU_PATTERN}
-								<IconButton
-									label={m.settings_sku_reset()}
-									onclick={() => {
-										settings.skuPattern = DEFAULT_SKU_PATTERN;
-										save();
-									}}
-								>
-									<RotateCcwIcon />
-								</IconButton>
-							{/if}
-						</div>
-						<!-- Each part goes in where the cursor stands, written in braces. -->
-						<div class="flex flex-wrap gap-2">
-							{#each skuParts as part (part)}
-								<Button variant="outline" size="sm" onclick={() => insertPart(part)}>
-									<PlusIcon />{partLabels[part]()}
-								</Button>
-							{/each}
-						</div>
-						<Field.Description>
-							{m.settings_sku_example()}
-							<span class="font-mono text-foreground">{sample}</span>
+							<div class="flex gap-2">
+								<Input
+									id="sku-pattern"
+									class="font-mono"
+									bind:ref={patternField}
+									bind:value={settings.skuPattern}
+								/>
+								{#if settings.skuPattern !== DEFAULT_SKU_PATTERN}
+									<IconButton
+										label={m.settings_sku_reset()}
+										onclick={() => {
+											settings.skuPattern = DEFAULT_SKU_PATTERN;
+											save();
+										}}
+									>
+										<RotateCcwIcon />
+									</IconButton>
+								{/if}
+							</div>
+							<!-- Each part goes in where the cursor stands, written in braces. -->
+							<div class="flex flex-wrap gap-2">
+								{#each skuParts as part (part)}
+									<Button variant="outline" size="sm" onclick={() => insertPart(part)}>
+										<PlusIcon />{partLabels[part]()}
+									</Button>
+								{/each}
+							</div>
+						</Field.Field>
+						<Field.Field>
+							<Field.Label for="sku-example">{m.settings_sku_example()}</Field.Label>
+							<!-- What the pattern makes for a variant of the example; it is shown, not typed. -->
+							<Input id="sku-example" class="font-mono" readonly tabindex={-1} value={sample} />
 							{#if !settings.skuPattern.includes('{options}')}
-								· {m.settings_sku_pattern_options()}
+								<Field.Description>{m.settings_sku_pattern_options()}</Field.Description>
 							{/if}
-						</Field.Description>
-					</Field.Field>
+						</Field.Field>
+					</div>
 				</Section>
 				<Section title={m.settings_costs()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">

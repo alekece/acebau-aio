@@ -270,7 +270,7 @@
 	"settings_tab_display": "Display",
 	"settings_sku_pattern": "SKU pattern",
 	"settings_sku_pattern_options": "Without the options, the variants of a product are numbered so their SKUs stay distinct.",
-	"settings_sku_example": "Example:",
+	"settings_sku_example": "Example",
 	"settings_code": "Code",
 	"settings_used_by": "Uses",
 	"settings_code_taken": "Code already taken.",
