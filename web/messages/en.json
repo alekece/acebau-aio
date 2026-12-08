@@ -286,5 +286,14 @@
 	"product_file_delete_description": "The file is deleted for good.",
 	"product_no_file": "No file.",
 	"recipe_choose": "Choose…",
-	"recipe_remove": "Remove the line"
+	"recipe_remove": "Remove the line",
+	"autosave_saved": "Saved",
+	"autosave_failed": "Could not save",
+	"duplicate": "Duplicate",
+	"copy_of": "{name} (copy)",
+	"machine_details": "Details",
+	"model_power_value": "{watts} W",
+	"create_essentials": "The essentials to start; the rest is filled in afterwards on its panel.",
+	"create": "Create",
+	"duplicated": "{name} created"
 }

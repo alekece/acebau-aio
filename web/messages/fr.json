@@ -286,5 +286,14 @@
 	"product_file_delete_description": "Le fichier est supprimé définitivement.",
 	"product_no_file": "Aucun fichier.",
 	"recipe_choose": "Choisir…",
-	"recipe_remove": "Retirer la ligne"
+	"recipe_remove": "Retirer la ligne",
+	"autosave_saved": "Enregistré",
+	"autosave_failed": "Échec de l'enregistrement",
+	"duplicate": "Dupliquer",
+	"copy_of": "{name} (copie)",
+	"machine_details": "Caractéristiques",
+	"model_power_value": "{watts} W",
+	"create_essentials": "L'essentiel pour commencer ; le reste se complète ensuite dans sa fiche.",
+	"create": "Créer",
+	"duplicated": "{name} créée"
 }

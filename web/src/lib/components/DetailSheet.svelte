@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
+	import type { Autosave } from '#lib/autosave.svelte.js';
+	import SaveStatus from '#lib/components/SaveStatus.svelte';
+
 	import SwatchBadge from '#lib/components/SwatchBadge.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
@@ -11,6 +14,7 @@
 		badge,
 		swatch,
 		description,
+		autosave,
 		onclose,
 		children
 	}: {
@@ -21,6 +25,8 @@
 		/** The badge's own colour, such as a filament's shade. */
 		swatch?: string;
 		description?: string;
+		/** Shows how the latest change saved, for a panel whose fields save as they change. */
+		autosave?: Autosave;
 		onclose: () => void;
 		children: Snippet;
 	} = $props();
@@ -37,6 +43,7 @@
 				{:else if badge}
 					<Badge variant="outline">{badge}</Badge>
 				{/if}
+				{#if autosave}<span class="ml-auto pr-8"><SaveStatus {autosave} /></span>{/if}
 			</Sheet.Title>
 			{#if description}<Sheet.Description>{description}</Sheet.Description>{/if}
 		</Sheet.Header>
