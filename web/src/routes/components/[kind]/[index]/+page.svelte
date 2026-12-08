@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import StoreIcon from '@lucide/svelte/icons/store';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -7,8 +9,13 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { euros, fileSize } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
+	import VersionSelect from '#lib/components/VersionSelect.svelte';
+	import FilePicker from '#lib/components/FilePicker.svelte';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
@@ -36,7 +43,6 @@
 	import Section from '#lib/components/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import {
@@ -57,7 +63,7 @@
 	import PieceFields from '../../PieceFields.svelte';
 	import SupplierFields from '../../SupplierFields.svelte';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 
 	const tabs: Record<Kind, () => string> = {
 		pieces: m.components_tab_pieces,
@@ -219,14 +225,10 @@
 
 	let fileInput = $state<HTMLInputElement | null>(null);
 
-	function replaceFile(version: { file: string; size: string; added: string }, event: Event) {
-		const file = (event.currentTarget as HTMLInputElement).files?.[0];
-
-		if (!file) return;
-
+	function replaceFile(version: { file: string; size: string; added: string }, file: File) {
 		Object.assign(version, {
 			file: file.name,
-			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			size: fileSize(file.size),
 			added: '08/12/2026'
 		});
 	}
@@ -249,7 +251,7 @@
 		piece.versions.push({
 			number,
 			file: file.name,
-			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			size: fileSize(file.size),
 			added: '08/12/2026',
 			profiles: copyProfiles ? $state.snapshot(profilesOf(piece)) : []
 		});
@@ -281,13 +283,26 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
+	<SaveStatus {autosave} />
 </header>
 
-<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+<main class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
-			<SaveStatus {autosave} />
+			{#if piece}
+				<VersionSelect
+					versions={piece.versions.map((item) => item.number)}
+					current={piece.current}
+					onchange={(number: number) => {
+						piece.current = number;
+						save();
+					}}
+				/>
+				<Button class="ml-auto" onclick={startVersion}>
+					<PlusIcon />{m.piece_version_add()}
+				</Button>
+			{/if}
 		</div>
 		{#if autosave.status === 'failed'}
 			<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
@@ -302,58 +317,32 @@
 		onsubmit={(event) => event.preventDefault()}
 	>
 		{#if piece}
-			<section class="flex flex-col gap-3">
-				<div class="flex items-center gap-3">
-					<h2 class="text-sm font-medium">{m.piece_version()}</h2>
-					<Select.Root
-						type="single"
-						value={String(piece.current)}
-						onValueChange={(value: string) => {
-							piece.current = Number(value);
-							save();
-						}}
-					>
-						<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
-							v{piece.current}
-						</Select.Trigger>
-						<Select.Content>
-							{#each piece.versions.toReversed() as item (item.number)}
-								<Select.Item value={String(item.number)} label={`v${item.number}`} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
-					<Button variant="outline" size="sm" class="ml-auto" onclick={startVersion}>
-						<PlusIcon />{m.piece_version_add()}
-					</Button>
-				</div>
-				{#each piece.versions.filter((item) => item.number === piece.current) as shown (shown.number)}
-					<ModelCard
-						file={shown.file}
-						size={shown.size}
-						added={shown.added}
-						onpreview={() => (previewing = true)}
-						onreplace={() => fileInput?.click()}
-					/>
-					<!-- Replacing the file corrects this version in place; a real change is a new version. -->
-					<input
-						bind:this={fileInput}
-						type="file"
-						accept=".3mf"
-						class="sr-only"
-						tabindex="-1"
-						onchange={(event: Event) => replaceFile(shown, event)}
-					/>
-				{/each}
-			</section>
-
-			<Section title={m.section_information()} padded>
-				<Field.Group><PieceFields bind:piece={pieces[index]} wide /></Field.Group>
-			</Section>
+			<!-- Cards share the line on a large screen and stack on a small one. -->
+			<div class="grid gap-8 xl:grid-cols-3">
+				<Section title={m.section_information()} padded class="xl:col-span-2">
+					<PieceFields bind:piece={pieces[index]} fill />
+				</Section>
+				<Section title={m.section_model()}>
+					{#each piece.versions.filter((item) => item.number === piece.current) as shown (shown.number)}
+						<ModelCard
+							file={shown.file}
+							size={shown.size}
+							added={shown.added}
+							onpreview={() => (previewing = true)}
+							onreplace={() => fileInput?.click()}
+						/>
+						<!-- Replacing the file corrects this version in place; a real change is a new version. -->
+						<FilePicker
+							bind:input={fileInput}
+							accept=".3mf"
+							label={m.replace()}
+							onfile={(file: File) => replaceFile(shown, file)}
+						/>
+					{/each}
+				</Section>
+			</div>
 
 			<Section id="profiles" title={m.piece_profiles()}>
-				{#snippet actions()}
-					<Button variant="outline" onclick={addProfile}><PlusIcon />{m.profile_add()}</Button>
-				{/snippet}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -385,34 +374,30 @@
 							{@render profileRow(profile, row, false)}
 						{:else}
 							{#if !newProfile}
-								<Table.Row>
-									<Table.Cell colspan={7} class="py-6 text-center text-muted-foreground">
-										{m.piece_no_profile()}
-									</Table.Cell>
-								</Table.Row>
+								<EmptyRow columns={7} icon={SlidersHorizontalIcon} label={m.piece_no_profile()} />
 							{/if}
 						{/each}
-						{#if newProfile}{@render profileRow(newProfile, 'new', true)}{/if}
+						{#if newProfile}
+							{@render profileRow(newProfile, 'new', true)}
+						{:else}
+							<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
+						{/if}
 					</Table.Body>
 				</Table.Root>
 			</Section>
 		{:else if material}
 			<Section title={m.section_information()} padded>
-				<Field.Group>
-					<MaterialFields bind:material={materials[index]} onchange={save} />
-				</Field.Group>
+				<MaterialFields bind:material={materials[index]} onchange={save} />
 			</Section>
 			{@render offerTable(true)}
 		{:else if filament}
 			<Section title={m.section_information()} padded>
-				<Field.Group>
-					<FilamentFields bind:filament={filaments[index]} onchange={save} wide />
-				</Field.Group>
+				<FilamentFields bind:filament={filaments[index]} onchange={save} />
 			</Section>
 			{@render offerTable(false)}
 		{:else if supplier}
 			<Section title={m.section_information()} padded>
-				<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
+				<SupplierFields bind:supplier={suppliers[index]} wide />
 			</Section>
 			<Section title={m.offers()}>
 				{#snippet actions()}
@@ -454,11 +439,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<Table.Row>
-								<Table.Cell colspan={3} class="py-6 text-center text-muted-foreground">
-									{m.offer_none()}
-								</Table.Cell>
-							</Table.Row>
+							<EmptyRow columns={3} icon={StoreIcon} label={m.offer_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -474,7 +455,6 @@
 	<Section title={m.offers()}>
 		{#snippet actions()}
 			<SearchInput bind:value={offerView.search} />
-			<Button variant="outline" onclick={addOffer}><PlusIcon />{m.offer_add()}</Button>
 		{/snippet}
 		<Table.Root>
 			<Table.Header>
@@ -518,14 +498,14 @@
 					{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
 				{:else}
 					{#if !newOffer}
-						<Table.Row>
-							<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
-								{m.offer_none()}
-							</Table.Cell>
-						</Table.Row>
+						<EmptyRow columns={6} icon={StoreIcon} label={m.offer_none()} />
 					{/if}
 				{/each}
-				{#if newOffer}{@render offerRow(newOffer, 'offer-new', withLot, true)}{/if}
+				{#if newOffer}
+					{@render offerRow(newOffer, 'offer-new', withLot, true)}
+				{:else}
+					<AddRow columns={withLot ? 6 : 4} label={m.offer_add()} onclick={addOffer} />
+				{/if}
 			</Table.Body>
 		</Table.Root>
 		<TablePagination view={offerView} />
@@ -556,6 +536,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-nozzle`}
+				label={m.machine_nozzle()}
 				bind:value={profile.nozzle}
 				units={[{ label: 'mm', factor: 1 }]}
 			/>
@@ -563,6 +544,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-time`}
+				label={m.profile_time()}
 				bind:value={profile.minutes}
 				units={[
 					{ label: m.unit_minute(), factor: 1 },
@@ -573,6 +555,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-grams`}
+				label={m.piece_filament()}
 				bind:value={profile.grams}
 				units={[
 					{ label: 'g', factor: 1 },
@@ -583,6 +566,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-plate`}
+				label={m.profile_per_plate()}
 				bind:value={profile.perPlate}
 				units={[{ label: m.unit_piece(), factor: 1 }]}
 			/>
@@ -618,6 +602,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<CreatableCombobox
 				id={`${id}-supplier`}
+				label={m.offer_supplier()}
 				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), pending || save())}
 				options={suppliers.map((item) => item.name)}
 				placeholder={m.offer_supplier_choose()}
@@ -633,6 +618,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`${id}-price`}
+				label={withLot ? m.offer_lot_price() : m.filament_price()}
 				bind:value={offer.price}
 				units={[
 					{
@@ -646,6 +632,7 @@
 			<Table.Cell class={requiredCell(pending)}>
 				<QuantityInput
 					id={`${id}-lot`}
+					label={m.offer_per_lot()}
 					bind:value={offer.perLot}
 					units={units[material?.unit ?? 'piece'].entries()}
 				/>

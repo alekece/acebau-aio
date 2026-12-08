@@ -1,12 +1,17 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
+	import ListIcon from '@lucide/svelte/icons/list';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { untrack } from 'svelte';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { euros } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import VersionSelect from '#lib/components/VersionSelect.svelte';
+	import FilePicker from '#lib/components/FilePicker.svelte';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import Figure from '#lib/components/Figure.svelte';
@@ -39,6 +44,8 @@
 	import {
 		costBreakdown,
 		currentVersion,
+		distinctSku,
+		currentVersionOf,
 		estimatedCost,
 		manufacturingOf,
 		marginsOf,
@@ -52,7 +59,7 @@
 
 	type Kind = RecipeLine['kind'];
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), {
 		style: 'percent',
 		maximumFractionDigits: 1
@@ -152,7 +159,12 @@
 
 	// The SKU stays as created; when the options no longer match it, it can be made again on purpose.
 	const expectedSku = $derived(
-		product && version && variant ? skuOf(product, version, variant.options) : ''
+		product && version && variant
+			? distinctSku(
+					skuOf(product, version, variant.options),
+					version.variants.filter((item) => item !== variant).map((item) => item.sku)
+				)
+			: ''
 	);
 	const skuTaken = $derived(
 		Boolean(version?.variants.some((item) => item !== variant && item.sku === expectedSku))
@@ -168,10 +180,8 @@
 	let photoInput = $state<HTMLInputElement | null>(null);
 
 	/** Shows the chosen picture at once; the API stores it and makes the small copy the lists show. */
-	function choosePhoto(event: Event) {
-		const file = (event.currentTarget as HTMLInputElement).files?.[0];
-
-		if (!file || !variant) return;
+	function choosePhoto(file: File) {
+		if (!variant) return;
 
 		const reader = new FileReader();
 		const target = variant;
@@ -234,6 +244,14 @@
 		return sections.find((section) => section.kind === kind)?.title() ?? '';
 	}
 
+	function versionsOf(reference: string) {
+		return (
+			pieces
+				.find((item) => item.reference === reference)
+				?.versions.map((version) => version.number) ?? []
+		);
+	}
+
 	function elementOf(line: RecipeLine) {
 		return line.kind === 'piece' ? line.reference : line.name;
 	}
@@ -246,6 +264,7 @@
 				? {
 						kind,
 						reference: element,
+						version: currentVersionOf(element),
 						filament: line.kind === 'piece' ? line.filament : '',
 						quantity: line.quantity || '1'
 					}
@@ -323,32 +342,30 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
+	<SaveStatus {autosave} />
 </header>
 
 {#if product && version && variant}
-	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-3">
 				<!-- The photo is changed where it shows: a click opens the file picker. -->
-				<button
-					type="button"
-					class="rounded-md outline-none hover:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
+				<Button
+					variant="ghost"
+					class="h-auto p-0 hover:opacity-80"
 					aria-label={m.variant_photo_choose()}
 					title={m.variant_photo_choose()}
 					onclick={() => photoInput?.click()}
 				>
 					<Thumbnail src={variant.photo} alt={variant.sku} class="size-12" />
-				</button>
-				<input
-					bind:this={photoInput}
-					type="file"
+				</Button>
+				<FilePicker
+					bind:input={photoInput}
 					accept="image/*"
-					class="sr-only"
-					tabindex="-1"
-					onchange={choosePhoto}
+					label={m.variant_photo_choose()}
+					onfile={choosePhoto}
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
-				<SaveStatus {autosave} />
 				<!-- Shown only when the options no longer match the SKU and the new one is free. -->
 				{#if expectedSku !== variant.sku && !skuTaken}
 					<Button variant="outline" class="ml-auto" onclick={regenerateSku}>
@@ -374,18 +391,31 @@
 				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Section title={m.section_information()} padded>
-				<Field.Group>
-					<VariantFields bind:variant={version.variants[index]} {version} full onchange={save} />
-				</Field.Group>
-			</Section>
+			<!-- Cards share the line on a large screen and stack on a small one. -->
+			<div class="grid gap-8 xl:grid-cols-2">
+				<Section title={m.section_information()} padded>
+					<Field.Group>
+						<VariantFields
+							bind:variant={version.variants[index]}
+							{version}
+							full
+							part="main"
+							onchange={save}
+						/>
+					</Field.Group>
+				</Section>
+				<Section title={m.section_characteristics()} padded>
+					<VariantFields
+						bind:variant={version.variants[index]}
+						{version}
+						full
+						part="characteristics"
+						onchange={save}
+					/>
+				</Section>
+			</div>
 
-			<Section title={m.recipe()}>
-				{#snippet actions()}
-					<Button variant="outline" disabled={Boolean(newLine)} onclick={addLine}>
-						<PlusIcon />{m.recipe_add()}
-					</Button>
-				{/snippet}
+			<Section collapsible title={m.recipe()}>
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -419,14 +449,14 @@
 							{@render recipeRow(line, `line-${row}`, false)}
 						{:else}
 							{#if !newLine}
-								<Table.Row>
-									<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
-										{m.recipe_none()}
-									</Table.Cell>
-								</Table.Row>
+								<EmptyRow columns={5} icon={ListIcon} label={m.recipe_none()} />
 							{/if}
 						{/each}
-						{#if newLine}{@render recipeRow(newLine, 'line-new', true)}{/if}
+						{#if newLine}
+							{@render recipeRow(newLine, 'line-new', true)}
+						{:else}
+							<AddRow columns={5} label={m.recipe_add()} onclick={addLine} />
+						{/if}
 					</Table.Body>
 				</Table.Root>
 			</Section>
@@ -439,14 +469,31 @@
 {#snippet recipeRow(line: RecipeLine, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
-			<CreatableCombobox
-				id={`${id}-element`}
-				bind:value={() => elementOf(line), (value) => setElement(line, value, pending)}
-				options={elements}
-				group={headingOf}
-				mono={(element: string) => kindOf(element) === 'piece'}
-				placeholder={m.recipe_choose()}
-			/>
+			<!-- A printed piece is used in one of its versions, so a new product version can move to a new one. -->
+			<div class="flex gap-2">
+				<div class="min-w-0 flex-1">
+					<CreatableCombobox
+						id={`${id}-element`}
+						label={m.recipe_item()}
+						bind:value={() => elementOf(line), (value) => setElement(line, value, pending)}
+						options={elements}
+						group={headingOf}
+						mono={(element: string) => kindOf(element) === 'piece'}
+						placeholder={m.recipe_choose()}
+					/>
+				</div>
+				{#if line.kind === 'piece'}
+					<VersionSelect
+						id={`${id}-version`}
+						versions={versionsOf(line.reference)}
+						current={line.version}
+						onchange={(number: number) => {
+							line.version = number;
+							if (!pending) save();
+						}}
+					/>
+				{/if}
+			</div>
 		</Table.Cell>
 		{#if line.kind === 'piece'}
 			<Table.Cell class={requiredCell(pending)}>
@@ -487,6 +534,7 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`${id}-quantity`}
+				label={m.recipe_quantity()}
 				bind:value={line.quantity}
 				units={line.kind === 'piece' ? [{ label: m.unit_piece(), factor: 1 }] : unitsOf(line.name)}
 			/>

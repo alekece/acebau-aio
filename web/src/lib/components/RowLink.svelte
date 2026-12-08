@@ -15,7 +15,7 @@
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
 <a
 	{href}
-	class="rounded-sm font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+	class="rounded-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
 >
 	{@render children()}
 </a>

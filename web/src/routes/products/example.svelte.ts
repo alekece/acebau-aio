@@ -12,10 +12,11 @@ import {
 	units
 } from '../components/example.svelte.js';
 import { environments } from '../machines/example.svelte.js';
+import { settings, type SkuPart } from '../settings/example.svelte.js';
 
 /** What a variant is made of, by section; the API calculates each line's cost. */
 export type RecipeLine =
-	| { kind: 'piece'; reference: string; filament: string; quantity: string }
+	| { kind: 'piece'; reference: string; version: number; filament: string; quantity: string }
 	| { kind: 'material' | 'packaging'; name: string; quantity: string };
 
 /** A name with the short code that stands for it in SKUs. */
@@ -29,16 +30,19 @@ export type Variant = {
 	photo: string;
 	/** Set only when it differs from the version's price. */
 	price: string;
-	/** In grams. */
+	/** Of the product itself, in grams. */
 	weight: string;
-	/** Length, width and height of the packed product, in millimetres. */
+	/** Length, width and height of the product itself, in millimetres. */
 	size: [string, string, string];
 	labourMinutes: string;
 	recipe: RecipeLine[];
 };
 
+/** A value of a library option; a colour value shows its colour wherever it is picked. */
+export type OptionValue = Coded & { color?: string };
+
 /** An option of the library, defined once for every product, with its values and their SKU codes. */
-export type LibraryOption = { name: string; values: Coded[] };
+export type LibraryOption = { name: string; kind: 'text' | 'color'; values: OptionValue[] };
 
 /**
  * An option of a product: the values it takes from a library option, under a name of its own, so a lamp can have a
@@ -88,21 +92,24 @@ export const productCategories = $state<Coded[]>([
 export const optionLibrary = $state<LibraryOption[]>([
 	{
 		name: 'Couleur',
+		kind: 'color',
 		values: [
-			{ name: 'Café', code: 'CA' },
-			{ name: 'Blé', code: 'BL' },
-			{ name: 'Lin', code: 'LI' },
-			{ name: 'Or', code: 'OR' },
-			{ name: 'Blanc', code: 'BA' },
-			{ name: 'Noir', code: 'NO' }
+			{ name: 'Café', code: 'CA', color: 'rgb(111 78 55)' },
+			{ name: 'Blé', code: 'BL', color: 'rgb(222 196 140)' },
+			{ name: 'Lin', code: 'LI', color: 'rgb(238 228 208)' },
+			{ name: 'Or', code: 'OR', color: 'rgb(212 175 55)' },
+			{ name: 'Blanc', code: 'BA', color: 'rgb(248 248 246)' },
+			{ name: 'Noir', code: 'NO', color: 'rgb(31 31 31)' }
 		]
 	},
 	{
 		name: 'Taille',
+		kind: 'text',
 		values: ['S', 'M', 'L', 'XL'].map((size) => ({ name: size, code: size }))
 	},
 	{
 		name: 'Finition',
+		kind: 'text',
 		values: [
 			{ name: 'Mat', code: 'MA' },
 			{ name: 'Brillant', code: 'BR' }
@@ -110,8 +117,6 @@ export const optionLibrary = $state<LibraryOption[]>([
 	}
 ]);
 
-/** How every SKU is made, for the whole application; the API holds it, with a settings page to come. */
-export const SKU_PATTERN = '{collection}-{category}-{name}-{options}';
 export const fileKinds = $state(['Notice', 'Visuel', 'Étiquette']);
 
 const lampSizes = {
@@ -126,6 +131,11 @@ const lampSizes = {
 		labour: '35'
 	}
 };
+
+/** The version of a printed piece a new recipe line takes: its current one. */
+export function currentVersionOf(reference: string) {
+	return pieces.find((item) => item.reference === reference)?.current ?? 1;
+}
 
 /** A placeholder picture in the colour of the filament, as the example has no photos. */
 function photoOf(filament: string) {
@@ -158,18 +168,21 @@ function lamp(size: 'M' | 'L', color: string): Variant {
 			{
 				kind: 'piece',
 				reference: `ONDRA-SOCLE-${size}`,
+				version: currentVersionOf(`ONDRA-SOCLE-${size}`),
 				filament,
 				quantity: '1'
 			},
 			{
 				kind: 'piece',
 				reference: 'ONDRA-ABAT-JOUR-M',
+				version: currentVersionOf('ONDRA-ABAT-JOUR-M'),
 				filament,
 				quantity: '1'
 			},
 			{
 				kind: 'piece',
 				reference: 'ONDRA-CACHE-DOUILLE',
+				version: currentVersionOf('ONDRA-CACHE-DOUILLE'),
 				filament,
 				quantity: '1'
 			},
@@ -214,6 +227,7 @@ function suspension(size: 'S' | 'M' | 'L'): Variant {
 			{
 				kind: 'piece',
 				reference: 'ONDRA-ABAT-JOUR-M',
+				version: currentVersionOf('ONDRA-ABAT-JOUR-M'),
 				filament: 'Francofil PLA Eco Lin',
 				quantity: '3'
 			},
@@ -318,13 +332,7 @@ export const products = $state<Product[]>([
 ]);
 
 // The example's SKUs follow the same formula as the API's.
-for (const product of products) {
-	for (const version of product.versions) {
-		for (const variant of version.variants) {
-			variant.sku = skuOf(product, version, variant.options);
-		}
-	}
-}
+for (const product of products) makeSkus(product);
 
 /** The version on sale, whose variants are listed and costed. */
 export function currentVersion(product: Product) {
@@ -334,6 +342,24 @@ export function currentVersion(product: Product) {
 }
 
 /** A product's name: its category and collection, then its own name if it has one. */
+/** Whether a deletion left the variant without one of its options' values. */
+export function variantIncomplete(version: ProductVersion, variant: Variant) {
+	return version.options.some((option) => !variant.options[option.name]);
+}
+
+/** Whether a deletion left the product, or its current version, with a field to fill in again. */
+export function productIncomplete(product: Product) {
+	const version = currentVersion(product);
+
+	return (
+		!product.collection ||
+		!product.category ||
+		version.options.some((option) => !option.source) ||
+		version.files.some((file) => !file.kind) ||
+		version.variants.some((variant) => variantIncomplete(version, variant))
+	);
+}
+
 export function productName(product: Product) {
 	return [product.category, product.collection, product.name].filter(Boolean).join(' ');
 }
@@ -379,6 +405,16 @@ export function nameCode(product: Product) {
 	return code;
 }
 
+/** A code not yet taken in the list: the suggested one, with a number after it when needed. */
+export function uniqueCode(list: Coded[], base: string) {
+	let code = base;
+
+	for (let number = 2; list.some((item) => item.code === code); number += 1)
+		code = `${base}${number}`;
+
+	return code;
+}
+
 /** The code first suggested for an option value: two letters of each word, so Bleu ciel is BLCI. */
 export function suggestedValueCode(value: string) {
 	return capitals(value)
@@ -391,7 +427,7 @@ export function suggestedValueCode(value: string) {
 export function skuOf(product: Product, version: ProductVersion, options: Record<string, string>) {
 	const codeIn = (list: Coded[], name: string) =>
 		list.find((item) => item.name === name)?.code ?? '';
-	const parts: Record<string, string> = {
+	const parts: Record<SkuPart, string> = {
 		collection: codeIn(collections, product.collection),
 		category: codeIn(productCategories, product.category),
 		name: product.code,
@@ -406,10 +442,32 @@ export function skuOf(product: Product, version: ProductVersion, options: Record
 			.join('-')
 	};
 
-	return SKU_PATTERN.replace(/\{(\w+)\}/g, (_, part: string) => parts[part] ?? '')
-		.split('-')
-		.filter(Boolean)
-		.join('-');
+	// An empty part leaves no doubled or dangling separator.
+	return settings.skuPattern
+		.replace(/\{(\w+)\}/g, (_, part: SkuPart) => parts[part] ?? '')
+		.replace(/([^\p{L}\p{N}])[^\p{L}\p{N}]+/gu, '$1')
+		.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+}
+
+/** The SKU, numbered when another variant of the version has it already, as happens without the options. */
+export function distinctSku(sku: string, taken: string[]) {
+	let distinct = sku;
+
+	for (let number = 2; taken.includes(distinct); number += 1) distinct = `${sku}-${number}`;
+
+	return distinct;
+}
+
+/** Makes every SKU of the product again, as for a new product. */
+export function makeSkus(product: Product) {
+	for (const version of product.versions) {
+		const taken: string[] = [];
+
+		for (const variant of version.variants) {
+			variant.sku = distinctSku(skuOf(product, version, variant.options), taken);
+			taken.push(variant.sku);
+		}
+	}
 }
 
 /** An empty variant of the version, with the first value of each option. */
@@ -419,7 +477,10 @@ export function blankVariant(product: Product, version: ProductVersion): Variant
 	);
 
 	return {
-		sku: skuOf(product, version, options),
+		sku: distinctSku(
+			skuOf(product, version, options),
+			version.variants.map((variant) => variant.sku)
+		),
 		options,
 		photo: '',
 		price: '',
@@ -446,7 +507,7 @@ export function estimatedCost(line: RecipeLine): CostRange | undefined {
 	}
 
 	const piece = pieces.find((item) => item.reference === line.reference);
-	const profile = piece && bestProfile(piece);
+	const profile = piece && bestProfile(piece, line.version);
 	const filament = filaments.find((item) => filamentName(item) === line.filament);
 
 	if (!profile || !filament) return undefined;

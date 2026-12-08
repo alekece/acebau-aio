@@ -11,7 +11,8 @@
 		variant = $bindable(),
 		version,
 		full,
-		onchange
+		onchange,
+		part
 	}: {
 		variant: Variant;
 		/** The version whose options the variant combines. */
@@ -20,6 +21,8 @@
 		full: boolean;
 		/** Called when an option is picked; typed fields report their changes through the form. */
 		onchange: () => void;
+		/** Shows only the price, labour and options, or only the size and weight, for a page laid out in cards. */
+		part?: 'main' | 'characteristics';
 	} = $props();
 
 	const millimetres = [
@@ -71,52 +74,56 @@
 {/snippet}
 
 {#if full}
-	<div class="grid items-start gap-4 sm:grid-cols-2">
-		<Field.Field>
-			<HintedLabel for="variant-price" label={m.product_price()} hint={m.variant_price_hint()} />
-			<QuantityInput
-				id="variant-price"
-				bind:value={variant.price}
-				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-			/>
-		</Field.Field>
-		<Field.Field>
-			<Field.Label for="variant-labour" required>{m.variant_labour()}</Field.Label>
-			<QuantityInput
-				id="variant-labour"
-				required
-				bind:value={variant.labourMinutes}
-				units={[
-					{ label: m.unit_minute(), factor: 1 },
-					{ label: m.unit_hour(), factor: 60 }
-				]}
-			/>
-		</Field.Field>
-	</div>
-	{#if version.options.length}{@render choices()}{/if}
-	<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
-		{#each [m.variant_length(), m.variant_width(), m.variant_height()] as label, axis (axis)}
+	{#if part !== 'characteristics'}
+		<div class="grid items-start gap-4 sm:grid-cols-2">
 			<Field.Field>
-				<Field.Label for={`variant-size-${axis}`}>{label}</Field.Label>
+				<HintedLabel for="variant-price" label={m.product_price()} hint={m.variant_price_hint()} />
 				<QuantityInput
-					id={`variant-size-${axis}`}
-					bind:value={variant.size[axis]}
-					units={millimetres}
+					id="variant-price"
+					bind:value={variant.price}
+					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 				/>
 			</Field.Field>
-		{/each}
-		<Field.Field>
-			<Field.Label for="variant-weight">{m.variant_weight()}</Field.Label>
-			<QuantityInput
-				id="variant-weight"
-				bind:value={variant.weight}
-				units={[
-					{ label: 'g', factor: 1 },
-					{ label: 'kg', factor: 1000 }
-				]}
-			/>
-		</Field.Field>
-	</div>
+			<Field.Field>
+				<Field.Label for="variant-labour" required>{m.variant_labour()}</Field.Label>
+				<QuantityInput
+					id="variant-labour"
+					required
+					bind:value={variant.labourMinutes}
+					units={[
+						{ label: m.unit_minute(), factor: 1 },
+						{ label: m.unit_hour(), factor: 60 }
+					]}
+				/>
+			</Field.Field>
+		</div>
+		{#if version.options.length}{@render choices()}{/if}
+	{/if}
+	{#if part !== 'main'}
+		<div class="grid items-start gap-4 sm:grid-cols-2">
+			{#each [m.variant_length(), m.variant_width(), m.variant_height()] as label, axis (axis)}
+				<Field.Field>
+					<Field.Label for={`variant-size-${axis}`}>{label}</Field.Label>
+					<QuantityInput
+						id={`variant-size-${axis}`}
+						bind:value={variant.size[axis]}
+						units={millimetres}
+					/>
+				</Field.Field>
+			{/each}
+			<Field.Field>
+				<Field.Label for="variant-weight">{m.variant_weight()}</Field.Label>
+				<QuantityInput
+					id="variant-weight"
+					bind:value={variant.weight}
+					units={[
+						{ label: 'g', factor: 1 },
+						{ label: 'kg', factor: 1000 }
+					]}
+				/>
+			</Field.Field>
+		</div>
+	{/if}
 {:else if version.options.length}
 	{@render choices()}
 {/if}

@@ -4,6 +4,7 @@
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { euros } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
@@ -13,6 +14,7 @@
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -29,9 +31,10 @@
 		currentVersion,
 		marginsOf,
 		productCategories,
+		productIncomplete,
 		productName,
 		products,
-		skuOf,
+		makeSkus,
 		slugOf,
 		nameCode,
 		type Product,
@@ -40,7 +43,7 @@
 	} from './example.svelte.js';
 	import ProductFields from './ProductFields.svelte';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), {
 		style: 'percent',
 		maximumFractionDigits: 1
@@ -64,6 +67,7 @@
 
 	const view = new TableView(() => products, {
 		name: (product) => productName(product),
+		version: (product) => product.current,
 		collection: (product) => product.collection,
 		category: (product) => product.category,
 		variants: (product) => currentVersion(product).variants.length,
@@ -124,9 +128,7 @@
 
 		copy.name = copy.name ? m.copy_of({ name: copy.name }) : m.copy();
 		copy.code = nameCode(copy);
-		for (const version of copy.versions) {
-			for (const variant of version.variants) variant.sku = skuOf(copy, version, variant.options);
-		}
+		makeSkus(copy);
 
 		draft = copy;
 		creating = { copy: true };
@@ -145,10 +147,7 @@
 		product.slug = slug;
 		product.code = nameCode(product);
 		// A copy's SKUs follow the name given in the dialog.
-		for (const version of product.versions) {
-			for (const variant of version.variants)
-				variant.sku = skuOf(product, version, variant.options);
-		}
+		makeSkus(product);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
@@ -188,6 +187,7 @@
 				<Table.Row>
 					<Table.Head class="w-12"><span class="sr-only">{m.product_variants()}</span></Table.Head>
 					<SortableHead {view} column="name" label={m.product_name()} />
+					<SortableHead {view} column="version" label={m.piece_version()} class="w-28" />
 					<SortableHead {view} column="collection" label={m.product_collection()} />
 					<SortableHead {view} column="category" label={m.product_category()} />
 					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
@@ -232,6 +232,7 @@
 						<Table.Cell>
 							<RowLink href={productPage(product)}>{productName(product)}</RowLink>
 						</Table.Cell>
+						<Table.Cell><Badge variant="secondary">v{product.current}</Badge></Table.Cell>
 						<Table.Cell>{product.collection}</Table.Cell>
 						<Table.Cell>{product.category}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
@@ -246,6 +247,9 @@
 						</Table.Cell>
 						<Table.Cell>
 							<RowMenu
+								warning={productIncomplete(product)
+									? { label: m.to_complete(), onclick: () => openProduct(product) }
+									: undefined}
 								onduplicate={() => startDuplicating(product)}
 								ondelete={() => {
 									deletion = product;
@@ -262,7 +266,7 @@
 									isRowClick(event) && goto(variantPage(product, variant))}
 							>
 								<Table.Cell></Table.Cell>
-								<Table.Cell colspan={3}>
+								<Table.Cell colspan={4}>
 									<span class="flex items-center gap-3">
 										<Thumbnail src={variant.photo} alt={variant.sku} class="size-7" />
 										<span class="font-mono text-xs">

@@ -4,7 +4,6 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import { categories, units, type Material, type Unit } from './example.svelte.js';
@@ -19,12 +18,14 @@
 	} = $props();
 </script>
 
-<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2">
-	<Field.Field class="sm:col-span-2">
+{#snippet name()}
+	<Field.Field>
 		<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
 		<Input id="material-name" required bind:value={material.name} />
 	</Field.Field>
+{/snippet}
+
+{#snippet category()}
 	<Field.Field>
 		<Field.Label for="material-category" required>{m.material_category()}</Field.Label>
 		<CreatableCombobox
@@ -36,6 +37,9 @@
 			oncreate={(name: string) => categories.push(name)}
 		/>
 	</Field.Field>
+{/snippet}
+
+{#snippet unit()}
 	<Field.Field>
 		<HintedLabel
 			for="material-unit"
@@ -58,8 +62,19 @@
 			</Select.Content>
 		</Select.Root>
 	</Field.Field>
-	<Field.Field class="sm:col-span-2">
-		<Field.Label for="material-description">{m.description()}</Field.Label>
-		<Textarea id="material-description" bind:value={material.description} />
+{/snippet}
+
+{#snippet note()}
+	<Field.Field>
+		<Field.Label for="material-note">{m.note()}</Field.Label>
+		<Input id="material-note" bind:value={material.note} />
 	</Field.Field>
+{/snippet}
+
+<!-- Short fields share lines, two to a line. -->
+<div class="grid items-start gap-4 sm:grid-cols-2">
+	{@render name()}
+	{@render category()}
+	{@render unit()}
+	{@render note()}
 </div>

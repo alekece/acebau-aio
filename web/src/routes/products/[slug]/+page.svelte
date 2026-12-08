@@ -1,6 +1,9 @@
 <script lang="ts">
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
+	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -9,7 +12,14 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { euros, fileSize } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import ShownValue from '#lib/components/ShownValue.svelte';
+	import VersionSelect from '#lib/components/VersionSelect.svelte';
+	import FilePicker from '#lib/components/FilePicker.svelte';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
+	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -29,6 +39,7 @@
 	import ValuePicker from '#lib/components/ValuePicker.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -51,11 +62,14 @@
 		manufacturingOf,
 		marginsOf,
 		productName,
+		variantIncomplete,
 		optionLibrary,
 		products,
 		resellerPrice,
+		distinctSku,
 		skuOf,
 		suggestedValueCode,
+		uniqueCode,
 		type ProductFile,
 		type ProductOption,
 		type ProductVersion,
@@ -64,7 +78,7 @@
 	import ProductFields from '../ProductFields.svelte';
 	import VariantFields from '../VariantFields.svelte';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), {
 		style: 'percent',
 		maximumFractionDigits: 1
@@ -233,6 +247,13 @@
 
 	/** Takes a library option for the new one, named after it until renamed. */
 	function chooseSource(option: ProductOption, source: string) {
+		if (option !== newOption) {
+			option.source = source;
+			save();
+
+			return;
+		}
+
 		if (!option.name || option.name === option.source) option.name = source;
 		option.source = source;
 		option.values = [];
@@ -272,14 +293,12 @@
 	}
 
 	/** Puts the chosen file in place of the one being replaced, keeping its type. */
-	function replaceFile(event: Event) {
-		const file = (event.currentTarget as HTMLInputElement).files?.[0];
-
-		if (!file || !replacing) return;
+	function replaceFile(file: File) {
+		if (!replacing) return;
 
 		Object.assign(replacing, {
 			name: file.name,
-			size: sizeOf(file),
+			size: fileSize(file.size),
 			added: '08/12/2026'
 		});
 		replacing = null;
@@ -292,14 +311,10 @@
 
 		version.model = {
 			file: file.name,
-			size: sizeOf(file),
+			size: fileSize(file.size),
 			added: '08/12/2026'
 		};
 		save();
-	}
-
-	function sizeOf(file: File) {
-		return `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`;
 	}
 
 	function startVariant() {
@@ -319,7 +334,12 @@
 	}
 
 	function updateSku() {
-		if (product && version && draft) draft.sku = skuOf(product, version, draft.options);
+		if (product && version && draft) {
+			draft.sku = distinctSku(
+				skuOf(product, version, draft.options),
+				version.variants.map((variant) => variant.sku)
+			);
+		}
 	}
 
 	/** Creates the variant, then opens it to fill in the rest and its recipe. */
@@ -369,7 +389,7 @@
 		version.files.push({
 			name: file.name,
 			kind: fileKind,
-			size: sizeOf(file),
+			size: fileSize(file.size),
 			added: '08/12/2026'
 		});
 		setTimeout(() => (addingFile = false), 500);
@@ -435,14 +455,25 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
+	<SaveStatus {autosave} />
 </header>
 
 {#if product && version && figures}
-	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
-				<SaveStatus {autosave} />
+				<VersionSelect
+					versions={product.versions.map((item) => item.number)}
+					current={product.current}
+					onchange={(number: number) => {
+						product.current = number;
+						save();
+					}}
+				/>
+				<Button class="ml-auto" onclick={() => (addingVersion = true)}>
+					<PlusIcon />{m.piece_version_add()}
+				</Button>
 			</div>
 			{#if autosave.status === 'failed'}
 				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
@@ -455,55 +486,6 @@
 			{/each}
 		</section>
 
-		<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
-		<section class="flex flex-col gap-3">
-			<div class="flex items-center gap-3">
-				<h2 class="text-sm font-medium">{m.piece_version()}</h2>
-				<Select.Root
-					type="single"
-					value={String(product.current)}
-					onValueChange={(value: string) => {
-						product.current = Number(value);
-						save();
-					}}
-				>
-					<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
-						v{product.current}
-					</Select.Trigger>
-					<Select.Content>
-						{#each product.versions.toReversed() as item (item.number)}
-							<Select.Item value={String(item.number)} label={`v${item.number}`} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				<Button variant="outline" size="sm" class="ml-auto" onclick={() => (addingVersion = true)}>
-					<PlusIcon />{m.piece_version_add()}
-				</Button>
-			</div>
-			<input
-				bind:this={modelInput}
-				type="file"
-				accept=".3mf,.step,.stp,.stl"
-				class="sr-only"
-				tabindex="-1"
-				onchange={(event: Event) => setModel((event.currentTarget as HTMLInputElement).files?.[0])}
-			/>
-			{#if version.model}
-				<ModelCard
-					{...version.model}
-					onpreview={() => (previewing = true)}
-					onreplace={() => modelInput?.click()}
-				/>
-			{:else}
-				<FileDrop
-					accept=".3mf,.step,.stp,.stl"
-					label={m.product_model_drop()}
-					hint={m.file_formats_model()}
-					onfile={setModel}
-				/>
-			{/if}
-		</section>
-
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 		<form
 			class="flex flex-col gap-8"
@@ -511,62 +493,153 @@
 				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Section title={m.section_information()} padded>
-				<Field.Group>
+			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
+			<!-- Cards share the line on a large screen and stack on a small one. -->
+			<div class="grid gap-8 xl:grid-cols-3">
+				<Section title={m.section_price()} padded class="xl:col-span-2">
 					<ProductFields
 						bind:product={products[index]}
 						bind:version={product.versions[versionIndex]}
 						onchange={save}
+						part="price"
 					/>
-				</Field.Group>
-			</Section>
-
-			<Section title={m.product_options()}>
-				{#snippet actions()}
-					<Button
-						variant="outline"
-						onclick={() => (newOption = { name: '', source: '', values: [] })}
-					>
-						<PlusIcon />{m.option_add()}
-					</Button>
-				{/snippet}
-				<Table.Root>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head class="w-56 min-w-56">
-								{m.option_source()}
-							</Table.Head>
-							<Table.Head class="w-56 min-w-56">
-								<HintedLabel
-									for="option-0-name"
-									label={m.option_name()}
-									hint={m.option_name_hint()}
+				</Section>
+				<Section title={m.section_model()} framed={Boolean(version.model)} class="xl:row-span-2">
+					<FilePicker
+						bind:input={modelInput}
+						accept=".3mf,.step,.stp,.stl"
+						label={m.replace()}
+						onfile={setModel}
+					/>
+					{#if version.model}
+						<ModelCard
+							thumbnail={version.variants[0]?.photo}
+							{...version.model}
+							onpreview={() => (previewing = true)}
+							onreplace={() => modelInput?.click()}
+						/>
+					{:else}
+						<div class="flex flex-1">
+							<FileDrop
+								class="min-h-64 flex-1"
+								accept=".3mf,.step,.stp,.stl"
+								label={m.product_model_drop()}
+								hint={m.file_formats_model()}
+								onfile={setModel}
+							/>
+						</div>
+					{/if}
+				</Section>
+				<Section title={m.section_information()} padded class="xl:col-span-2">
+					<Field.Group class="flex-1">
+						<ProductFields
+							bind:product={products[index]}
+							bind:version={product.versions[versionIndex]}
+							onchange={save}
+							fill
+							part="identity"
+						/>
+					</Field.Group>
+				</Section>
+				<Section title={m.product_options()} class="xl:col-span-2">
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head class="w-56 min-w-56">
+									{m.option_source()}
+								</Table.Head>
+								<Table.Head class="w-56 min-w-56">
+									<HintedLabel
+										for="option-0-name"
+										label={m.option_name()}
+										hint={m.option_name_hint()}
+									/>
+								</Table.Head>
+								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
+								<Table.Head class="w-28 min-w-28">
+									<span class="sr-only">{m.row_actions()}</span>
+								</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each version.options as option, row (option)}
+								{@render optionRow(option, `option-${row}`, false)}
+							{:else}
+								{#if !newOption}
+									<EmptyRow columns={4} icon={ListTreeIcon} label={m.product_no_option()} />
+								{/if}
+							{/each}
+							{#if newOption}
+								{@render optionRow(newOption, 'option-new', true)}
+							{:else}
+								<AddRow
+									columns={4}
+									label={m.option_add()}
+									onclick={() => (newOption = { name: '', source: '', values: [] })}
 								/>
-							</Table.Head>
-							<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
-							<Table.Head class="w-28 min-w-28">
-								<span class="sr-only">{m.row_actions()}</span>
-							</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each version.options as option, row (option)}
-							{@render optionRow(option, `option-${row}`, false)}
-						{:else}
-							{#if !newOption}
-								<Table.Row>
-									<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
-										{m.product_no_option()}
-									</Table.Cell>
-								</Table.Row>
 							{/if}
-						{/each}
-						{#if newOption}{@render optionRow(newOption, 'option-new', true)}{/if}
-					</Table.Body>
-				</Table.Root>
-			</Section>
+						</Table.Body>
+					</Table.Root>
+				</Section>
+				<Section title={m.product_files()}>
+					{#snippet actions()}
+						<Button variant="outline" onclick={startFile}>
+							<PlusIcon />{m.product_file_add()}
+						</Button>
+					{/snippet}
+					<FilePicker bind:input={fileInput} label={m.replace()} onfile={replaceFile} />
+					{#if version.files.length}
+						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
+						<Table.Root>
+							<Table.Body>
+								{#each version.files as file (file)}
+									<Table.Row>
+										<Table.Cell>
+											<span class="flex min-w-0 flex-col gap-1">
+												<span class="truncate font-medium">{file.name}</span>
+												<span class="flex items-center gap-2 text-xs text-muted-foreground">
+													{#if file.kind}
+														<Badge variant="secondary">{file.kind}</Badge>
+													{:else}
+														{@render toComplete()}
+													{/if}
+													{m.piece_file_details({ size: file.size, date: file.added })}
+												</span>
+											</span>
+										</Table.Cell>
+										<Table.Cell class="w-28">
+											<RowEditActions
+												pending={false}
+												onremove={() =>
+													askDeletion({
+														title: m.delete_title({ name: file.name }),
+														description: m.product_file_delete_description(),
+														remove: removeFrom(version.files, file)
+													})}
+											>
+												<IconButton label={m.download()}><DownloadIcon /></IconButton>
+												<IconButton
+													label={m.replace()}
+													onclick={() => {
+														replacing = file;
+														fileInput?.click();
+													}}
+												>
+													<FileUpIcon />
+												</IconButton>
+											</RowEditActions>
+										</Table.Cell>
+									</Table.Row>
+								{/each}
+							</Table.Body>
+						</Table.Root>
+					{:else}
+						<EmptyState class="flex-1" icon={FileTextIcon} label={m.product_no_file()} />
+					{/if}
+				</Section>
+			</div>
 
-			<Section title={m.product_variants()}>
+			<Section collapsible title={m.product_variants()}>
 				{#snippet actions()}
 					<SearchInput bind:value={variantView.search} />
 					<Button variant="outline" onclick={startVariant}><PlusIcon />{m.variant_add()}</Button>
@@ -637,6 +710,9 @@
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
+										warning={variantIncomplete(version, variant)
+											? { label: m.to_complete(), onclick: () => openVariant(variant) }
+											: undefined}
 										onduplicate={() => startDuplicating(variant)}
 										ondelete={() =>
 											askDeletion({
@@ -648,74 +724,11 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<Table.Row>
-								<Table.Cell colspan={8} class="py-6 text-center text-muted-foreground">
-									{m.product_no_variant()}
-								</Table.Cell>
-							</Table.Row>
+							<EmptyRow columns={8} icon={LayersIcon} label={m.product_no_variant()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
 				<TablePagination view={variantView} />
-			</Section>
-
-			<Section title={m.product_files()}>
-				{#snippet actions()}
-					<Button variant="outline" onclick={startFile}>
-						<PlusIcon />{m.product_file_add()}
-					</Button>
-				{/snippet}
-				<input
-					bind:this={fileInput}
-					type="file"
-					class="sr-only"
-					tabindex="-1"
-					onchange={replaceFile}
-				/>
-				<Table.Root>
-					<Table.Body>
-						{#each version.files as file (file)}
-							<Table.Row>
-								<Table.Cell class="w-12">
-									<FileTextIcon class="size-4 text-muted-foreground" />
-								</Table.Cell>
-								<Table.Cell class="font-medium">{file.name}</Table.Cell>
-								<Table.Cell>{file.kind}</Table.Cell>
-								<Table.Cell class="text-muted-foreground">
-									{m.piece_file_details({ size: file.size, date: file.added })}
-								</Table.Cell>
-								<Table.Cell class="w-36">
-									<RowEditActions
-										pending={false}
-										onremove={() =>
-											askDeletion({
-												title: m.delete_title({ name: file.name }),
-												description: m.product_file_delete_description(),
-												remove: removeFrom(version.files, file)
-											})}
-									>
-										<IconButton label={m.download()}><DownloadIcon /></IconButton>
-										<IconButton
-											label={m.replace()}
-											onclick={() => {
-												replacing = file;
-												fileInput?.click();
-											}}
-										>
-											<FileUpIcon />
-										</IconButton>
-									</RowEditActions>
-								</Table.Cell>
-							</Table.Row>
-						{:else}
-							<Table.Row>
-								<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
-									{m.product_no_file()}
-								</Table.Cell>
-							</Table.Row>
-						{/each}
-					</Table.Body>
-				</Table.Root>
 			</Section>
 		</form>
 
@@ -723,17 +736,26 @@
 	</main>
 {/if}
 
+<!-- The icon carries the warning colour; the text stays dark enough to read. -->
+{#snippet toComplete()}
+	<span class="inline-flex items-center gap-1 text-foreground">
+		<TriangleAlertIcon class="size-3.5 text-warning" />{m.to_complete()}
+	</span>
+{/snippet}
+
 <!-- An option takes its values from the library, where their SKU codes are set once for every product. -->
 {#snippet optionRow(option: ProductOption, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
-			{#if pending}
+			<!-- A saved option keeps its library option, unless that one was deleted and another must be chosen. -->
+			{#if pending || !option.source}
 				<CreatableCombobox
 					id={`${id}-source`}
+					label={m.option_source()}
 					bind:value={() => option.source, (value) => chooseSource(option, value)}
 					options={optionLibrary.map((item) => item.name)}
 					placeholder={m.recipe_choose()}
-					oncreate={(name: string) => optionLibrary.push({ name, values: [] })}
+					oncreate={(name: string) => optionLibrary.push({ name, kind: 'text', values: [] })}
 				/>
 			{:else}
 				<span class="px-1">{option.source}</span>
@@ -749,12 +771,16 @@
 		<Table.Cell class={requiredCell(pending)}>
 			<ValuePicker
 				id={`${id}-values`}
+				label={m.option_values()}
 				chosen={option.values}
 				options={libraryValues(option).map((item) => item.name)}
 				placeholder={m.recipe_choose()}
 				ontoggle={(value: string, picked: boolean) => toggleValue(option, value, picked, pending)}
 				oncreate={(name: string) =>
-					libraryValues(option).push({ name, code: suggestedValueCode(name) })}
+					libraryValues(option).push({
+						name,
+						code: uniqueCode(libraryValues(option), suggestedValueCode(name))
+					})}
 			/>
 		</Table.Cell>
 		<Table.Cell>
@@ -792,13 +818,7 @@
 				<VariantFields bind:variant={draft} {version} full={false} onchange={updateSku} />
 				<Field.Field>
 					<HintedLabel for="variant-sku" label={m.variant_sku()} hint={m.variant_sku_hint()} />
-					<Input
-						id="variant-sku"
-						class="font-mono"
-						readonly
-						value={draft.sku}
-						aria-invalid={taken || undefined}
-					/>
+					<ShownValue id="variant-sku" class="font-mono" value={draft.sku} invalid={taken} />
 					{#if taken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
 				</Field.Field>
 				{#if creating?.copy}

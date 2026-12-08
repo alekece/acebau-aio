@@ -16,7 +16,8 @@
 		required = false,
 		oncreate,
 		mono = false,
-		group
+		group,
+		label
 	}: {
 		id: string;
 		value?: string;
@@ -30,6 +31,8 @@
 		mono?: boolean | ((option: string) => boolean);
 		/** Sorts the choices under headings, such as the kinds of a recipe's elements. */
 		group?: (option: string) => string;
+		/** Names the field when no visible label does, such as in a table under its column's header. */
+		label?: string;
 	} = $props();
 
 	let open = $state(false);
@@ -75,6 +78,7 @@
 				{id}
 				variant="outline"
 				role="combobox"
+				aria-label={label}
 				aria-expanded={open}
 				aria-required={required}
 				class="w-full justify-between font-normal {value && isMono(value) ? 'font-mono' : ''}"

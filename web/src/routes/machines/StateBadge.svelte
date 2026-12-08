@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 
+	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -32,8 +33,8 @@
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger aria-label={m.machine_state_change()}>
 		{#snippet child({ props })}
-			<Button {...props} variant="ghost" size="sm" class="-ml-2 font-normal">
-				<span class="size-2 rounded-full {dots[state.variant]}" aria-hidden="true"></span>
+			<Button {...props} variant="ghost" size="sm" class="-ml-2 gap-2 font-normal">
+				<SwatchDot class={dots[state.variant]} />
 				{state.label()}<ChevronDownIcon class="text-muted-foreground" />
 			</Button>
 		{/snippet}
@@ -42,7 +43,7 @@
 		<DropdownMenu.RadioGroup value={machine.state} onValueChange={change}>
 			{#each Object.entries(states) as [key, option] (key)}
 				<DropdownMenu.RadioItem value={key}>
-					<span class="size-2 rounded-full {dots[option.variant]}" aria-hidden="true"></span>
+					<SwatchDot class={dots[option.variant]} />
 					{option.label()}
 				</DropdownMenu.RadioItem>
 			{/each}

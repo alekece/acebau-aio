@@ -1,9 +1,14 @@
 <script lang="ts">
+	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { euros } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import Figure from '#lib/components/Figure.svelte';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -11,7 +16,6 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -36,7 +40,7 @@
 
 	type Kind = 'machines' | 'models' | 'environments';
 
-	const euro = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' });
+	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
 	const millimetre = new Intl.NumberFormat(getLocale(), {
 		style: 'unit',
@@ -137,13 +141,13 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
+	<SaveStatus {autosave} />
 </header>
 
-<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+<main class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
-			<SaveStatus {autosave} />
 		</div>
 		{#if autosave.status === 'failed'}
 			<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
@@ -152,40 +156,54 @@
 
 	{#if machine}
 		<section class="grid gap-3 sm:grid-cols-3">
-			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.machine_state()}</span>
+			<Figure label={m.machine_state()}>
 				<span><StateBadge bind:machine={machines[index]} onchange={save} /></span>
-			</div>
-			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.machine_cost()}</span>
-				<span class="font-medium tabular-nums">{euro.format(machine.cost)}{m.per_hour()}</span>
-			</div>
-			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.machine_lifetime()}</span>
+			</Figure>
+			<Figure label={m.machine_cost()} value={`${euro.format(machine.cost)}${m.per_hour()}`} />
+			<Figure label={m.machine_lifetime()}>
 				<div class="flex items-center gap-3">
 					<Progress
 						value={Math.min(machine.lifetimeUsed, 1) * 100}
 						tone={lifetimeTone(machine.lifetimeUsed)}
+						aria-label={m.machine_lifetime()}
 					/>
 					<span class="font-medium tabular-nums">{percent.format(machine.lifetimeUsed)}</span>
 				</div>
-			</div>
+			</Figure>
 		</section>
 	{/if}
 
 	<!-- A field saves when it is left or, for a choice, when it is picked. -->
-	<form onchange={save} onsubmit={(event) => event.preventDefault()}>
-		<Section title={m.section_information()} padded>
-			<Field.Group>
-				{#if kind === 'machines' && machine}
-					<MachineFields bind:machine={machines[index]} full onchange={save} />
-				{:else if kind === 'models' && model}
-					<ModelFields bind:model={models[index]} full />
-				{:else if kind === 'environments' && environment}
-					<EnvironmentFields bind:environment={environments[index]} full />
-				{/if}
-			</Field.Group>
-		</Section>
+	<!-- Cards share the line on a large screen and stack on a small one. -->
+	<form
+		class="grid gap-8 xl:grid-cols-2 {machine ? '2xl:grid-cols-3' : ''}"
+		onchange={save}
+		onsubmit={(event) => event.preventDefault()}
+	>
+		{#if kind === 'models' && model}
+			<Section title={m.section_information()} padded>
+				<ModelFields bind:model={models[index]} full part="identity" />
+			</Section>
+			<Section title={m.section_characteristics()} padded>
+				<ModelFields bind:model={models[index]} full wide part="characteristics" />
+			</Section>
+		{:else if kind === 'machines' && machine}
+			<Section title={m.section_information()} padded>
+				<MachineFields bind:machine={machines[index]} full part="identity" onchange={save} />
+			</Section>
+			<Section title={m.section_purchase()} padded>
+				<MachineFields bind:machine={machines[index]} full part="purchase" onchange={save} />
+			</Section>
+			<Section title={m.section_usage()} padded>
+				<MachineFields bind:machine={machines[index]} full part="usage" onchange={save} />
+			</Section>
+		{:else if kind === 'environments' && environment}
+			<div class="xl:col-span-2">
+				<Section title={m.section_information()} padded>
+					<EnvironmentFields bind:environment={environments[index]} full wide />
+				</Section>
+			</div>
+		{/if}
 	</form>
 
 	{#if model || environment}
@@ -239,17 +257,13 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<Table.Row>
-								<Table.Cell colspan={4} class="py-6 text-center text-muted-foreground">
-									{m.attached_none()}
-								</Table.Cell>
-							</Table.Row>
+							<EmptyRow columns={4} icon={PrinterIcon} label={m.attached_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
 				<TablePagination view={attachedView} />
 			{:else}
-				<p class="p-6 text-center text-sm text-muted-foreground">{m.attached_none()}</p>
+				<EmptyState icon={PrinterIcon} label={m.attached_none()} />
 			{/if}
 		</Section>
 	{/if}

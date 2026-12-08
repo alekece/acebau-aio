@@ -1,22 +1,19 @@
 <script lang="ts">
+	import ColorInput from '#lib/components/ColorInput.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import { filaments, type Filament } from './example.svelte.js';
 
 	let {
 		filament = $bindable(),
-		wide = false,
 		onchange
 	}: {
 		filament: Filament;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange?: () => void;
-		/** Puts the short fields side by side, on a page rather than a dialog. */
-		wide?: boolean;
 	} = $props();
 
 	// Brands, types and colours already used, to pick again rather than retype.
@@ -35,8 +32,7 @@
 	}
 </script>
 
-<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
+{#snippet brand()}
 	<Field.Field>
 		<Field.Label for="filament-brand" required>{m.filament_brand()}</Field.Label>
 		<CreatableCombobox
@@ -48,6 +44,9 @@
 			oncreate={() => {}}
 		/>
 	</Field.Field>
+{/snippet}
+
+{#snippet type()}
 	<Field.Field>
 		<Field.Label for="filament-type" required>{m.filament_type()}</Field.Label>
 		<CreatableCombobox
@@ -59,7 +58,10 @@
 			oncreate={() => {}}
 		/>
 	</Field.Field>
-	<Field.Field class={wide ? '' : 'sm:col-span-2'}>
+{/snippet}
+
+{#snippet color()}
+	<Field.Field>
 		<Field.Label for="filament-color" required>{m.filament_color()}</Field.Label>
 		<div class="flex gap-2">
 			<div class="min-w-0 flex-1">
@@ -72,16 +74,22 @@
 					oncreate={() => {}}
 				/>
 			</div>
-			<Input
-				type="color"
-				class="w-12 shrink-0 cursor-pointer p-1"
-				aria-label={m.filament_swatch()}
-				bind:value={filament.swatch}
-			/>
+			<ColorInput label={m.filament_swatch()} bind:value={filament.swatch} />
 		</div>
 	</Field.Field>
-	<Field.Field class="sm:col-span-2 {wide ? 'lg:col-span-3' : ''}">
-		<Field.Label for="filament-description">{m.description()}</Field.Label>
-		<Textarea id="filament-description" bind:value={filament.description} />
+{/snippet}
+
+{#snippet note()}
+	<Field.Field>
+		<Field.Label for="filament-note">{m.note()}</Field.Label>
+		<Input id="filament-note" bind:value={filament.note} />
 	</Field.Field>
+{/snippet}
+
+<!-- Short fields share lines, two to a line. -->
+<div class="grid items-start gap-4 sm:grid-cols-2">
+	{@render brand()}
+	{@render type()}
+	{@render color()}
+	{@render note()}
 </div>

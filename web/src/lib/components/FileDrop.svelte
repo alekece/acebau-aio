@@ -7,7 +7,8 @@
 		label,
 		hint,
 		required = false,
-		onfile
+		onfile,
+		class: className = ''
 	}: {
 		id?: string;
 		/** The kinds of file it takes, as a file input accepts them. */
@@ -18,6 +19,7 @@
 		hint?: string;
 		required?: boolean;
 		onfile?: (file: File) => void;
+		class?: string;
 	} = $props();
 
 	let input = $state<HTMLInputElement | null>(null);
@@ -35,7 +37,7 @@
 <!-- A file is dropped on the zone or picked from the file system with a click. -->
 <button
 	type="button"
-	class="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 {over
+	class="{className} flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 {over
 		? 'border-primary bg-muted/50'
 		: ''}"
 	onclick={() => input?.click()}
@@ -62,5 +64,6 @@
 	{required}
 	class="sr-only"
 	tabindex="-1"
+	aria-label={label}
 	onchange={(event: Event) => take((event.currentTarget as HTMLInputElement).files?.[0])}
 />

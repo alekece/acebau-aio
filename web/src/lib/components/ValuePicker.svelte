@@ -14,7 +14,8 @@
 		options,
 		placeholder,
 		ontoggle,
-		oncreate
+		oncreate,
+		label
 	}: {
 		id: string;
 		/** The values picked, in the order of the choices. */
@@ -26,6 +27,8 @@
 		ontoggle: (value: string, picked: boolean) => void;
 		/** Adds a value that does not exist yet, then picks it. */
 		oncreate: (name: string) => void;
+		/** Names the field when no visible label does, such as in a table under its column's header. */
+		label?: string;
 	} = $props();
 
 	let open = $state(false);
@@ -57,6 +60,7 @@
 				{id}
 				variant="outline"
 				role="combobox"
+				aria-label={label}
 				aria-expanded={open}
 				class="w-full justify-between font-normal"
 			>
