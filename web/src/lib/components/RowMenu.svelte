@@ -35,6 +35,7 @@
 							{...props}
 							variant="ghost"
 							size="icon-sm"
+							class="text-muted-foreground hover:text-foreground"
 							aria-label={warning.label}
 							onclick={warning.onclick}
 						>

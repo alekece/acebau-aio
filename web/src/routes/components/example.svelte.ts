@@ -188,7 +188,9 @@ export const suppliers = $state<Supplier[]>([
 ]);
 
 function offer(supplier: string, price: string, perLot = '1', brand = ''): Offer {
-	return { supplier, brand, price, perLot, link: '' };
+	const site = suppliers.find((item) => item.name === supplier)?.site;
+
+	return { supplier, brand, price, perLot, link: site ? `https://www.${site}` : '' };
 }
 
 export const materials = $state<Material[]>([

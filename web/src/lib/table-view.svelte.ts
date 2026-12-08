@@ -1,3 +1,5 @@
+import type { Attachment } from 'svelte/attachments';
+
 /** A column's value, used to sort the rows. */
 type Value = string | number;
 
@@ -74,6 +76,23 @@ export class TableView<Row> {
 
 		return this.matching.slice(start, start + this.perPage);
 	}
+
+	/**
+	 * Keeps the table as tall on its last, shorter page as on a full one, so the pagination does not jump. Attach it
+	 * to a flex column holding the table and its pagination.
+	 */
+	readonly steady: Attachment<HTMLElement> = (element) => {
+		let full = 0;
+
+		$effect(() => {
+			const filled = this.rows.length === this.perPage;
+
+			element.style.minHeight = '';
+
+			if (filled) full = element.offsetHeight;
+			if (this.matching.length > this.perPage) element.style.minHeight = `${full}px`;
+		});
+	};
 
 	/** Sorts by the column, ascending first, then descending, then back to the original order. */
 	toggle(column: string) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import EyeIcon from '@lucide/svelte/icons/eye';
@@ -6,6 +7,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
 
 	import { goto } from '$app/navigation';
@@ -41,7 +43,8 @@
 		suppliers,
 		units,
 		type Kind,
-		type Offer
+		type Offer,
+		type Profile
 	} from '../../example.svelte.js';
 	import FilamentFields from '../../FilamentFields.svelte';
 	import MaterialFields from '../../MaterialFields.svelte';
@@ -90,6 +93,8 @@
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 	let adding = $state(false);
+	let newProfile = $state<Profile | null>(null);
+	let newOffer = $state<Offer | null>(null);
 	let previewing = $state(false);
 
 	// A new page, even of another kind with the same index, starts from its saved name.
@@ -113,20 +118,40 @@
 		void autosave.save();
 	}
 
+	// A new row stays apart until it is confirmed, so nothing half-filled is ever saved.
 	function addOffer() {
-		offers?.push({ supplier: '', brand: '', price: '', perLot: '1', link: '' });
-		offerView.page = Math.ceil((offers?.length ?? 1) / offerView.perPage);
+		newOffer = { supplier: '', brand: '', price: '', perLot: '', link: '' };
+	}
+
+	function offerReady(offer: Offer, withLot: boolean) {
+		return Boolean(offer.supplier && offer.price && (!withLot || offer.perLot));
+	}
+
+	function confirmOffer() {
+		if (!offers || !newOffer) return;
+
+		offers.push(newOffer);
+		newOffer = null;
+		offerView.page = Math.ceil(offers.length / offerView.perPage);
+		save();
 	}
 
 	function addProfile() {
-		piece?.profiles.push({
-			model: models[0],
-			nozzle: '0.4',
-			minutes: '',
-			grams: '',
-			perPlate: '1',
-			quality: 3
-		});
+		newProfile = { model: '', nozzle: '', minutes: '', grams: '', perPlate: '', quality: 0 };
+	}
+
+	function profileReady(profile: Profile) {
+		return Boolean(
+			profile.model && profile.nozzle && profile.minutes && profile.grams && profile.perPlate
+		);
+	}
+
+	function confirmProfile() {
+		if (!piece || !newProfile) return;
+
+		piece.profiles.push(newProfile);
+		newProfile = null;
+		save();
 	}
 
 	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
@@ -189,7 +214,11 @@
 	</div>
 
 	<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
-	<form class="flex flex-col gap-8" onchange={save} onsubmit={(event) => event.preventDefault()}>
+	<form
+		class="flex flex-col gap-8"
+		onchange={(event) => ((event.target as Element).closest('[data-pending]') ? undefined : save())}
+		onsubmit={(event) => event.preventDefault()}
+	>
 		{#if piece}
 			<section class="flex flex-col gap-3">
 				<div class="flex items-center gap-3">
@@ -264,79 +293,17 @@
 						</Table.Header>
 						<Table.Body>
 							{#each piece.profiles as profile, row (profile)}
-								<Table.Row>
-									<Table.Cell>
-										<Select.Root
-											type="single"
-											value={profile.model}
-											onValueChange={(value: string) => {
-												profile.model = value;
-												save();
-											}}
-										>
-											<Select.Trigger class="w-full" aria-label={m.profile_model()}>
-												{profile.model}
-											</Select.Trigger>
-											<Select.Content>
-												{#each models as model (model)}
-													<Select.Item value={model} label={model} />
-												{/each}
-											</Select.Content>
-										</Select.Root>
-									</Table.Cell>
-									<Table.Cell>
-										<QuantityInput
-											id={`profile-${row}-nozzle`}
-											bind:value={profile.nozzle}
-											units={[{ label: 'mm', factor: 1 }]}
-										/>
-									</Table.Cell>
-									<Table.Cell>
-										<QuantityInput
-											id={`profile-${row}-time`}
-											bind:value={profile.minutes}
-											units={[
-												{ label: m.unit_minute(), factor: 1 },
-												{ label: m.unit_hour(), factor: 60 }
-											]}
-										/>
-									</Table.Cell>
-									<Table.Cell>
-										<QuantityInput
-											id={`profile-${row}-grams`}
-											bind:value={profile.grams}
-											units={[
-												{ label: 'g', factor: 1 },
-												{ label: 'kg', factor: 1000 }
-											]}
-										/>
-									</Table.Cell>
-									<Table.Cell>
-										<QuantityInput
-											id={`profile-${row}-plate`}
-											bind:value={profile.perPlate}
-											units={[{ label: m.unit_piece(), factor: 1 }]}
-										/>
-									</Table.Cell>
-									<Table.Cell>
-										<QualityRating
-											editable
-											bind:value={
-												() => profile.quality, (stars) => ((profile.quality = stars), save())
-											}
-										/>
-									</Table.Cell>
-									<Table.Cell>
-										{@render removal(() => removeFrom(piece.profiles, profile))}
-									</Table.Cell>
-								</Table.Row>
+								{@render profileRow(profile, row, false)}
 							{:else}
-								<Table.Row>
-									<Table.Cell colspan={7} class="py-6 text-center text-muted-foreground">
-										{m.piece_no_profile()}
-									</Table.Cell>
-								</Table.Row>
+								{#if !newProfile}
+									<Table.Row>
+										<Table.Cell colspan={7} class="py-6 text-center text-muted-foreground">
+											{m.piece_no_profile()}
+										</Table.Cell>
+									</Table.Row>
+								{/if}
 							{/each}
+							{#if newProfile}{@render profileRow(newProfile, 'new', true)}{/if}
 						</Table.Body>
 					</Table.Root>
 				</div>
@@ -352,7 +319,7 @@
 			<section class="flex flex-col gap-3">
 				<h2 class="text-sm font-medium">{m.offers()}</h2>
 				{#if sold.length}
-					<div class="rounded-lg border">
+					<div class="flex flex-col rounded-lg border" {@attach soldView.steady}>
 						<Table.Root>
 							<Table.Body>
 								{#each soldView.rows as entry (entry.offer)}
@@ -388,6 +355,30 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
+{#snippet confirmation(ready: boolean, onconfirm: () => void, oncancel: () => void)}
+	<div class="flex justify-end gap-2">
+		<Button
+			variant="ghost"
+			size="icon-sm"
+			class="text-success hover:text-success"
+			disabled={!ready}
+			aria-label={m.row_confirm()}
+			onclick={onconfirm}
+		>
+			<CheckIcon />
+		</Button>
+		<Button
+			variant="ghost"
+			size="icon-sm"
+			class="text-muted-foreground hover:text-destructive"
+			aria-label={m.cancel()}
+			onclick={oncancel}
+		>
+			<XIcon />
+		</Button>
+	</div>
+{/snippet}
+
 {#snippet removal(onclick: () => void)}
 	<Button
 		variant="ghost"
@@ -410,7 +401,7 @@
 {#snippet offerTable(withLot: boolean)}
 	<section class="flex flex-col gap-3">
 		{@render sectionTitle(m.offers(), m.offer_add(), addOffer)}
-		<div class="rounded-lg border">
+		<div class="flex flex-col rounded-lg border" {@attach offerView.steady}>
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
@@ -426,14 +417,17 @@
 				</Table.Header>
 				<Table.Body>
 					{#each offerView.rows as offer (offer)}
-						{@render offerRow(offer, offers?.indexOf(offer) ?? 0, withLot)}
+						{@render offerRow(offer, offers?.indexOf(offer) ?? 0, withLot, false)}
 					{:else}
-						<Table.Row>
-							<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
-								{m.offer_none()}
-							</Table.Cell>
-						</Table.Row>
+						{#if !newOffer}
+							<Table.Row>
+								<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
+									{m.offer_none()}
+								</Table.Cell>
+							</Table.Row>
+						{/if}
 					{/each}
+					{#if newOffer}{@render offerRow(newOffer, 'new', withLot, true)}{/if}
 				</Table.Body>
 			</Table.Root>
 			<TablePagination view={offerView} />
@@ -441,12 +435,85 @@
 	</section>
 {/snippet}
 
-{#snippet offerRow(offer: Offer, row: number, withLot: boolean)}
-	<Table.Row>
+{#snippet profileRow(profile: Profile, row: number | 'new', pending: boolean)}
+	<Table.Row data-pending={pending || undefined}>
+		<Table.Cell>
+			<Select.Root
+				type="single"
+				value={profile.model || m.recipe_choose()}
+				onValueChange={(value: string) => {
+					profile.model = value;
+					if (!pending) save();
+				}}
+			>
+				<Select.Trigger class="w-full" aria-label={m.profile_model()}>
+					{profile.model}
+				</Select.Trigger>
+				<Select.Content>
+					{#each models as model (model)}
+						<Select.Item value={model} label={model} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
+		</Table.Cell>
+		<Table.Cell>
+			<QuantityInput
+				id={`profile-${row}-nozzle`}
+				bind:value={profile.nozzle}
+				units={[{ label: 'mm', factor: 1 }]}
+			/>
+		</Table.Cell>
+		<Table.Cell>
+			<QuantityInput
+				id={`profile-${row}-time`}
+				bind:value={profile.minutes}
+				units={[
+					{ label: m.unit_minute(), factor: 1 },
+					{ label: m.unit_hour(), factor: 60 }
+				]}
+			/>
+		</Table.Cell>
+		<Table.Cell>
+			<QuantityInput
+				id={`profile-${row}-grams`}
+				bind:value={profile.grams}
+				units={[
+					{ label: 'g', factor: 1 },
+					{ label: 'kg', factor: 1000 }
+				]}
+			/>
+		</Table.Cell>
+		<Table.Cell>
+			<QuantityInput
+				id={`profile-${row}-plate`}
+				bind:value={profile.perPlate}
+				units={[{ label: m.unit_piece(), factor: 1 }]}
+			/>
+		</Table.Cell>
+		<Table.Cell>
+			<QualityRating
+				editable
+				bind:value={
+					() => profile.quality, (stars) => ((profile.quality = stars), pending || save())
+				}
+			/>
+		</Table.Cell>
+		<Table.Cell>
+			{#if pending}
+				{@render confirmation(profileReady(profile), confirmProfile, () => (newProfile = null))}
+			{:else}
+				{@render removal(() => piece && removeFrom(piece.profiles, profile))}
+			{/if}
+		</Table.Cell>
+	</Table.Row>
+{/snippet}
+
+{#snippet offerRow(offer: Offer, row: number | 'new', withLot: boolean, pending: boolean)}
+	<Table.Row data-pending={pending || undefined}>
 		<Table.Cell>
 			<CreatableCombobox
 				id={`offer-${row}-supplier`}
-				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), save())}
+				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), pending || save())}
 				options={suppliers.map((item) => item.name)}
 				placeholder={m.offer_supplier_choose()}
 				oncreate={(name: string) =>
@@ -502,7 +569,11 @@
 						<ExternalLinkIcon />
 					</Button>
 				{/if}
-				{@render removal(() => offers && removeFrom(offers, offer))}
+				{#if pending}
+					{@render confirmation(offerReady(offer, withLot), confirmOffer, () => (newOffer = null))}
+				{:else}
+					{@render removal(() => offers && removeFrom(offers, offer))}
+				{/if}
 			</div>
 		</Table.Cell>
 	</Table.Row>
