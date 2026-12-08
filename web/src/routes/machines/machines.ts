@@ -7,11 +7,12 @@ import type { components } from '#lib/api/schema.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
-export type Machine = components['schemas']['MachineReportRecord'];
-export type MachineInput = components['schemas']['Machine'];
+export type Machine = components['schemas']['MachineReport'];
+export type NewMachine = components['schemas']['NewMachine'];
+export type MachineChangeset = components['schemas']['MachineChangeset'];
 export type MachineState = components['schemas']['MachineState'];
-export type Model = components['schemas']['ModelRecord'];
-export type Environment = components['schemas']['EnvironmentRecord'];
+export type Model = components['schemas']['Model'];
+export type Environment = components['schemas']['Environment'];
 
 /** Each state's name and the colour it shows with. */
 export const states = {
@@ -30,23 +31,38 @@ export const lifetimeTones = {
 /** How many micrometres, the unit the API counts nozzle diameters in, make a millimetre. */
 export const MICROMETRES_PER_MILLIMETRE = 1000;
 
+/** The fields of a machine a change may hold: all but its identifier, its state and its figures. */
+export const MACHINE_FIELDS = [
+	'nickname',
+	'model_id',
+	'environment_id',
+	'purchase_price',
+	'additional_parts',
+	'nozzle_diameter',
+	'purchase_date',
+	'printed_time'
+] as const satisfies ReadonlyArray<keyof MachineChangeset>;
+
 /**
- * The kinds of data a save of each kind changes, as reads name them: a model or an environment also changes the
- * figures of its machines.
+ * What a save of a record changes, as reads name what they show: every record of its kind, such as `machines`, and
+ * the record itself, such as `machines/3`. A machine's figures also show its model and its environment.
  */
-export const changes = {
-	machines: ['machines'],
-	models: ['models', 'machines'],
-	environments: ['environments', 'machines']
-} as const satisfies Record<string, readonly string[]>;
+export function changesOf(kind: 'machines' | 'models' | 'environments', id: number) {
+	return [kind, `${kind}/${id}`];
+}
+
+/** What the figures of a machine show besides the machine itself: its model and its environment. */
+export function figuresOf(machine: Pick<Machine, 'model_id' | 'environment_id'>) {
+	return [`models/${machine.model_id}`, `environments/${machine.environment_id}`];
+}
 
 /** The API address of a machine, which names its saves and loads across pages. */
 export function machineResource(id: number) {
 	return `/api/machines/${id}`;
 }
 
-/** The fields of a machine the API accepts, without its identifier, state and figures. */
-export function machineInput(machine: Machine): MachineInput {
+/** The fields of a machine to create a copy of it, without its identifier, state and figures. */
+export function newMachine(machine: Machine): NewMachine {
 	const {
 		nickname,
 		model_id,
@@ -98,5 +114,5 @@ export function nozzleText(machine: Pick<Machine, 'nozzle_diameter'>) {
 }
 
 /** A machine being created, whose model and environment may not be picked yet. */
-export type MachineDraft = Omit<MachineInput, 'model_id' | 'environment_id'> &
-	Partial<Pick<MachineInput, 'model_id' | 'environment_id'>>;
+export type MachineDraft = Omit<NewMachine, 'model_id' | 'environment_id'> &
+	Partial<Pick<NewMachine, 'model_id' | 'environment_id'>>;

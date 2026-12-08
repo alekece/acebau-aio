@@ -1,16 +1,10 @@
 //! The printer models machines are bought as.
 
-use acebau_database::{ConfirmedMachines, Database, Record, Repository};
-use acebau_machines::Model;
+use acebau_core::{Model, ModelChangeset, ModelId, NewModel};
+use acebau_database::{Database, Repository};
 use axum::{extract::State, http::StatusCode};
 
-use crate::{
-    extract::{Json, Path},
-    response::ErrorResponse,
-};
-
-/// A stored model, named for the OpenAPI attributes, which only take generic types they can compose.
-type ModelRecord = Record<Model>;
+use crate::{json::Json, path::Path, response::ErrorResponse, routes::machines::ConfirmedMachines};
 
 /// Lists every model, ordered by brand then name.
 #[utoipa::path(
@@ -18,11 +12,11 @@ type ModelRecord = Record<Model>;
     path = "/api/models",
     tag = "models",
     responses(
-        (status = OK, description = "Every model, ordered by brand then name", body = Vec<ModelRecord>),
+        (status = OK, description = "Every model, ordered by brand then name", body = Vec<Model>),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_models(State(database): State<Database>) -> Result<Json<Vec<Record<Model>>>, ErrorResponse> {
+pub async fn list_models(State(database): State<Database>) -> Result<Json<Vec<Model>>, ErrorResponse> {
     Ok(Json(Repository::<Model>::fetch_all(&database).await?))
 }
 
@@ -31,9 +25,9 @@ pub async fn list_models(State(database): State<Database>) -> Result<Json<Vec<Re
     post,
     path = "/api/models",
     tag = "models",
-    request_body = Model,
+    request_body = NewModel,
     responses(
-        (status = CREATED, description = "The created model", body = ModelRecord),
+        (status = CREATED, description = "The created model", body = Model),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another model has this brand and name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -41,9 +35,12 @@ pub async fn list_models(State(database): State<Database>) -> Result<Json<Vec<Re
 )]
 pub async fn create_model(
     State(database): State<Database>,
-    Json(model): Json<Model>,
-) -> Result<(StatusCode, Json<Record<Model>>), ErrorResponse> {
-    Ok((StatusCode::CREATED, Json(database.insert(&model).await?)))
+    Json(new): Json<NewModel>,
+) -> Result<(StatusCode, Json<Model>), ErrorResponse> {
+    Ok((
+        StatusCode::CREATED,
+        Json(Repository::<Model>::insert(&database, &new).await?),
+    ))
 }
 
 /// Reads a model.
@@ -53,39 +50,40 @@ pub async fn create_model(
     tag = "models",
     params(("id" = i64, Path, description = "The model's identifier")),
     responses(
-        (status = OK, description = "The model", body = ModelRecord),
+        (status = OK, description = "The model", body = Model),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_model(
     State(database): State<Database>,
-    Path(id): Path<i64>,
-) -> Result<Json<Record<Model>>, ErrorResponse> {
+    Path(id): Path<ModelId>,
+) -> Result<Json<Model>, ErrorResponse> {
     Ok(Json(Repository::<Model>::fetch_by_id(&database, id).await?))
 }
 
-/// Replaces every field of a model.
+/// Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+/// model as it is.
 #[utoipa::path(
-    put,
+    patch,
     path = "/api/models/{id}",
     tag = "models",
     params(("id" = i64, Path, description = "The model's identifier")),
-    request_body = Model,
+    request_body = ModelChangeset,
     responses(
-        (status = OK, description = "The model as saved", body = ModelRecord),
+        (status = OK, description = "The model as saved", body = Model),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another model has this brand and name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn replace_model(
+pub async fn update_model(
     State(database): State<Database>,
-    Path(id): Path<i64>,
-    Json(model): Json<Model>,
-) -> Result<Json<Record<Model>>, ErrorResponse> {
-    Ok(Json(database.update(id, &model).await?))
+    Path(id): Path<ModelId>,
+    Json(changeset): Json<ModelChangeset>,
+) -> Result<Json<Model>, ErrorResponse> {
+    Ok(Json(Repository::<Model>::update(&database, id, &changeset).await?))
 }
 
 /// Deletes a model for good, with the machines of it.
@@ -108,10 +106,10 @@ pub async fn replace_model(
 )]
 pub async fn delete_model(
     State(database): State<Database>,
-    Path(id): Path<i64>,
+    Path(id): Path<ModelId>,
     Json(confirmed): Json<ConfirmedMachines>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database.delete_with_machines::<Model>(id, &confirmed).await?;
+    database.delete_with_machines::<Model>(id, &confirmed.machines).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

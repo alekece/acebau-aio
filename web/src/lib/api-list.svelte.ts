@@ -5,6 +5,8 @@ import { fresh } from '#lib/autosave.svelte.js';
 /** Items listed by the API, which never shows again one deleted here, even from a list that answers late. */
 export class ApiList<Item extends { id: number }> {
 	items = $state<Item[]>([]);
+	/** Whether the items have been listed once; until then, what they would count is unknown. */
+	loaded = $state(false);
 
 	#loads = 0;
 	readonly #deleted = new SvelteSet<number>();
@@ -29,7 +31,10 @@ export class ApiList<Item extends { id: number }> {
 		const load = ++this.#loads;
 		const loaded = await fresh(this.kinds, this.#list);
 
-		if (load === this.#loads) this.items = loaded.filter((item) => !this.#deleted.has(item.id));
+		if (load !== this.#loads) return;
+
+		this.items = loaded.filter((item) => !this.#deleted.has(item.id));
+		this.loaded = true;
 	}
 
 	/**

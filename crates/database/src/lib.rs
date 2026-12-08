@@ -3,7 +3,6 @@
 mod environments;
 mod machines;
 mod models;
-mod record;
 mod repository;
 
 use std::time::Duration;
@@ -12,11 +11,7 @@ use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
 
-pub use crate::{
-    machines::{ConfirmedMachines, MachineFilter, MachineOwner},
-    record::Record,
-    repository::Repository,
-};
+pub use crate::{machines::MachineOwner, repository::Repository};
 
 /// How long an operation waits for a free connection before failing, so an unreachable database is reported
 /// quickly.
@@ -49,9 +44,10 @@ pub enum DatabaseError {
     Query(#[source] sqlx::Error),
 }
 
-impl DatabaseError {
-    /// Reads the error of a query writing a record, telling a name already taken and an unknown reference apart.
-    fn from_write(error: sqlx::Error) -> Self {
+/// A failed query, telling a name already taken apart, as names are the only unique columns besides identifiers,
+/// and a reference to a record that does not exist.
+impl From<sqlx::Error> for DatabaseError {
+    fn from(error: sqlx::Error) -> Self {
         match error.as_database_error() {
             Some(database_error) if database_error.is_unique_violation() => Self::NameTaken,
             Some(database_error) if database_error.is_foreign_key_violation() => Self::UnknownReference,
@@ -83,10 +79,7 @@ impl Database {
 
     /// Checks that the database is reachable.
     pub async fn ping(&self) -> Result<(), DatabaseError> {
-        sqlx::query("SELECT 1")
-            .execute(&self.pool)
-            .await
-            .map_err(DatabaseError::Query)?;
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
 
         Ok(())
     }

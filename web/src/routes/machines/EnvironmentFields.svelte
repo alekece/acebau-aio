@@ -10,7 +10,7 @@
 		environment = $bindable(),
 		wide = false
 	}: {
-		environment: components['schemas']['Environment'];
+		environment: components['schemas']['NewEnvironment'];
 		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
 		wide?: boolean;
 	} = $props();

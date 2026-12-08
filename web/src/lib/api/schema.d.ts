@@ -31,8 +31,7 @@ export interface paths {
 		};
 		/** Reads an environment. */
 		get: operations['get_environment'];
-		/** Replaces every field of an environment. */
-		put: operations['replace_environment'];
+		put?: never;
 		post?: never;
 		/**
 		 * Deletes an environment for good, with the machines in it.
@@ -42,7 +41,11 @@ export interface paths {
 		delete: operations['delete_environment'];
 		options?: never;
 		head?: never;
-		patch?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+		 *     environment as it is.
+		 */
+		patch: operations['update_environment'];
 		trace?: never;
 	};
 	'/api/health': {
@@ -89,14 +92,17 @@ export interface paths {
 		};
 		/** Reads a machine. */
 		get: operations['get_machine'];
-		/** Replaces every field of a machine; its state stays as it is. */
-		put: operations['replace_machine'];
+		put?: never;
 		post?: never;
 		/** Deletes a machine for good. */
 		delete: operations['delete_machine'];
 		options?: never;
 		head?: never;
-		patch?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; its state changes only through its own route. An empty
+		 *     body changes nothing and answers the machine as it is.
+		 */
+		patch: operations['update_machine'];
 		trace?: never;
 	};
 	'/api/machines/{id}/state': {
@@ -143,8 +149,7 @@ export interface paths {
 		};
 		/** Reads a model. */
 		get: operations['get_model'];
-		/** Replaces every field of a model. */
-		put: operations['replace_model'];
+		put?: never;
 		post?: never;
 		/**
 		 * Deletes a model for good, with the machines of it.
@@ -154,7 +159,11 @@ export interface paths {
 		delete: operations['delete_model'];
 		options?: never;
 		head?: never;
-		patch?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+		 *     model as it is.
+		 */
+		patch: operations['update_model'];
 		trace?: never;
 	};
 }
@@ -168,20 +177,34 @@ export interface components {
 		};
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
 		Environment: {
-			/** @description What electricity costs there. At least 0. */
-			electricity_price: components['schemas']['PricePerEnergy'];
-			/** @description Costs of the place, such as rent, shared across its machines' printing hours. At least 0; a request that omits it sets 0. */
-			fixed_costs: components['schemas']['PricePerPeriod'];
-			/** @description What an hour of work costs for the people who work there. At least 0. */
-			labour_rate: components['schemas']['PricePerTime'];
+			/** @description What electricity costs there, at least 0. */
+			electricity_price: components['schemas']['NonNegative_PricePerEnergy'];
+			/** @description Costs of the place, such as rent, shared across its machines' printing hours, at least 0. */
+			fixed_costs: components['schemas']['NonNegative_PricePerPeriod'];
+			id: components['schemas']['EnvironmentId'];
+			/** @description What an hour of work costs for the people who work there, at least 0. */
+			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
 			name: components['schemas']['Name'];
 			utilization: components['schemas']['Utilization'];
 		};
-		EnvironmentRecord: components['schemas']['Environment'] & {
-			/** Format: int64 */
-			id: number;
+		/** @description The fields of an environment to change; those left out keep their value. Prices exclude VAT. */
+		EnvironmentChangeset: {
+			/** @description What electricity costs there, at least 0. */
+			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
+			/** @description Costs of the place, such as rent, shared across its machines' printing hours, at least 0. */
+			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'];
+			/** @description What an hour of work costs for the people who work there, at least 0. */
+			labour_rate?: components['schemas']['NonNegative_PricePerTime'];
+			/** @description Unique among environments. */
+			name?: components['schemas']['Name'];
+			utilization?: components['schemas']['Utilization'];
 		};
+		/**
+		 * Format: int64
+		 * @description The identifier of an environment.
+		 */
+		EnvironmentId: number;
 		/**
 		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
 		 *     breaks every client that knows it.
@@ -207,54 +230,70 @@ export interface components {
 		 */
 		Fraction: string;
 		/**
-		 * Format: decimal
-		 * @description An exact decimal number, in µm.
-		 * @example 0.5
-		 */
-		Length: string;
-		/**
 		 * @description How far a machine is into its model's lifetime.
 		 * @enum {string}
 		 */
 		LifetimeStatus: 'sound' | 'ageing' | 'worn_out';
 		/** @description A physical printer of a model, running in an environment. Prices exclude VAT. */
 		Machine: {
-			/** @description What the parts it needed to start, such as a build plate, cost. At least 0; a request that omits it sets 0. */
-			additional_parts: components['schemas']['Price'];
-			/**
-			 * Format: int64
-			 * @description The identifier of the environment it runs in.
-			 */
-			environment_id: number;
-			/**
-			 * Format: int64
-			 * @description The identifier of the model it is.
-			 */
-			model_id: number;
+			/** @description What the parts it needed to start, such as a build plate, cost, at least 0. */
+			additional_parts: components['schemas']['NonNegative_Price'];
+			/** @description The environment it runs in. */
+			environment_id: components['schemas']['EnvironmentId'];
+			id: components['schemas']['MachineId'];
+			/** @description The model it is. */
+			model_id: components['schemas']['ModelId'];
 			/** @description Unique among machines. */
 			nickname: components['schemas']['Name'];
-			/** @description The diameter of its nozzle. Above 0. */
-			nozzle_diameter: components['schemas']['Length'];
-			/** @description The time it has printed, read from the printer. At least 0. */
-			printed_time: components['schemas']['Time'];
+			/** @description The diameter of its nozzle, above 0. */
+			nozzle_diameter: components['schemas']['Positive_Length'];
+			/** @description The time it has printed, read from the printer, at least 0. */
+			printed_time: components['schemas']['NonNegative_Time'];
 			/**
 			 * Format: date
 			 * @description When it was bought, if known.
 			 */
-			purchase_date?: string | null;
-			/** @description What it was bought for. At least 0. */
-			purchase_price: components['schemas']['Price'];
+			purchase_date: string | null;
+			/** @description What it was bought for, at least 0. */
+			purchase_price: components['schemas']['NonNegative_Price'];
+			/** @description Changed on its own, never with its other fields. */
+			state: components['schemas']['MachineState'];
 		};
-		/** @description A machine as it is shown: its fields, its state and its figures. The figures are calculated, never entered. */
+		/**
+		 * @description The fields of a machine to change; those left out keep their value. Its state changes on its own. Prices
+		 *     exclude VAT.
+		 */
+		MachineChangeset: {
+			/** @description What the parts it needed to start cost, at least 0. */
+			additional_parts?: components['schemas']['NonNegative_Price'];
+			/** @description The environment it runs in. */
+			environment_id?: components['schemas']['EnvironmentId'];
+			/** @description The model it is. */
+			model_id?: components['schemas']['ModelId'];
+			/** @description Unique among machines. */
+			nickname?: components['schemas']['Name'];
+			/** @description The diameter of its nozzle, above 0. */
+			nozzle_diameter?: components['schemas']['Positive_Length'];
+			/** @description The time it has printed, read from the printer, at least 0. */
+			printed_time?: components['schemas']['NonNegative_Time'];
+			/**
+			 * Format: date
+			 * @description When it was bought; null forgets it.
+			 */
+			purchase_date?: string | null;
+			/** @description What it was bought for, at least 0. */
+			purchase_price?: components['schemas']['NonNegative_Price'];
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a machine.
+		 */
+		MachineId: number;
+		/** @description A machine as it is shown: the machine and its figures, calculated each time it is read, never entered. */
 		MachineReport: components['schemas']['Machine'] & {
 			hourly_cost: components['schemas']['PricePerTime'] | null;
 			lifetime: components['schemas']['LifetimeStatus'];
 			lifetime_used: components['schemas']['Fraction'] | null;
-			state: components['schemas']['MachineState'];
-		};
-		MachineReportRecord: components['schemas']['MachineReport'] & {
-			/** Format: int64 */
-			id: number;
 		};
 		/**
 		 * @description Whether a machine can print: only an available one is used for production, but every machine shares its
@@ -266,60 +305,149 @@ export interface components {
 		Model: {
 			/** @description With the name, unique among models. */
 			brand: components['schemas']['Name'];
-			/** @description The printing hours a machine of this model is expected to last. Above 0. */
-			lifetime: components['schemas']['Time'];
-			/** @description What a machine of this model costs to maintain. At least 0; a request that omits it sets 0. */
-			maintenance: components['schemas']['PricePerPeriod'];
+			id: components['schemas']['ModelId'];
+			/** @description The printing hours a machine of this model is expected to last, above 0. */
+			lifetime: components['schemas']['Positive_Time'];
+			/** @description What a machine of this model costs to maintain, at least 0. */
+			maintenance: components['schemas']['NonNegative_PricePerPeriod'];
 			/** @description The name within the brand. */
 			name: components['schemas']['Name'];
-			/** @description The average power a machine of this model draws while printing. Above 0. */
-			power: components['schemas']['Power'];
+			/** @description The average power a machine of this model draws while printing, above 0. */
+			power: components['schemas']['Positive_Power'];
 		};
-		ModelRecord: components['schemas']['Model'] & {
-			/** Format: int64 */
-			id: number;
+		/** @description The fields of a model to change; those left out keep their value. Prices exclude VAT. */
+		ModelChangeset: {
+			/** @description With the name, unique among models. */
+			brand?: components['schemas']['Name'];
+			/** @description The printing hours a machine of this model is expected to last, above 0. */
+			lifetime?: components['schemas']['Positive_Time'];
+			/** @description What a machine of this model costs to maintain, at least 0. */
+			maintenance?: components['schemas']['NonNegative_PricePerPeriod'];
+			/** @description The name within the brand. */
+			name?: components['schemas']['Name'];
+			/** @description The average power a machine of this model draws while printing, above 0. */
+			power?: components['schemas']['Positive_Power'];
 		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a model.
+		 */
+		ModelId: number;
 		/**
 		 * @description A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text
 		 *     cannot hold.
 		 */
 		Name: string;
-		/**
-		 * Format: decimal
-		 * @description An exact decimal number, in W.
-		 * @example 0.5
-		 */
-		Power: string;
+		/** @description An environment to create. Prices exclude VAT. */
+		NewEnvironment: {
+			/** @description What electricity costs there, at least 0. */
+			electricity_price: components['schemas']['NonNegative_PricePerEnergy'];
+			/**
+			 * @description Costs of the place, such as rent, shared across its machines' printing hours, at least 0; 0 when omitted.
+			 * @default 0
+			 */
+			fixed_costs: components['schemas']['NonNegative_PricePerPeriod'];
+			/** @description What an hour of work costs for the people who work there, at least 0. */
+			labour_rate: components['schemas']['NonNegative_PricePerTime'];
+			/** @description Unique among environments. */
+			name: components['schemas']['Name'];
+			utilization: components['schemas']['Utilization'];
+		};
+		/** @description A machine to create, available. Prices exclude VAT. */
+		NewMachine: {
+			/**
+			 * @description What the parts it needed to start, such as a build plate, cost, at least 0; 0 when omitted.
+			 * @default 0
+			 */
+			additional_parts: components['schemas']['NonNegative_Price'];
+			/** @description The environment it runs in. */
+			environment_id: components['schemas']['EnvironmentId'];
+			/** @description The model it is. */
+			model_id: components['schemas']['ModelId'];
+			/** @description Unique among machines. */
+			nickname: components['schemas']['Name'];
+			/** @description The diameter of its nozzle, above 0. */
+			nozzle_diameter: components['schemas']['Positive_Length'];
+			/** @description The time it has printed, read from the printer, at least 0. */
+			printed_time: components['schemas']['NonNegative_Time'];
+			/**
+			 * Format: date
+			 * @description When it was bought, if known.
+			 */
+			purchase_date?: string | null;
+			/** @description What it was bought for, at least 0. */
+			purchase_price: components['schemas']['NonNegative_Price'];
+		};
+		/** @description A model to create. Prices exclude VAT. */
+		NewModel: {
+			/** @description With the name, unique among models. */
+			brand: components['schemas']['Name'];
+			/** @description The printing hours a machine of this model is expected to last, above 0. */
+			lifetime: components['schemas']['Positive_Time'];
+			/**
+			 * @description What a machine of this model costs to maintain, at least 0; 0 when omitted.
+			 * @default 0
+			 */
+			maintenance: components['schemas']['NonNegative_PricePerPeriod'];
+			/** @description The name within the brand. */
+			name: components['schemas']['Name'];
+			/** @description The average power a machine of this model draws while printing, above 0. */
+			power: components['schemas']['Positive_Power'];
+		};
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €.
 		 * @example 0.5
 		 */
-		Price: string;
+		NonNegative_Price: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/kWh.
 		 * @example 0.5
 		 */
-		PricePerEnergy: string;
+		NonNegative_PricePerEnergy: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/year.
 		 * @example 0.5
 		 */
-		PricePerPeriod: string;
+		NonNegative_PricePerPeriod: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/h.
+		 * @example 0.5
+		 */
+		NonNegative_PricePerTime: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in h.
+		 * @example 0.5
+		 */
+		NonNegative_Time: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in µm.
+		 * @example 0.5
+		 */
+		Positive_Length: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in W.
+		 * @example 0.5
+		 */
+		Positive_Power: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in h.
+		 * @example 0.5
+		 */
+		Positive_Time: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/h.
 		 * @example 0.5
 		 */
 		PricePerTime: string;
-		/**
-		 * Format: decimal
-		 * @description An exact decimal number, in h.
-		 * @example 0.5
-		 */
-		Time: string;
 		/** @description The share of time an environment's machines are expected to print, above 0 and at most 1: 0.35 for 35 %. */
 		Utilization: components['schemas']['Fraction'];
 	};
@@ -346,7 +474,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EnvironmentRecord'][];
+					'application/json': components['schemas']['Environment'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -369,7 +497,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Environment'];
+				'application/json': components['schemas']['NewEnvironment'];
 			};
 		};
 		responses: {
@@ -379,7 +507,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EnvironmentRecord'];
+					'application/json': components['schemas']['Environment'];
 				};
 			};
 			/** @description Another environment has this name */
@@ -429,74 +557,11 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EnvironmentRecord'];
+					'application/json': components['schemas']['Environment'];
 				};
 			};
 			/** @description No environment has this identifier */
 			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	replace_environment: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The environment's identifier */
-				id: number;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['Environment'];
-			};
-		};
-		responses: {
-			/** @description The environment as saved */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['EnvironmentRecord'];
-				};
-			};
-			/** @description No environment has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another environment has this name */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed or a value breaks a rule */
-			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -576,6 +641,69 @@ export interface operations {
 			};
 		};
 	};
+	update_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EnvironmentChangeset'];
+			};
+		};
+		responses: {
+			/** @description The environment as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Environment'];
+				};
+			};
+			/** @description No environment has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another environment has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	health: {
 		parameters: {
 			query?: never;
@@ -623,7 +751,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReportRecord'][];
+					'application/json': components['schemas']['MachineReport'][];
 				};
 			};
 			/** @description A query parameter is malformed */
@@ -655,7 +783,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Machine'];
+				'application/json': components['schemas']['NewMachine'];
 			};
 		};
 		responses: {
@@ -665,7 +793,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReportRecord'];
+					'application/json': components['schemas']['MachineReport'];
 				};
 			};
 			/** @description Another machine has this nickname */
@@ -715,74 +843,11 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReportRecord'];
+					'application/json': components['schemas']['MachineReport'];
 				};
 			};
 			/** @description No machine has this identifier */
 			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	replace_machine: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The machine's identifier */
-				id: number;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['Machine'];
-			};
-		};
-		responses: {
-			/** @description The machine as saved */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['MachineReportRecord'];
-				};
-			};
-			/** @description No machine has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another machine has this nickname */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, or the model or the environment does not exist */
-			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -840,6 +905,69 @@ export interface operations {
 			};
 		};
 	};
+	update_machine: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The machine's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MachineChangeset'];
+			};
+		};
+		responses: {
+			/** @description The machine as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineReport'];
+				};
+			};
+			/** @description No machine has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another machine has this nickname */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the model or the environment does not exist */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	change_machine_state: {
 		parameters: {
 			query?: never;
@@ -862,7 +990,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReportRecord'];
+					'application/json': components['schemas']['MachineReport'];
 				};
 			};
 			/** @description No machine has this identifier */
@@ -909,7 +1037,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ModelRecord'][];
+					'application/json': components['schemas']['Model'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -932,7 +1060,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Model'];
+				'application/json': components['schemas']['NewModel'];
 			};
 		};
 		responses: {
@@ -942,7 +1070,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ModelRecord'];
+					'application/json': components['schemas']['Model'];
 				};
 			};
 			/** @description Another model has this brand and name */
@@ -992,74 +1120,11 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ModelRecord'];
+					'application/json': components['schemas']['Model'];
 				};
 			};
 			/** @description No model has this identifier */
 			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	replace_model: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The model's identifier */
-				id: number;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['Model'];
-			};
-		};
-		responses: {
-			/** @description The model as saved */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ModelRecord'];
-				};
-			};
-			/** @description No model has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another model has this brand and name */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed or a value breaks a rule */
-			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -1120,6 +1185,69 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_model: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The model's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ModelChangeset'];
+			};
+		};
+		responses: {
+			/** @description The model as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Model'];
+				};
+			};
+			/** @description No model has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another model has this brand and name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
 			422: {
 				headers: {
 					[name: string]: unknown;

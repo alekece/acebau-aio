@@ -269,6 +269,7 @@
 	"error_attachments_changed": "The machines involved have changed; check the new list, then confirm again.",
 	"error_unreachable": "The API cannot be reached; check the connection, then try again.",
 	"attached_none": "No machine yet",
+	"attached_loading": "Reading the machines…",
 	"duplicate_description": "A prefilled copy, to adjust before creating it.",
 	"row_confirm": "Confirm the line",
 	"nav_settings": "Settings",

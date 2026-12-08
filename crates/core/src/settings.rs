@@ -26,7 +26,7 @@ pub struct OverheadFactor(Decimal);
 impl OverheadFactor {
     pub fn new(factor: Decimal) -> Result<Self, ValueError> {
         if factor < Decimal::ONE {
-            return Err(ValueError::OverheadBelowOne);
+            return Err(ValueError::OutOfRange);
         }
 
         Ok(Self(factor))
@@ -56,7 +56,7 @@ pub struct LifetimeWarning(Fraction);
 impl LifetimeWarning {
     pub fn new(share: Fraction) -> Result<Self, ValueError> {
         if share <= Fraction::default() || share > Fraction::new(Decimal::ONE) {
-            return Err(ValueError::LifetimeWarningOutOfRange);
+            return Err(ValueError::OutOfRange);
         }
 
         Ok(Self(share))
@@ -137,15 +137,9 @@ mod tests {
     fn settings_parse_only_exact_decimals_within_their_bounds() {
         assert_eq!("1".parse::<OverheadFactor>().unwrap().get(), dec!(1));
         assert_eq!("1".parse::<LifetimeWarning>().unwrap().get(), Fraction::new(1));
-        assert_eq!("0.99".parse::<OverheadFactor>(), Err(ValueError::OverheadBelowOne));
-        assert_eq!(
-            "0".parse::<LifetimeWarning>(),
-            Err(ValueError::LifetimeWarningOutOfRange)
-        );
-        assert_eq!(
-            "1.01".parse::<LifetimeWarning>(),
-            Err(ValueError::LifetimeWarningOutOfRange)
-        );
+        assert_eq!("0.99".parse::<OverheadFactor>(), Err(ValueError::OutOfRange));
+        assert_eq!("0".parse::<LifetimeWarning>(), Err(ValueError::OutOfRange));
+        assert_eq!("1.01".parse::<LifetimeWarning>(), Err(ValueError::OutOfRange));
 
         for invalid in ["", "high", "1.00000000000000000000000000001"] {
             assert_eq!(

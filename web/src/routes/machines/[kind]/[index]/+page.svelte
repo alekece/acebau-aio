@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { api } from '#lib/api/client.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
@@ -32,9 +33,10 @@
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
 	import MachineFields from '../../MachineFields.svelte';
 	import {
-		changes,
+		MACHINE_FIELDS,
+		changesOf,
+		figuresOf,
 		lifetimeTones,
-		machineInput,
 		machineResource,
 		modelName,
 		nozzleMillimetres,
@@ -43,6 +45,7 @@
 		states,
 		type Environment,
 		type Machine,
+		type MachineChangeset,
 		type MachineState,
 		type Model
 	} from '../../machines.js';
@@ -50,6 +53,23 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
+	type ModelChangeset = components['schemas']['ModelChangeset'];
+	type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
+
+	const MODEL_FIELDS: Array<keyof ModelChangeset> = [
+		'brand',
+		'name',
+		'power',
+		'lifetime',
+		'maintenance'
+	];
+	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentChangeset> = [
+		'name',
+		'electricity_price',
+		'utilization',
+		'fixed_costs',
+		'labour_rate'
+	];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -65,12 +85,18 @@
 
 	const kind = $derived(page.params.kind as Kind);
 	const index = $derived(Number(page.params.index));
-	// The item comes from the API, found by its identifier in the address.
+	// The item comes from the API, found by its identifier in the address; its fields are edited in place.
 	let machine = $state<Machine>();
 	let model = $state<Model>();
 	let environment = $state<Environment>();
+	// Each record's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedMachines = new SvelteMap<number, Required<MachineChangeset>>();
+	const savedModels = new SvelteMap<number, Required<ModelChangeset>>();
+	const savedEnvironments = new SvelteMap<number, Required<EnvironmentChangeset>>();
 	let loadError = $state<unknown>();
 	let loads = 0;
+	// How many saves the machine's figures depend on had ended when they were last read.
+	let figuresRead = 0;
 	// The machine's state picked last while its save is in flight; the badge shows it until the API answers.
 	let pickedState = $state<MachineState>();
 	let picks = 0;
@@ -112,7 +138,7 @@
 	);
 
 	// Once a save ends, by this page or one left since, reads again what it changed and the page shows without
-	// editing it: the names, the attached machines and the machine's figures and state.
+	// editing it: the names and the attached machines.
 	for (const list of [models, environments]) {
 		$effect(() => {
 			void savesEnded(list.kinds);
@@ -121,24 +147,45 @@
 	}
 
 	$effect(() => {
-		void savesEnded(changes.machines);
+		void savesEnded(attached.kinds);
 		untrack(() => {
-			const id = index;
-			const load = loads;
-
 			if (kind !== 'machines') void attached.load().catch(() => {});
-			else if (machine) {
-				fresh(changes.machines, () => readMachine(id)).then(
-					(read) => load === loads && showFigures(read),
-					() => {}
-				);
-			}
 		});
 	});
 
+	// Once a save of the machine, its model or its environment ends, reads its figures again; the fields being
+	// edited are never replaced.
+	$effect(() => {
+		const saved = kind === 'machines' ? savedMachines.get(index) : undefined;
+
+		if (!saved) return;
+
+		const id = index;
+		const ended = savesEnded([`machines/${id}`, ...figuresOf(saved)]);
+
+		untrack(() => {
+			if (ended === figuresRead) return;
+
+			const load = loads;
+
+			figuresRead = ended;
+			fresh([`machines/${id}`], () => readMachine(id), figuresOf).then(
+				(read) => load === loads && showFigures(read),
+				() => {}
+			);
+		});
+	});
+
+	// Opening another item, and only that, starts the page again from what the API has.
 	$effect(() => {
 		const id = index;
 		const shown = kind;
+
+		untrack(() => open(shown, id));
+	});
+
+	/** Shows the item `id` of `shown`, once no save changing it is in flight, by this page or one left since. */
+	function open(shown: Kind, id: number) {
 		const load = ++loads;
 
 		machine = undefined;
@@ -147,14 +194,12 @@
 		loadError = undefined;
 		title = '';
 		attached.items = [];
+		attached.loaded = false;
 		pickedState = undefined;
 
-		/**
-		 * Shows the item once every save changing it still in flight, even from a page left since, has ended, unless
-		 * another page opened meanwhile.
-		 */
-		function show<Item>(read: () => Promise<Item>, loaded: (item: Item) => void) {
-			fresh([shown], read).then(
+		/** Shows the item read, unless another page opened meanwhile. */
+		function show<Item>(read: Promise<Item>, loaded: (item: Item) => void) {
+			read.then(
 				(item) => {
 					if (load === loads) loaded(item);
 				},
@@ -166,8 +211,10 @@
 
 		if (shown === 'machines') {
 			show(
-				() => readMachine(id),
+				fresh([`machines/${id}`], () => readMachine(id), figuresOf),
 				(loaded) => {
+					figuresRead = savesEnded([`machines/${id}`, ...figuresOf(loaded)]);
+					savedMachines.set(id, fieldsOf(loaded, MACHINE_FIELDS));
 					machine = loaded;
 					title = loaded.nickname;
 				}
@@ -175,7 +222,8 @@
 		} else if (shown === 'models') {
 			const read = () => ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } }));
 
-			show(read, (loaded) => {
+			show(fresh([`models/${id}`], read), (loaded) => {
+				savedModels.set(id, fieldsOf(loaded, MODEL_FIELDS));
 				model = loaded;
 				title = modelName(loaded);
 			});
@@ -183,22 +231,18 @@
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
-			show(read, (loaded) => {
+			show(fresh([`environments/${id}`], read), (loaded) => {
+				savedEnvironments.set(id, fieldsOf(loaded, ENVIRONMENT_FIELDS));
 				environment = loaded;
 				title = loaded.name;
 			});
 		}
 
 		if (shown !== 'machines') void attached.load().catch(() => {});
-	});
+	}
 
 	function readMachine(id: number) {
 		return ApiError.unwrap(api.GET('/api/machines/{id}', { params: { path: { id } } }));
-	}
-
-	/** The API address of a model or an environment, which names its saves and loads across pages. */
-	function resourceOf(kind: 'models' | 'environments', id: number) {
-		return `/api/${kind}/${id}`;
 	}
 
 	function otherName(item: Machine) {
@@ -209,32 +253,99 @@
 		);
 	}
 
-	/** Sends the captured fields of the model; the title then shows its name as saved. */
-	async function saveModel(id: number, body: components['schemas']['Model']) {
-		const request = api.PUT('/api/models/{id}', { params: { path: { id } }, body });
+	/** The `fields` of a record as read, which a change may hold. */
+	function fieldsOf<Changeset extends object>(
+		record: Required<Changeset>,
+		fields: ReadonlyArray<keyof Changeset>
+	) {
+		return Object.fromEntries(fields.map((field) => [field, record[field]])) as Required<Changeset>;
+	}
+
+	/**
+	 * The `fields` of `current` that differ from `saved`. A cleared field the API defaults on creation becomes that
+	 * default, as in `defaults`; another cleared field is sent empty, for the API to reject.
+	 */
+	function changes<Changeset extends object>(
+		current: Partial<Changeset>,
+		saved: Required<Changeset>,
+		fields: ReadonlyArray<keyof Changeset>,
+		defaults: Partial<Changeset>
+	) {
+		const changeset: Partial<Changeset> = {};
+
+		for (const field of fields) {
+			const value = current[field] === undefined ? (defaults[field] ?? '') : current[field];
+
+			if (value !== saved[field]) changeset[field] = value as Changeset[typeof field];
+		}
+
+		return changeset;
+	}
+
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows the name as saved.
+	 */
+	async function saveModel(current: Model) {
+		const saved = savedModels.get(current.id);
+
+		if (!saved) return;
+
+		const body = changes(current, saved, MODEL_FIELDS, { maintenance: '0' });
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/models/{id}', { params: { path: { id: current.id } }, body });
 
 		title = modelName(await ApiError.unwrap(request));
+		savedModels.set(current.id, { ...saved, ...body });
 	}
 
-	/** Sends the captured fields of the environment; the title then shows the name as saved. */
-	async function saveEnvironment(id: number, body: components['schemas']['Environment']) {
-		const request = api.PUT('/api/environments/{id}', { params: { path: { id } }, body });
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows the name as saved.
+	 */
+	async function saveEnvironment(current: Environment) {
+		const saved = savedEnvironments.get(current.id);
+
+		if (!saved) return;
+
+		const body = changes(current, saved, ENVIRONMENT_FIELDS, { fixed_costs: '0' });
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/environments/{id}', {
+			params: { path: { id: current.id } },
+			body
+		});
 
 		title = (await ApiError.unwrap(request)).name;
+		savedEnvironments.set(current.id, { ...saved, ...body });
 	}
 
 	/**
-	 * Sends the captured fields of the machine; the title then shows its nickname as saved, and the figures what the
-	 * API calculated from them.
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows its nickname as saved, and the figures what the API calculated from them.
 	 */
-	async function saveMachine(id: number, body: components['schemas']['Machine']) {
-		const request = api.PUT('/api/machines/{id}', { params: { path: { id } }, body });
+	async function saveMachine(current: Machine) {
+		const saved = savedMachines.get(current.id);
 
-		showFigures(await ApiError.unwrap(request));
+		if (!saved) return;
+
+		const body = changes(current, saved, MACHINE_FIELDS, { additional_parts: '0' });
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/machines/{id}', { params: { path: { id: current.id } }, body });
+		const updated = await ApiError.unwrap(request);
+
+		savedMachines.set(current.id, { ...saved, ...body });
+		showFigures(updated);
 	}
 
 	/**
-	 * Shows the saved nickname and state and what the API calculated, unless the page shows another machine by now.
+	 * Shows the saved nickname and state and what the API calculated, unless the page shows another machine by now;
+	 * the fields being edited keep what is typed in them.
 	 */
 	function showFigures(saved: Machine) {
 		if (machine?.id !== saved.id) return;
@@ -253,24 +364,23 @@
 		let changed: readonly string[] = [];
 
 		if (kind === 'models' && model) {
-			const { id, ...body } = $state.snapshot(model);
+			const current = $state.snapshot(model);
 
-			persist = () => saveModel(id, body);
-			resource = resourceOf(kind, id);
-			changed = changes.models;
+			persist = () => saveModel(current);
+			resource = `/api/models/${current.id}`;
+			changed = changesOf('models', current.id);
 		} else if (kind === 'environments' && environment) {
-			const { id, ...body } = $state.snapshot(environment);
+			const current = $state.snapshot(environment);
 
-			persist = () => saveEnvironment(id, body);
-			resource = resourceOf(kind, id);
-			changed = changes.environments;
+			persist = () => saveEnvironment(current);
+			resource = `/api/environments/${current.id}`;
+			changed = changesOf('environments', current.id);
 		} else if (kind === 'machines' && machine) {
-			const id = machine.id;
-			const body = machineInput($state.snapshot(machine));
+			const current = $state.snapshot(machine);
 
-			persist = () => saveMachine(id, body);
-			resource = machineResource(id);
-			changed = changes.machines;
+			persist = () => saveMachine(current);
+			resource = machineResource(current.id);
+			changed = changesOf('machines', current.id);
 		}
 
 		void autosave.save(persist, resource, changed);
@@ -294,7 +404,7 @@
 				}
 			},
 			machineResource(id),
-			changes.machines
+			changesOf('machines', id)
 		);
 	}
 
@@ -313,7 +423,7 @@
 				}
 			},
 			machineResource(id),
-			changes.machines
+			changesOf('machines', id)
 		);
 	}
 
@@ -459,7 +569,9 @@
 			{#snippet actions()}
 				{#if attached.items.length}<SearchInput bind:value={attachedView.search} />{/if}
 			{/snippet}
-			{#if attached.items.length}
+			{#if !attached.loaded}
+				<EmptyState icon={PrinterIcon} label={m.attached_loading()} />
+			{:else if attached.items.length}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>

@@ -1,25 +1,25 @@
 use std::future::Future;
 
-use crate::{DatabaseError, Record};
+use acebau_core::Record;
 
-/// The stored values of type `T`, each read in a [`Record`] of `Stored`: the value itself, or the value with what
-/// the database keeps alongside it, such as a machine with its state, model and environment.
-pub trait Repository<T, Stored = T> {
+use crate::DatabaseError;
+
+/// The stored records of type `T`.
+pub trait Repository<T: Record> {
     /// Every record, in the type's natural order, such as by name.
-    fn fetch_all(&self) -> impl Future<Output = Result<Vec<Record<Stored>>, DatabaseError>> + Send;
+    fn fetch_all(&self) -> impl Future<Output = Result<Vec<T>, DatabaseError>> + Send;
 
     /// The record `id`. Fails with [`DatabaseError::NotFound`] when it does not exist.
-    fn fetch_by_id(&self, id: i64) -> impl Future<Output = Result<Record<Stored>, DatabaseError>> + Send;
+    fn fetch_by_id(&self, id: T::Id) -> impl Future<Output = Result<T, DatabaseError>> + Send;
 
-    /// Stores `value` as a new record. Fails with [`DatabaseError::NameTaken`] when another record has its name,
-    /// and with [`DatabaseError::UnknownReference`] when a record it refers to does not exist.
-    fn insert(&self, value: &T) -> impl Future<Output = Result<Record<Stored>, DatabaseError>> + Send;
+    /// Stores a new record. Fails with [`DatabaseError::NameTaken`] when another record has its name.
+    fn insert(&self, new: &T::New) -> impl Future<Output = Result<T, DatabaseError>> + Send;
 
-    /// Replaces the value of the record `id`. Fails with [`DatabaseError::NotFound`] when it does not exist, with
-    /// [`DatabaseError::NameTaken`] when another record has the new name, and with
-    /// [`DatabaseError::UnknownReference`] when a record it refers to does not exist.
-    fn update(&self, id: i64, value: &T) -> impl Future<Output = Result<Record<Stored>, DatabaseError>> + Send;
+    /// Changes the fields `changeset` holds in the record `id`, in one statement, and keeps the others; an empty
+    /// changeset changes nothing. Fails with [`DatabaseError::NotFound`] when the record does not exist, and with
+    /// [`DatabaseError::NameTaken`] when another record has the new name.
+    fn update(&self, id: T::Id, changeset: &T::Changeset) -> impl Future<Output = Result<T, DatabaseError>> + Send;
 
     /// Deletes the record `id` for good. Fails with [`DatabaseError::NotFound`] when it does not exist.
-    fn delete(&self, id: i64) -> impl Future<Output = Result<(), DatabaseError>> + Send;
+    fn delete(&self, id: T::Id) -> impl Future<Output = Result<(), DatabaseError>> + Send;
 }

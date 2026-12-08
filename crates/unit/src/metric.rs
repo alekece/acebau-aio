@@ -1,7 +1,24 @@
+mod energy;
+mod fraction;
+mod length;
+mod period;
+mod power;
+mod price;
+mod time;
+
 use std::cmp::Ordering;
 
 use num_rational::BigRational;
 
+pub use self::{
+    energy::{Energy, EnergyUnit},
+    fraction::{Fraction, FractionUnit},
+    length::{Length, LengthUnit},
+    period::{Period, PeriodUnit},
+    power::{Power, PowerUnit},
+    price::{Price, PriceUnit},
+    time::{Time, TimeUnit},
+};
 use crate::{
     Decimal, Unit,
     exact::{InexactError, ToDecimal, ToRational},
@@ -111,25 +128,32 @@ impl<U: Unit> Ord for Metric<U> {
     }
 }
 
+/// Every quantity, a metric or a ratio, is written as an exact decimal string of its value in its storage units.
 #[cfg(feature = "serde")]
-mod serde {
-    use ::serde::{Deserialize, Deserializer, Serialize, Serializer, ser::Error};
+pub(crate) mod serde {
+    use ::serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
 
     use super::*;
-    use crate::storage;
 
     impl<U: Unit> Serialize for Metric<U> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            let metric = self.canonicalize().map_err(S::Error::custom)?;
+            let metric = self.canonicalize().map_err(ser::Error::custom)?;
 
-            storage::serialize(metric.value, serializer)
+            serializer.collect_str(&metric.value)
         }
     }
 
     impl<'de, U: Unit> Deserialize<'de> for Metric<U> {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            storage::deserialize(deserializer).map(Self::new)
+            deserialize_decimal(deserializer).map(Self::new)
         }
+    }
+
+    /// Reads a decimal string, rejecting one that a [`Decimal`] cannot hold exactly.
+    pub(crate) fn deserialize_decimal<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
+        let value = String::deserialize(deserializer)?;
+
+        Decimal::from_str_exact(&value).map_err(de::Error::custom)
     }
 }
 
@@ -172,20 +196,22 @@ mod sqlx {
 }
 
 #[cfg(feature = "utoipa")]
-mod utoipa {
+pub(crate) mod utoipa {
     use std::borrow::Cow;
 
     use ::utoipa::{
         PartialSchema, ToSchema,
-        openapi::{RefOr, schema::Schema},
+        openapi::{
+            ObjectBuilder, RefOr, SchemaFormat,
+            schema::{Schema, Type},
+        },
     };
 
     use super::*;
-    use crate::storage;
 
     impl<U: Unit> PartialSchema for Metric<U> {
         fn schema() -> RefOr<Schema> {
-            storage::schema(&U::default().to_string())
+            decimal_schema(U::default().symbol())
         }
     }
 
@@ -194,13 +220,28 @@ mod utoipa {
             Cow::Borrowed(U::NAME)
         }
     }
+
+    /// Describes a quantity, a metric or a ratio, stored in `unit`, which is empty for a dimensionless one.
+    pub(crate) fn decimal_schema(unit: &str) -> RefOr<Schema> {
+        let description = match unit {
+            "" => "An exact decimal number, without unit.".to_owned(),
+            unit => format!("An exact decimal number, in {unit}."),
+        };
+
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .format(Some(SchemaFormat::Custom("decimal".to_owned())))
+            .description(Some(description))
+            .examples(["0.5"])
+            .into()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use rust_decimal::dec;
 
-    use crate::{Decimal, Energy, EnergyMetric, EnergyUnit, InexactError, Period, PeriodMetric, PeriodUnit};
+    use crate::{Decimal, Energy, EnergyUnit, InexactError, Period, PeriodUnit};
 
     #[test]
     fn metrics_convert_exactly_and_compare_across_units() {

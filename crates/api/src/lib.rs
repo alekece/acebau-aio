@@ -1,14 +1,16 @@
 //! REST API of the Acebau back office, described by an OpenAPI document.
 
 mod config;
-mod extract;
+mod json;
+mod path;
+mod query;
 mod response;
 mod routes;
 
 use std::{io, net::SocketAddr, path::Path};
 
+use acebau_core::MachineSettings;
 use acebau_database::{Database, DatabaseError};
-use acebau_machines::MachineSettings;
 use axum::{
     Router,
     extract::FromRef,
@@ -32,7 +34,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub use crate::config::ApiConfig;
 use crate::{
-    extract::Json,
+    json::Json,
     response::ErrorResponse,
     routes::{environments, health, machines, models},
 };
@@ -129,15 +131,15 @@ impl Api {
             ))
             .routes(routes!(
                 environments::get_environment,
-                environments::replace_environment,
+                environments::update_environment,
                 environments::delete_environment
             ))
             .routes(routes!(models::list_models, models::create_model))
-            .routes(routes!(models::get_model, models::replace_model, models::delete_model))
+            .routes(routes!(models::get_model, models::update_model, models::delete_model))
             .routes(routes!(machines::list_machines, machines::create_machine))
             .routes(routes!(
                 machines::get_machine,
-                machines::replace_machine,
+                machines::update_machine,
                 machines::delete_machine
             ))
             .routes(routes!(machines::change_machine_state))
@@ -172,7 +174,7 @@ impl Api {
 mod tests {
     use std::{error::Error, fs, path::PathBuf};
 
-    use acebau_machines::{LifetimeWarning, OverheadFactor};
+    use acebau_core::{LifetimeWarning, OverheadFactor};
     use axum::{
         body::Body,
         http::{HeaderMap, Request, StatusCode, header},
@@ -253,7 +255,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn environments_are_created_listed_read_replaced_and_deleted(pool: PgPool) {
+    async fn environments_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let router = Api::router(Database::from(pool), MachineSettings::default());
         let lorient = environment(" Local Lorient ");
 
@@ -283,21 +285,25 @@ mod tests {
         assert_eq!(names, ["Atelier maison", "Local Lorient"]);
 
         let uri = format!("/api/environments/{}", created["id"]);
-        let mut replacement = environment("Local Lorient");
+        let changeset = json!({ "fixed_costs": "5400", "labour_rate": "22.50" });
 
-        replacement["fixed_costs"] = json!("5400");
-        replacement["labour_rate"] = json!("22.50");
-
-        let (status, replaced) = Api::json(router.clone(), "PUT", &uri, &replacement).await;
+        let (status, updated) = Api::json(router.clone(), "PATCH", &uri, &changeset).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(replaced["fixed_costs"], "5400");
+        assert_eq!(updated["fixed_costs"], "5400");
+        assert_eq!(updated["labour_rate"], "22.50");
+        assert_eq!(updated["name"], "Local Lorient", "fields left out keep their value");
+        assert_eq!(updated["electricity_price"], "0.2016");
+
+        let (status, unchanged) = Api::json(router.clone(), "PATCH", &uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged, updated, "an empty changeset changes nothing");
 
         let (status, read) = Api::get(router.clone(), &uri).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(read, replaced);
-        assert_eq!(read["labour_rate"], "22.50");
+        assert_eq!(read, updated);
 
         let (status, body) = Api::json(router.clone(), "DELETE", &uri, &json!({ "machines": [] })).await;
 
@@ -313,9 +319,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_environments_are_rejected_as_invalid_input(pool: PgPool) {
         let router = Api::router(Database::from(pool), MachineSettings::default());
-        let mut invalid = Vec::new();
-
-        for (field, value) in [
+        let invalid_values = [
             ("name", json!("  ")),
             ("name", json!("Local\u{0}Lorient")),
             ("electricity_price", json!("-0.01")),
@@ -325,8 +329,10 @@ mod tests {
             ("utilization", json!("1.01")),
             ("utilization", json!("1.00000000000000000000000000001")),
             ("fixed_costs", json!("-1")),
-            ("labour_rate", json!(null)),
-        ] {
+        ];
+        let mut invalid = Vec::new();
+
+        for (field, value) in invalid_values.iter().cloned().chain([("labour_rate", json!(null))]) {
             let mut body = environment("Local Lorient");
 
             body[field] = value;
@@ -353,25 +359,21 @@ mod tests {
 
         assert_eq!(list, json!([]));
 
-        let (_, created) = Api::json(
-            router.clone(),
-            "POST",
-            "/api/environments",
-            &environment("Local Lorient"),
-        )
-        .await;
+        let atelier = environment("Atelier maison");
+        let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &atelier).await;
         let uri = format!("/api/environments/{}", created["id"]);
 
-        for body in &invalid {
-            let (status, error) = Api::json(router.clone(), "PUT", &uri, body).await;
+        for (field, value) in invalid_values {
+            let changeset = json!({ field: value });
+            let (status, error) = Api::json(router.clone(), "PATCH", &uri, &changeset).await;
 
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-            assert_eq!(error["code"], "invalid_input", "{body}");
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{changeset}");
+            assert_eq!(error["code"], "invalid_input", "{changeset}");
         }
 
         let (_, read) = Api::get(router, &uri).await;
 
-        assert_eq!(read, created);
+        assert_eq!(read, created, "a rejected changeset changes nothing");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -408,14 +410,15 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
+        let rename = json!({ "name": "Local Lorient" });
         let uri = format!("/api/environments/{}", other["id"]);
-        let (status, error) = Api::json(router.clone(), "PUT", &uri, &lorient).await;
+        let (status, error) = Api::json(router.clone(), "PATCH", &uri, &rename).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
         let uri = format!("/api/environments/{}", created["id"]);
-        let (status, _) = Api::json(router, "PUT", &uri, &lorient).await;
+        let (status, _) = Api::json(router, "PATCH", &uri, &rename).await;
 
         assert_eq!(status, StatusCode::OK, "an environment keeps its own name");
     }
@@ -426,13 +429,13 @@ mod tests {
 
         for uri in ["/api/environments/1", "/api/environments/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
-            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &environment("Local Lorient")).await;
+            let (patch_status, patch_error) = Api::json(router.clone(), "PATCH", uri, &json!({})).await;
             let (delete_status, delete_error) =
                 Api::json(router.clone(), "DELETE", uri, &json!({ "machines": [] })).await;
 
             for (status, error) in [
                 (get_status, get_error),
-                (put_status, put_error),
+                (patch_status, patch_error),
                 (delete_status, delete_error),
             ] {
                 assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
@@ -441,24 +444,20 @@ mod tests {
         }
     }
 
-    /// A valid model body of `brand` named `name`.
+    /// A valid model body of `brand` named `name`, without its optional maintenance.
     fn model(brand: &str, name: &str) -> Value {
         json!({
             "brand": brand,
             "name": name,
             "power": "200",
             "lifetime": "21900",
-            "maintenance": "0",
         })
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn models_are_created_listed_read_replaced_and_deleted(pool: PgPool) {
+    async fn models_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let router = Api::router(Database::from(pool), MachineSettings::default());
-
-        let mut h2d = model(" Bambu Lab ", " H2D ");
-
-        h2d.as_object_mut().unwrap().remove("maintenance");
+        let h2d = model(" Bambu Lab ", " H2D ");
 
         let (status, created) = Api::json(router.clone(), "POST", "/api/models", &h2d).await;
 
@@ -494,19 +493,24 @@ mod tests {
         );
 
         let uri = format!("/api/models/{}", created["id"]);
-        let mut replacement = h2d;
+        let changeset = json!({ "maintenance": "165.50" });
 
-        replacement["maintenance"] = json!("165.50");
-
-        let (status, replaced) = Api::json(router.clone(), "PUT", &uri, &replacement).await;
+        let (status, updated) = Api::json(router.clone(), "PATCH", &uri, &changeset).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(replaced["maintenance"], "165.50");
+        assert_eq!(updated["maintenance"], "165.50");
+        assert_eq!(updated["power"], "200", "fields left out keep their value");
+        assert_eq!(updated["name"], "H2D");
+
+        let (status, unchanged) = Api::json(router.clone(), "PATCH", &uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged, updated, "an empty changeset changes nothing");
 
         let (status, read) = Api::get(router.clone(), &uri).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(read, replaced);
+        assert_eq!(read, updated);
 
         let (status, body) = Api::json(router.clone(), "DELETE", &uri, &json!({ "machines": [] })).await;
 
@@ -522,9 +526,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_models_are_rejected_as_invalid_input(pool: PgPool) {
         let router = Api::router(Database::from(pool), MachineSettings::default());
-        let mut invalid = Vec::new();
-
-        for (field, value) in [
+        let invalid_values = [
             ("brand", json!(" ")),
             ("brand", json!("Bambu\u{0}Lab")),
             ("name", json!("")),
@@ -534,8 +536,10 @@ mod tests {
             ("lifetime", json!("-1")),
             ("lifetime", json!("1.00000000000000000000000000001")),
             ("maintenance", json!("-0.01")),
-            ("power", json!(null)),
-        ] {
+        ];
+        let mut invalid = Vec::new();
+
+        for (field, value) in invalid_values.iter().cloned().chain([("power", json!(null))]) {
             let mut body = model("Bambu Lab", "H2D");
 
             body[field] = value;
@@ -553,27 +557,30 @@ mod tests {
 
         assert_eq!(list, json!([]));
 
-        let (_, created) = Api::json(router.clone(), "POST", "/api/models", &model("Bambu Lab", "H2D")).await;
+        let h2d = model("Bambu Lab", "H2D");
+        let (_, created) = Api::json(router.clone(), "POST", "/api/models", &h2d).await;
         let uri = format!("/api/models/{}", created["id"]);
 
-        for body in &invalid {
-            let (status, error) = Api::json(router.clone(), "PUT", &uri, body).await;
+        for (field, value) in invalid_values {
+            let changeset = json!({ field: value });
+            let (status, error) = Api::json(router.clone(), "PATCH", &uri, &changeset).await;
 
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-            assert_eq!(error["code"], "invalid_input", "{body}");
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{changeset}");
+            assert_eq!(error["code"], "invalid_input", "{changeset}");
         }
 
         let (_, read) = Api::get(router, &uri).await;
 
-        assert_eq!(read, created);
+        assert_eq!(read, created, "a rejected changeset changes nothing");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn model_brands_and_names_are_unique_together(pool: PgPool) {
         let router = Api::router(Database::from(pool), MachineSettings::default());
         let h2d = model("Bambu Lab", "H2D");
+        let creality = model("Creality", "H2D");
         let (_, created) = Api::json(router.clone(), "POST", "/api/models", &h2d).await;
-        let (status, other) = Api::json(router.clone(), "POST", "/api/models", &model("Creality", "H2D")).await;
+        let (status, other) = Api::json(router.clone(), "POST", "/api/models", &creality).await;
 
         assert_eq!(status, StatusCode::CREATED, "another brand may use the same name");
 
@@ -583,14 +590,15 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
+        let rebrand = json!({ "brand": "Bambu Lab" });
         let uri = format!("/api/models/{}", other["id"]);
-        let (status, error) = Api::json(router.clone(), "PUT", &uri, &h2d).await;
+        let (status, error) = Api::json(router.clone(), "PATCH", &uri, &rebrand).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
         let uri = format!("/api/models/{}", created["id"]);
-        let (status, _) = Api::json(router, "PUT", &uri, &h2d).await;
+        let (status, _) = Api::json(router, "PATCH", &uri, &rebrand).await;
 
         assert_eq!(status, StatusCode::OK, "a model keeps its own brand and name");
     }
@@ -601,13 +609,13 @@ mod tests {
 
         for uri in ["/api/models/1", "/api/models/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
-            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &model("Bambu Lab", "H2D")).await;
+            let (patch_status, patch_error) = Api::json(router.clone(), "PATCH", uri, &json!({})).await;
             let (delete_status, delete_error) =
                 Api::json(router.clone(), "DELETE", uri, &json!({ "machines": [] })).await;
 
             for (status, error) in [
                 (get_status, get_error),
-                (put_status, put_error),
+                (patch_status, patch_error),
                 (delete_status, delete_error),
             ] {
                 assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
@@ -714,24 +722,38 @@ mod tests {
         );
 
         let uri = format!("/api/machines/{}", created["id"]);
-        let mut replacement = machine("Bambi", &other_model_id, &environment_id);
+        let changes = json!({
+            "model_id": other_model_id,
+            "additional_parts": "45",
+            "purchase_date": "2025-03-14",
+            "printed_time": "8000.5",
+        });
 
-        replacement["additional_parts"] = json!("45");
-        replacement["purchase_date"] = json!("2025-03-14");
-        replacement["printed_time"] = json!("8000.5");
+        let (status, updated) = Api::json(router.clone(), "PATCH", &uri, &changes).await;
 
-        let (status, replaced) = Api::json(router.clone(), "PUT", &uri, &replacement).await;
-
-        assert_eq!(status, StatusCode::OK, "{replaced}");
-        assert_eq!(replaced["model_id"], other_model_id);
-        assert_eq!(replaced["additional_parts"], "45");
-        assert_eq!(replaced["purchase_date"], "2025-03-14");
-        assert_eq!(replaced["printed_time"], "8000.5");
+        assert_eq!(status, StatusCode::OK, "{updated}");
+        assert_eq!(updated["nickname"], "Bambi", "a field left out keeps its value");
+        assert_eq!(updated["model_id"], other_model_id);
+        assert_eq!(updated["environment_id"], environment_id);
+        assert_eq!(updated["additional_parts"], "45");
+        assert_eq!(updated["purchase_date"], "2025-03-14");
+        assert_eq!(updated["printed_time"], "8000.5");
 
         let (status, read) = Api::get(router.clone(), &uri).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(read, replaced);
+        assert_eq!(read, updated);
+
+        let (status, cleared) = Api::json(router.clone(), "PATCH", &uri, &json!({ "purchase_date": null })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cleared["purchase_date"], Value::Null, "null forgets the purchase date");
+        assert_eq!(cleared["printed_time"], "8000.5");
+
+        let (status, unchanged) = Api::json(router.clone(), "PATCH", &uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged, cleared, "an empty body changes nothing");
 
         let (status, body) = Api::delete(router.clone(), &uri).await;
 
@@ -776,10 +798,8 @@ mod tests {
 
         assert_eq!(read["hourly_cost"], "0.9692367841", "both share the fixed costs");
 
-        lorient["fixed_costs"] = json!("0");
-
         let uri = format!("/api/environments/{}", environment["id"]);
-        let (status, _) = Api::json(router.clone(), "PUT", &uri, &lorient).await;
+        let (status, _) = Api::json(router.clone(), "PATCH", &uri, &json!({ "fixed_costs": "0" })).await;
 
         assert_eq!(status, StatusCode::OK);
 
@@ -787,8 +807,7 @@ mod tests {
 
         assert_eq!(read["hourly_cost"], "0.088610561", "a changed price changes the cost");
 
-        lorient["fixed_costs"] = json!("5400");
-        Api::json(router.clone(), "PUT", &uri, &lorient).await;
+        Api::json(router.clone(), "PATCH", &uri, &json!({ "fixed_costs": "5400" })).await;
         Api::delete(router.clone(), &format!("/api/machines/{}", second["id"])).await;
 
         let (_, read) = Api::get(router, &format!("/api/machines/{}", first["id"])).await;
@@ -852,16 +871,12 @@ mod tests {
         assert_eq!(changed["state"], "broken");
         assert_eq!(changed["nickname"], "Bambi");
 
-        let mut renamed = bambi.clone();
-
-        renamed["nickname"] = json!("Bambo");
-        renamed["state"] = json!("available");
-
-        let (status, replaced) = Api::json(router.clone(), "PUT", &uri, &renamed).await;
+        let renamed = json!({ "nickname": "Bambo", "state": "available" });
+        let (status, updated) = Api::json(router.clone(), "PATCH", &uri, &renamed).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(replaced["nickname"], "Bambo");
-        assert_eq!(replaced["state"], "broken", "a replacement keeps the state");
+        assert_eq!(updated["nickname"], "Bambo");
+        assert_eq!(updated["state"], "broken", "a change of fields keeps the state");
 
         for invalid in [json!("lost"), json!("Broken"), json!(null), json!({"state": "broken"})] {
             let (status, error) = Api::json(router.clone(), "PUT", &state_uri, &invalid).await;
@@ -884,9 +899,7 @@ mod tests {
     async fn invalid_machines_are_rejected_as_invalid_input(pool: PgPool) {
         let router = Api::router(Database::from(pool), MachineSettings::default());
         let (model_id, environment_id) = Api::create_model_and_environment(router.clone(), "A").await;
-        let mut invalid = Vec::new();
-
-        for (field, value) in [
+        let invalid_values = [
             ("nickname", json!(" ")),
             ("nickname", json!("Bam\u{0}bi")),
             ("model_id", json!(999)),
@@ -899,8 +912,10 @@ mod tests {
             ("nozzle_diameter", json!("1.00000000000000000000000000001")),
             ("purchase_date", json!("2025-02-30")),
             ("printed_time", json!("-1")),
-            ("printed_time", json!(null)),
-        ] {
+        ];
+        let mut invalid = Vec::new();
+
+        for (field, value) in invalid_values.iter().cloned().chain([("printed_time", json!(null))]) {
             let mut body = machine("Bambi", &model_id, &environment_id);
 
             body[field] = value;
@@ -924,16 +939,17 @@ mod tests {
         .await;
         let uri = format!("/api/machines/{}", created["id"]);
 
-        for body in &invalid {
-            let (status, error) = Api::json(router.clone(), "PUT", &uri, body).await;
+        for (field, value) in invalid_values {
+            let changeset = json!({ field: value });
+            let (status, error) = Api::json(router.clone(), "PATCH", &uri, &changeset).await;
 
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-            assert_eq!(error["code"], "invalid_input", "{body}");
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{changeset}");
+            assert_eq!(error["code"], "invalid_input", "{changeset}");
         }
 
         let (_, read) = Api::get(router.clone(), &uri).await;
 
-        assert_eq!(read, created);
+        assert_eq!(read, created, "a rejected changeset changes nothing");
 
         let (status, error) = Api::get(router, "/api/machines?model=first").await;
 
@@ -965,12 +981,19 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
-        let (status, error) = Api::json(router.clone(), "PUT", &format!("/api/machines/{}", other["id"]), &bambi).await;
+        let rename = json!({ "nickname": "Bambi" });
+        let (status, error) = Api::json(
+            router.clone(),
+            "PATCH",
+            &format!("/api/machines/{}", other["id"]),
+            &rename,
+        )
+        .await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
-        let (status, _) = Api::json(router, "PUT", &format!("/api/machines/{}", created["id"]), &bambi).await;
+        let (status, _) = Api::json(router, "PATCH", &format!("/api/machines/{}", created["id"]), &rename).await;
 
         assert_eq!(status, StatusCode::OK, "a machine keeps its own nickname");
     }
@@ -1064,7 +1087,7 @@ mod tests {
 
         for uri in ["/api/machines/1", "/api/machines/unknown"] {
             let (get_status, get_error) = Api::get(router.clone(), uri).await;
-            let (put_status, put_error) = Api::json(router.clone(), "PUT", uri, &bambi).await;
+            let (put_status, put_error) = Api::json(router.clone(), "PATCH", uri, &bambi).await;
             let state_uri = format!("{uri}/state");
             let (state_status, state_error) = Api::json(router.clone(), "PUT", &state_uri, &json!("broken")).await;
             let (delete_status, delete_error) = Api::delete(router.clone(), uri).await;

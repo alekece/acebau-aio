@@ -1,46 +1,127 @@
 use std::num::NonZeroU32;
 
 use acebau_unit::{
-    Decimal, Exact, Fraction, InexactError, Length, PeriodUnit, Price, PricePerTime, Time, TimeMetric, TimePerPeriod,
-    TimeUnit,
+    Decimal, Exact, Fraction, InexactError, Length, PeriodUnit, Price, PricePerTime, Time, TimePerPeriod, TimeUnit,
 };
-use chrono::NaiveDate;
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use time::Date;
 
-use crate::{Environment, LifetimeWarning, MachineSettings, Model, Name, NonNegative, OverheadFactor, Positive};
+use crate::{
+    Environment, EnvironmentId, LifetimeWarning, MachineSettings, Model, ModelId, Name, NonNegative, OverheadFactor,
+    Positive, Record,
+};
 
 /// The hours in a year of 365 days, over which a machine's expected printing hours are counted.
 const HOURS_PER_YEAR: u32 = 8760;
 
+/// The identifier of a machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+#[cfg_attr(feature = "sqlx", derive(sqlx::Type), sqlx(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct MachineId(pub i64);
+
 /// A physical printer of a model, running in an environment. Prices exclude VAT.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "sqlx", derive(sqlx::FromRow))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Machine {
+    pub id: MachineId,
     /// Unique among machines.
-    #[cfg_attr(feature = "sqlx", sqlx(try_from = "String"))]
     pub nickname: Name,
-    /// The identifier of the model it is.
-    pub model_id: i64,
-    /// The identifier of the environment it runs in.
-    pub environment_id: i64,
-    /// What it was bought for. At least 0.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Price))]
+    /// The model it is.
+    pub model_id: ModelId,
+    /// The environment it runs in.
+    pub environment_id: EnvironmentId,
+    /// What it was bought for, at least 0.
     pub purchase_price: NonNegative<Price>,
-    /// What the parts it needed to start, such as a build plate, cost. At least 0; a request that omits it sets 0.
-    #[cfg_attr(feature = "serde", serde(default))]
-    #[cfg_attr(feature = "utoipa", schema(value_type = Price, required = true))]
+    /// What the parts it needed to start, such as a build plate, cost, at least 0.
     pub additional_parts: NonNegative<Price>,
-    /// The diameter of its nozzle. Above 0.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Length))]
+    /// The diameter of its nozzle, above 0.
     pub nozzle_diameter: Positive<Length>,
     /// When it was bought, if known.
-    pub purchase_date: Option<NaiveDate>,
-    /// The time it has printed, read from the printer. At least 0.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Time))]
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub purchase_date: Option<Date>,
+    /// The time it has printed, read from the printer, at least 0.
     pub printed_time: NonNegative<Time>,
+    /// Changed on its own, never with its other fields.
+    pub state: MachineState,
+}
+
+impl Record for Machine {
+    type Changeset = MachineChangeset;
+    type Id = MachineId;
+    type New = NewMachine;
+
+    fn id(&self) -> MachineId {
+        self.id
+    }
+}
+
+/// A machine to create, available. Prices exclude VAT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NewMachine {
+    /// Unique among machines.
+    pub nickname: Name,
+    /// The model it is.
+    pub model_id: ModelId,
+    /// The environment it runs in.
+    pub environment_id: EnvironmentId,
+    /// What it was bought for, at least 0.
+    pub purchase_price: NonNegative<Price>,
+    /// What the parts it needed to start, such as a build plate, cost, at least 0; 0 when omitted.
+    #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "utoipa", schema(default = "0"))]
+    pub additional_parts: NonNegative<Price>,
+    /// The diameter of its nozzle, above 0.
+    pub nozzle_diameter: Positive<Length>,
+    /// When it was bought, if known.
+    pub purchase_date: Option<Date>,
+    /// The time it has printed, read from the printer, at least 0.
+    pub printed_time: NonNegative<Time>,
+}
+
+/// The fields of a machine to change; those left out keep their value. Its state changes on its own. Prices
+/// exclude VAT.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct MachineChangeset {
+    /// Unique among machines.
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub nickname: Option<Name>,
+    /// The model it is.
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub model_id: Option<ModelId>,
+    /// The environment it runs in.
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub environment_id: Option<EnvironmentId>,
+    /// What it was bought for, at least 0.
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub purchase_price: Option<NonNegative<Price>>,
+    /// What the parts it needed to start cost, at least 0.
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub additional_parts: Option<NonNegative<Price>>,
+    /// The diameter of its nozzle, above 0.
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub nozzle_diameter: Option<Positive<Length>>,
+    /// When it was bought; null forgets it.
+    #[cfg_attr(feature = "serde", serde(default, deserialize_with = "deserialize_present"))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<Date>))]
+    pub purchase_date: Option<Option<Date>>,
+    /// The time it has printed, read from the printer, at least 0.
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub printed_time: Option<NonNegative<Time>>,
+}
+
+/// Reads a field that is present, even as null, as `Some`; a field left out stays `None` through `serde(default)`.
+#[cfg(feature = "serde")]
+fn deserialize_present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 impl Machine {
@@ -139,7 +220,6 @@ pub enum LifetimeStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineSetup {
     pub machine: Machine,
-    pub state: MachineState,
     pub model: Model,
     pub environment: Environment,
     /// How many machines run in its environment, itself included, sharing the environment's fixed costs.
@@ -147,11 +227,10 @@ pub struct MachineSetup {
 }
 
 impl MachineSetup {
-    /// The machine with its state and its figures, calculated with `settings`.
+    /// The machine with its figures, calculated with `settings`.
     pub fn report(self, settings: MachineSettings) -> MachineReport {
         let Self {
             machine,
-            state,
             model,
             environment,
             machines_in_environment,
@@ -163,20 +242,18 @@ impl MachineSetup {
                 .ok(),
             lifetime_used: machine.lifetime_used(&model).ok(),
             lifetime: machine.lifetime_status(&model, settings.lifetime_warning),
-            state,
             machine,
         }
     }
 }
 
-/// A machine as it is shown: its fields, its state and its figures. The figures are calculated, never entered.
+/// A machine as it is shown: the machine and its figures, calculated each time it is read, never entered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct MachineReport {
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub machine: Machine,
-    pub state: MachineState,
     /// What an hour of printing on it costs, excluding VAT; null when too large to be calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub hourly_cost: Option<PricePerTime>,
@@ -189,8 +266,9 @@ pub struct MachineReport {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::{PowerMetric, PricePerEnergy, PricePerPeriod, PriceUnit};
+    use acebau_unit::{Power, PricePerEnergy, PricePerPeriod, PriceUnit};
     use rust_decimal::dec;
+    use time::Month;
 
     use super::*;
     use crate::Utilization;
@@ -198,9 +276,10 @@ mod tests {
     /// A valid model of `power` W, lasting `lifetime` printing hours, maintained for `maintenance` € a year.
     fn model(power: u32, lifetime: u32, maintenance: u32) -> Model {
         Model {
+            id: ModelId(1),
             brand: Name::new("Brand").unwrap(),
             name: Name::new("Model").unwrap(),
-            power: Positive::new(acebau_unit::Power::from_watts(power)).unwrap(),
+            power: Positive::new(Power::from_watts(power)).unwrap(),
             lifetime: Positive::new(Time::from_hours(lifetime)).unwrap(),
             maintenance: NonNegative::new(PricePerPeriod::new(maintenance)).unwrap(),
         }
@@ -209,6 +288,7 @@ mod tests {
     /// A valid environment with electricity at `electricity` €/kWh, `utilization` and `fixed` € of costs a month.
     fn environment(electricity: Decimal, utilization: Decimal, fixed: u32) -> Environment {
         Environment {
+            id: EnvironmentId(1),
             name: Name::new("Environment").unwrap(),
             electricity_price: NonNegative::new(PricePerEnergy::new(electricity)).unwrap(),
             utilization: Utilization::new(Fraction::new(utilization)).unwrap(),
@@ -221,14 +301,16 @@ mod tests {
     /// A valid machine bought `price` € with `parts` € of parts, having printed `printed` hours.
     fn machine(price: u32, parts: u32, printed: u32) -> Machine {
         Machine {
+            id: MachineId(1),
             nickname: Name::new("Machine").unwrap(),
-            model_id: 1,
-            environment_id: 1,
+            model_id: ModelId(1),
+            environment_id: EnvironmentId(1),
             purchase_price: NonNegative::new(Price::new(price)).unwrap(),
             additional_parts: NonNegative::new(Price::new(parts)).unwrap(),
             nozzle_diameter: Positive::new(Length::new(400)).unwrap(),
             purchase_date: None,
             printed_time: NonNegative::new(Time::from_hours(printed)).unwrap(),
+            state: MachineState::default(),
         }
     }
 
@@ -313,14 +395,13 @@ mod tests {
 
         let report = MachineSetup {
             machine: costly,
-            state: MachineState::default(),
             model: model(110, 1, 0),
             environment: environment(dec!(0.21), dec!(0.35), 450),
             machines_in_environment: machines(1),
         }
         .report(MachineSettings::default());
 
-        assert_eq!(report.state, MachineState::Available);
+        assert_eq!(report.machine.state, MachineState::Available);
         assert_eq!(report.hourly_cost, None);
         assert_eq!(report.lifetime_used, Some(Fraction::default()));
         assert_eq!(report.lifetime, LifetimeStatus::Sound);
@@ -328,16 +409,20 @@ mod tests {
 
     #[cfg(feature = "serde")]
     #[test]
-    fn machines_deserialize_only_when_valid_with_additional_parts_defaulting_to_0() {
-        let machine: Machine = serde_json::from_str(
+    fn new_machines_deserialize_only_when_valid_with_additional_parts_defaulting_to_0() {
+        let machine: NewMachine = serde_json::from_str(
             r#"{"nickname": " Bambi ", "model_id": 1, "environment_id": 2, "purchase_price": "549",
                 "nozzle_diameter": "400", "purchase_date": "2025-03-14", "printed_time": "8000"}"#,
         )
         .unwrap();
 
         assert_eq!(machine.nickname.as_str(), "Bambi");
+        assert_eq!(machine.environment_id, EnvironmentId(2));
         assert_eq!(machine.additional_parts.get(), Price::default());
-        assert_eq!(machine.purchase_date, NaiveDate::from_ymd_opt(2025, 3, 14));
+        assert_eq!(
+            machine.purchase_date,
+            Some(Date::from_calendar_date(2025, Month::March, 14).unwrap())
+        );
 
         for invalid in [
             r#"{"nickname": " ", "model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "0"}"#,
@@ -347,7 +432,24 @@ mod tests {
             r#"{"nickname": "a", "model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "-1"}"#,
             r#"{"nickname": "a", "model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "0", "purchase_date": "2025-02-30"}"#,
         ] {
-            assert!(serde_json::from_str::<Machine>(invalid).is_err(), "{invalid}");
+            assert!(serde_json::from_str::<NewMachine>(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn changesets_tell_a_purchase_date_left_out_from_one_cleared() {
+        let kept: MachineChangeset = serde_json::from_str(r#"{"printed_time": "12"}"#).unwrap();
+        let cleared: MachineChangeset = serde_json::from_str(r#"{"purchase_date": null}"#).unwrap();
+        let set: MachineChangeset = serde_json::from_str(r#"{"purchase_date": "2025-03-14"}"#).unwrap();
+
+        assert_eq!(kept.purchase_date, None);
+        assert_eq!(kept.printed_time, Some(NonNegative::new(Time::from_hours(12)).unwrap()));
+        assert_eq!(cleared.purchase_date, Some(None));
+        assert_eq!(
+            set.purchase_date,
+            Some(Some(Date::from_calendar_date(2025, Month::March, 14).unwrap()))
+        );
+        assert!(serde_json::from_str::<MachineChangeset>(r#"{"nozzle_diameter": "0"}"#).is_err());
     }
 }

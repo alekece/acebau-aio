@@ -10,10 +10,13 @@ const SAVED_DURATION = 1500;
 const queues = new Map<unknown, { queue: Promise<void>; changes: readonly string[] }>();
 
 /**
- * How many saves, by any page, have ended for each kind of data they change, such as `machines`; a page reads again
- * what it shows of a kind when its count grows.
+ * How many saves, by any page, have ended for each part of the data they change, such as `machines` for any
+ * machine or `machines/3` for one; a page reads again what it shows of a part when its count grows.
  */
 const ended = $state<Record<string, number>>({});
+
+/** How many saves have ended, whatever they changed; nothing displays it, so it needs no reactivity. */
+let endedInAll = 0;
 
 /** How many saves changing any of `kinds` have ended; read in an effect, it runs the effect again when one ends. */
 export function savesEnded(kinds: readonly string[]) {
@@ -28,20 +31,26 @@ function pending(kinds: readonly string[]) {
 }
 
 /**
- * Reads with `read`, which shows data of `kinds`, once no save changing them is in flight, by any page, and again
- * until none started or ended during a read, so what it gives is never older than such a save. Saves of other kinds
- * never delay it.
+ * Reads with `read`, which shows data of `kinds` and of the further kinds `dependsOn` names from what it read, such
+ * as a machine's model, once no save changing any of them is in flight, by any page, and again until none started
+ * or ended during a read, so what it gives is never older than such a save. Saves of other kinds never delay it.
  */
-export async function fresh<Data>(kinds: readonly string[], read: () => Promise<Data>) {
-	for (;;) {
-		for (let waiting = pending(kinds); waiting.length; waiting = pending(kinds)) {
+export async function fresh<Data>(
+	kinds: readonly string[],
+	read: () => Promise<Data>,
+	dependsOn: (data: Data) => readonly string[] = () => []
+) {
+	for (let needed = kinds; ;) {
+		for (let waiting = pending(needed); waiting.length; waiting = pending(needed)) {
 			await Promise.all(waiting);
 		}
 
-		const count = savesEnded(kinds);
+		const count = endedInAll;
 		const data = await read();
 
-		if (!pending(kinds).length && count === savesEnded(kinds)) return data;
+		needed = [...kinds, ...dependsOn(data)];
+
+		if (!pending(needed).length && count === endedInAll) return data;
 	}
 }
 
@@ -86,6 +95,7 @@ export class Autosave {
 		queues.set(resource, { queue, changes: [...(earlier?.changes ?? []), ...changes] });
 		void queue.then(() => {
 			if (queues.get(resource)?.queue === queue) queues.delete(resource);
+			endedInAll++;
 			for (const kind of changes) ended[kind] = (ended[kind] ?? 0) + 1;
 		});
 

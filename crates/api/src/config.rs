@@ -1,6 +1,6 @@
 use std::{net::IpAddr, path::PathBuf};
 
-use acebau_machines::{LifetimeWarning, MachineSettings, OverheadFactor};
+use acebau_core::{LifetimeWarning, MachineSettings, OverheadFactor};
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 

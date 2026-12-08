@@ -148,8 +148,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        EnergyMetric, Period, PeriodMetric, PeriodUnit, PowerMetric, Price, PricePerEnergy, PricePerPeriod,
-        PricePerTime, TimeMetric, TimePerPeriod, TimeUnit,
+        Period, PeriodUnit, Price, PricePerEnergy, PricePerPeriod, PricePerTime, PriceUnit, TimePerPeriod, TimeUnit,
     };
 
     #[test]
@@ -176,7 +175,7 @@ mod tests {
 
     #[test]
     fn calculations_combine_dimensions_through_their_smallest_units() {
-        let monthly = PricePerPeriod::with_units(450, crate::PriceUnit::Euro, PeriodUnit::Month);
+        let monthly = PricePerPeriod::with_units(450, PriceUnit::Euro, PeriodUnit::Month);
         let hours = Exact::from(TimePerPeriod::with_units(730, TimeUnit::Hour, PeriodUnit::Month));
 
         assert_eq!(

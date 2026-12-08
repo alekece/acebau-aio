@@ -112,11 +112,11 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	let finishRename!: () => void;
 	const renameStarted = new Promise<void>((resolve) => (startRename = resolve));
 	const renameFinished = new Promise<void>((resolve) => (finishRename = resolve));
-	let puts = 0;
+	let patches = 0;
 
 	await open(page, api, '/machines/models/1');
 	await page.route('**/api/models/1', async (route) => {
-		if (route.request().method() !== 'PUT' || puts++ > 0) return route.fallback();
+		if (route.request().method() !== 'PATCH' || patches++ > 0) return route.fallback();
 
 		startRename();
 		await renameFinished;
@@ -139,6 +139,7 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	await page.locator('#model-maintenance').press('Tab');
 
 	await expect.poll(() => api.savedModels.length).toBe(2);
+	expect(api.savedModels).toEqual([{ name: 'P1S Combo' }, { maintenance: '70' }]);
 	expect(api.models[0]).toMatchObject({ name: 'P1S Combo', maintenance: '70' });
 });
 
@@ -175,6 +176,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await page.locator('#model-maintenance').fill('180');
 	await page.locator('#model-maintenance').press('Tab');
 	await expect.poll(() => api.models[0].maintenance).toBe('180');
+	expect(api.savedModels.at(-1)).toEqual({ maintenance: '180' });
 
 	await page.reload();
 	await expect(page.locator('#model-maintenance')).toHaveValue('180');
@@ -226,7 +228,7 @@ test('saves a cleared maintenance as 0 on creation and on the page', async ({ pa
 	await maintenance.fill('');
 	await maintenance.press('Tab');
 	await expect.poll(() => api.models[0].maintenance).toBe('0');
-	expect(api.savedModels.at(-1)).not.toHaveProperty('maintenance');
+	expect(api.savedModels.at(-1)).toEqual({ maintenance: '0' });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 

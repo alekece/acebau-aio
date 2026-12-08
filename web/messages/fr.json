@@ -269,6 +269,7 @@
 	"error_attachments_changed": "Les machines concernées ont changé ; vérifiez la nouvelle liste puis confirmez à nouveau.",
 	"error_unreachable": "L'API est injoignable ; vérifiez la connexion puis réessayez.",
 	"attached_none": "Aucune machine pour l'instant",
+	"attached_loading": "Lecture des machines…",
 	"duplicate_description": "Une copie pré-remplie, à ajuster avant de la créer.",
 	"row_confirm": "Valider la ligne",
 	"nav_settings": "Paramètres",

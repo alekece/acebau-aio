@@ -38,8 +38,7 @@
 	import EnvironmentFields from './EnvironmentFields.svelte';
 	import MachineFields from './MachineFields.svelte';
 	import {
-		changes,
-		machineInput,
+		changesOf,
 		machineResource,
 		modelName,
 		nozzleMillimetres,
@@ -49,16 +48,17 @@
 		type Environment,
 		type Machine,
 		type MachineDraft,
-		type MachineInput,
 		type MachineState,
-		type Model
+		type Model,
+		type NewMachine,
+		newMachine
 	} from './machines.js';
 	import ModelFields from './ModelFields.svelte';
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
-	type EnvironmentInput = components['schemas']['Environment'];
-	type ModelInput = components['schemas']['Model'];
+	type NewEnvironment = components['schemas']['NewEnvironment'];
+	type NewModel = components['schemas']['NewModel'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -77,7 +77,7 @@
 	);
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
-	let draft = $state<MachineDraft | ModelInput | EnvironmentInput>(blank('machines'));
+	let draft = $state<MachineDraft | NewModel | NewEnvironment>(blank('machines'));
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -117,7 +117,10 @@
 				key: (model) => new Big(model.lifetime),
 				text: (model) => [lifetimeText(model), model.lifetime]
 			},
-			machines: (model) => machinesOf('model_id', model.id).length
+			machines: {
+				key: (model) => machineCount('model_id', model.id) ?? -1,
+				text: (model) => String(machineCount('model_id', model.id) ?? '')
+			}
 		}),
 		environments: new TableView(() => environments.items, {
 			name: (environment) => environment.name,
@@ -143,7 +146,10 @@
 				key: (environment) => new Big(environment.labour_rate),
 				text: (environment) => [labourRateText(environment), environment.labour_rate]
 			},
-			machines: (environment) => machinesOf('environment_id', environment.id).length
+			machines: {
+				key: (environment) => machineCount('environment_id', environment.id) ?? -1,
+				text: (environment) => String(machineCount('environment_id', environment.id) ?? '')
+			}
 		})
 	};
 
@@ -171,14 +177,14 @@
 				power: '',
 				lifetime: '25000',
 				maintenance: '0'
-			} satisfies ModelInput,
+			} satisfies NewModel,
 			environments: {
 				name: '',
 				electricity_price: '',
 				utilization: '0.5',
 				fixed_costs: '0',
 				labour_rate: ''
-			} satisfies EnvironmentInput
+			} satisfies NewEnvironment
 		}[kind];
 	}
 
@@ -224,7 +230,7 @@
 
 			draft = { name, electricity_price, utilization, fixed_costs, labour_rate };
 		} else {
-			draft = { ...machineInput(item as Machine), nickname: name };
+			draft = { ...newMachine(item as Machine), nickname: name };
 		}
 
 		creating = { kind, copy: true };
@@ -236,7 +242,7 @@
 		const item = $state.snapshot(draft);
 
 		if (kind === 'models') {
-			const body = item as ModelInput;
+			const body = item as NewModel;
 			const created = await ApiError.unwrap(api.POST('/api/models', { body })).catch(failed);
 
 			creating = null;
@@ -246,7 +252,7 @@
 		}
 
 		if (kind === 'environments') {
-			const body = item as EnvironmentInput;
+			const body = item as NewEnvironment;
 			const created = await ApiError.unwrap(api.POST('/api/environments', { body })).catch(failed);
 
 			creating = null;
@@ -256,7 +262,7 @@
 		}
 
 		// A model or an environment left unpicked is missing from the body, which the API rejects.
-		const body = item as MachineInput;
+		const body = item as NewMachine;
 		const created = await ApiError.unwrap(api.POST('/api/machines', { body })).catch(failed);
 
 		creating = null;
@@ -282,9 +288,11 @@
 		await deletion?.remove();
 	}
 
-	/** The machines listed of a model or in an environment. */
-	function machinesOf(field: 'model_id' | 'environment_id', id: number) {
-		return machines.items.filter((machine) => machine[field] === id);
+	/** How many machines are listed of a model or in an environment; unknown until the machines are listed. */
+	function machineCount(field: 'model_id' | 'environment_id', id: number) {
+		if (!machines.loaded) return undefined;
+
+		return machines.items.filter((machine) => machine[field] === id).length;
 	}
 
 	/** Lists again, showing why a list failed without failing the action that asked for it. */
@@ -391,7 +399,7 @@
 				}
 			},
 			machineResource(id),
-			changes.machines
+			changesOf('machines', id)
 		);
 	}
 
@@ -565,7 +573,7 @@
 									{lifetimeText(model)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{machinesOf('model_id', model.id).length}
+									{machineCount('model_id', model.id) ?? '—'}
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
@@ -661,7 +669,7 @@
 									{labourRateText(environment)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{machinesOf('environment_id', environment.id).length}
+									{machineCount('environment_id', environment.id) ?? '—'}
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
@@ -712,9 +720,9 @@
 					onchange={() => {}}
 				/>
 			{:else if creating?.kind === 'models'}
-				<ModelFields bind:model={draft as ModelInput} />
+				<ModelFields bind:model={draft as NewModel} />
 			{:else if creating?.kind === 'environments'}
-				<EnvironmentFields bind:environment={draft as EnvironmentInput} />
+				<EnvironmentFields bind:environment={draft as NewEnvironment} />
 			{/if}
 		</Field.Group>
 		<Dialog.Footer>

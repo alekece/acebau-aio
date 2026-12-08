@@ -2,46 +2,38 @@ import type { Page, Route } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
 
-type Environment = components['schemas']['EnvironmentRecord'];
-type EnvironmentInput = components['schemas']['Environment'];
-type Model = components['schemas']['ModelRecord'];
-type ModelInput = components['schemas']['Model'];
-type Machine = components['schemas']['MachineReportRecord'];
-type MachineInput = components['schemas']['Machine'];
+type Environment = components['schemas']['Environment'];
+type NewEnvironment = components['schemas']['NewEnvironment'];
+type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
+type Model = components['schemas']['Model'];
+type NewModel = components['schemas']['NewModel'];
+type ModelChangeset = components['schemas']['ModelChangeset'];
+type Machine = components['schemas']['MachineReport'];
+type NewMachine = components['schemas']['NewMachine'];
+type MachineChangeset = components['schemas']['MachineChangeset'];
 type MachineState = components['schemas']['MachineState'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
-export type MachineSeed = MachineInput &
+export type MachineSeed = NewMachine &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
 
-/**
- * The figures sent for a machine created through the fake, fixed rather than calculated: the web app only shows
- * what the API calculates.
- */
-const CREATED_FIGURES = {
-	hourly_cost: '0.9692367841',
-	lifetime_used: '0',
-	lifetime: 'sound'
-} as const satisfies Pick<Machine, 'hourly_cost' | 'lifetime_used' | 'lifetime'>;
-
 /** The records of one API resource, such as `/api/models`, and how the API stores and orders them. */
-class Resource<Item extends { id: number }, Input> {
+class Resource<Item extends { id: number }, New extends object, Changeset extends object> {
 	readonly items: Item[] = [];
-	/** Every request body sent to save a record, in order. */
-	readonly saved: Input[] = [];
+	/** Every request body sent to create or change a record, in order. */
+	readonly saved: Array<New | Changeset> = [];
 
 	#nextId = 1;
 
 	constructor(
 		readonly path: string,
-		/**
-		 * The stored fields of an input, as the API trims and completes them, keeping from the `existing` record what
-		 * only the API sets.
-		 */
-		readonly fields: (input: Input, existing?: Item) => Omit<Item, 'id'>,
+		/** The fields the API sets when a new record omits them. */
+		readonly defaults: Partial<Item>,
+		/** The text fields, which the API trims. */
+		readonly texts: Array<keyof Item & string>,
 		/** What must be unique among the records, such as the name. */
-		readonly key: (item: Omit<Item, 'id'>) => string
+		readonly key: (item: Item) => string
 	) {}
 
 	/** Whether `path` is the resource's list or one of its records. */
@@ -49,18 +41,28 @@ class Resource<Item extends { id: number }, Input> {
 		return path === this.path || path.startsWith(`${this.path}/`);
 	}
 
-	create(input: Input) {
-		const item = { id: this.#nextId++, ...this.fields(input) } as Item;
+	/** The fields of a body as the API stores them, its text trimmed. */
+	stored(body: New | Changeset) {
+		const fields = { ...body } as Record<string, unknown>;
+
+		for (const text of this.texts) {
+			if (typeof fields[text] === 'string') fields[text] = fields[text].trim();
+		}
+
+		return fields as Partial<Item>;
+	}
+
+	create(body: New) {
+		const item = { ...this.defaults, ...this.stored(body), id: this.#nextId++ } as Item;
 
 		this.items.push(item);
 
 		return item;
 	}
 
-	taken(input: Input, id?: number) {
-		const key = this.key(this.fields(input));
-
-		return this.items.some((item) => this.key(item) === key && item.id !== id);
+	/** Whether another record than `id` already has the key of `item`. */
+	taken(item: Item, id?: number) {
+		return this.items.some((other) => this.key(other) === this.key(item) && other.id !== id);
 	}
 
 	sorted() {
@@ -70,68 +72,49 @@ class Resource<Item extends { id: number }, Input> {
 
 /** An in-memory stand-in for the API's environment, model and machine routes, answering as the real API does. */
 export class FakeApi {
-	readonly #environments = new Resource<Environment, EnvironmentInput>(
+	readonly #environments = new Resource<Environment, NewEnvironment, EnvironmentChangeset>(
 		'/api/environments',
-		(input) => ({
-			name: input.name.trim(),
-			electricity_price: input.electricity_price,
-			utilization: input.utilization,
-			// The schema requires it, but the API reads an omitted one as 0.
-			fixed_costs: input.fixed_costs ?? '0',
-			labour_rate: input.labour_rate
-		}),
+		{ fixed_costs: '0' },
+		['name'],
 		(environment) => environment.name
 	);
-	readonly #models = new Resource<Model, ModelInput>(
+	readonly #models = new Resource<Model, NewModel, ModelChangeset>(
 		'/api/models',
-		(input) => ({
-			brand: input.brand.trim(),
-			name: input.name.trim(),
-			power: input.power,
-			lifetime: input.lifetime,
-			// The schema requires it, but the API reads an omitted one as 0.
-			maintenance: input.maintenance ?? '0'
-		}),
+		{ maintenance: '0' },
+		['brand', 'name'],
 		(model) => `${model.brand}\u0000${model.name}`
 	);
 
-	readonly #machines = new Resource<Machine, MachineSeed>(
+	readonly #machines = new Resource<Machine, MachineSeed, MachineChangeset>(
 		'/api/machines',
-		(input, existing) => ({
-			nickname: input.nickname.trim(),
-			model_id: input.model_id,
-			environment_id: input.environment_id,
-			purchase_price: input.purchase_price,
-			// The schema requires it, but the API reads an omitted one as 0.
-			additional_parts: input.additional_parts ?? '0',
-			nozzle_diameter: input.nozzle_diameter,
-			purchase_date: input.purchase_date ?? null,
-			printed_time: input.printed_time,
-			// Only the state route changes the state, and the API alone calculates the figures.
-			state: existing?.state ?? input.state ?? 'available',
-			hourly_cost: existing?.hourly_cost ?? input.hourly_cost ?? CREATED_FIGURES.hourly_cost,
-			lifetime_used:
-				existing?.lifetime_used ?? input.lifetime_used ?? CREATED_FIGURES.lifetime_used,
-			lifetime: existing?.lifetime ?? input.lifetime ?? CREATED_FIGURES.lifetime
-		}),
+		// The figures are fixed rather than calculated: the web app only shows what the API calculates.
+		{
+			additional_parts: '0',
+			purchase_date: null,
+			state: 'available',
+			hourly_cost: '0.9692367841',
+			lifetime_used: '0',
+			lifetime: 'sound'
+		},
+		['nickname'],
 		(machine) => machine.nickname
 	);
 
 	constructor(
-		environments: EnvironmentInput[] = [],
-		models: ModelInput[] = [],
+		environments: NewEnvironment[] = [],
+		models: NewModel[] = [],
 		machines: MachineSeed[] = []
 	) {
-		for (const input of environments) this.#environments.create(input);
-		for (const input of models) this.#models.create(input);
-		for (const input of machines) this.#machines.create(input);
+		for (const body of environments) this.#environments.create(body);
+		for (const body of models) this.#models.create(body);
+		for (const body of machines) this.#machines.create(body);
 	}
 
 	get environments() {
 		return this.#environments.items;
 	}
 
-	/** Every request body sent to save an environment, in order. */
+	/** Every request body sent to create or change an environment, in order. */
 	get saved() {
 		return this.#environments.saved;
 	}
@@ -140,7 +123,7 @@ export class FakeApi {
 		return this.#models.items;
 	}
 
-	/** Every request body sent to save a model, in order. */
+	/** Every request body sent to create or change a model, in order. */
 	get savedModels() {
 		return this.#models.saved;
 	}
@@ -149,7 +132,7 @@ export class FakeApi {
 		return this.#machines.items;
 	}
 
-	/** Every request body sent to save a machine's fields, in order. */
+	/** Every request body sent to create a machine or change its fields, in order. */
 	get savedMachines() {
 		return this.#machines.saved;
 	}
@@ -240,22 +223,28 @@ export class FakeApi {
 			return route.fulfill({ json: listed });
 		}
 
-		if (path === this.#machines.path && request.method() === 'POST') {
-			const input = request.postDataJSON() as MachineInput;
-			const known =
-				this.#models.items.some((model) => model.id === input.model_id) &&
-				this.#environments.items.some((environment) => environment.id === input.environment_id);
+		if (['POST', 'PATCH'].includes(request.method())) {
+			const body = request.postDataJSON() as MachineChangeset;
+			// A new machine needs both; a change may leave either out.
+			const optional = request.method() === 'PATCH';
+			const known = (id: number | undefined, records: { id: number }[]) =>
+				id === undefined ? optional : records.some((record) => record.id === id);
 
-			if (!known) return FakeApi.#error(route, 422, 'invalid_input');
+			if (
+				!known(body.model_id, this.#models.items) ||
+				!known(body.environment_id, this.#environments.items)
+			) {
+				return FakeApi.#error(route, 422, 'invalid_input');
+			}
 		}
 
 		return FakeApi.#answerFor(route, path, this.#machines);
 	}
 
-	static #answerFor<Item extends { id: number }, Input>(
+	static #answerFor<Item extends { id: number }, New extends object, Changeset extends object>(
 		route: Route,
 		path: string,
-		resource: Resource<Item, Input>
+		resource: Resource<Item, New, Changeset>
 	) {
 		const request = route.request();
 		const method = request.method();
@@ -267,26 +256,31 @@ export class FakeApi {
 		}
 
 		if (path === resource.path && method === 'POST') {
-			const input = request.postDataJSON() as Input;
+			const body = request.postDataJSON() as New;
 
-			if (resource.taken(input)) return FakeApi.#error(route, 409, 'name_taken');
+			if (resource.taken({ ...resource.defaults, ...resource.stored(body) } as Item)) {
+				return FakeApi.#error(route, 409, 'name_taken');
+			}
 
-			resource.saved.push(input);
+			resource.saved.push(body);
 
-			return route.fulfill({ status: 201, json: resource.create(input) });
+			return route.fulfill({ status: 201, json: resource.create(body) });
 		}
 
 		if (!existing) return FakeApi.#error(route, 404, 'not_found');
 
 		if (method === 'GET') return route.fulfill({ json: existing });
 
-		if (method === 'PUT') {
-			const input = request.postDataJSON() as Input;
+		if (method === 'PATCH') {
+			const changeset = request.postDataJSON() as Changeset;
+			const changes = resource.stored(changeset);
 
-			if (resource.taken(input, id)) return FakeApi.#error(route, 409, 'name_taken');
+			if (resource.taken({ ...existing, ...changes }, id)) {
+				return FakeApi.#error(route, 409, 'name_taken');
+			}
 
-			resource.saved.push(input);
-			Object.assign(existing, resource.fields(input, existing));
+			resource.saved.push(changeset);
+			Object.assign(existing, changes);
 
 			return route.fulfill({ json: existing });
 		}

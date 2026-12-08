@@ -140,8 +140,10 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await page.locator('#machine-date').press('Tab');
 	await expect.poll(() => api.machines[0].purchase_date).toBe('2025-03-14');
 	expect(api.machines[0]).toMatchObject({ additional_parts: '45', state: 'available' });
-	expect(api.savedMachines.at(-1)).not.toHaveProperty('state');
-	expect(api.savedMachines.at(-1)).not.toHaveProperty('hourly_cost');
+	expect(api.savedMachines.slice(1)).toEqual([
+		{ additional_parts: '45' },
+		{ purchase_date: '2025-03-14' }
+	]);
 
 	await page.reload();
 	await expect(page.locator('#machine-parts')).toHaveValue('45');
@@ -374,7 +376,7 @@ test('a machine opened while its environment saves shows the figures of the save
 
 	await open(page, api, '/machines/environments/1');
 
-	const save = await hold(page, '**/api/environments/1', (method) => method === 'PUT');
+	const save = await hold(page, '**/api/environments/1', (method) => method === 'PATCH');
 
 	await page.locator('#environment-labour-rate').fill('25');
 	await page.getByRole('main').getByRole('link', { name: 'Bambi' }).click();
@@ -527,7 +529,7 @@ test('a save in flight never delays the lists it does not change', async ({ page
 	await open(page, api, '/machines/machines/1');
 	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
 
-	const save = await hold(page, '**/api/machines/1', (method) => method === 'PUT');
+	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
 
 	await page.locator('#machine-name').fill('Bambino');
 	await page.locator('#machine-name').press('Tab');
@@ -539,6 +541,76 @@ test('a save in flight never delays the lists it does not change', async ({ page
 	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toBeVisible();
 
 	save.release();
+	await page.getByRole('tab', { name: 'Machines' }).click();
+	await expect(rows(page).first()).toContainText('Bambino');
+});
+
+test('a save ending never discards a field still being typed', async ({ page }) => {
+	const api = fakeApi([machine('Bambi')]);
+
+	await open(page, api, '/machines/machines/1');
+	await expect(page.locator('#machine-parts')).toHaveValue('45');
+
+	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
+
+	await page.locator('#machine-name').fill('Bambino');
+	await page.locator('#machine-name').press('Tab');
+	await save.held;
+	await page.locator('#machine-parts').fill('99');
+
+	const saved = page.waitForResponse(
+		(response) => response.request().method() === 'PATCH' && response.ok()
+	);
+
+	save.release();
+	await saved;
+	await expect(page.getByRole('heading', { name: 'Bambino' })).toBeVisible();
+	await expect(page.locator('#machine-parts')).toHaveValue('99');
+	await expect(page.locator('#machine-parts')).toBeFocused();
+
+	await page.locator('#machine-parts').press('Tab');
+	await expect.poll(() => api.machines[0].additional_parts).toBe('99');
+	expect(api.savedMachines).toEqual([{ nickname: 'Bambino' }, { additional_parts: '99' }]);
+	expect(api.machines[0].nickname).toBe('Bambino');
+});
+
+test('a held machine save never blocks another machine, and counts stay unknown until listed', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi'), machine('Krakken', { environment_id: 2 })]);
+
+	await open(page, api, '/machines/machines/2');
+	await expect(page.getByRole('heading', { name: 'Krakken' })).toBeVisible();
+	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await rows(page).filter({ hasText: 'Bambi' }).getByRole('link').click();
+	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
+
+	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
+
+	await page.locator('#machine-name').fill('Bambino');
+	await page.locator('#machine-name').press('Tab');
+	await save.held;
+
+	// Back to the other machine, in another environment, while the save is held.
+	await page.goBack();
+	await page.goBack();
+	await expect(page).toHaveURL(/\/machines\/machines\/2$/);
+	await expect(page.getByRole('heading', { name: 'Krakken' })).toBeVisible();
+	await expect(page.locator('#machine-name')).toHaveValue('Krakken');
+	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
+
+	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('tab', { name: 'Environnements' }).click();
+
+	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
+
+	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toBeVisible();
+	await expect(count('Atelier maison')).toHaveText('—');
+	await expect(count('Local Lorient')).toHaveText('—');
+
+	save.release();
+	await expect(count('Atelier maison')).toHaveText('1');
+	await expect(count('Local Lorient')).toHaveText('1');
 	await page.getByRole('tab', { name: 'Machines' }).click();
 	await expect(rows(page).first()).toContainText('Bambino');
 });
