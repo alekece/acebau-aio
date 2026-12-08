@@ -1,8 +1,7 @@
 <script lang="ts">
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -17,9 +16,9 @@
 		variant: Variant;
 		/** The version whose options the variant combines. */
 		version: ProductVersion;
-		/** Shows the optional fields too; creation asks only for the essential ones. */
+		/** Shows the price and characteristics too; creation asks only for the options. */
 		full: boolean;
-		/** Called when a choice is picked; typed fields report their changes through the form. */
+		/** Called when an option is picked; typed fields report their changes through the form. */
 		onchange: () => void;
 	} = $props();
 
@@ -29,12 +28,8 @@
 	];
 </script>
 
-<Field.Field>
-	<Field.Label for="variant-sku" required>{m.variant_sku()}</Field.Label>
-	<Input id="variant-sku" class="font-mono" required bind:value={variant.sku} />
-</Field.Field>
 {#if version.options.length}
-	<div class="grid grid-cols-2 items-start gap-4">
+	<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'md:grid-cols-4' : ''}">
 		{#each version.options as option (option.name)}
 			<Field.Field>
 				<Field.Label for={`variant-option-${option.name}`} required>{option.name}</Field.Label>
@@ -60,25 +55,13 @@
 	</div>
 {/if}
 {#if full}
-	<div class="grid grid-cols-3 items-start gap-4">
+	<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
 		<Field.Field>
 			<HintedLabel for="variant-price" label={m.product_price()} hint={m.variant_price_hint()} />
 			<QuantityInput
 				id="variant-price"
 				bind:value={variant.price}
 				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-			/>
-		</Field.Field>
-		<Field.Field>
-			<Field.Label for="variant-weight" required>{m.variant_weight()}</Field.Label>
-			<QuantityInput
-				id="variant-weight"
-				required
-				bind:value={variant.weight}
-				units={[
-					{ label: 'g', factor: 1 },
-					{ label: 'kg', factor: 1000 }
-				]}
 			/>
 		</Field.Field>
 		<Field.Field>
@@ -94,23 +77,33 @@
 			/>
 		</Field.Field>
 	</div>
-	<Field.Field>
-		<Field.Label for="variant-length" required>{m.variant_dimensions()}</Field.Label>
-		<div class="grid grid-cols-3 gap-4">
-			<QuantityInput
-				id="variant-length"
-				required
-				bind:value={variant.size[0]}
-				units={millimetres}
-			/>
-			<QuantityInput id="variant-width" required bind:value={variant.size[1]} units={millimetres} />
-			<QuantityInput
-				id="variant-height"
-				required
-				bind:value={variant.size[2]}
-				units={millimetres}
-			/>
-		</div>
+	<Field.Set>
+		<Field.Legend variant="label">{m.variant_characteristics()}</Field.Legend>
 		<Field.Description>{m.variant_dimensions_hint()}</Field.Description>
-	</Field.Field>
+		<div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-4">
+			{#each [m.variant_length(), m.variant_width(), m.variant_height()] as label, axis (axis)}
+				<Field.Field>
+					<Field.Label for={`variant-size-${axis}`} required>{label}</Field.Label>
+					<QuantityInput
+						id={`variant-size-${axis}`}
+						required
+						bind:value={variant.size[axis]}
+						units={millimetres}
+					/>
+				</Field.Field>
+			{/each}
+			<Field.Field>
+				<Field.Label for="variant-weight" required>{m.variant_weight()}</Field.Label>
+				<QuantityInput
+					id="variant-weight"
+					required
+					bind:value={variant.weight}
+					units={[
+						{ label: 'g', factor: 1 },
+						{ label: 'kg', factor: 1000 }
+					]}
+				/>
+			</Field.Field>
+		</div>
+	</Field.Set>
 {/if}

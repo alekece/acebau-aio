@@ -6,19 +6,19 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
-	import CostRange from '#lib/components/CostRange.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
-	import SwatchBadge from '#lib/components/SwatchBadge.svelte';
+	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import { SHOWN_COST } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -30,7 +30,13 @@
 		pieces,
 		units
 	} from '../../../components/example.svelte.js';
-	import { currentVersion, products, type RecipeLine } from '../../example.svelte.js';
+	import {
+		currentVersion,
+		estimatedCost,
+		products,
+		skuOf,
+		type RecipeLine
+	} from '../../example.svelte.js';
 	import VariantFields from '../../VariantFields.svelte';
 
 	type Kind = RecipeLine['kind'];
@@ -63,6 +69,25 @@
 	let index = $state(-1);
 	const variant = $derived(version && index >= 0 ? version.variants[index] : undefined);
 
+	// What the API calculates from the recipe; nothing here is typed.
+	const figures = $derived(
+		version && variant
+			? [
+					{
+						label: m.product_price(),
+						value: euro.format(Number(variant.price || version.price))
+					},
+					{
+						label: m.variant_manufacturing(),
+						value: euro.format(variant.manufacturing[SHOWN_COST])
+					},
+					{ label: m.recipe_packaging(), value: euro.format(variant.packaging) },
+					{ label: m.variant_margin_direct(), value: percent.format(variant.margins.direct) },
+					{ label: m.variant_margin_reseller(), value: percent.format(variant.margins.reseller) }
+				]
+			: []
+	);
+
 	// The title shows the saved SKU: it changes once the field is left, not at each key.
 	let title = $state('');
 	let newLine = $state<RecipeLine | null>(null);
@@ -79,8 +104,9 @@
 	});
 
 	function save() {
-		if (!product || !variant) return;
+		if (!product || !version || !variant) return;
 
+		variant.sku = skuOf(product.code, version, variant.options);
 		title = variant.sku;
 		void autosave.save();
 
@@ -180,29 +206,14 @@
 			{/if}
 		</div>
 
-		<!-- What the API calculates from the recipe; nothing here is typed. -->
-		<dl class="grid grid-cols-2 gap-4 rounded-lg border p-4 sm:grid-cols-5">
-			<div class="flex flex-col gap-1">
-				<dt class="text-xs text-muted-foreground">{m.product_price()}</dt>
-				<dd class="tabular-nums">{euro.format(Number(variant.price || product.price))}</dd>
-			</div>
-			<div class="flex flex-col items-start gap-1">
-				<dt class="text-xs text-muted-foreground">{m.variant_manufacturing()}</dt>
-				<dd><CostRange {...variant.manufacturing} /></dd>
-			</div>
-			<div class="flex flex-col gap-1">
-				<dt class="text-xs text-muted-foreground">{m.recipe_packaging()}</dt>
-				<dd class="tabular-nums">{euro.format(variant.packaging)}</dd>
-			</div>
-			<div class="flex flex-col gap-1">
-				<dt class="text-xs text-muted-foreground">{m.variant_margin_direct()}</dt>
-				<dd class="tabular-nums">{percent.format(variant.margins.direct)}</dd>
-			</div>
-			<div class="flex flex-col gap-1">
-				<dt class="text-xs text-muted-foreground">{m.variant_margin_reseller()}</dt>
-				<dd class="tabular-nums">{percent.format(variant.margins.reseller)}</dd>
-			</div>
-		</dl>
+		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+			{#each figures as figure (figure.label)}
+				<div class="flex flex-col gap-1.5 rounded-lg border p-3">
+					<span class="text-xs text-muted-foreground">{figure.label}</span>
+					<span class="font-medium tabular-nums">{figure.value}</span>
+				</div>
+			{/each}
+		</section>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 		<form
@@ -291,7 +302,9 @@
 				>
 					<Select.Trigger id={`${id}-filament`} class="w-full" aria-label={m.piece_filament()}>
 						{#if line.filament}
-							<SwatchBadge color={swatchOf(line.filament)} label={line.filament} />
+							<span class="flex items-center gap-2">
+								<SwatchDot color={swatchOf(line.filament)} />{line.filament}
+							</span>
 						{:else}
 							{m.recipe_choose()}
 						{/if}
@@ -299,7 +312,7 @@
 					<Select.Content>
 						{#each filaments as filament (filament)}
 							<Select.Item value={filamentName(filament)} label={filamentName(filament)}>
-								<SwatchBadge color={filament.swatch} label={filamentName(filament)} />
+								<SwatchDot color={filament.swatch} />{filamentName(filament)}
 							</Select.Item>
 						{/each}
 					</Select.Content>
@@ -323,12 +336,13 @@
 			/>
 		</Table.Cell>
 		<Table.Cell class="text-right">
-			{#if line.cost === undefined}
+			{@const cost = line.cost ?? estimatedCost(line)}
+			{#if cost === undefined}
 				<span class="text-muted-foreground">—</span>
-			{:else if typeof line.cost === 'number'}
-				<span class="tabular-nums">{euro.format(line.cost)}</span>
 			{:else}
-				<CostRange {...line.cost} />
+				<span class="tabular-nums">
+					{euro.format(typeof cost === 'number' ? cost : cost[SHOWN_COST])}
+				</span>
 			{/if}
 		</Table.Cell>
 		<Table.Cell>

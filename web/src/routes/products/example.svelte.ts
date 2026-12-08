@@ -1,18 +1,20 @@
-// Example data to validate the style; the real screens read it from the API, which also calculates every cost and
-// margin. Quantities are exact decimal strings in their smallest unit, as the API exchanges them.
+// Example data to validate the style; the real screens read it from the API, which also calculates every cost, margin
+// and SKU. Quantities are exact decimal strings in their smallest unit, as the API exchanges them.
 
-/** A cost calculated on each machine able to print the variant: the cheapest, the median and the dearest. */
-export type CostRange = { lowest: number; median: number; highest: number };
+import type { CostRange } from '#lib/cost.js';
 
-/** What a variant is made of, by section; the API returns each line's cost, absent until it is saved. */
+import { filamentName, filaments, materials, pieces, units } from '../components/example.svelte.js';
+
+/** What a variant is made of, by section; the API returns each line's cost. */
 export type RecipeLine =
 	| { kind: 'piece'; reference: string; filament: string; quantity: string; cost?: CostRange }
 	| { kind: 'material' | 'packaging'; name: string; quantity: string; cost?: number };
 
 export type Variant = {
+	/** The product's code followed by the variant's option values. */
 	sku: string;
 	options: Record<string, string>;
-	/** Set only when it differs from the product's price. */
+	/** Set only when it differs from the version's price. */
 	price: string;
 	/** In grams. */
 	weight: string;
@@ -22,29 +24,32 @@ export type Variant = {
 	recipe: RecipeLine[];
 	manufacturing: CostRange;
 	packaging: number;
-	/** Margins with the median cost, for direct sales and for resellers. */
+	/** Margins with the shown cost, for direct sales and for resellers. */
 	margins: { direct: number; reseller: number };
-};
-
-export type ProductVersion = {
-	number: number;
-	added: string;
-	options: { name: string; values: string }[];
-	variants: Variant[];
 };
 
 export type ProductFile = { name: string; kind: string; size: string; added: string };
 
-export type Product = {
-	slug: string;
-	name: string;
-	collection: string;
-	category: string;
-	description: string;
-	files: ProductFile[];
+/** What changes from one version of a product to the next: its price, description, files, options and variants. */
+export type ProductVersion = {
+	number: number;
+	added: string;
 	price: string;
 	divider: string;
 	resellerPrice: number;
+	description: string;
+	files: ProductFile[];
+	options: { name: string; values: string }[];
+	variants: Variant[];
+};
+
+export type Product = {
+	slug: string;
+	name: string;
+	/** The start of its variants' SKUs. */
+	code: string;
+	collection: string;
+	category: string;
 	current: number;
 	versions: ProductVersion[];
 };
@@ -91,10 +96,7 @@ function lamp(size: 'M' | 'L', color: string): Variant {
 	const filament = lampFilaments[color];
 
 	return {
-		sku: `ONDRA-LAMPE-${size}-${color
-			.normalize('NFD')
-			.replace(/\p{Diacritic}/gu, '')
-			.toUpperCase()}`,
+		sku: '',
 		options: { Taille: size, Couleur: color },
 		price: size === 'L' ? '189' : '',
 		weight: facts.weight,
@@ -164,7 +166,7 @@ function suspension(size: 'S' | 'M' | 'L'): Variant {
 	const facts = suspensionSizes[size];
 
 	return {
-		sku: `ONDRA-SUSPENSION-${size}`,
+		sku: '',
 		options: { Taille: size },
 		price: facts.price,
 		weight: facts.weight,
@@ -188,32 +190,41 @@ function suspension(size: 'S' | 'M' | 'L'): Variant {
 	};
 }
 
+const lampFiles: ProductFile[] = [
+	{ name: 'notice-lampe-ondra.pdf', kind: 'Notice', size: '1,2 Mo', added: '17/06/2026' },
+	{ name: 'lampe-ondra-cafe.jpg', kind: 'Visuel', size: '3,4 Mo', added: '20/06/2026' },
+	{ name: 'etiquette-ondra.pdf', kind: 'Étiquette', size: '0,2 Mo', added: '17/06/2026' }
+];
+
 export const products = $state<Product[]>([
 	{
 		slug: 'lampe-ondra',
 		name: 'Lampe Ondra',
+		code: 'ONDRA-LAMPE',
 		collection: 'Ondra',
 		category: 'Luminaire',
-		description: 'Lampe à poser aux ondulations imprimées en 3D, livrée avec son ampoule LED E14.',
-		files: [
-			{ name: 'notice-lampe-ondra.pdf', kind: 'Notice', size: '1,2 Mo', added: '17/06/2026' },
-			{ name: 'lampe-ondra-cafe.jpg', kind: 'Visuel', size: '3,4 Mo', added: '20/06/2026' },
-			{ name: 'etiquette-ondra.pdf', kind: 'Étiquette', size: '0,2 Mo', added: '17/06/2026' }
-		],
-		price: '157.5',
-		divider: '2.2',
-		resellerPrice: 71.59,
 		current: 2,
 		versions: [
 			{
 				number: 1,
 				added: '10/12/2024',
+				price: '149',
+				divider: '2.2',
+				resellerPrice: 67.73,
+				description: 'Lampe à poser aux ondulations imprimées en 3D.',
+				files: lampFiles.slice(0, 1),
 				options: [{ name: 'Couleur', values: 'Café' }],
 				variants: [lamp('M', 'Café')]
 			},
 			{
 				number: 2,
 				added: '17/06/2026',
+				price: '157.5',
+				divider: '2.2',
+				resellerPrice: 71.59,
+				description:
+					'Lampe à poser aux ondulations imprimées en 3D, livrée avec son ampoule LED E14.',
+				files: lampFiles,
 				options: [
 					{ name: 'Taille', values: 'M, L' },
 					{ name: 'Couleur', values: 'Café, Blé, Lin' }
@@ -231,18 +242,19 @@ export const products = $state<Product[]>([
 	{
 		slug: 'suspension-ondra',
 		name: 'Suspension Ondra',
+		code: 'ONDRA-SUSPENSION',
 		collection: 'Ondra',
 		category: 'Luminaire',
-		description: 'Suspension à trois abat-jour, en trois tailles.',
-		files: [],
-		price: '241.67',
-		divider: '2.2',
-		resellerPrice: 109.85,
 		current: 1,
 		versions: [
 			{
 				number: 1,
 				added: '10/12/2024',
+				price: '241.67',
+				divider: '2.2',
+				resellerPrice: 109.85,
+				description: 'Suspension à trois abat-jour, en trois tailles.',
+				files: [],
 				options: [{ name: 'Taille', values: 'S, M, L' }],
 				variants: [suspension('S'), suspension('M'), suspension('L')]
 			}
@@ -251,17 +263,34 @@ export const products = $state<Product[]>([
 	{
 		slug: 'applique-vela',
 		name: 'Applique Vela',
+		code: 'VELA-APPLIQUE',
 		collection: 'Vela',
 		category: 'Luminaire',
-		description: '',
-		files: [],
-		price: '129',
-		divider: '2.2',
-		resellerPrice: 58.64,
 		current: 1,
-		versions: [{ number: 1, added: '02/11/2026', options: [], variants: [] }]
+		versions: [
+			{
+				number: 1,
+				added: '02/11/2026',
+				price: '129',
+				divider: '2.2',
+				resellerPrice: 58.64,
+				description: '',
+				files: [],
+				options: [],
+				variants: []
+			}
+		]
 	}
 ]);
+
+// The example's SKUs follow the same formula as the API's.
+for (const product of products) {
+	for (const version of product.versions) {
+		for (const variant of version.variants) {
+			variant.sku = skuOf(product.code, version, variant.options);
+		}
+	}
+}
 
 /** The version on sale, whose variants are listed and costed. */
 export function currentVersion(product: Product) {
@@ -278,23 +307,42 @@ export function valuesOf(option: { values: string }) {
 		.filter(Boolean);
 }
 
-/** A slug for the address of a product, from its name. */
-export function slugOf(name: string) {
-	return name
+/** Capitals without accents, words joined by dashes, as codes and SKUs are written. */
+function codeOf(text: string) {
+	return text
 		.normalize('NFD')
 		.replace(/\p{Diacritic}/gu, '')
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
+		.toUpperCase()
+		.replace(/[^A-Z0-9.]+/g, '-')
 		.replace(/^-|-$/g, '');
 }
 
+/** A slug for the address of a product, from its name. */
+export function slugOf(name: string) {
+	return codeOf(name).toLowerCase();
+}
+
+/** A product's code as first suggested, from its name. */
+export function suggestedCode(name: string) {
+	return codeOf(name);
+}
+
+/** A variant's SKU: the product's code, then its option values in the order of the options. */
+export function skuOf(code: string, version: ProductVersion, options: Record<string, string>) {
+	return [code, ...version.options.map((option) => codeOf(options[option.name] ?? ''))]
+		.filter(Boolean)
+		.join('-');
+}
+
 /** An empty variant of the version, with the first value of each option. */
-export function blankVariant(version: ProductVersion): Variant {
+export function blankVariant(code: string, version: ProductVersion): Variant {
+	const options = Object.fromEntries(
+		version.options.map((option) => [option.name, valuesOf(option)[0] ?? ''])
+	);
+
 	return {
-		sku: '',
-		options: Object.fromEntries(
-			version.options.map((option) => [option.name, valuesOf(option)[0] ?? ''])
-		),
+		sku: skuOf(code, version, options),
+		options,
 		price: '',
 		weight: '',
 		size: ['', '', ''],
@@ -304,4 +352,28 @@ export function blankVariant(version: ProductVersion): Variant {
 		packaging: 0,
 		margins: { direct: 0, reseller: 0 }
 	};
+}
+
+/** Stands in for the API's calculation of a recipe line's cost, so a line shows one as soon as it is complete. */
+export function estimatedCost(line: RecipeLine): CostRange | number | undefined {
+	if (!line.quantity) return undefined;
+
+	if (line.kind !== 'piece') {
+		const material = materials.find((item) => item.name === line.name);
+
+		if (!material) return undefined;
+
+		return (material.unitPrice * Number(line.quantity)) / units[material.unit].entries()[0].factor;
+	}
+
+	const profile = pieces.find((item) => item.reference === line.reference)?.profiles[0];
+	const filament = filaments.find((item) => filamentName(item) === line.filament);
+
+	if (!profile || !filament) return undefined;
+
+	const median =
+		((Number(profile.grams) / 1000) * filament.price + Number(profile.minutes) * 0.05) *
+		Number(line.quantity);
+
+	return { lowest: median * 0.9, median, highest: median * 1.25 };
 }

@@ -15,11 +15,14 @@
 	let {
 		action,
 		variant = 'default',
+		disabled = false,
 		children
 	}: {
 		/** Runs when the button is pressed; a rejection shows the button as failed. */
 		action: () => Promise<unknown>;
 		variant?: 'default' | 'secondary' | 'outline' | 'destructive';
+		/** Keeps the action from running, such as while what it would save is invalid. */
+		disabled?: boolean;
 		children: Snippet;
 	} = $props();
 
@@ -44,7 +47,7 @@
 <!-- The label stays in place, hidden while an icon shows the outcome, so the button never changes width. -->
 <Button
 	{variant}
-	disabled={outcome !== 'idle'}
+	disabled={disabled || outcome !== 'idle'}
 	data-outcome={outcome}
 	class="data-[outcome=done]:bg-success data-[outcome=done]:text-success-foreground data-[outcome=failed]:bg-destructive data-[outcome=failed]:text-destructive-foreground"
 	onclick={run}

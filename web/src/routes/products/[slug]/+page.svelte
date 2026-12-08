@@ -9,7 +9,6 @@
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
-	import CostRange from '#lib/components/CostRange.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
@@ -28,6 +27,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import { SHOWN_COST, spread } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -39,6 +39,7 @@
 		currentVersion,
 		fileKinds,
 		products,
+		skuOf,
 		type Variant
 	} from '../example.svelte.js';
 	import ProductFields from '../ProductFields.svelte';
@@ -56,14 +57,51 @@
 	const index = $derived(products.findIndex((item) => item.slug === page.params.slug));
 	const product = $derived(index < 0 ? undefined : products[index]);
 	const version = $derived(product && currentVersion(product));
+	const versionIndex = $derived(product && version ? product.versions.indexOf(version) : -1);
+
+	const priceOf = (variant: Variant) => Number(variant.price || version?.price);
+
+	// What the API calculates for the version; each figure spans its variants, from the lowest to the highest.
+	const figures = $derived(
+		version && [
+			{ label: m.product_variants(), value: String(version.variants.length) },
+			{
+				label: m.product_price(),
+				value: version.variants.length
+					? spread(version.variants.map(priceOf), euro)
+					: euro.format(Number(version.price))
+			},
+			{
+				label: m.variant_manufacturing(),
+				value: spread(
+					version.variants.map((variant) => variant.manufacturing[SHOWN_COST]),
+					euro
+				)
+			},
+			{
+				label: m.variant_margin_direct(),
+				value: spread(
+					version.variants.map((variant) => variant.margins.direct),
+					percent
+				)
+			},
+			{
+				label: m.variant_margin_reseller(),
+				value: spread(
+					version.variants.map((variant) => variant.margins.reseller),
+					percent
+				)
+			}
+		]
+	);
 
 	const variantView = new TableView(
 		() => version?.variants ?? [],
 		{
 			sku: (variant) => variant.sku,
 			options: (variant) => Object.values(variant.options).join(' '),
-			price: (variant) => Number(variant.price || product?.price),
-			manufacturing: (variant) => variant.manufacturing.median,
+			price: (variant) => priceOf(variant),
+			manufacturing: (variant) => variant.manufacturing[SHOWN_COST],
 			direct: (variant) => variant.margins.direct,
 			reseller: (variant) => variant.margins.reseller
 		},
@@ -76,11 +114,14 @@
 	// What the variant dialog creates: a new variant, possibly with another one's recipe, or a copy of one.
 	let creating = $state<{ copy: boolean } | null>(null);
 	let draft = $state<Variant | null>(null);
+	let duplicated: Variant | null = null;
 	let recipeFrom = $state('');
+	let copyAll = $state(true);
 	let addingFile = $state(false);
 	let fileKind = $state(fileKinds[0]);
 	let addingVersion = $state(false);
-	let copyVersion = $state(true);
+	let copyDetails = $state(true);
+	let copyVariants = $state(true);
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -88,6 +129,11 @@
 		remove: () => void;
 	}>();
 	let deleting = $state(false);
+
+	// A variant's SKU is made of its options, so no two variants can share them.
+	const taken = $derived(
+		Boolean(draft && version?.variants.some((variant) => variant.sku === draft?.sku))
+	);
 
 	// A new page starts from its saved name.
 	$effect.pre(() => {
@@ -119,36 +165,49 @@
 	}
 
 	function startVariant() {
-		if (!version) return;
+		if (!product || !version) return;
 
-		draft = blankVariant(version);
+		draft = blankVariant(product.code, version);
 		recipeFrom = '';
 		creating = { copy: false };
 	}
 
-	/** Prefills the dialog with the variant and its recipe, to adjust before the copy exists. */
+	/** Prefills the dialog with the variant's options, to change before the copy exists. */
 	function startDuplicating(variant: Variant) {
-		const copy = structuredClone<Variant>($state.snapshot(variant));
-
-		copy.sku = `${copy.sku}-COPIE`;
-		draft = copy;
+		duplicated = variant;
+		draft = structuredClone<Variant>($state.snapshot(variant));
+		copyAll = true;
 		creating = { copy: true };
+	}
+
+	function updateSku() {
+		if (product && version && draft) draft.sku = skuOf(product.code, version, draft.options);
 	}
 
 	/** Creates the variant, then opens it to fill in the rest and its recipe. */
 	async function createVariant() {
-		const variant = $state.snapshot(draft);
-		const source = version?.variants.find((item) => item.sku === recipeFrom);
+		const copying = Boolean(creating?.copy);
+		const source = copying ? duplicated : version?.variants.find((item) => item.sku === recipeFrom);
+		const chosen = $state.snapshot(draft);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 
-		if (!version || !variant) return;
+		if (!product || !version || !chosen) return;
 
-		// The API calculates the costs of the copied recipe; the example takes those of its source.
-		if (source) {
-			const { recipe, manufacturing, packaging, margins } = $state.snapshot(source);
+		const variant = {
+			...blankVariant(product.code, version),
+			options: chosen.options,
+			sku: chosen.sku
+		};
+
+		// A copy takes everything of its source when asked, a new variant only the recipe; the API then
+		// calculates the costs, which the example takes from the source.
+		if (source && (!copying || copyAll)) {
+			const { recipe, manufacturing, packaging, margins, price, weight, size, labourMinutes } =
+				$state.snapshot(source);
 
 			Object.assign(variant, { recipe, manufacturing, packaging, margins });
+			if (copying) Object.assign(variant, { price, weight, size, labourMinutes });
 		}
 
 		setTimeout(() => {
@@ -161,9 +220,9 @@
 	async function addFile() {
 		await new Promise((resolve) => setTimeout(resolve, 600));
 
-		if (!product) return;
+		if (!product || !version) return;
 
-		product.files.push({
+		version.files.push({
 			name: `${product.slug}-${fileKind.toLowerCase()}.pdf`,
 			kind: fileKind,
 			size: '0,8 Mo',
@@ -183,8 +242,13 @@
 		product.versions.push({
 			number,
 			added: '08/12/2026',
-			options: copyVersion ? previous.options : [],
-			variants: copyVersion ? previous.variants : []
+			price: copyDetails ? previous.price : '',
+			divider: previous.divider,
+			resellerPrice: copyDetails ? previous.resellerPrice : 0,
+			description: copyDetails ? previous.description : '',
+			files: copyDetails ? previous.files : [],
+			options: copyVariants ? previous.options : [],
+			variants: copyVariants ? previous.variants : []
 		});
 		product.current = number;
 		setTimeout(() => (addingVersion = false), 500);
@@ -226,17 +290,47 @@
 	</Breadcrumb.Root>
 </header>
 
-{#if product && version}
+{#if product && version && figures}
 	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
-			<div class="flex items-center gap-2">
+			<!-- All but the name, code, collection and category belongs to the chosen version, the one on sale. -->
+			<div class="flex flex-wrap items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+				<Select.Root
+					type="single"
+					value={String(product.current)}
+					onValueChange={(value: string) => {
+						product.current = Number(value);
+						save();
+					}}
+				>
+					<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
+						v{product.current}
+					</Select.Trigger>
+					<Select.Content>
+						{#each product.versions.toReversed() as item (item.number)}
+							<Select.Item value={String(item.number)} label={`v${item.number}`} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
 				<SaveStatus {autosave} />
+				<Button variant="outline" class="ml-auto" onclick={() => (addingVersion = true)}>
+					<PlusIcon />{m.piece_version_add()}
+				</Button>
 			</div>
 			{#if autosave.status === 'failed'}
 				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
 			{/if}
 		</div>
+
+		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+			{#each figures as figure (figure.label)}
+				<div class="flex flex-col gap-1.5 rounded-lg border p-3">
+					<span class="text-xs text-muted-foreground">{figure.label}</span>
+					<span class="font-medium tabular-nums">{figure.value || '—'}</span>
+				</div>
+			{/each}
+		</section>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 		<form
@@ -246,7 +340,12 @@
 			onsubmit={(event) => event.preventDefault()}
 		>
 			<Field.Group>
-				<ProductFields bind:product={products[index]} full onchange={save} />
+				<ProductFields
+					bind:product={products[index]}
+					bind:version={product.versions[versionIndex]}
+					full
+					onchange={save}
+				/>
 			</Field.Group>
 
 			<section class="flex flex-col gap-3">
@@ -254,7 +353,7 @@
 				<div class="rounded-lg border">
 					<Table.Root>
 						<Table.Body>
-							{#each product.files as file (file)}
+							{#each version.files as file (file)}
 								<Table.Row>
 									<Table.Cell class="w-12">
 										<FileTextIcon class="size-4 text-muted-foreground" />
@@ -271,7 +370,7 @@
 												askDeletion({
 													title: m.delete_title({ name: file.name }),
 													description: m.product_file_delete_description(),
-													remove: removeFrom(product.files, file)
+													remove: removeFrom(version.files, file)
 												})}
 										>
 											<Button
@@ -296,31 +395,6 @@
 					</Table.Root>
 				</div>
 			</section>
-
-			<!-- Options and variants belong to a version; the chosen one is the version on sale. -->
-			<div class="flex items-center gap-3 border-t pt-6">
-				<h2 class="font-medium">{m.piece_version()}</h2>
-				<Select.Root
-					type="single"
-					value={String(product.current)}
-					onValueChange={(value: string) => {
-						product.current = Number(value);
-						save();
-					}}
-				>
-					<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
-						v{product.current}
-					</Select.Trigger>
-					<Select.Content>
-						{#each product.versions.toReversed() as item (item.number)}
-							<Select.Item value={String(item.number)} label={`v${item.number}`} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				<Button variant="outline" class="ml-auto" onclick={() => (addingVersion = true)}>
-					<PlusIcon />{m.piece_version_add()}
-				</Button>
-			</div>
 
 			<section class="flex flex-col gap-3">
 				{@render sectionTitle(
@@ -411,10 +485,10 @@
 									<Table.Cell class="font-mono text-sm font-medium">{variant.sku}</Table.Cell>
 									<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
 									<Table.Cell class="text-right tabular-nums">
-										{euro.format(Number(variant.price || product.price))}
+										{euro.format(priceOf(variant))}
 									</Table.Cell>
-									<Table.Cell class="text-right">
-										<CostRange {...variant.manufacturing} />
+									<Table.Cell class="text-right tabular-nums">
+										{euro.format(variant.manufacturing[SHOWN_COST])}
 									</Table.Cell>
 									<Table.Cell class="text-right tabular-nums">
 										{percent.format(variant.margins.direct)}
@@ -508,8 +582,18 @@
 		</Dialog.Header>
 		{#if draft && version}
 			<Field.Group>
-				<VariantFields bind:variant={draft} {version} full={false} onchange={() => {}} />
-				{#if !creating?.copy && version.variants.length}
+				<VariantFields bind:variant={draft} {version} full={false} onchange={updateSku} />
+				<Field.Field data-invalid={taken || undefined}>
+					<Field.Label>{m.variant_sku()}</Field.Label>
+					<p class="font-mono text-sm">{draft.sku}</p>
+					{#if taken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
+				</Field.Field>
+				{#if creating?.copy}
+					<Field.Field orientation="horizontal">
+						<Checkbox id="variant-copy-all" bind:checked={copyAll} />
+						<Field.Label for="variant-copy-all">{m.variant_copy_all()}</Field.Label>
+					</Field.Field>
+				{:else if version.variants.length}
 					<Field.Field>
 						<HintedLabel for="variant-copy" label={m.variant_copy()} hint={m.variant_copy_hint()} />
 						<Select.Root type="single" bind:value={recipeFrom}>
@@ -535,7 +619,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={createVariant}>{m.create()}</ActionButton>
+			<ActionButton action={createVariant} disabled={taken}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
@@ -582,7 +666,11 @@
 		</Dialog.Header>
 		<Field.Group>
 			<Field.Field orientation="horizontal">
-				<Checkbox id="version-copy" bind:checked={copyVersion} />
+				<Checkbox id="version-copy-details" bind:checked={copyDetails} />
+				<Field.Label for="version-copy-details">{m.product_version_copy_details()}</Field.Label>
+			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Checkbox id="version-copy" bind:checked={copyVariants} />
 				<Field.Label for="version-copy">{m.product_version_copy()}</Field.Label>
 			</Field.Field>
 		</Field.Group>
