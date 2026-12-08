@@ -322,7 +322,6 @@
 	"option_kind_text": "Text",
 	"option_kind_color": "Colour",
 	"option_value_color": "Colour of the value",
-	"option_value_edit": "Edit {name}",
 	"delete_affected": "These items stay, with a field to fill in again:",
 	"to_complete": "To complete",
 	"add": "Add",
@@ -332,5 +331,7 @@
 	"settings_sku_move_left": "Put {name} before",
 	"settings_sku_move_right": "Put {name} after",
 	"settings_interface": "Interface",
-	"settings_theme": "Theme"
+	"settings_theme": "Theme",
+	"settings_value_one": "{count} value",
+	"settings_value_other": "{count} values"
 }

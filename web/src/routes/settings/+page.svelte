@@ -5,6 +5,7 @@
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
+	import { replaceState } from '$app/navigation';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import ColorInput from '#lib/components/ColorInput.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -16,20 +17,19 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
-	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Popover from '#lib/components/ui/popover/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
+	import { changeLanguage, language } from '#lib/language.svelte.js';
+	import { locales } from '#lib/paraglide/runtime.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { categories, materials } from '../components/example.svelte.js';
@@ -143,11 +143,30 @@
 	};
 	const listTypes = Object.keys(lists) as ListType[];
 
-	let tab = $state<Tab>('lists');
+	const tabs: Tab[] = ['lists', 'options', 'products', 'display'];
+	// The tab is part of the address, so a reload or a redraw in another language opens it again.
+	const asked = new URL(location.href).searchParams.get('tab') as Tab;
+	let tab = $state<Tab>(tabs.includes(asked) ? asked : 'lists');
+
+	function openTab(value: string) {
+		const url = new URL(location.href);
+
+		tab = value as Tab;
+		url.searchParams.set('tab', value);
+		// Only the query of the current address changes, so there is nothing to resolve.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void replaceState(url, {});
+	}
+
 	let typeFilter = $state<ListType | ''>('');
 	// A new entry stays apart until confirmed, so nothing half-filled is ever saved.
 	let newEntry = $state<{ type: ListType; name: string; code: string } | null>(null);
 	let newOption = $state<LibraryOption | null>(null);
+	// The option shown on the right, the first one until another is chosen.
+	let selected = $state<LibraryOption>();
+	const shown = $derived(
+		selected && optionLibrary.includes(selected) ? selected : optionLibrary[0]
+	);
 	let newValue = $state<{ option: LibraryOption; value: OptionValue } | null>(null);
 	let deletion = $state<{
 		title: string;
@@ -307,13 +326,17 @@
 		});
 	}
 
-	/** Deletes the value; the variants using it stay, without a value for the option. */
-	function askValueDeletion(option: LibraryOption, value: OptionValue) {
-		const using = productOptions(option).flatMap(({ version, item }) =>
+	function variantsUsing(option: LibraryOption, value: OptionValue) {
+		return productOptions(option).flatMap(({ version, item }) =>
 			version.variants
 				.filter((variant) => variant.options[item.name] === value.name)
 				.map((variant) => ({ variant, item }))
 		);
+	}
+
+	/** Deletes the value; the variants using it stay, without a value for the option. */
+	function askValueDeletion(option: LibraryOption, value: OptionValue) {
+		const using = variantsUsing(option, value);
 
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
@@ -333,6 +356,7 @@
 		if (!newOption) return;
 
 		optionLibrary.push({ ...newOption, name: newOption.name.trim() });
+		selected = optionLibrary[optionLibrary.length - 1];
 		newOption = null;
 		save();
 	}
@@ -394,7 +418,7 @@
 		<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
 	{/if}
 
-	<Tabs.Root bind:value={tab}>
+	<Tabs.Root value={tab} onValueChange={openTab}>
 		<Tabs.List>
 			<Tabs.Trigger value="lists">{m.settings_tab_lists()}</Tabs.Trigger>
 			<Tabs.Trigger value="options">{m.settings_tab_options()}</Tabs.Trigger>
@@ -570,117 +594,117 @@
 							<PlusIcon />{m.option_add()}
 						</Button>
 					{/snippet}
-					<div class="divide-y">
-						{#if newOption}
-							{@const option = newOption}
-							<div class="flex flex-wrap items-center gap-2 p-4" data-pending>
-								<Input
-									id="option-new-name"
-									class="w-56"
-									aria-label={m.option_name()}
-									placeholder={m.option_name()}
-									bind:value={option.name}
-								/>
-								{@render kindField('option-new-kind', option)}
-								<div class="ml-auto">
-									<RowEditActions
-										pending
-										ready={Boolean(
-											option.name.trim() &&
-											!optionLibrary.some((other) => other.name === option.name.trim())
-										)}
-										onconfirm={confirmOption}
-										oncancel={() => (newOption = null)}
-										onremove={() => {}}
-									/>
+					<!-- The options on the left; the chosen one on the right, with its values. -->
+					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
+						<nav
+							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
+							aria-label={m.settings_options()}
+						>
+							{#each optionLibrary as option (option)}
+								<button
+									type="button"
+									class="flex flex-col items-start rounded-md px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 {option ===
+										shown && !newOption
+										? 'bg-muted font-medium'
+										: ''}"
+									aria-current={option === shown && !newOption ? 'true' : undefined}
+									onclick={() => {
+										newOption = null;
+										selected = option;
+									}}
+								>
+									{option.name}
+									<span class="text-xs font-normal text-muted-foreground">
+										{optionKinds[option.kind]()} · {(option.values.length === 1
+											? m.settings_value_one
+											: m.settings_value_other)({
+											count: option.values.length
+										})}
+									</span>
+								</button>
+							{/each}
+						</nav>
+						<div class="flex min-w-0 flex-col">
+							{#if newOption}
+								{@const option = newOption}
+								<div class="flex flex-wrap items-end gap-4 p-4" data-pending>
+									{@render optionFields('option-new', option)}
+									<div class="ml-auto">
+										<RowEditActions
+											pending
+											ready={Boolean(
+												option.name.trim() &&
+												!optionLibrary.some((other) => other.name === option.name.trim())
+											)}
+											onconfirm={confirmOption}
+											oncancel={() => (newOption = null)}
+											onremove={() => {}}
+										/>
+									</div>
 								</div>
-							</div>
-						{/if}
-						{#each optionLibrary as option, row (option)}
-							<div class="flex flex-col gap-3 p-4">
-								<div class="flex flex-wrap items-center gap-2">
-									<Input
-										id={`option-${row}-name`}
-										class="w-56"
-										aria-label={m.option_name()}
-										bind:value={() => option.name, (name) => renameOption(option, name)}
-									/>
-									{@render kindField(`option-${row}-kind`, option)}
-									<span class="ml-auto text-sm text-muted-foreground">
+							{:else if shown}
+								{@const option = shown}
+								<div class="flex flex-wrap items-end gap-4 border-b p-4">
+									{@render optionFields('option', option)}
+									<span class="ml-auto self-center text-sm text-muted-foreground">
 										{m.settings_option_used({ count: productsUsing(option).length })}
 									</span>
 									<IconButton
 										label={m.delete()}
 										tone="destructive"
+										class="self-center"
 										onclick={() => askOptionDeletion(option)}
 									>
 										<Trash2Icon />
 									</IconButton>
 								</div>
-								<!-- Each value opens its fields on a click, so the list stays a line of chips. -->
-								<div class="flex flex-wrap items-center gap-2">
-									{#each option.values as value, at (value)}
-										<Popover.Root onOpenChange={(open) => !open && save()}>
-											<Popover.Trigger>
-												{#snippet child({ props })}
-													<Button {...props} variant="outline" size="sm">
-														{#if option.kind === 'color'}<SwatchDot
-																color={value.color ?? ''}
-															/>{/if}
-														{value.name}
-														<span class="font-mono text-xs text-muted-foreground">
-															{value.code}
-														</span>
-													</Button>
-												{/snippet}
-											</Popover.Trigger>
-											<Popover.Content align="start" class="flex w-72 flex-col gap-4">
-												{@render valueFields(option, value, `option-${row}-value-${at}`)}
-												<Button
-													variant="destructive"
-													size="sm"
-													class="self-end"
-													onclick={() => askValueDeletion(option, value)}
-												>
-													<Trash2Icon />{m.delete()}
-												</Button>
-											</Popover.Content>
-										</Popover.Root>
-									{:else}
-										<span class="text-sm text-muted-foreground">{m.settings_no_value()}</span>
-									{/each}
-									<Popover.Root
-										open={newValue?.option === option}
-										onOpenChange={(open) => (open ? startValue(option) : (newValue = null))}
-									>
-										<Popover.Trigger>
-											{#snippet child({ props })}
-												<Button {...props} variant="ghost" size="sm" class="text-muted-foreground">
-													<PlusIcon />{m.option_value_add()}
-												</Button>
-											{/snippet}
-										</Popover.Trigger>
-										<Popover.Content align="start" class="flex w-72 flex-col gap-4">
-											{#if newValue?.option === option}
-												{@render valueFields(option, newValue.value, `option-${row}-value-new`)}
-												<Button
-													size="sm"
-													class="self-end"
-													disabled={!valueReady(option, newValue.value)}
-													onclick={confirmValue}
-												>
-													<PlusIcon />{m.add()}
-												</Button>
+								<Table.Root>
+									<Table.Header>
+										<Table.Row>
+											{#if option.kind === 'color'}
+												<Table.Head class="w-20">{m.option_kind_color()}</Table.Head>
 											{/if}
-										</Popover.Content>
-									</Popover.Root>
+											<Table.Head>{m.option_value()}</Table.Head>
+											<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
+											<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
+											<Table.Head class="w-28 min-w-28">
+												<span class="sr-only">{m.row_actions()}</span>
+											</Table.Head>
+										</Table.Row>
+									</Table.Header>
+									<Table.Body>
+										{#each option.values as value, at (value)}
+											{@render valueRow(option, value, `option-value-${at}`, false)}
+										{:else}
+											{#if newValue?.option !== option}
+												<Table.Row>
+													<Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
+														{m.settings_no_value()}
+													</Table.Cell>
+												</Table.Row>
+											{/if}
+										{/each}
+										{#if newValue?.option === option}
+											{@render valueRow(option, newValue.value, 'option-value-new', true)}
+										{/if}
+									</Table.Body>
+								</Table.Root>
+								<div class="border-t p-2">
+									<Button
+										variant="ghost"
+										size="sm"
+										class="text-muted-foreground"
+										disabled={newValue?.option === option}
+										onclick={() => startValue(option)}
+									>
+										<PlusIcon />{m.option_value_add()}
+									</Button>
 								</div>
-							</div>
-						{/each}
+							{/if}
+						</div>
 					</div>
 				</Section>
 			</Tabs.Content>
-
 			<Tabs.Content value="products" class="flex flex-col gap-8">
 				<Section title={m.settings_sku_pattern()} padded>
 					<div class="flex flex-wrap items-start gap-4">
@@ -859,10 +883,10 @@
 							<Field.Label for="language">{m.language()}</Field.Label>
 							<Select.Root
 								type="single"
-								bind:value={() => getLocale(), (value) => setLocale(value)}
+								bind:value={() => language.current, (value) => changeLanguage(value)}
 							>
 								<Select.Trigger id="language" class="w-full">
-									{languageNames[getLocale()]}
+									{languageNames[language.current]}
 								</Select.Trigger>
 								<Select.Content>
 									{#each locales as locale (locale)}
@@ -939,58 +963,84 @@
 	</Field.Field>
 {/snippet}
 
-{#snippet kindField(id: string, option: LibraryOption)}
-	<Select.Root type="single" bind:value={() => option.kind, (kind) => (option.kind = kind)}>
-		<Select.Trigger {id} class="w-36" aria-label={m.option_kind()}>
-			{optionKinds[option.kind]()}
-		</Select.Trigger>
-		<Select.Content>
-			{#each Object.entries(optionKinds) as [kind, label] (kind)}
-				<Select.Item value={kind} label={label()} />
-			{/each}
-		</Select.Content>
-	</Select.Root>
+{#snippet optionFields(id: string, option: LibraryOption)}
+	<Field.Field class="w-64">
+		<Field.Label for={`${id}-name`} required>{m.option_name()}</Field.Label>
+		<Input
+			id={`${id}-name`}
+			bind:value={
+				() => option.name,
+				(name) => (option === newOption ? (option.name = name) : renameOption(option, name))
+			}
+		/>
+	</Field.Field>
+	<Field.Field class="w-40">
+		<Field.Label for={`${id}-kind`}>{m.option_kind()}</Field.Label>
+		<Select.Root
+			type="single"
+			bind:value={
+				() => option.kind,
+				(kind) => {
+					option.kind = kind;
+					if (option !== newOption) save();
+				}
+			}
+		>
+			<Select.Trigger id={`${id}-kind`} class="w-full">{optionKinds[option.kind]()}</Select.Trigger>
+			<Select.Content>
+				{#each Object.entries(optionKinds) as [kind, label] (kind)}
+					<Select.Item value={kind} label={label()} />
+				{/each}
+			</Select.Content>
+		</Select.Root>
+	</Field.Field>
 {/snippet}
 
-<!-- A value's fields; a new one gets its code from its name, as long as no code is typed. -->
-{#snippet valueFields(option: LibraryOption, value: OptionValue, id: string)}
-	{@const pending = !option.values.includes(value)}
-	<Field.Group class="gap-3">
-		<Field.Field>
-			<Field.Label for={`${id}-name`} required>{m.option_value()}</Field.Label>
+<!-- A value of an option; a new one gets its code from its name, as long as no code is typed. -->
+{#snippet valueRow(option: LibraryOption, value: OptionValue, id: string, pending: boolean)}
+	<Table.Row class={editableRow} data-pending={pending || undefined}>
+		{#if option.kind === 'color'}
+			<Table.Cell>
+				<ColorInput
+					id={`${id}-color`}
+					label={m.option_value_color()}
+					bind:value={() => value.color ?? '', (color) => (value.color = color)}
+				/>
+			</Table.Cell>
+		{/if}
+		<Table.Cell class={requiredCell(pending)}>
 			<Input
 				id={`${id}-name`}
+				aria-label={m.option_value()}
 				bind:value={
 					() => value.name,
 					(name) => (pending ? (value.name = name) : renameValue(option, value, name))
 				}
 				onchange={() => (value.code ||= uniqueCode(option.values, suggestedValueCode(value.name)))}
 			/>
-		</Field.Field>
-		<div class="flex gap-3">
-			<Field.Field>
-				<Field.Label for={`${id}-code`} required>{m.settings_code()}</Field.Label>
-				{@render codeField(
-					`${id}-code`,
-					() => value.code,
-					(code) => (value.code = code),
-					clash(option.values, value)
-				)}
-			</Field.Field>
-			{#if option.kind === 'color'}
-				<Field.Field class="w-auto">
-					<Field.Label for={`${id}-color`}>{m.option_kind_color()}</Field.Label>
-					<ColorInput
-						id={`${id}-color`}
-						label={m.option_value_color()}
-						bind:value={() => value.color ?? '', (color) => (value.color = color)}
-					/>
-				</Field.Field>
-			{/if}
-		</div>
-	</Field.Group>
+		</Table.Cell>
+		<Table.Cell class={requiredCell(pending)}>
+			{@render codeField(
+				`${id}-code`,
+				() => value.code,
+				(code) => (value.code = code),
+				clash(option.values, value)
+			)}
+		</Table.Cell>
+		<Table.Cell class="text-right tabular-nums">
+			{pending ? '' : variantsUsing(option, value).length}
+		</Table.Cell>
+		<Table.Cell>
+			<RowEditActions
+				{pending}
+				ready={valueReady(option, value)}
+				onconfirm={confirmValue}
+				oncancel={() => (newValue = null)}
+				onremove={() => askValueDeletion(option, value)}
+			/>
+		</Table.Cell>
+	</Table.Row>
 {/snippet}
-
 <!-- A code is written in capitals; no two entries of a list share one. -->
 {#snippet codeField(id: string, get: () => string, set: (code: string) => void, taken: boolean)}
 	<div class="flex flex-col gap-1">

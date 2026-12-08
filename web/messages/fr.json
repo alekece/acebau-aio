@@ -322,7 +322,6 @@
 	"option_kind_text": "Texte",
 	"option_kind_color": "Couleur",
 	"option_value_color": "Couleur de la valeur",
-	"option_value_edit": "Modifier {name}",
 	"delete_affected": "Ces éléments restent, avec un champ à compléter :",
 	"to_complete": "À compléter",
 	"add": "Ajouter",
@@ -332,5 +331,7 @@
 	"settings_sku_move_left": "Placer {name} avant",
 	"settings_sku_move_right": "Placer {name} après",
 	"settings_interface": "Interface",
-	"settings_theme": "Thème"
+	"settings_theme": "Thème",
+	"settings_value_one": "{count} valeur",
+	"settings_value_other": "{count} valeurs"
 }
