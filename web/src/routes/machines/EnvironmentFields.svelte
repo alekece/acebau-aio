@@ -9,16 +9,19 @@
 
 	let {
 		environment = $bindable(),
-		full
+		full,
+		wide = false
 	}: {
 		environment: Environment;
 		/** Shows the optional fields too; creation asks only for the essential ones. */
 		full: boolean;
+		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
+		wide?: boolean;
 	} = $props();
 </script>
 
 <!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'lg:grid-cols-3' : ''}">
+<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
 	<Field.Field>
 		<Field.Label for="environment-name" required>{m.environment_name()}</Field.Label>
 		<Input id="environment-name" required bind:value={environment.name} />

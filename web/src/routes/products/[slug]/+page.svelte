@@ -51,9 +51,11 @@
 		manufacturingOf,
 		marginsOf,
 		productName,
+		variantIncomplete,
 		optionLibrary,
 		products,
 		resellerPrice,
+		distinctSku,
 		skuOf,
 		suggestedValueCode,
 		uniqueCode,
@@ -234,6 +236,13 @@
 
 	/** Takes a library option for the new one, named after it until renamed. */
 	function chooseSource(option: ProductOption, source: string) {
+		if (option !== newOption) {
+			option.source = source;
+			save();
+
+			return;
+		}
+
 		if (!option.name || option.name === option.source) option.name = source;
 		option.source = source;
 		option.values = [];
@@ -320,7 +329,12 @@
 	}
 
 	function updateSku() {
-		if (product && version && draft) draft.sku = skuOf(product, version, draft.options);
+		if (product && version && draft) {
+			draft.sku = distinctSku(
+				skuOf(product, version, draft.options),
+				version.variants.map((variant) => variant.sku)
+			);
+		}
 	}
 
 	/** Creates the variant, then opens it to fill in the rest and its recipe. */
@@ -439,7 +453,7 @@
 </header>
 
 {#if product && version && figures}
-	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
@@ -638,6 +652,9 @@
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
+										warning={variantIncomplete(version, variant)
+											? { label: m.to_complete(), onclick: () => openVariant(variant) }
+											: undefined}
 										onduplicate={() => startDuplicating(variant)}
 										ondelete={() =>
 											askDeletion({
@@ -681,7 +698,9 @@
 									<FileTextIcon class="size-4 text-muted-foreground" />
 								</Table.Cell>
 								<Table.Cell class="font-medium">{file.name}</Table.Cell>
-								<Table.Cell>{file.kind}</Table.Cell>
+								<Table.Cell>
+									{#if file.kind}{file.kind}{:else}{@render toComplete()}{/if}
+								</Table.Cell>
 								<Table.Cell class="text-muted-foreground">
 									{m.piece_file_details({ size: file.size, date: file.added })}
 								</Table.Cell>
@@ -724,17 +743,22 @@
 	</main>
 {/if}
 
+{#snippet toComplete()}
+	<span class="text-warning">{m.to_complete()}</span>
+{/snippet}
+
 <!-- An option takes its values from the library, where their SKU codes are set once for every product. -->
 {#snippet optionRow(option: ProductOption, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
-			{#if pending}
+			<!-- A saved option keeps its library option, unless that one was deleted and another must be chosen. -->
+			{#if pending || !option.source}
 				<CreatableCombobox
 					id={`${id}-source`}
 					bind:value={() => option.source, (value) => chooseSource(option, value)}
 					options={optionLibrary.map((item) => item.name)}
 					placeholder={m.recipe_choose()}
-					oncreate={(name: string) => optionLibrary.push({ name, values: [] })}
+					oncreate={(name: string) => optionLibrary.push({ name, kind: 'text', values: [] })}
 				/>
 			{:else}
 				<span class="px-1">{option.source}</span>

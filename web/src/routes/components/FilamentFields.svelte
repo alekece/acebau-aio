@@ -1,7 +1,7 @@
 <script lang="ts">
+	import ColorInput from '#lib/components/ColorInput.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -72,12 +72,7 @@
 					oncreate={() => {}}
 				/>
 			</div>
-			<Input
-				type="color"
-				class="w-12 shrink-0 cursor-pointer p-1"
-				aria-label={m.filament_swatch()}
-				bind:value={filament.swatch}
-			/>
+			<ColorInput label={m.filament_swatch()} bind:value={filament.swatch} />
 		</div>
 	</Field.Field>
 	<Field.Field class="sm:col-span-2 {wide ? 'lg:col-span-3' : ''}">

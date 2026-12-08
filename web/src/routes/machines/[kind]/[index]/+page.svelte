@@ -139,7 +139,7 @@
 	</Breadcrumb.Root>
 </header>
 
-<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+<main class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
@@ -178,11 +178,11 @@
 		<Section title={m.section_information()} padded>
 			<Field.Group>
 				{#if kind === 'machines' && machine}
-					<MachineFields bind:machine={machines[index]} full onchange={save} />
+					<MachineFields bind:machine={machines[index]} full wide onchange={save} />
 				{:else if kind === 'models' && model}
-					<ModelFields bind:model={models[index]} full />
+					<ModelFields bind:model={models[index]} full wide />
 				{:else if kind === 'environments' && environment}
-					<EnvironmentFields bind:environment={environments[index]} full />
+					<EnvironmentFields bind:environment={environments[index]} full wide />
 				{/if}
 			</Field.Group>
 		</Section>

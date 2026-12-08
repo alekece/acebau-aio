@@ -1,28 +1,20 @@
 <script lang="ts">
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import LampIcon from '@lucide/svelte/icons/lamp';
-	import LanguagesIcon from '@lucide/svelte/icons/languages';
-	import MonitorIcon from '@lucide/svelte/icons/monitor';
-	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
-	import SunIcon from '@lucide/svelte/icons/sun';
-	import { resetMode, setMode } from 'mode-watcher';
 
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
 
 	const navigation = [
 		{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon },
 		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon },
 		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon }
 	];
-	const languageNames: Record<string, string> = { fr: 'Français', en: 'English' };
 
 	const health = api.GET('/api/health');
 </script>
@@ -73,50 +65,6 @@
 						</a>
 					{/snippet}
 				</Sidebar.MenuButton>
-			</Sidebar.MenuItem>
-			<Sidebar.MenuItem>
-				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
-						{#snippet child({ props })}
-							<Sidebar.MenuButton {...props} tooltipContent={m.theme_toggle()}>
-								<SunIcon class="dark:hidden" />
-								<MoonIcon class="hidden dark:block" />
-								<span>{m.theme_toggle()}</span>
-							</Sidebar.MenuButton>
-						{/snippet}
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content side="right" align="end">
-						<DropdownMenu.Item onclick={() => setMode('light')}>
-							<SunIcon />{m.theme_light()}
-						</DropdownMenu.Item>
-						<DropdownMenu.Item onclick={() => setMode('dark')}>
-							<MoonIcon />{m.theme_dark()}
-						</DropdownMenu.Item>
-						<DropdownMenu.Item onclick={() => resetMode()}>
-							<MonitorIcon />{m.theme_system()}
-						</DropdownMenu.Item>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-			</Sidebar.MenuItem>
-
-			<Sidebar.MenuItem>
-				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
-						{#snippet child({ props })}
-							<Sidebar.MenuButton {...props} tooltipContent={m.language()}>
-								<LanguagesIcon />
-								<span>{languageNames[getLocale()]}</span>
-							</Sidebar.MenuButton>
-						{/snippet}
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content side="right" align="end">
-						{#each locales as locale (locale)}
-							<DropdownMenu.Item onclick={() => setLocale(locale)}>
-								{languageNames[locale]}
-							</DropdownMenu.Item>
-						{/each}
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
 

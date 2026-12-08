@@ -12,6 +12,7 @@
 		title,
 		description,
 		alsoDeleted = [],
+		affected = [],
 		action
 	}: {
 		open?: boolean;
@@ -19,6 +20,8 @@
 		description: string;
 		/** Names of the items deleted along with this one, listed so the impact is clear. */
 		alsoDeleted?: readonly string[];
+		/** Names of the items kept but left with a field to fill in again, so nothing disappears unnoticed. */
+		affected?: readonly string[];
 		/** Deletes the item; the dialog closes once it succeeds and stays open on failure. */
 		action: () => Promise<unknown>;
 	} = $props();
@@ -49,14 +52,10 @@
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>{description}</AlertDialog.Description>
 		</AlertDialog.Header>
-		{#if alsoDeleted.length > 0}
-			<ScrollArea class="rounded-md border [&>[data-slot=scroll-area-viewport]]:max-h-48">
-				<ul class="divide-y">
-					{#each alsoDeleted as name (name)}
-						<li class="px-3 py-2">{name}</li>
-					{/each}
-				</ul>
-			</ScrollArea>
+		{#if alsoDeleted.length > 0}{@render names(alsoDeleted)}{/if}
+		{#if affected.length > 0}
+			<p class="text-sm text-muted-foreground">{m.delete_affected()}</p>
+			{@render names(affected)}
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
@@ -64,3 +63,13 @@
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
+
+{#snippet names(list: readonly string[])}
+	<ScrollArea class="rounded-md border [&>[data-slot=scroll-area-viewport]]:max-h-48">
+		<ul class="divide-y">
+			{#each list as name (name)}
+				<li class="px-3 py-2">{name}</li>
+			{/each}
+		</ul>
+	</ScrollArea>
+{/snippet}

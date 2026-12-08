@@ -39,6 +39,7 @@
 	import {
 		costBreakdown,
 		currentVersion,
+		distinctSku,
 		estimatedCost,
 		manufacturingOf,
 		marginsOf,
@@ -152,7 +153,12 @@
 
 	// The SKU stays as created; when the options no longer match it, it can be made again on purpose.
 	const expectedSku = $derived(
-		product && version && variant ? skuOf(product, version, variant.options) : ''
+		product && version && variant
+			? distinctSku(
+					skuOf(product, version, variant.options),
+					version.variants.filter((item) => item !== variant).map((item) => item.sku)
+				)
+			: ''
 	);
 	const skuTaken = $derived(
 		Boolean(version?.variants.some((item) => item !== variant && item.sku === expectedSku))
@@ -326,7 +332,7 @@
 </header>
 
 {#if product && version && variant}
-	<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-3">
 				<!-- The photo is changed where it shows: a click opens the file picker. -->

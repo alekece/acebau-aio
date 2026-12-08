@@ -11,11 +11,14 @@
 	let {
 		machine = $bindable(),
 		full,
+		wide = false,
 		onchange
 	}: {
 		machine: Machine;
 		/** Shows the optional fields too; creation asks only for the essential ones. */
 		full: boolean;
+		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
+		wide?: boolean;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
 	} = $props();
@@ -33,7 +36,7 @@
 {/snippet}
 
 <!-- Short fields share a line on a wide screen: who the machine is, then what it cost and has printed. -->
-<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'lg:grid-cols-3' : ''}">
+<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
 	<Field.Field>
 		<Field.Label for="machine-name" required>{m.machine_name()}</Field.Label>
 		<Input id="machine-name" required bind:value={machine.name} />

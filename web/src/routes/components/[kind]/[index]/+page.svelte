@@ -283,7 +283,7 @@
 	</Breadcrumb.Root>
 </header>
 
-<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
+<main class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>

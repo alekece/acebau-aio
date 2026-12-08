@@ -358,6 +358,9 @@
 								<Table.Cell class="text-right tabular-nums">{material.offers.length}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
+										warning={material.category
+											? undefined
+											: { label: m.to_complete(), onclick: () => open('materials', material) }}
 										onduplicate={() => startDuplicating('materials', material)}
 										ondelete={() =>
 											askDeletion({

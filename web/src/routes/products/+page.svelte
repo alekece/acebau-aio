@@ -29,9 +29,10 @@
 		currentVersion,
 		marginsOf,
 		productCategories,
+		productIncomplete,
 		productName,
 		products,
-		skuOf,
+		makeSkus,
 		slugOf,
 		nameCode,
 		type Product,
@@ -124,9 +125,7 @@
 
 		copy.name = copy.name ? m.copy_of({ name: copy.name }) : m.copy();
 		copy.code = nameCode(copy);
-		for (const version of copy.versions) {
-			for (const variant of version.variants) variant.sku = skuOf(copy, version, variant.options);
-		}
+		makeSkus(copy);
 
 		draft = copy;
 		creating = { copy: true };
@@ -145,10 +144,7 @@
 		product.slug = slug;
 		product.code = nameCode(product);
 		// A copy's SKUs follow the name given in the dialog.
-		for (const version of product.versions) {
-			for (const variant of version.variants)
-				variant.sku = skuOf(product, version, variant.options);
-		}
+		makeSkus(product);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
@@ -246,6 +242,9 @@
 						</Table.Cell>
 						<Table.Cell>
 							<RowMenu
+								warning={productIncomplete(product)
+									? { label: m.to_complete(), onclick: () => openProduct(product) }
+									: undefined}
 								onduplicate={() => startDuplicating(product)}
 								ondelete={() => {
 									deletion = product;

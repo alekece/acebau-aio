@@ -9,16 +9,19 @@
 
 	let {
 		model = $bindable(),
-		full
+		full,
+		wide = false
 	}: {
 		model: Model;
 		/** Shows the optional fields too; creation asks only for the essential ones. */
 		full: boolean;
+		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
+		wide?: boolean;
 	} = $props();
 </script>
 
 <!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2 {full ? 'lg:grid-cols-3' : ''}">
+<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
 	<Field.Field>
 		<Field.Label for="model-brand" required>{m.model_brand()}</Field.Label>
 		<Input id="model-brand" required bind:value={model.brand} />
