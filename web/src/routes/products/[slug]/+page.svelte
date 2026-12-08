@@ -459,22 +459,6 @@
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
-			</div>
-			{#if autosave.status === 'failed'}
-				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
-			{/if}
-		</div>
-
-		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-			{#each figures as figure (figure.label)}
-				<Figure {...figure} />
-			{/each}
-		</section>
-
-		<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
-		<section class="flex flex-col gap-3">
-			<div class="flex items-center gap-3">
-				<h2 class="text-sm font-medium">{m.piece_version()}</h2>
 				<Select.Root
 					type="single"
 					value={String(product.current)}
@@ -492,32 +476,19 @@
 						{/each}
 					</Select.Content>
 				</Select.Root>
-				<Button variant="outline" size="sm" class="ml-auto" onclick={() => (addingVersion = true)}>
+				<Button class="ml-auto" onclick={() => (addingVersion = true)}>
 					<PlusIcon />{m.piece_version_add()}
 				</Button>
 			</div>
-			<input
-				bind:this={modelInput}
-				type="file"
-				accept=".3mf,.step,.stp,.stl"
-				class="sr-only"
-				tabindex="-1"
-				onchange={(event: Event) => setModel((event.currentTarget as HTMLInputElement).files?.[0])}
-			/>
-			{#if version.model}
-				<ModelCard
-					{...version.model}
-					onpreview={() => (previewing = true)}
-					onreplace={() => modelInput?.click()}
-				/>
-			{:else}
-				<FileDrop
-					accept=".3mf,.step,.stp,.stl"
-					label={m.product_model_drop()}
-					hint={m.file_formats_model()}
-					onfile={setModel}
-				/>
+			{#if autosave.status === 'failed'}
+				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
 			{/if}
+		</div>
+
+		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+			{#each figures as figure (figure.label)}
+				<Figure {...figure} />
+			{/each}
 		</section>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
@@ -527,15 +498,50 @@
 				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Section title={m.section_information()} padded>
-				<Field.Group>
-					<ProductFields
-						bind:product={products[index]}
-						bind:version={product.versions[versionIndex]}
-						onchange={save}
+			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
+			<!-- Cards share the line on a large screen and stack on a small one. -->
+			<div class="grid gap-8 xl:grid-cols-3">
+				<Section title={m.section_model()}>
+					<input
+						bind:this={modelInput}
+						type="file"
+						accept=".3mf,.step,.stp,.stl"
+						class="sr-only"
+						tabindex="-1"
+						onchange={(event: Event) =>
+							setModel((event.currentTarget as HTMLInputElement).files?.[0])}
 					/>
-				</Field.Group>
-			</Section>
+					{#if version.model}
+						<ModelCard
+							thumbnail={version.variants[0]?.photo}
+							{...version.model}
+							onpreview={() => (previewing = true)}
+							onreplace={() => modelInput?.click()}
+						/>
+					{:else}
+						<div class="h-full p-4">
+							<FileDrop
+								class="h-full min-h-64"
+								accept=".3mf,.step,.stp,.stl"
+								label={m.product_model_drop()}
+								hint={m.file_formats_model()}
+								onfile={setModel}
+							/>
+						</div>
+					{/if}
+				</Section>
+
+				<Section title={m.section_information()} padded class="xl:col-span-2">
+					<Field.Group class="h-full">
+						<ProductFields
+							bind:product={products[index]}
+							bind:version={product.versions[versionIndex]}
+							onchange={save}
+							fill
+						/>
+					</Field.Group>
+				</Section>
+			</div>
 
 			<Section title={m.product_options()}>
 				<Table.Root>

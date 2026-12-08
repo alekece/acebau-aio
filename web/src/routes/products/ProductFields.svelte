@@ -20,13 +20,16 @@
 	let {
 		product = $bindable(),
 		version = $bindable(),
-		onchange
+		onchange,
+		fill = false
 	}: {
 		product: Product;
 		/** The version whose price and description are edited. */
 		version: ProductVersion;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
+		/** Lets the description grow to the height of its card, beside the 3D model. */
+		fill?: boolean;
 	} = $props();
 </script>
 
@@ -100,7 +103,11 @@
 		/>
 	</Field.Field>
 </div>
-<Field.Field>
+<Field.Field class={fill ? 'flex-1' : ''}>
 	<Field.Label for="product-description">{m.description()}</Field.Label>
-	<Textarea id="product-description" bind:value={version.description} />
+	<Textarea
+		id="product-description"
+		class={fill ? 'flex-1 resize-none' : ''}
+		bind:value={version.description}
+	/>
 </Field.Field>

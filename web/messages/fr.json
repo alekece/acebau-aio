@@ -326,5 +326,8 @@
 	"settings_sku_reset": "Rétablir le modèle par défaut",
 	"settings_tab_machines": "Machines",
 	"settings_machines_wear": "Usure",
-	"section_characteristics": "Caractéristiques"
+	"section_characteristics": "Caractéristiques",
+	"section_purchase": "Achat",
+	"section_usage": "Usage",
+	"section_model": "Modèle 3D"
 }

@@ -16,7 +16,7 @@ import { settings, type SkuPart } from '../settings/example.svelte.js';
 
 /** What a variant is made of, by section; the API calculates each line's cost. */
 export type RecipeLine =
-	| { kind: 'piece'; reference: string; filament: string; quantity: string }
+	| { kind: 'piece'; reference: string; version: number; filament: string; quantity: string }
 	| { kind: 'material' | 'packaging'; name: string; quantity: string };
 
 /** A name with the short code that stands for it in SKUs. */
@@ -30,9 +30,9 @@ export type Variant = {
 	photo: string;
 	/** Set only when it differs from the version's price. */
 	price: string;
-	/** In grams. */
+	/** Of the product itself, in grams. */
 	weight: string;
-	/** Length, width and height of the packed product, in millimetres. */
+	/** Length, width and height of the product itself, in millimetres. */
 	size: [string, string, string];
 	labourMinutes: string;
 	recipe: RecipeLine[];
@@ -132,6 +132,11 @@ const lampSizes = {
 	}
 };
 
+/** The version of a printed piece a new recipe line takes: its current one. */
+export function currentVersionOf(reference: string) {
+	return pieces.find((item) => item.reference === reference)?.current ?? 1;
+}
+
 /** A placeholder picture in the colour of the filament, as the example has no photos. */
 function photoOf(filament: string) {
 	const color =
@@ -163,18 +168,21 @@ function lamp(size: 'M' | 'L', color: string): Variant {
 			{
 				kind: 'piece',
 				reference: `ONDRA-SOCLE-${size}`,
+				version: currentVersionOf(`ONDRA-SOCLE-${size}`),
 				filament,
 				quantity: '1'
 			},
 			{
 				kind: 'piece',
 				reference: 'ONDRA-ABAT-JOUR-M',
+				version: currentVersionOf('ONDRA-ABAT-JOUR-M'),
 				filament,
 				quantity: '1'
 			},
 			{
 				kind: 'piece',
 				reference: 'ONDRA-CACHE-DOUILLE',
+				version: currentVersionOf('ONDRA-CACHE-DOUILLE'),
 				filament,
 				quantity: '1'
 			},
@@ -219,6 +227,7 @@ function suspension(size: 'S' | 'M' | 'L'): Variant {
 			{
 				kind: 'piece',
 				reference: 'ONDRA-ABAT-JOUR-M',
+				version: currentVersionOf('ONDRA-ABAT-JOUR-M'),
 				filament: 'Francofil PLA Eco Lin',
 				quantity: '3'
 			},
@@ -498,7 +507,7 @@ export function estimatedCost(line: RecipeLine): CostRange | undefined {
 	}
 
 	const piece = pieces.find((item) => item.reference === line.reference);
-	const profile = piece && bestProfile(piece);
+	const profile = piece && bestProfile(piece, line.version);
 	const filament = filaments.find((item) => filamentName(item) === line.filament);
 
 	if (!profile || !filament) return undefined;

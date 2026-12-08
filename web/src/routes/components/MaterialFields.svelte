@@ -11,17 +11,20 @@
 
 	let {
 		material = $bindable(),
-		onchange
+		onchange,
+		wide = false
 	}: {
 		material: Material;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
+		/** Puts the short fields on one line on a large screen, for a page rather than a dialog. */
+		wide?: boolean;
 	} = $props();
 </script>
 
 <!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2">
-	<Field.Field class="sm:col-span-2">
+<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
+	<Field.Field class="sm:col-span-2 {wide ? 'lg:col-span-1' : ''}">
 		<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
 		<Input id="material-name" required bind:value={material.name} />
 	</Field.Field>
@@ -58,7 +61,7 @@
 			</Select.Content>
 		</Select.Root>
 	</Field.Field>
-	<Field.Field class="sm:col-span-2">
+	<Field.Field class="sm:col-span-2 {wide ? 'lg:col-span-3' : ''}">
 		<Field.Label for="material-description">{m.description()}</Field.Label>
 		<Textarea id="material-description" bind:value={material.description} />
 	</Field.Field>

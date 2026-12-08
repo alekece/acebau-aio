@@ -40,6 +40,7 @@
 		costBreakdown,
 		currentVersion,
 		distinctSku,
+		currentVersionOf,
 		estimatedCost,
 		manufacturingOf,
 		marginsOf,
@@ -240,6 +241,15 @@
 		return sections.find((section) => section.kind === kind)?.title() ?? '';
 	}
 
+	function versionsOf(reference: string) {
+		return (
+			pieces
+				.find((item) => item.reference === reference)
+				?.versions.map((version) => version.number)
+				.toReversed() ?? []
+		);
+	}
+
 	function elementOf(line: RecipeLine) {
 		return line.kind === 'piece' ? line.reference : line.name;
 	}
@@ -252,6 +262,7 @@
 				? {
 						kind,
 						reference: element,
+						version: currentVersionOf(element),
 						filament: line.kind === 'piece' ? line.filament : '',
 						quantity: line.quantity || '1'
 					}
@@ -380,11 +391,29 @@
 				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Section title={m.section_information()} padded>
-				<Field.Group>
-					<VariantFields bind:variant={version.variants[index]} {version} full onchange={save} />
-				</Field.Group>
-			</Section>
+			<!-- Cards share the line on a large screen and stack on a small one. -->
+			<div class="grid gap-8 xl:grid-cols-2">
+				<Section title={m.section_information()} padded>
+					<Field.Group>
+						<VariantFields
+							bind:variant={version.variants[index]}
+							{version}
+							full
+							part="main"
+							onchange={save}
+						/>
+					</Field.Group>
+				</Section>
+				<Section title={m.section_characteristics()} padded>
+					<VariantFields
+						bind:variant={version.variants[index]}
+						{version}
+						full
+						part="characteristics"
+						onchange={save}
+					/>
+				</Section>
+			</div>
 
 			<Section collapsible title={m.recipe()}>
 				<Table.Root>
@@ -444,14 +473,38 @@
 {#snippet recipeRow(line: RecipeLine, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
-			<CreatableCombobox
-				id={`${id}-element`}
-				bind:value={() => elementOf(line), (value) => setElement(line, value, pending)}
-				options={elements}
-				group={headingOf}
-				mono={(element: string) => kindOf(element) === 'piece'}
-				placeholder={m.recipe_choose()}
-			/>
+			<!-- A printed piece is used in one of its versions, so a new product version can move to a new one. -->
+			<div class="flex gap-2">
+				<div class="min-w-0 flex-1">
+					<CreatableCombobox
+						id={`${id}-element`}
+						bind:value={() => elementOf(line), (value) => setElement(line, value, pending)}
+						options={elements}
+						group={headingOf}
+						mono={(element: string) => kindOf(element) === 'piece'}
+						placeholder={m.recipe_choose()}
+					/>
+				</div>
+				{#if line.kind === 'piece'}
+					<Select.Root
+						type="single"
+						value={String(line.version)}
+						onValueChange={(value: string) => {
+							line.version = Number(value);
+							if (!pending) save();
+						}}
+					>
+						<Select.Trigger id={`${id}-version`} class="w-20" aria-label={m.piece_version()}>
+							v{line.version}
+						</Select.Trigger>
+						<Select.Content>
+							{#each versionsOf(line.reference) as number (number)}
+								<Select.Item value={String(number)} label={`v${number}`} />
+							{/each}
+						</Select.Content>
+					</Select.Root>
+				{/if}
+			</div>
 		</Table.Cell>
 		{#if line.kind === 'piece'}
 			<Table.Cell class={requiredCell(pending)}>

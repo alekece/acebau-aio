@@ -11,7 +11,6 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -176,7 +175,7 @@
 	<!-- A field saves when it is left or, for a choice, when it is picked. -->
 	<!-- Cards share the line on a large screen and stack on a small one. -->
 	<form
-		class="grid items-start gap-8 xl:grid-cols-2"
+		class="grid gap-8 xl:grid-cols-2 {machine ? '2xl:grid-cols-3' : ''}"
 		onchange={save}
 		onsubmit={(event) => event.preventDefault()}
 	>
@@ -187,16 +186,20 @@
 			<Section title={m.section_characteristics()} padded>
 				<ModelFields bind:model={models[index]} full wide part="characteristics" />
 			</Section>
-		{:else}
+		{:else if kind === 'machines' && machine}
+			<Section title={m.section_information()} padded>
+				<MachineFields bind:machine={machines[index]} full part="identity" onchange={save} />
+			</Section>
+			<Section title={m.section_purchase()} padded>
+				<MachineFields bind:machine={machines[index]} full part="purchase" onchange={save} />
+			</Section>
+			<Section title={m.section_usage()} padded>
+				<MachineFields bind:machine={machines[index]} full part="usage" onchange={save} />
+			</Section>
+		{:else if kind === 'environments' && environment}
 			<div class="xl:col-span-2">
 				<Section title={m.section_information()} padded>
-					<Field.Group>
-						{#if kind === 'machines' && machine}
-							<MachineFields bind:machine={machines[index]} full wide onchange={save} />
-						{:else if kind === 'environments' && environment}
-							<EnvironmentFields bind:environment={environments[index]} full wide />
-						{/if}
-					</Field.Group>
+					<EnvironmentFields bind:environment={environments[index]} full wide />
 				</Section>
 			</div>
 		{/if}

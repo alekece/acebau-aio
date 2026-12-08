@@ -250,7 +250,7 @@ its own page under it.
 ### Variants
 
 - A variant is one combination of the version's options, with a **SKU**, a photo, its price when it differs from
-  the version's, its labour time, its packed length, width, height and weight, all optional but the labour time,
+  the version's, its labour time, its own length, width, height and weight, all optional but the labour time,
   and its recipe.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
   changed in the settings. Each part is replaced by a code and empty parts are left out with their separator;

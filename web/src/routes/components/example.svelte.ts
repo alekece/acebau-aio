@@ -355,14 +355,14 @@ export function suppliedBy(supplier: Supplier) {
 	];
 }
 
-/** The profiles of the piece's current version. */
-export function profilesOf(piece: Piece) {
-	return piece.versions.find((version) => version.number === piece.current)?.profiles ?? [];
+/** The profiles of a version of the piece, its current one unless another is asked. */
+export function profilesOf(piece: Piece, number = piece.current) {
+	return piece.versions.find((version) => version.number === number)?.profiles ?? [];
 }
 
 /** Stands in for the API's choice of a piece's best profile: the finest quality, then the fastest. */
-export function bestProfile(piece: Piece): Profile | undefined {
-	return profilesOf(piece).toSorted(
+export function bestProfile(piece: Piece, number = piece.current): Profile | undefined {
+	return profilesOf(piece, number).toSorted(
 		(left, right) => right.quality - left.quality || Number(left.minutes) - Number(right.minutes)
 	)[0];
 }

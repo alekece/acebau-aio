@@ -13,6 +13,7 @@
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -65,6 +66,7 @@
 
 	const view = new TableView(() => products, {
 		name: (product) => productName(product),
+		version: (product) => product.current,
 		collection: (product) => product.collection,
 		category: (product) => product.category,
 		variants: (product) => currentVersion(product).variants.length,
@@ -184,6 +186,7 @@
 				<Table.Row>
 					<Table.Head class="w-12"><span class="sr-only">{m.product_variants()}</span></Table.Head>
 					<SortableHead {view} column="name" label={m.product_name()} />
+					<SortableHead {view} column="version" label={m.piece_version()} class="w-28" />
 					<SortableHead {view} column="collection" label={m.product_collection()} />
 					<SortableHead {view} column="category" label={m.product_category()} />
 					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
@@ -228,6 +231,7 @@
 						<Table.Cell>
 							<RowLink href={productPage(product)}>{productName(product)}</RowLink>
 						</Table.Cell>
+						<Table.Cell><Badge variant="secondary">v{product.current}</Badge></Table.Cell>
 						<Table.Cell>{product.collection}</Table.Cell>
 						<Table.Cell>{product.category}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
@@ -261,7 +265,7 @@
 									isRowClick(event) && goto(variantPage(product, variant))}
 							>
 								<Table.Cell></Table.Cell>
-								<Table.Cell colspan={3}>
+								<Table.Cell colspan={4}>
 									<span class="flex items-center gap-3">
 										<Thumbnail src={variant.photo} alt={variant.sku} class="size-7" />
 										<span class="font-mono text-xs">

@@ -11,18 +11,25 @@
 	let {
 		wide = false,
 		piece = $bindable(),
-		creating = false
+		creating = false,
+		fill = false
 	}: {
 		/** Puts the short fields side by side, on a page rather than a dialog. */
 		wide?: boolean;
 		piece: Piece;
 		/** Asks for the 3MF file of the first version, which only a new piece needs. */
 		creating?: boolean;
+		/** Lets the description grow to the height of its card, beside the 3D model. */
+		fill?: boolean;
 	} = $props();
 </script>
 
 <!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 {wide ? 'lg:grid-cols-3' : ''}">
+<div
+	class="grid items-start gap-4 {wide ? 'lg:grid-cols-3' : ''} {fill
+		? 'h-full grid-rows-[auto_1fr]'
+		: ''}"
+>
 	<Field.Field>
 		<HintedLabel
 			for="piece-reference"
@@ -44,8 +51,12 @@
 			/>
 		</Field.Field>
 	{/if}
-	<Field.Field class={wide ? 'lg:col-span-3' : ''}>
+	<Field.Field class="{wide ? 'lg:col-span-3' : ''} {fill ? 'h-full' : ''}">
 		<Field.Label for="piece-description">{m.description()}</Field.Label>
-		<Textarea id="piece-description" bind:value={piece.description} />
+		<Textarea
+			id="piece-description"
+			class={fill ? 'flex-1 resize-none' : ''}
+			bind:value={piece.description}
+		/>
 	</Field.Field>
 </div>

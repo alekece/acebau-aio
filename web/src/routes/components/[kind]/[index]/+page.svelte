@@ -289,6 +289,28 @@
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
+			{#if piece}
+				<Select.Root
+					type="single"
+					value={String(piece.current)}
+					onValueChange={(value: string) => {
+						piece.current = Number(value);
+						save();
+					}}
+				>
+					<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
+						v{piece.current}
+					</Select.Trigger>
+					<Select.Content>
+						{#each piece.versions.toReversed() as item (item.number)}
+							<Select.Item value={String(item.number)} label={`v${item.number}`} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				<Button class="ml-auto" onclick={startVersion}>
+					<PlusIcon />{m.piece_version_add()}
+				</Button>
+			{/if}
 		</div>
 		{#if autosave.status === 'failed'}
 			<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
@@ -303,55 +325,35 @@
 		onsubmit={(event) => event.preventDefault()}
 	>
 		{#if piece}
-			<section class="flex flex-col gap-3">
-				<div class="flex items-center gap-3">
-					<h2 class="text-sm font-medium">{m.piece_version()}</h2>
-					<Select.Root
-						type="single"
-						value={String(piece.current)}
-						onValueChange={(value: string) => {
-							piece.current = Number(value);
-							save();
-						}}
-					>
-						<Select.Trigger size="sm" class="w-20" aria-label={m.piece_version()}>
-							v{piece.current}
-						</Select.Trigger>
-						<Select.Content>
-							{#each piece.versions.toReversed() as item (item.number)}
-								<Select.Item value={String(item.number)} label={`v${item.number}`} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
-					<Button variant="outline" size="sm" class="ml-auto" onclick={startVersion}>
-						<PlusIcon />{m.piece_version_add()}
-					</Button>
-				</div>
-				{#each piece.versions.filter((item) => item.number === piece.current) as shown (shown.number)}
-					<ModelCard
-						file={shown.file}
-						size={shown.size}
-						added={shown.added}
-						onpreview={() => (previewing = true)}
-						onreplace={() => fileInput?.click()}
-					/>
-					<!-- Replacing the file corrects this version in place; a real change is a new version. -->
-					<input
-						bind:this={fileInput}
-						type="file"
-						accept=".3mf"
-						class="sr-only"
-						tabindex="-1"
-						onchange={(event: Event) => replaceFile(shown, event)}
-					/>
-				{/each}
-			</section>
+			<!-- Cards share the line on a large screen and stack on a small one. -->
+			<div class="grid gap-8 xl:grid-cols-3">
+				<Section title={m.section_model()}>
+					{#each piece.versions.filter((item) => item.number === piece.current) as shown (shown.number)}
+						<ModelCard
+							file={shown.file}
+							size={shown.size}
+							added={shown.added}
+							onpreview={() => (previewing = true)}
+							onreplace={() => fileInput?.click()}
+						/>
+						<!-- Replacing the file corrects this version in place; a real change is a new version. -->
+						<input
+							bind:this={fileInput}
+							type="file"
+							accept=".3mf"
+							class="sr-only"
+							tabindex="-1"
+							onchange={(event: Event) => replaceFile(shown, event)}
+						/>
+					{/each}
+				</Section>
 
-			<Section title={m.section_information()} padded>
-				<Field.Group><PieceFields bind:piece={pieces[index]} wide /></Field.Group>
-			</Section>
+				<Section title={m.section_information()} padded class="xl:col-span-2">
+					<PieceFields bind:piece={pieces[index]} fill />
+				</Section>
+			</div>
 
-			<Section collapsible id="profiles" title={m.piece_profiles()}>
+			<Section id="profiles" title={m.piece_profiles()}>
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -400,23 +402,19 @@
 			</Section>
 		{:else if material}
 			<Section title={m.section_information()} padded>
-				<Field.Group>
-					<MaterialFields bind:material={materials[index]} onchange={save} />
-				</Field.Group>
+				<MaterialFields bind:material={materials[index]} onchange={save} wide />
 			</Section>
 			{@render offerTable(true)}
 		{:else if filament}
 			<Section title={m.section_information()} padded>
-				<Field.Group>
-					<FilamentFields bind:filament={filaments[index]} onchange={save} wide />
-				</Field.Group>
+				<FilamentFields bind:filament={filaments[index]} onchange={save} wide />
 			</Section>
 			{@render offerTable(false)}
 		{:else if supplier}
 			<Section title={m.section_information()} padded>
-				<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
+				<SupplierFields bind:supplier={suppliers[index]} wide />
 			</Section>
-			<Section collapsible title={m.offers()}>
+			<Section title={m.offers()}>
 				{#snippet actions()}
 					<SearchInput bind:value={soldView.search} />
 				{/snippet}
@@ -473,7 +471,7 @@
 </main>
 
 {#snippet offerTable(withLot: boolean)}
-	<Section collapsible title={m.offers()}>
+	<Section title={m.offers()}>
 		{#snippet actions()}
 			<SearchInput bind:value={offerView.search} />
 		{/snippet}

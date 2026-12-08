@@ -326,5 +326,8 @@
 	"settings_sku_reset": "Restore the default pattern",
 	"settings_tab_machines": "Machines",
 	"settings_machines_wear": "Wear",
-	"section_characteristics": "Characteristics"
+	"section_characteristics": "Characteristics",
+	"section_purchase": "Purchase",
+	"section_usage": "Use",
+	"section_model": "3D model"
 }
