@@ -10,7 +10,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros, exactly } from '#lib/format.js';
-	import { Autosave, fresh, saves } from '#lib/autosave.svelte.js';
+	import { Autosave, fresh, savesEnded } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -32,6 +32,7 @@
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
 	import MachineFields from '../../MachineFields.svelte';
 	import {
+		changes,
 		lifetimeTones,
 		machineInput,
 		machineResource,
@@ -77,8 +78,11 @@
 	let title = $state('');
 
 	// The models and environments a machine can be of and run in, and the names its tables show.
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')));
-	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')), ['models']);
+	const environments = new ApiList(
+		() => ApiError.unwrap(api.GET('/api/environments')),
+		['environments']
+	);
 	const modelNames = $derived(new Map(models.items.map((item) => [item.id, modelName(item)])));
 	const environmentNames = $derived(
 		new Map(environments.items.map((item) => [item.id, item.name]))
@@ -90,7 +94,7 @@
 		const query = kind === 'models' ? { model: id } : { environment: id };
 
 		return ApiError.unwrap(api.GET('/api/machines', { params: { query } }));
-	});
+	}, ['machines']);
 	/** What the attached machines show besides their nickname: their environment on a model, their model elsewhere. */
 	const otherColumn = $derived(kind === 'models' ? 'environment' : 'model');
 	const attachedView = new TableView(
@@ -107,20 +111,24 @@
 		NESTED_PAGE_SIZE
 	);
 
-	// Once a save ends, by this page or one left since, reads again what it may have changed and the page shows
-	// without editing it: the names, the attached machines and the machine's figures and state.
+	// Once a save ends, by this page or one left since, reads again what it changed and the page shows without
+	// editing it: the names, the attached machines and the machine's figures and state.
+	for (const list of [models, environments]) {
+		$effect(() => {
+			void savesEnded(list.kinds);
+			untrack(() => void list.load().catch(() => {}));
+		});
+	}
+
 	$effect(() => {
-		void saves.ended;
+		void savesEnded(changes.machines);
 		untrack(() => {
-			const shown = kind;
 			const id = index;
 			const load = loads;
 
-			void models.load().catch(() => {});
-			void environments.load().catch(() => {});
-			if (shown !== 'machines') void attached.load().catch(() => {});
+			if (kind !== 'machines') void attached.load().catch(() => {});
 			else if (machine) {
-				fresh(() => readMachine(id)).then(
+				fresh(changes.machines, () => readMachine(id)).then(
 					(read) => load === loads && showFigures(read),
 					() => {}
 				);
@@ -142,11 +150,11 @@
 		pickedState = undefined;
 
 		/**
-		 * Shows the item once every save still in flight, even from a page left since, has ended, unless another page
-		 * opened meanwhile.
+		 * Shows the item once every save changing it still in flight, even from a page left since, has ended, unless
+		 * another page opened meanwhile.
 		 */
 		function show<Item>(read: () => Promise<Item>, loaded: (item: Item) => void) {
-			fresh(read).then(
+			fresh([shown], read).then(
 				(item) => {
 					if (load === loads) loaded(item);
 				},
@@ -242,26 +250,30 @@
 	function save() {
 		let persist: (() => Promise<unknown>) | undefined;
 		let resource: string | undefined;
+		let changed: readonly string[] = [];
 
 		if (kind === 'models' && model) {
 			const { id, ...body } = $state.snapshot(model);
 
 			persist = () => saveModel(id, body);
 			resource = resourceOf(kind, id);
+			changed = changes.models;
 		} else if (kind === 'environments' && environment) {
 			const { id, ...body } = $state.snapshot(environment);
 
 			persist = () => saveEnvironment(id, body);
 			resource = resourceOf(kind, id);
+			changed = changes.environments;
 		} else if (kind === 'machines' && machine) {
 			const id = machine.id;
 			const body = machineInput($state.snapshot(machine));
 
 			persist = () => saveMachine(id, body);
 			resource = machineResource(id);
+			changed = changes.machines;
 		}
 
-		void autosave.save(persist, resource);
+		void autosave.save(persist, resource, changed);
 	}
 
 	/**
@@ -273,13 +285,17 @@
 		const pick = ++picks;
 
 		pickedState = state;
-		void autosave.save(async () => {
-			try {
-				showFigures(await saveState(id, state));
-			} finally {
-				if (pick === picks) pickedState = undefined;
-			}
-		}, machineResource(id));
+		void autosave.save(
+			async () => {
+				try {
+					showFigures(await saveState(id, state));
+				} finally {
+					if (pick === picks) pickedState = undefined;
+				}
+			},
+			machineResource(id),
+			changes.machines
+		);
 	}
 
 	/** Shows the attached machine's new state at once, then saves it; a failure lists them again as saved. */
@@ -287,14 +303,18 @@
 		const id = item.id;
 
 		attached.saved({ ...item, state });
-		void autosave.save(async () => {
-			try {
-				attached.saved(await saveState(id, state));
-			} catch (error) {
-				void attached.load().catch(() => {});
-				throw error;
-			}
-		}, machineResource(id));
+		void autosave.save(
+			async () => {
+				try {
+					attached.saved(await saveState(id, state));
+				} catch (error) {
+					void attached.load().catch(() => {});
+					throw error;
+				}
+			},
+			machineResource(id),
+			changes.machines
+		);
 	}
 
 	function machinePage(item: Machine) {

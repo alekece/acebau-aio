@@ -10,18 +10,24 @@ export class ApiList<Item extends { id: number }> {
 	readonly #deleted = new SvelteSet<number>();
 	readonly #list: () => Promise<Item[]>;
 
-	/** `list` requests every item; a rejection leaves the current items and rejects `load`. */
-	constructor(list: () => Promise<Item[]>) {
+	/**
+	 * `list` requests every item; a rejection leaves the current items and rejects `load`. `kinds` names the kinds of
+	 * data the items show, such as `machines`, whose saves in flight the list waits for.
+	 */
+	constructor(
+		list: () => Promise<Item[]>,
+		readonly kinds: readonly string[]
+	) {
 		this.#list = list;
 	}
 
 	/**
-	 * Lists the items again once no save is in flight, so the list is never older than a save; an older request
-	 * answering after a newer one is ignored.
+	 * Lists the items again once no save of their kinds is in flight, so the list is never older than such a save; an
+	 * older request answering after a newer one is ignored.
 	 */
 	async load() {
 		const load = ++this.#loads;
-		const loaded = await fresh(this.#list);
+		const loaded = await fresh(this.kinds, this.#list);
 
 		if (load === this.#loads) this.items = loaded.filter((item) => !this.#deleted.has(item.id));
 	}

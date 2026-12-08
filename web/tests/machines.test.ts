@@ -454,3 +454,91 @@ test('shows exact amounts rounded only for display', async ({ page }) => {
 	await expect(rows(page).first()).toContainText(/0,06\s€\/kWh/);
 	await expect(rows(page).first()).toContainText(/20,01\s€\/h/);
 });
+
+test('a late list of machines never reopens a deletion cancelled since, nor changes another', async ({
+	page
+}) => {
+	const api = fakeApi();
+	let holdRefresh = false;
+	let release!: () => void;
+	let started!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const held = new Promise<void>((resolve) => (started = resolve));
+
+	await open(page, api, '/machines?tab=environments');
+	await page.route(
+		(url) => url.pathname === '/api/machines' && url.searchParams.get('environment') === '1',
+		async (route) => {
+			if (!holdRefresh) return route.fallback();
+
+			holdRefresh = false;
+			started();
+			await released;
+
+			return route.fallback();
+		}
+	);
+	await rows(page)
+		.filter({ hasText: 'Local Lorient' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Supprimer Local Lorient ?');
+	await page.evaluate(async (body) => {
+		await fetch('/api/machines', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+	}, machine('Bambi'));
+	holdRefresh = true;
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await held;
+	await confirmation.getByRole('button', { name: 'Annuler' }).click();
+	await expect(confirmation).toHaveCount(0);
+	// The focus returns to the button that opened it, whose tooltip covers the row above.
+	await page.keyboard.press('Escape');
+	await rows(page)
+		.filter({ hasText: 'Atelier maison' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+	await expect(confirmation).toContainText('Supprimer Atelier maison ?');
+
+	const refreshed = page.waitForResponse(
+		(response) => new URL(response.url()).searchParams.get('environment') === '1'
+	);
+
+	release();
+	await refreshed;
+	await expect(confirmation).toContainText('Supprimer Atelier maison ?');
+	await expect(confirmation).not.toContainText('Bambi');
+
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toHaveCount(0);
+	expect(api.environments.map((item) => item.name)).toEqual(['Local Lorient']);
+	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
+});
+
+test('a save in flight never delays the lists it does not change', async ({ page }) => {
+	const api = fakeApi([machine('Bambi')]);
+
+	await open(page, api, '/machines/machines/1');
+	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
+
+	const save = await hold(page, '**/api/machines/1', (method) => method === 'PUT');
+
+	await page.locator('#machine-name').fill('Bambino');
+	await page.locator('#machine-name').press('Tab');
+	await save.held;
+	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('tab', { name: 'Environnements' }).click();
+
+	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toBeVisible();
+	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toBeVisible();
+
+	save.release();
+	await page.getByRole('tab', { name: 'Machines' }).click();
+	await expect(rows(page).first()).toContainText('Bambino');
+});

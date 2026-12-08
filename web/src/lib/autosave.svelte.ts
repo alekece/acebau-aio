@@ -1,31 +1,47 @@
 /** How long "Saved" stays visible after a save succeeds. */
 const SAVED_DURATION = 1500;
 
-/** The latest queued save of each resource, settled once it and every save queued before it have ended. */
+/**
+ * The latest queued save of each resource, settled once it and every save queued before it have ended, with what
+ * they change.
+ */
 // Nothing displays the queues, so they need no reactivity.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
-const queues = new Map<unknown, Promise<void>>();
+const queues = new Map<unknown, { queue: Promise<void>; changes: readonly string[] }>();
 
-/** How many saves, by any page, have ended; a page shows data a save may have changed again when it grows. */
-export const saves = $state({ ended: 0 });
+/**
+ * How many saves, by any page, have ended for each kind of data they change, such as `machines`; a page reads again
+ * what it shows of a kind when its count grows.
+ */
+const ended = $state<Record<string, number>>({});
 
-/** Waits until every save queued so far, of any resource and by any page, has ended. */
-async function settled() {
-	while (queues.size) await Promise.all(queues.values());
+/** How many saves changing any of `kinds` have ended; read in an effect, it runs the effect again when one ends. */
+export function savesEnded(kinds: readonly string[]) {
+	return kinds.reduce((count, kind) => count + (ended[kind] ?? 0), 0);
+}
+
+/** The saves in flight that change any of `kinds`. */
+function pending(kinds: readonly string[]) {
+	return [...queues.values()]
+		.filter((queued) => queued.changes.some((kind) => kinds.includes(kind)))
+		.map((queued) => queued.queue);
 }
 
 /**
- * Reads with `read` once no save is in flight, by any page, and again until no save has started or ended during a
- * read, so what it gives is never older than a save.
+ * Reads with `read`, which shows data of `kinds`, once no save changing them is in flight, by any page, and again
+ * until none started or ended during a read, so what it gives is never older than such a save. Saves of other kinds
+ * never delay it.
  */
-export async function fresh<Data>(read: () => Promise<Data>) {
+export async function fresh<Data>(kinds: readonly string[], read: () => Promise<Data>) {
 	for (;;) {
-		await settled();
+		for (let waiting = pending(kinds); waiting.length; waiting = pending(kinds)) {
+			await Promise.all(waiting);
+		}
 
-		const ended = saves.ended;
+		const count = savesEnded(kinds);
 		const data = await read();
 
-		if (!queues.size && ended === saves.ended) return data;
+		if (!pending(kinds).length && count === savesEnded(kinds)) return data;
 	}
 }
 
@@ -48,10 +64,16 @@ export class Autosave {
 	/**
 	 * Saves once every earlier save of the same resource, by any page, has ended, so saves reach the API in the order
 	 * they were made. `resource` names what is saved, such as its API address; by default, what this page saves.
+	 * `changes` names the kinds of data the save changes, such as `machines`, so the reads of them wait for it.
 	 */
-	save(persist: () => Promise<unknown> = this.#persist, resource: unknown = this) {
+	save(
+		persist: () => Promise<unknown> = this.#persist,
+		resource: unknown = this,
+		changes: readonly string[] = []
+	) {
 		const save = ++this.#saves;
-		const saved = (queues.get(resource) ?? Promise.resolve()).then(() => persist());
+		const earlier = queues.get(resource);
+		const saved = (earlier?.queue ?? Promise.resolve()).then(() => persist());
 		const queue = saved.then(
 			() => {},
 			() => {}
@@ -60,10 +82,11 @@ export class Autosave {
 		clearTimeout(this.#timer);
 		this.status = 'saving';
 		this.error = undefined;
-		queues.set(resource, queue);
+		// The queue also holds the saves before it, so it changes what they change too.
+		queues.set(resource, { queue, changes: [...(earlier?.changes ?? []), ...changes] });
 		void queue.then(() => {
-			if (queues.get(resource) === queue) queues.delete(resource);
-			saves.ended++;
+			if (queues.get(resource)?.queue === queue) queues.delete(resource);
+			for (const kind of changes) ended[kind] = (ended[kind] ?? 0) + 1;
 		});
 
 		return saved.then(

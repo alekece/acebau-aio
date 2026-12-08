@@ -10,7 +10,7 @@
 	import { resolve } from '$app/paths';
 
 	import { api } from '#lib/api/client.js';
-	import { Autosave, saves } from '#lib/autosave.svelte.js';
+	import { Autosave, savesEnded } from '#lib/autosave.svelte.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
@@ -38,6 +38,7 @@
 	import EnvironmentFields from './EnvironmentFields.svelte';
 	import MachineFields from './MachineFields.svelte';
 	import {
+		changes,
 		machineInput,
 		machineResource,
 		modelName,
@@ -68,9 +69,12 @@
 		models: m.machines_tab_models,
 		environments: m.machines_tab_environments
 	});
-	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')));
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')));
-	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
+	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')), ['machines']);
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')), ['models']);
+	const environments = new ApiList(
+		() => ApiError.unwrap(api.GET('/api/environments')),
+		['environments']
+	);
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
 	let draft = $state<MachineDraft | ModelInput | EnvironmentInput>(blank('machines'));
@@ -81,6 +85,8 @@
 		remove: () => Promise<unknown>;
 	} | null>(null);
 	let deleting = $state(false);
+	// Each confirmation asked for, and each closing, starts a new session: what an older one finishes late is dropped.
+	let deletionSession = 0;
 	// Saves each state change after the saves of its machine still in flight, from any page.
 	const stateSaves = new Autosave(() => Promise.resolve());
 
@@ -191,11 +197,14 @@
 		throw error;
 	}
 
-	// Lists again once a save ends, by this page or one left since, so the lists never show values older than it.
-	$effect(() => {
-		void saves.ended;
-		untrack(() => void reload(machines, models, environments));
-	});
+	// Lists each kind again once a save of it ends, by this page or one left since, so no list shows values older
+	// than a save.
+	for (const list of [machines, models, environments]) {
+		$effect(() => {
+			void savesEnded(list.kinds);
+			untrack(() => void reload(list));
+		});
+	}
 
 	function startCreating(kind: Tab) {
 		draft = blank(kind);
@@ -254,7 +263,17 @@
 		open('machines', created);
 	}
 
+	$effect(() => {
+		if (!deleting) deletionSession++;
+	});
+
+	/** Asks to confirm `target`, in a new session. */
 	function askDeletion(target: NonNullable<typeof deletion>) {
+		deletionSession++;
+		showDeletion(target);
+	}
+
+	function showDeletion(target: NonNullable<typeof deletion>) {
 		deletion = target;
 		deleting = true;
 	}
@@ -325,23 +344,31 @@
 
 	/**
 	 * Asks to delete a model or an environment, listing the machines deleted with it as the API has them now. When
-	 * they have changed by the time it is confirmed, nothing is deleted and the confirmation lists them again.
+	 * they have changed by the time it is confirmed, nothing is deleted and the confirmation lists them again. Each
+	 * step belongs to `session`: once that confirmation is closed or another asked for, nothing more is shown.
 	 */
 	async function askCascadeDeletion(
 		filter: { model: number } | { environment: number },
 		ask: (attached: Machine[]) => Omit<NonNullable<typeof deletion>, 'remove'>,
-		deleteWith: (attached: Machine[]) => Promise<void>
+		deleteWith: (attached: Machine[]) => Promise<void>,
+		session = ++deletionSession
 	) {
 		const request = api.GET('/api/machines', { params: { query: filter } });
 		const attached = await ApiError.unwrap(request).catch(failed);
 
-		askDeletion({
+		if (session !== deletionSession) return;
+
+		showDeletion({
 			...ask(attached),
 			remove: () =>
 				deleteWith(attached).catch(async (error: unknown) => {
-					if (error instanceof ApiError && error.code === 'attachments_changed') {
+					if (
+						error instanceof ApiError &&
+						error.code === 'attachments_changed' &&
+						session === deletionSession
+					) {
 						void reload(machines);
-						await askCascadeDeletion(filter, ask, deleteWith).catch(() => {});
+						await askCascadeDeletion(filter, ask, deleteWith, session).catch(() => {});
 					}
 
 					failed(error);
@@ -354,14 +381,18 @@
 		const id = machine.id;
 
 		machines.saved({ ...machine, state });
-		void stateSaves.save(async () => {
-			try {
-				machines.saved(await saveState(id, state));
-			} catch (error) {
-				void reload(machines);
-				failed(error);
-			}
-		}, machineResource(id));
+		void stateSaves.save(
+			async () => {
+				try {
+					machines.saved(await saveState(id, state));
+				} catch (error) {
+					void reload(machines);
+					failed(error);
+				}
+			},
+			machineResource(id),
+			changes.machines
+		);
 	}
 
 	/** An environment's fixed costs per month, the period they are shown for. */

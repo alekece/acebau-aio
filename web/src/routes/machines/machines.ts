@@ -30,6 +30,16 @@ export const lifetimeTones = {
 /** How many micrometres, the unit the API counts nozzle diameters in, make a millimetre. */
 export const MICROMETRES_PER_MILLIMETRE = 1000;
 
+/**
+ * The kinds of data a save of each kind changes, as reads name them: a model or an environment also changes the
+ * figures of its machines.
+ */
+export const changes = {
+	machines: ['machines'],
+	models: ['models', 'machines'],
+	environments: ['environments', 'machines']
+} as const satisfies Record<string, readonly string[]>;
+
 /** The API address of a machine, which names its saves and loads across pages. */
 export function machineResource(id: number) {
 	return `/api/machines/${id}`;
