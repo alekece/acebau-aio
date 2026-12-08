@@ -297,5 +297,6 @@
 	"create": "Créer",
 	"duplicated": "{name} créée",
 	"autosave_failed_hint": "La dernière modification n'a pas été enregistrée ; vérifiez la connexion à l'API puis modifiez à nouveau le champ.",
-	"attached_none": "Aucune machine pour l'instant."
+	"attached_none": "Aucune machine pour l'instant.",
+	"duplicate_description": "Une copie pré-remplie, à ajuster avant de la créer."
 }

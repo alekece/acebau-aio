@@ -297,5 +297,6 @@
 	"create": "Create",
 	"duplicated": "{name} created",
 	"autosave_failed_hint": "The last change was not saved; check the connection to the API, then change the field again.",
-	"attached_none": "No machine yet."
+	"attached_none": "No machine yet.",
+	"duplicate_description": "A prefilled copy, to adjust before creating it."
 }

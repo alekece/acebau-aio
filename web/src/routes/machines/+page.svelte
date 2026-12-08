@@ -1,5 +1,4 @@
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
 
@@ -13,10 +12,8 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -37,11 +34,11 @@
 		states,
 		type Environment,
 		type Machine,
-		type Model,
-		type State
+		type Model
 	} from './example.svelte.js';
 	import MachineFields from './MachineFields.svelte';
 	import ModelFields from './ModelFields.svelte';
+	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
 
@@ -55,7 +52,9 @@
 	});
 
 	let tab = $state<Tab>((page.url.searchParams.get('tab') as Tab | null) ?? 'machines');
-	let creating = $state<Tab | null>(null);
+	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
+	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
+	let draft = $state<Machine | Model | Environment>(blank('machines'));
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -64,7 +63,6 @@
 		remove: () => void;
 	} | null>(null);
 	let deleting = $state(false);
-	let drafts = $state(newDrafts());
 
 	const views = {
 		machines: new TableView(() => machines, {
@@ -97,28 +95,28 @@
 		environments: m.environment_add
 	};
 
-	function newDrafts() {
+	function blank(kind: Tab) {
 		return {
 			machines: {
 				name: '',
-				model: 'Bambu Lab P1S',
-				environment: 'Atelier maison',
+				model: modelName(models[0]),
+				environment: environments[0].name,
 				state: 'available',
-				price: undefined as string | undefined,
+				price: '',
 				nozzle: '0.4',
 				purchased: '',
 				printedHours: '0',
 				cost: 0,
 				lifetimeUsed: 0
-			},
-			models: { brand: '', name: '', power: undefined as string | undefined, lifetime: '25000' },
+			} satisfies Machine,
+			models: { brand: '', name: '', power: '', lifetime: '25000' } satisfies Model,
 			environments: {
 				name: '',
-				electricity: undefined as string | undefined,
+				electricity: '',
 				utilization: '50',
-				labourRate: undefined as string | undefined
-			}
-		};
+				labourRate: ''
+			} satisfies Environment
+		}[kind];
 	}
 
 	/** Opens the item's own page, where all its fields are edited. */
@@ -128,53 +126,37 @@
 		void goto(resolve('/machines/[kind]/[index]', { kind, index: String(index) }));
 	}
 
-	function changeState(machine: Machine, state: State) {
-		machine.state = state;
-		toast.success(m.machine_state_changed({ name: machine.name, state: states[state].label() }));
+	function startCreating(kind: Tab) {
+		draft = blank(kind);
+		creating = { kind, copy: false };
 	}
 
-	/** Creates the item with its essential fields, then opens it to fill in the rest. */
+	/** Prefills the dialog with the item's fields, so the copy can be adjusted or cancelled before it exists. */
+	function startDuplicating(kind: Tab, item: Machine | Model | Environment) {
+		draft = { ...item, name: m.copy_of({ name: item.name }) };
+		creating = { kind, copy: true };
+	}
+
+	/** Creates the item, then opens it to fill in the rest. */
 	async function create() {
-		const kind = creating;
+		const kind = creating?.kind;
+		const item = $state.snapshot(draft);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
 			if (kind === 'machines') {
-				const machine = { ...drafts.machines, price: drafts.machines.price ?? '0' } as Machine;
-
-				machines.push(machine);
-				open('machines', machines[machines.length - 1]);
+				machines.push(item as Machine);
+				open(kind, machines[machines.length - 1]);
 			} else if (kind === 'models') {
-				models.push({ ...drafts.models, power: drafts.models.power ?? '0' });
-				open('models', models[models.length - 1]);
+				models.push(item as Model);
+				open(kind, models[models.length - 1]);
 			} else if (kind === 'environments') {
-				environments.push({
-					...drafts.environments,
-					electricity: drafts.environments.electricity ?? '0',
-					labourRate: drafts.environments.labourRate ?? '0'
-				});
-				open('environments', environments[environments.length - 1]);
+				environments.push(item as Environment);
+				open(kind, environments[environments.length - 1]);
 			}
 
 			creating = null;
-			drafts = newDrafts();
 		}, 500);
-	}
-
-	function duplicateMachine(machine: Machine) {
-		const name = m.copy_of({ name: machine.name });
-
-		machines.push({ ...machine, name });
-		toast.success(m.duplicated({ name }));
-		open('machines', machines[machines.length - 1]);
-	}
-
-	function duplicateEnvironment(environment: Environment) {
-		const name = m.copy_of({ name: environment.name });
-
-		environments.push({ ...environment, name });
-		toast.success(m.duplicated({ name }));
-		open('environments', environments[environments.length - 1]);
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -217,7 +199,7 @@
 			</Tabs.List>
 			<div class="flex items-center gap-2">
 				<SearchInput bind:value={views[tab].search} />
-				<Button onclick={() => (creating = tab)}>
+				<Button onclick={() => startCreating(tab)}>
 					<PlusIcon />{addLabels[tab]()}
 				</Button>
 			</div>
@@ -248,12 +230,11 @@
 								label={m.machine_state()}
 								class="w-40"
 							/>
-							<Table.Head class="w-16"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
 						{#each views.machines.rows as machine (machine)}
-							{@const state = states[machine.state]}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('machines', machine)}
@@ -265,32 +246,11 @@
 								</Table.Cell>
 								<Table.Cell>{machine.environment}</Table.Cell>
 								<Table.Cell>
-									<DropdownMenu.Root>
-										<DropdownMenu.Trigger
-											class="rounded-4xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-											aria-label={m.machine_state_change()}
-										>
-											<Badge variant={state.variant} class="cursor-pointer">
-												<state.icon />{state.label()}<ChevronDownIcon />
-											</Badge>
-										</DropdownMenu.Trigger>
-										<DropdownMenu.Content align="start" class="w-auto">
-											<DropdownMenu.RadioGroup
-												value={machine.state}
-												onValueChange={(value) => changeState(machine, value as State)}
-											>
-												{#each Object.entries(states) as [key, option] (key)}
-													<DropdownMenu.RadioItem value={key}>
-														<option.icon />{option.label()}
-													</DropdownMenu.RadioItem>
-												{/each}
-											</DropdownMenu.RadioGroup>
-										</DropdownMenu.Content>
-									</DropdownMenu.Root>
+									<StateBadge bind:machine={machines[machines.indexOf(machine)]} />
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										onduplicate={() => duplicateMachine(machine)}
+										onduplicate={() => startDuplicating('machines', machine)}
 										ondelete={() =>
 											askDeletion({
 												title: m.delete_title({ name: machine.name }),
@@ -336,7 +296,7 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-16"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -356,6 +316,7 @@
 								<Table.Cell class="text-right tabular-nums">{machinesOf(model).length}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
+										onduplicate={() => startDuplicating('models', model)}
 										ondelete={() => {
 											const used = machinesOf(model);
 
@@ -420,7 +381,7 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-16"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -448,7 +409,7 @@
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										onduplicate={() => duplicateEnvironment(environment)}
+										onduplicate={() => startDuplicating('environments', environment)}
 										ondelete={() => {
 											const used = machinesIn(environment);
 
@@ -477,18 +438,22 @@
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
-	<Dialog.Content class="sm:max-w-md">
+	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{creating ? addLabels[creating]() : ''}</Dialog.Title>
-			<Dialog.Description>{m.create_essentials()}</Dialog.Description>
+			<Dialog.Title>
+				{#if creating?.copy}{m.duplicate()}{:else if creating}{addLabels[creating.kind]()}{/if}
+			</Dialog.Title>
+			<Dialog.Description>
+				{creating?.copy ? m.duplicate_description() : m.create_essentials()}
+			</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
-			{#if creating === 'machines'}
-				<MachineFields bind:machine={drafts.machines as Machine} full={false} onchange={() => {}} />
-			{:else if creating === 'models'}
-				<ModelFields bind:model={drafts.models as Model} full={false} />
-			{:else if creating === 'environments'}
-				<EnvironmentFields bind:environment={drafts.environments as Environment} full={false} />
+			{#if creating?.kind === 'machines'}
+				<MachineFields bind:machine={draft as Machine} full={creating.copy} onchange={() => {}} />
+			{:else if creating?.kind === 'models'}
+				<ModelFields bind:model={draft as Model} full={creating.copy} />
+			{:else if creating?.kind === 'environments'}
+				<EnvironmentFields bind:environment={draft as Environment} full={creating.copy} />
 			{/if}
 		</Field.Group>
 		<Dialog.Footer>

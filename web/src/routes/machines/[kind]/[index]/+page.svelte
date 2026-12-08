@@ -2,9 +2,9 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -12,6 +12,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { isRowClick } from '#lib/row-click.js';
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
 	import {
@@ -22,11 +23,11 @@
 		machinesOf,
 		modelName,
 		models,
-		states,
 		type Machine
 	} from '../../example.svelte.js';
 	import MachineFields from '../../MachineFields.svelte';
 	import ModelFields from '../../ModelFields.svelte';
+	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
 
@@ -52,12 +53,22 @@
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
 	const model = $derived(kind === 'models' ? models[index] : undefined);
 	const environment = $derived(kind === 'environments' ? environments[index] : undefined);
-	const title = $derived(
-		machine?.name ?? (model ? modelName(model) : undefined) ?? environment?.name ?? ''
-	);
+	// The title shows the saved name: it changes once the field is left, not at each key.
+	let title = $state('');
+
+	// A new page, even of another kind with the same index, starts from its saved name.
+	$effect.pre(() => {
+		void [kind, index];
+		title = untrack(currentName);
+	});
+
+	function currentName() {
+		return machine?.name ?? (model ? modelName(model) : undefined) ?? environment?.name ?? '';
+	}
 	const attached = $derived(model ? machinesOf(model) : environment ? machinesIn(environment) : []);
 
 	function save() {
+		title = currentName();
 		void autosave.save();
 	}
 
@@ -110,11 +121,10 @@
 	</div>
 
 	{#if machine}
-		{@const state = states[machine.state]}
 		<section class="grid gap-3 sm:grid-cols-3">
 			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
 				<span class="text-xs text-muted-foreground">{m.machine_state()}</span>
-				<span><Badge variant={state.variant}><state.icon />{state.label()}</Badge></span>
+				<span><StateBadge bind:machine={machines[index]} /></span>
 			</div>
 			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
 				<span class="text-xs text-muted-foreground">{m.machine_hourly_cost()}</span>
@@ -154,23 +164,27 @@
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								<Table.Head>{m.machine_name()}</Table.Head>
-								<Table.Head>{model ? m.machine_environment() : m.machine_model()}</Table.Head>
-								<Table.Head class="text-right">{m.machine_nozzle()}</Table.Head>
-								<Table.Head>{m.machine_state()}</Table.Head>
+								<Table.Head class="w-1/3">{m.machine_name()}</Table.Head>
+								<Table.Head class="w-1/3">
+									{model ? m.machine_environment() : m.machine_model()}
+								</Table.Head>
+								<Table.Head class="w-24">{m.machine_nozzle()}</Table.Head>
+								<Table.Head class="w-44">{m.machine_state()}</Table.Head>
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
 							{#each attached as item (item)}
-								{@const state = states[item.state]}
-								<Table.Row class="cursor-pointer" onclick={() => openMachine(item)}>
+								<Table.Row
+									class="cursor-pointer"
+									onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
+								>
 									<Table.Cell class="font-medium">{item.name}</Table.Cell>
 									<Table.Cell>{model ? item.environment : item.model}</Table.Cell>
-									<Table.Cell class="text-right tabular-nums">
+									<Table.Cell class="tabular-nums">
 										{millimetre.format(Number(item.nozzle))}
 									</Table.Cell>
 									<Table.Cell>
-										<Badge variant={state.variant}><state.icon />{state.label()}</Badge>
+										<StateBadge bind:machine={machines[machines.indexOf(item)]} />
 									</Table.Cell>
 								</Table.Row>
 							{/each}

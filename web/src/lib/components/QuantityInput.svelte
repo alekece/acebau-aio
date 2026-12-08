@@ -56,7 +56,7 @@
 	$effect(() => {
 		if (!field || parse(text) === value) return;
 
-		text = value === undefined ? '' : show(value);
+		text = value === undefined || value === '' ? '' : show(value);
 		field.value = text;
 	});
 </script>
