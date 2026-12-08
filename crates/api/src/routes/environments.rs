@@ -15,17 +15,13 @@ pub struct EnvironmentInput {
     /// Unique among environments, and not blank; surrounding spaces are dropped.
     name: String,
     /// In euros per kilowatt-hour, at least 0.
-    #[schema(value_type = String, format = "decimal", example = "0.18")]
     electricity_price: PricePerEnergy,
     /// Share of the time its machines are expected to print, above 0 and at most 1: 0.35 for 35 %.
-    #[schema(value_type = String, format = "decimal", example = "0.35")]
     utilization: Fraction,
     /// In euros per year, at least 0; 0 when omitted.
     #[serde(default)]
-    #[schema(value_type = String, format = "decimal", example = "5400")]
     fixed_costs: PricePerYear,
     /// In euros per hour, at least 0.
-    #[schema(value_type = String, format = "decimal", example = "20")]
     labour_rate: PricePerHour,
 }
 
@@ -49,16 +45,12 @@ pub struct Environment {
     id: i64,
     name: String,
     /// In euros per kilowatt-hour.
-    #[schema(value_type = String, format = "decimal", example = "0.18")]
     electricity_price: PricePerEnergy,
     /// Share of the time its machines are expected to print: 0.35 for 35 %.
-    #[schema(value_type = String, format = "decimal", example = "0.35")]
     utilization: Fraction,
     /// In euros per year.
-    #[schema(value_type = String, format = "decimal", example = "5400")]
     fixed_costs: PricePerYear,
     /// In euros per hour.
-    #[schema(value_type = String, format = "decimal", example = "20")]
     labour_rate: PricePerHour,
 }
 

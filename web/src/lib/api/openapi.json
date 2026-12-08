@@ -321,35 +321,27 @@
         ],
         "properties": {
           "electricity_price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "In euros per kilowatt-hour.",
-            "example": "0.18"
+            "$ref": "#/components/schemas/PricePerEnergy",
+            "description": "In euros per kilowatt-hour."
           },
           "fixed_costs": {
-            "type": "string",
-            "format": "decimal",
-            "description": "In euros per year.",
-            "example": "5400"
+            "$ref": "#/components/schemas/PricePerYear",
+            "description": "In euros per year."
           },
           "id": {
             "type": "integer",
             "format": "int64"
           },
           "labour_rate": {
-            "type": "string",
-            "format": "decimal",
-            "description": "In euros per hour.",
-            "example": "20"
+            "$ref": "#/components/schemas/PricePerHour",
+            "description": "In euros per hour."
           },
           "name": {
             "type": "string"
           },
           "utilization": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Share of the time its machines are expected to print: 0.35 for 35 %.",
-            "example": "0.35"
+            "$ref": "#/components/schemas/Fraction",
+            "description": "Share of the time its machines are expected to print: 0.35 for 35 %."
           }
         }
       },
@@ -364,32 +356,24 @@
         ],
         "properties": {
           "electricity_price": {
-            "type": "string",
-            "format": "decimal",
-            "description": "In euros per kilowatt-hour, at least 0.",
-            "example": "0.18"
+            "$ref": "#/components/schemas/PricePerEnergy",
+            "description": "In euros per kilowatt-hour, at least 0."
           },
           "fixed_costs": {
-            "type": "string",
-            "format": "decimal",
-            "description": "In euros per year, at least 0; 0 when omitted.",
-            "example": "5400"
+            "$ref": "#/components/schemas/PricePerYear",
+            "description": "In euros per year, at least 0; 0 when omitted."
           },
           "labour_rate": {
-            "type": "string",
-            "format": "decimal",
-            "description": "In euros per hour, at least 0.",
-            "example": "20"
+            "$ref": "#/components/schemas/PricePerHour",
+            "description": "In euros per hour, at least 0."
           },
           "name": {
             "type": "string",
             "description": "Unique among environments, and not blank; surrounding spaces are dropped."
           },
           "utilization": {
-            "type": "string",
-            "format": "decimal",
-            "description": "Share of the time its machines are expected to print, above 0 and at most 1: 0.35 for 35 %.",
-            "example": "0.35"
+            "$ref": "#/components/schemas/Fraction",
+            "description": "Share of the time its machines are expected to print, above 0 and at most 1: 0.35 for 35 %."
           }
         }
       },
@@ -422,6 +406,38 @@
             "description": "Details for developers, sent by debug builds only."
           }
         }
+      },
+      "Fraction": {
+        "type": "string",
+        "format": "decimal",
+        "description": "A dimensionless share, such as a utilization rate: 0.35 for 35 %.",
+        "examples": [
+          "0.35"
+        ]
+      },
+      "PricePerEnergy": {
+        "type": "string",
+        "format": "decimal",
+        "description": "A price of energy, in euros per kilowatt-hour.",
+        "examples": [
+          "0.18"
+        ]
+      },
+      "PricePerHour": {
+        "type": "string",
+        "format": "decimal",
+        "description": "A price of time, in euros per hour.",
+        "examples": [
+          "20"
+        ]
+      },
+      "PricePerYear": {
+        "type": "string",
+        "format": "decimal",
+        "description": "A price over a year, such as yearly fixed costs, in euros per year.",
+        "examples": [
+          "5400"
+        ]
       }
     }
   }

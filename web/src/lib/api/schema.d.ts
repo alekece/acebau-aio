@@ -64,62 +64,30 @@ export interface components {
 	schemas: {
 		/** @description A place machines run in, such as the home workshop. Quantities are exact decimal strings, excluding VAT. */
 		Environment: {
-			/**
-			 * Format: decimal
-			 * @description In euros per kilowatt-hour.
-			 * @example 0.18
-			 */
-			electricity_price: string;
-			/**
-			 * Format: decimal
-			 * @description In euros per year.
-			 * @example 5400
-			 */
-			fixed_costs: string;
+			/** @description In euros per kilowatt-hour. */
+			electricity_price: components['schemas']['PricePerEnergy'];
+			/** @description In euros per year. */
+			fixed_costs: components['schemas']['PricePerYear'];
 			/** Format: int64 */
 			id: number;
-			/**
-			 * Format: decimal
-			 * @description In euros per hour.
-			 * @example 20
-			 */
-			labour_rate: string;
+			/** @description In euros per hour. */
+			labour_rate: components['schemas']['PricePerHour'];
 			name: string;
-			/**
-			 * Format: decimal
-			 * @description Share of the time its machines are expected to print: 0.35 for 35 %.
-			 * @example 0.35
-			 */
-			utilization: string;
+			/** @description Share of the time its machines are expected to print: 0.35 for 35 %. */
+			utilization: components['schemas']['Fraction'];
 		};
 		/** @description An environment's fields, as sent to create or replace one. Quantities are exact decimal strings, excluding VAT. */
 		EnvironmentInput: {
-			/**
-			 * Format: decimal
-			 * @description In euros per kilowatt-hour, at least 0.
-			 * @example 0.18
-			 */
-			electricity_price: string;
-			/**
-			 * Format: decimal
-			 * @description In euros per year, at least 0; 0 when omitted.
-			 * @example 5400
-			 */
-			fixed_costs?: string;
-			/**
-			 * Format: decimal
-			 * @description In euros per hour, at least 0.
-			 * @example 20
-			 */
-			labour_rate: string;
+			/** @description In euros per kilowatt-hour, at least 0. */
+			electricity_price: components['schemas']['PricePerEnergy'];
+			/** @description In euros per year, at least 0; 0 when omitted. */
+			fixed_costs?: components['schemas']['PricePerYear'];
+			/** @description In euros per hour, at least 0. */
+			labour_rate: components['schemas']['PricePerHour'];
 			/** @description Unique among environments, and not blank; surrounding spaces are dropped. */
 			name: string;
-			/**
-			 * Format: decimal
-			 * @description Share of the time its machines are expected to print, above 0 and at most 1: 0.35 for 35 %.
-			 * @example 0.35
-			 */
-			utilization: string;
+			/** @description Share of the time its machines are expected to print, above 0 and at most 1: 0.35 for 35 %. */
+			utilization: components['schemas']['Fraction'];
 		};
 		/**
 		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
@@ -133,6 +101,30 @@ export interface components {
 			/** @description Details for developers, sent by debug builds only. */
 			context?: string[];
 		};
+		/**
+		 * Format: decimal
+		 * @description A dimensionless share, such as a utilization rate: 0.35 for 35 %.
+		 * @example 0.35
+		 */
+		Fraction: string;
+		/**
+		 * Format: decimal
+		 * @description A price of energy, in euros per kilowatt-hour.
+		 * @example 0.18
+		 */
+		PricePerEnergy: string;
+		/**
+		 * Format: decimal
+		 * @description A price of time, in euros per hour.
+		 * @example 20
+		 */
+		PricePerHour: string;
+		/**
+		 * Format: decimal
+		 * @description A price over a year, such as yearly fixed costs, in euros per year.
+		 * @example 5400
+		 */
+		PricePerYear: string;
 	};
 	responses: never;
 	parameters: never;

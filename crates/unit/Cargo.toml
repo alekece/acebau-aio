@@ -9,9 +9,14 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Describes each quantity in OpenAPI documents, as a decimal string.
+utoipa = ["dep:utoipa"]
+
 [dependencies]
 rust_decimal = { version = "1.42.1", features = ["serde-with-str"] }
 serde = { version = "1.0.229", features = ["derive"] }
+utoipa = { version = "6.0.0", optional = true }
 
 [dev-dependencies]
 rust_decimal = { version = "1.42.1", features = ["macros"] }

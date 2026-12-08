@@ -27,10 +27,11 @@ mod decimal_string {
     }
 }
 
-/// Defines a quantity type over a [`Decimal`] in its own unit, with its constructor, accessor and serde format.
+/// Defines a quantity type over a [`Decimal`] in its own unit, with its constructor, accessor and serde format,
+/// and with the `utoipa` feature, its OpenAPI schema: a decimal string described by `$doc` with `$example`.
 macro_rules! quantity {
-    ($(#[$meta:meta])* $name:ident) => {
-        $(#[$meta])*
+    (#[doc = $doc:literal] $name:ident, example = $example:literal) => {
+        #[doc = $doc]
         #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(transparent)]
         pub struct $name(#[serde(with = "decimal_string")] Decimal);
@@ -46,27 +47,46 @@ macro_rules! quantity {
                 self.0
             }
         }
+
+        #[cfg(feature = "utoipa")]
+        impl utoipa::PartialSchema for $name {
+            fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+                utoipa::openapi::ObjectBuilder::new()
+                    .schema_type(utoipa::openapi::schema::Type::String)
+                    .format(Some(utoipa::openapi::SchemaFormat::Custom("decimal".to_owned())))
+                    .description(Some($doc.trim()))
+                    .examples([$example])
+                    .into()
+            }
+        }
+
+        #[cfg(feature = "utoipa")]
+        impl utoipa::ToSchema for $name {}
     };
 }
 
 quantity!(
     /// A dimensionless share, such as a utilization rate: 0.35 for 35 %.
-    Fraction
+    Fraction,
+    example = "0.35"
 );
 
 quantity!(
     /// A price of energy, in euros per kilowatt-hour.
-    PricePerEnergy
+    PricePerEnergy,
+    example = "0.18"
 );
 
 quantity!(
     /// A price of time, in euros per hour.
-    PricePerHour
+    PricePerHour,
+    example = "20"
 );
 
 quantity!(
     /// A price over a year, such as yearly fixed costs, in euros per year.
-    PricePerYear
+    PricePerYear,
+    example = "5400"
 );
 
 #[cfg(test)]
