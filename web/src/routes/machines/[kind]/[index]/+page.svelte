@@ -2,8 +2,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { Autosave } from '#lib/autosave.svelte.js';
-	import EditableTitle from '#lib/components/EditableTitle.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -53,12 +53,22 @@
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
 	const model = $derived(kind === 'models' ? models[index] : undefined);
 	const environment = $derived(kind === 'environments' ? environments[index] : undefined);
-	const title = $derived(
-		machine?.name ?? (model ? modelName(model) : undefined) ?? environment?.name ?? ''
-	);
+	// The title shows the saved name: it changes once the field is left, not at each key.
+	let title = $state('');
+
+	// A new page, even of another kind with the same index, starts from its saved name.
+	$effect.pre(() => {
+		void [kind, index];
+		title = untrack(currentName);
+	});
+
+	function currentName() {
+		return machine?.name ?? (model ? modelName(model) : undefined) ?? environment?.name ?? '';
+	}
 	const attached = $derived(model ? machinesOf(model) : environment ? machinesIn(environment) : []);
 
 	function save() {
+		title = currentName();
 		void autosave.save();
 	}
 
@@ -102,26 +112,7 @@
 <main class="mx-auto flex w-full max-w-3xl flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
-			<!-- The name is edited in the title itself, as in Linear and Notion. -->
-			<h1 class="flex min-w-0 flex-1 flex-col">
-				{#if kind === 'machines'}
-					<EditableTitle bind:value={machines[index].name} label={m.machine_name()} onsave={save} />
-				{:else if kind === 'models'}
-					<EditableTitle
-						bind:value={models[index].brand}
-						label={m.model_brand()}
-						class="text-sm font-normal text-muted-foreground md:text-sm"
-						onsave={save}
-					/>
-					<EditableTitle bind:value={models[index].name} label={m.model_name()} onsave={save} />
-				{:else}
-					<EditableTitle
-						bind:value={environments[index].name}
-						label={m.environment_name()}
-						onsave={save}
-					/>
-				{/if}
-			</h1>
+			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
 			<SaveStatus {autosave} />
 		</div>
 		{#if autosave.status === 'failed'}
@@ -133,7 +124,7 @@
 		<section class="grid gap-3 sm:grid-cols-3">
 			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
 				<span class="text-xs text-muted-foreground">{m.machine_state()}</span>
-				<span><StateBadge bind:machine={machines[index]} /></span>
+				<span><StateBadge bind:machine={machines[index]} onchange={save} /></span>
 			</div>
 			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
 				<span class="text-xs text-muted-foreground">{m.machine_hourly_cost()}</span>
@@ -156,11 +147,11 @@
 	<form onchange={save} onsubmit={(event) => event.preventDefault()}>
 		<Field.Group>
 			{#if kind === 'machines' && machine}
-				<MachineFields bind:machine={machines[index]} full named={false} onchange={save} />
+				<MachineFields bind:machine={machines[index]} full onchange={save} />
 			{:else if kind === 'models' && model}
-				<ModelFields bind:model={models[index]} full named={false} />
+				<ModelFields bind:model={models[index]} full />
 			{:else if kind === 'environments' && environment}
-				<EnvironmentFields bind:environment={environments[index]} full named={false} />
+				<EnvironmentFields bind:environment={environments[index]} full />
 			{/if}
 		</Field.Group>
 	</form>

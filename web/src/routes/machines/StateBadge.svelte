@@ -8,12 +8,22 @@
 
 	import { states, type Machine, type State } from './example.svelte.js';
 
-	let { machine = $bindable() }: { machine: Machine } = $props();
+	let {
+		machine = $bindable(),
+		onchange
+	}: {
+		machine: Machine;
+		/** Reports the change, as a page that saves its fields does; without it, a toast confirms it. */
+		onchange?: () => void;
+	} = $props();
 
 	const state = $derived(states[machine.state]);
 
 	function change(value: string) {
 		machine.state = value as State;
+
+		if (onchange) return onchange();
+
 		toast.success(m.machine_state_changed({ name: machine.name, state: state.label() }));
 	}
 </script>

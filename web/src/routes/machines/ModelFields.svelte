@@ -9,29 +9,24 @@
 
 	let {
 		model = $bindable(),
-		full,
-		named = true
+		full
 	}: {
 		model: Model;
 		/** Shows the optional fields too; creation asks only for the essential ones. */
 		full: boolean;
-		/** Shows the brand and name fields; a page edits them in its title instead. */
-		named?: boolean;
 	} = $props();
 </script>
 
-{#if named}
-	<div class="grid grid-cols-2 gap-4">
-		<Field.Field>
-			<Field.Label for="model-brand" required>{m.model_brand()}</Field.Label>
-			<Input id="model-brand" required bind:value={model.brand} />
-		</Field.Field>
-		<Field.Field>
-			<Field.Label for="model-name" required>{m.model_name()}</Field.Label>
-			<Input id="model-name" required bind:value={model.name} />
-		</Field.Field>
-	</div>
-{/if}
+<div class="grid grid-cols-2 gap-4">
+	<Field.Field>
+		<Field.Label for="model-brand" required>{m.model_brand()}</Field.Label>
+		<Input id="model-brand" required bind:value={model.brand} />
+	</Field.Field>
+	<Field.Field>
+		<Field.Label for="model-name" required>{m.model_name()}</Field.Label>
+		<Input id="model-name" required bind:value={model.name} />
+	</Field.Field>
+</div>
 <div class="grid grid-cols-2 gap-4">
 	<Field.Field>
 		<Field.Label for="model-power" required>{m.model_power()}</Field.Label>
