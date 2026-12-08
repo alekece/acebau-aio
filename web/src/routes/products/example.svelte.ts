@@ -12,6 +12,7 @@ import {
 	units
 } from '../components/example.svelte.js';
 import { environments } from '../machines/example.svelte.js';
+import { settings, type SkuPart } from '../settings/example.svelte.js';
 
 /** What a variant is made of, by section; the API calculates each line's cost. */
 export type RecipeLine =
@@ -413,30 +414,50 @@ export function suggestedValueCode(value: string) {
 		.join('');
 }
 
-/** A SKU: the codes of the collection, category, name and option values, without empty parts. */
+/** A SKU from the pattern: the codes of the collection, category, name and option values, without empty parts. */
 export function skuOf(product: Product, version: ProductVersion, options: Record<string, string>) {
 	const codeIn = (list: Coded[], name: string) =>
 		list.find((item) => item.name === name)?.code ?? '';
-	return [
-		codeIn(collections, product.collection),
-		codeIn(productCategories, product.category),
-		product.code,
-		...version.options.map((option) =>
-			codeIn(
-				optionLibrary.find((item) => item.name === option.source)?.values ?? [],
-				options[option.name] ?? ''
+	const parts: Record<SkuPart, string> = {
+		collection: codeIn(collections, product.collection),
+		category: codeIn(productCategories, product.category),
+		name: product.code,
+		options: version.options
+			.map((option) =>
+				codeIn(
+					optionLibrary.find((item) => item.name === option.source)?.values ?? [],
+					options[option.name] ?? ''
+				)
 			)
-		)
+			.filter(Boolean)
+			.join('-')
+	};
+
+	return [
+		settings.sku.prefix,
+		...settings.sku.parts.filter((item) => item.enabled).map((item) => parts[item.part])
 	]
 		.filter(Boolean)
 		.join('-');
 }
 
+/** The SKU, numbered when another variant of the version has it already, as happens without the options. */
+export function distinctSku(sku: string, taken: string[]) {
+	let distinct = sku;
+
+	for (let number = 2; taken.includes(distinct); number += 1) distinct = `${sku}-${number}`;
+
+	return distinct;
+}
+
 /** Makes every SKU of the product again, as for a new product. */
 export function makeSkus(product: Product) {
 	for (const version of product.versions) {
+		const taken: string[] = [];
+
 		for (const variant of version.variants) {
-			variant.sku = skuOf(product, version, variant.options);
+			variant.sku = distinctSku(skuOf(product, version, variant.options), taken);
+			taken.push(variant.sku);
 		}
 	}
 }
@@ -448,7 +469,10 @@ export function blankVariant(product: Product, version: ProductVersion): Variant
 	);
 
 	return {
-		sku: skuOf(product, version, options),
+		sku: distinctSku(
+			skuOf(product, version, options),
+			version.variants.map((variant) => variant.sku)
+		),
 		options,
 		photo: '',
 		price: '',

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -16,6 +18,7 @@
 	import Section from '#lib/components/Section.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -31,11 +34,13 @@
 	import { categories, materials } from '../components/example.svelte.js';
 	import {
 		collections,
+		currentVersion,
 		fileKinds,
 		optionLibrary,
 		productCategories,
 		productName,
 		products,
+		skuOf,
 		suggestedCode,
 		suggestedValueCode,
 		uniqueCode,
@@ -43,7 +48,7 @@
 		type LibraryOption,
 		type OptionValue
 	} from '../products/example.svelte.js';
-	import { settings, type ShownCost } from './example.svelte.js';
+	import { settings, type ShownCost, type SkuPart } from './example.svelte.js';
 
 	type ListType = 'collection' | 'productCategory' | 'materialCategory' | 'fileKind';
 	/** Something using an entry of a list, which follows its renaming and is emptied by its deletion. */
@@ -52,6 +57,12 @@
 	// Each change is sent as soon as it is made; the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
+	const partLabels: Record<SkuPart, () => string> = {
+		collection: m.product_collection,
+		category: m.product_category,
+		name: m.product_name,
+		options: m.product_options
+	};
 	const shownCosts: Record<ShownCost, () => string> = {
 		lowest: m.settings_cost_lowest,
 		median: m.settings_cost_median,
@@ -155,6 +166,15 @@
 	}>();
 	let deleting = $state(false);
 
+	// A variant of the example, to show what the parts make.
+	const sample = $derived.by(() => {
+		const product = products[0];
+		const version = currentVersion(product);
+		const variant = version.variants[0];
+
+		return variant ? skuOf(product, version, variant.options) : '';
+	});
+
 	/** The count with its word, in the singular for one. */
 	function count(
 		number: number,
@@ -244,6 +264,13 @@
 				list.plain?.splice(index, 1);
 			}
 		});
+	}
+
+	function move(at: number, by: number) {
+		const parts = settings.sku.parts;
+
+		[parts[at], parts[at + by]] = [parts[at + by], parts[at]];
+		save();
 	}
 
 	/** The options of the products made from the library option, each with its product. */
@@ -401,15 +428,6 @@
 		>
 			<Tabs.Content value="metadata" class="flex flex-col gap-8">
 				<Section title={m.settings_lists()}>
-					{#snippet actions()}
-						<Button
-							variant="outline"
-							disabled={Boolean(newEntry)}
-							onclick={() => (newEntry = { name: '', code: '' })}
-						>
-							<PlusIcon />{m.settings_list_add()}
-						</Button>
-					{/snippet}
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
 						<nav
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
@@ -418,7 +436,7 @@
 							{#each listTypes as type (type)}
 								{@render navItem(
 									lists[type].label(),
-									count(namesOf(type).length, m.settings_entry_one, m.settings_entry_other),
+									count(namesOf(type).length, m.settings_value_one, m.settings_value_other),
 									type === shownList,
 									() => chooseList(type)
 								)}
@@ -467,14 +485,7 @@
 								{@const option = shownAttribute}
 								<div class="flex flex-wrap items-end gap-4 border-b p-4">
 									{@render optionFields('option', option)}
-									<Button
-										variant="outline"
-										class="ml-auto"
-										disabled={newValue?.option === option}
-										onclick={() => startValue(option)}
-									>
-										<PlusIcon />{m.option_value_add()}
-									</Button>
+									{@render addButton(newValue?.option === option, () => startValue(option))}
 								</div>
 								<Table.Root>
 									<Table.Header>
@@ -506,6 +517,71 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="products" class="flex flex-col gap-8">
+				<Section title={m.settings_sku_pattern()} padded>
+					<div class="flex flex-wrap items-start gap-4">
+						<Field.Field class="w-32">
+							<HintedLabel
+								for="sku-prefix"
+								label={m.settings_sku_prefix()}
+								hint={m.settings_sku_prefix_hint()}
+							/>
+							<Input
+								id="sku-prefix"
+								class="font-mono"
+								bind:value={
+									() => settings.sku.prefix,
+									(prefix) => (settings.sku.prefix = prefix.toUpperCase())
+								}
+							/>
+						</Field.Field>
+						<Field.Field class="w-auto">
+							<HintedLabel
+								for="sku-part-0"
+								label={m.settings_sku_parts()}
+								hint={m.settings_sku_pattern_options()}
+							/>
+							<!-- The parts read in the SKU's order; the arrows move one before or after its neighbour. -->
+							<div class="flex flex-wrap items-center gap-2">
+								{#each settings.sku.parts as item, at (item.part)}
+									{@const label = partLabels[item.part]()}
+									<div class="flex h-9 items-center gap-2 rounded-md border pr-1 pl-3">
+										<Checkbox
+											id={`sku-part-${at}`}
+											checked={item.enabled}
+											onCheckedChange={(checked: boolean) => {
+												item.enabled = checked;
+												save();
+											}}
+										/>
+										<label for={`sku-part-${at}`} class="text-sm">{label}</label>
+										<IconButton
+											label={m.settings_sku_move_left({ name: label })}
+											disabled={at === 0}
+											onclick={() => move(at, -1)}
+										>
+											<ChevronLeftIcon />
+										</IconButton>
+										<IconButton
+											label={m.settings_sku_move_right({ name: label })}
+											disabled={at === settings.sku.parts.length - 1}
+											onclick={() => move(at, 1)}
+										>
+											<ChevronRightIcon />
+										</IconButton>
+									</div>
+								{/each}
+							</div>
+						</Field.Field>
+						<Field.Field class="w-64">
+							<HintedLabel
+								for="sku-example"
+								label={m.settings_sku_example()}
+								hint={m.settings_sku_pattern_hint()}
+							/>
+							<Input id="sku-example" class="font-mono" readonly value={sample} />
+						</Field.Field>
+					</div>
+				</Section>
 				<Section title={m.settings_costs()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						<Field.Field>
@@ -682,7 +758,6 @@
 							</Field.Field>
 						{/each}
 					</div>
-					<p class="mt-4 text-sm text-muted-foreground">{m.settings_units_hint()}</p>
 				</Section>
 			</Tabs.Content>
 		</form>
@@ -714,82 +789,95 @@
 
 {#snippet listEntries(type: ListType)}
 	{@const list = lists[type]}
-	<Table.Root>
-		<Table.Header>
-			<Table.Row>
-				<Table.Head>{m.option_name()}</Table.Head>
-				{#if list.coded}
-					<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
-				{/if}
-				<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
-				<Table.Head class="w-28 min-w-28">
-					<span class="sr-only">{m.row_actions()}</span>
-				</Table.Head>
-			</Table.Row>
-		</Table.Header>
-		<Table.Body>
-			{#each namesOf(type) as name, index (`${type}-${index}`)}
-				{@const coded = list.coded?.[index]}
-				{@const id = `${type}-${index}`}
-				<Table.Row class={editableRow}>
-					<Table.Cell>
-						<Input
-							id={`${id}-name`}
-							aria-label={m.option_name()}
-							bind:value={() => name, (value) => rename(type, index, value)}
-						/>
-					</Table.Cell>
-					{#if coded}
-						<Table.Cell>
-							{@render codeField(
-								`${id}-code`,
-								() => coded.code,
-								(code) => (coded.code = code),
-								clash(list.coded ?? [], coded)
-							)}
-						</Table.Cell>
-					{/if}
-					<Table.Cell class="text-right tabular-nums">{list.uses(name).length}</Table.Cell>
-					<Table.Cell>
-						<RowEditActions pending={false} onremove={() => askEntryDeletion(type, index)} />
-					</Table.Cell>
-				</Table.Row>
-			{/each}
-			{#if newEntry}
-				{@const entry = newEntry}
-				<Table.Row class={editableRow} data-pending>
-					<Table.Cell class={requiredCell(true)}>
-						<Input
-							id="entry-new-name"
-							aria-label={m.option_name()}
-							bind:value={entry.name}
-							onchange={suggestEntryCode}
-						/>
-					</Table.Cell>
+	<div class="flex min-w-0 flex-col">
+		<div class="flex flex-wrap items-center gap-4 border-b p-4">
+			<h3 class="text-sm font-medium">{list.label()}</h3>
+			{@render addButton(Boolean(newEntry), () => (newEntry = { name: '', code: '' }))}
+		</div>
+		<Table.Root>
+			<Table.Header>
+				<Table.Row>
+					<Table.Head>{m.option_name()}</Table.Head>
 					{#if list.coded}
-						<Table.Cell class={requiredCell(true)}>
-							{@render codeField(
-								'entry-new-code',
-								() => entry.code,
-								(code) => (entry.code = code),
-								Boolean(list.coded.some((other) => other.code === entry.code))
-							)}
-						</Table.Cell>
+						<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
 					{/if}
-					<Table.Cell></Table.Cell>
-					<Table.Cell>
-						<RowEditActions
-							pending
-							ready={entryReady(entry)}
-							onconfirm={confirmEntry}
-							oncancel={() => (newEntry = null)}
-							onremove={() => {}}
-						/>
-					</Table.Cell>
+					<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
+					<Table.Head class="w-28 min-w-28">
+						<span class="sr-only">{m.row_actions()}</span>
+					</Table.Head>
 				</Table.Row>
-			{/if}
-		</Table.Body>
-	</Table.Root>
+			</Table.Header>
+			<Table.Body>
+				{#each namesOf(type) as name, index (`${type}-${index}`)}
+					{@const coded = list.coded?.[index]}
+					{@const id = `${type}-${index}`}
+					<Table.Row class={editableRow}>
+						<Table.Cell>
+							<Input
+								id={`${id}-name`}
+								aria-label={m.option_name()}
+								bind:value={() => name, (value) => rename(type, index, value)}
+							/>
+						</Table.Cell>
+						{#if coded}
+							<Table.Cell>
+								{@render codeField(
+									`${id}-code`,
+									() => coded.code,
+									(code) => (coded.code = code),
+									clash(list.coded ?? [], coded)
+								)}
+							</Table.Cell>
+						{/if}
+						<Table.Cell class="text-right tabular-nums">{list.uses(name).length}</Table.Cell>
+						<Table.Cell>
+							<RowEditActions pending={false} onremove={() => askEntryDeletion(type, index)} />
+						</Table.Cell>
+					</Table.Row>
+				{/each}
+				{#if newEntry}
+					{@const entry = newEntry}
+					<Table.Row class={editableRow} data-pending>
+						<Table.Cell class={requiredCell(true)}>
+							<Input
+								id="entry-new-name"
+								aria-label={m.option_name()}
+								bind:value={entry.name}
+								onchange={suggestEntryCode}
+							/>
+						</Table.Cell>
+						{#if list.coded}
+							<Table.Cell class={requiredCell(true)}>
+								{@render codeField(
+									'entry-new-code',
+									() => entry.code,
+									(code) => (entry.code = code),
+									Boolean(list.coded.some((other) => other.code === entry.code))
+								)}
+							</Table.Cell>
+						{/if}
+						<Table.Cell></Table.Cell>
+						<Table.Cell>
+							<RowEditActions
+								pending
+								ready={entryReady(entry)}
+								onconfirm={confirmEntry}
+								oncancel={() => (newEntry = null)}
+								onremove={() => {}}
+							/>
+						</Table.Cell>
+					</Table.Row>
+				{/if}
+			</Table.Body>
+		</Table.Root>
+	</div>
+{/snippet}
+
+<!-- Adds a value to the list or attribute shown, as a row to fill in at the end of its table. -->
+{#snippet addButton(disabled: boolean, onclick: () => void)}
+	<Button variant="outline" class="ml-auto" {disabled} {onclick}>
+		<PlusIcon />{m.option_value_add()}
+	</Button>
 {/snippet}
 
 <!-- On a page the fields keep a set width; in a dialog they share its width. -->
