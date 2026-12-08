@@ -29,6 +29,7 @@
 		filamentName,
 		filaments,
 		materials,
+		models,
 		pieces,
 		suppliedBy,
 		suppliers,
@@ -37,11 +38,13 @@
 		type Kind,
 		type Material,
 		type Piece,
+		type Profile,
 		type Supplier
 	} from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
 	import MaterialFields from './MaterialFields.svelte';
 	import PieceFields from './PieceFields.svelte';
+	import ProfileFields from './ProfileFields.svelte';
 	import SupplierFields from './SupplierFields.svelte';
 
 	type Item = Piece | Material | Filament | Supplier;
@@ -75,6 +78,15 @@
 		remove: () => void;
 	} | null>(null);
 	let deleting = $state(false);
+	let profiled = $state<Piece | null>(null);
+	let profile = $state<Profile>({
+		model: '',
+		nozzle: '',
+		minutes: '',
+		grams: '',
+		perPlate: '1',
+		quality: 3
+	});
 
 	const views = {
 		pieces: new TableView(() => pieces, {
@@ -144,6 +156,29 @@
 		void goto(resolve('/components/[kind]/[index]', { kind, index })).then(() =>
 			section ? document.getElementById(section)?.scrollIntoView() : undefined
 		);
+	}
+
+	/** Adds the first profile of a piece from the list, without opening the piece. */
+	function startProfile(piece: Piece) {
+		profiled = piece;
+		profile = {
+			model: models[0],
+			nozzle: '0.4',
+			minutes: '',
+			grams: '',
+			perPlate: '1',
+			quality: 3
+		};
+	}
+
+	async function addProfile() {
+		const piece = profiled;
+		const added = $state.snapshot(profile);
+
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		piece?.profiles.push(added);
+		toast.success(m.profile_saved());
+		setTimeout(() => (profiled = null), 500);
 	}
 
 	function startCreating(kind: Kind) {
@@ -282,7 +317,7 @@
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),
-													onclick: () => open('pieces', piece, 'profiles')
+													onclick: () => startProfile(piece)
 												}}
 										onduplicate={() => startDuplicating('pieces', piece)}
 										ondelete={() =>
@@ -505,6 +540,24 @@
 				{/snippet}
 			</Dialog.Close>
 			<ActionButton action={create}>{m.create()}</ActionButton>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={profiled !== null} onOpenChange={(isOpen) => !isOpen && (profiled = null)}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{m.profile_add()}</Dialog.Title>
+			<Dialog.Description>{profiled?.reference}</Dialog.Description>
+		</Dialog.Header>
+		<Field.Group><ProfileFields bind:profile /></Field.Group>
+		<Dialog.Footer>
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button variant="outline" {...props}>{m.cancel()}</Button>
+				{/snippet}
+			</Dialog.Close>
+			<ActionButton action={addProfile}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

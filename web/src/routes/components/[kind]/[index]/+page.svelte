@@ -18,7 +18,6 @@
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
-	import SwatchBadge from '#lib/components/SwatchBadge.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -28,8 +27,10 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import {
 		filamentName,
@@ -83,6 +84,9 @@
 			: []
 	);
 
+	const offerView = new TableView(() => offers ?? [], {}, NESTED_PAGE_SIZE);
+	const soldView = new TableView(() => sold, {}, NESTED_PAGE_SIZE);
+
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 	let adding = $state(false);
@@ -111,6 +115,7 @@
 
 	function addOffer() {
 		offers?.push({ supplier: '', brand: '', price: '', perLot: '1', link: '' });
+		offerView.page = Math.ceil((offers?.length ?? 1) / offerView.perPage);
 	}
 
 	function addProfile() {
@@ -176,7 +181,6 @@
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
-			{#if filament}<SwatchBadge color={filament.swatch} label={filament.color} />{/if}
 			<SaveStatus {autosave} />
 		</div>
 		{#if autosave.status === 'failed'}
@@ -238,7 +242,7 @@
 			<Field.Group><PieceFields bind:piece={pieces[index]} /></Field.Group>
 
 			<section id="profiles" class="flex flex-col gap-3">
-				<h2 class="text-sm font-medium">{m.piece_profiles()}</h2>
+				{@render sectionTitle(m.piece_profiles(), m.profile_add(), addProfile)}
 				<div class="rounded-lg border">
 					<Table.Root>
 						<Table.Header>
@@ -335,7 +339,6 @@
 							{/each}
 						</Table.Body>
 					</Table.Root>
-					{@render addRow(m.profile_add(), addProfile)}
 				</div>
 			</section>
 		{:else if material}
@@ -345,14 +348,14 @@
 			<Field.Group><FilamentFields bind:filament={filaments[index]} /></Field.Group>
 			{@render offerTable(false)}
 		{:else if supplier}
-			<Field.Group><SupplierFields bind:supplier={suppliers[index]} /></Field.Group>
+			<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
 			<section class="flex flex-col gap-3">
 				<h2 class="text-sm font-medium">{m.offers()}</h2>
 				{#if sold.length}
 					<div class="rounded-lg border">
 						<Table.Root>
 							<Table.Body>
-								{#each sold as entry (entry.offer)}
+								{#each soldView.rows as entry (entry.offer)}
 									<Table.Row
 										class="cursor-pointer"
 										onclick={() =>
@@ -371,6 +374,7 @@
 								{/each}
 							</Table.Body>
 						</Table.Root>
+						<TablePagination view={soldView} />
 					</div>
 				{:else}
 					<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
@@ -396,17 +400,16 @@
 	</Button>
 {/snippet}
 
-{#snippet addRow(label: string, onclick: () => void)}
-	<div class="border-t p-1">
-		<Button variant="ghost" size="sm" class="text-muted-foreground" {onclick}>
-			<PlusIcon />{label}
-		</Button>
+{#snippet sectionTitle(title: string, action: string, onclick: () => void)}
+	<div class="flex items-center justify-between gap-4">
+		<h2 class="text-sm font-medium">{title}</h2>
+		<Button variant="outline" size="sm" {onclick}><PlusIcon />{action}</Button>
 	</div>
 {/snippet}
 
 {#snippet offerTable(withLot: boolean)}
 	<section class="flex flex-col gap-3">
-		<h2 class="text-sm font-medium">{m.offers()}</h2>
+		{@render sectionTitle(m.offers(), m.offer_add(), addOffer)}
 		<div class="rounded-lg border">
 			<Table.Root>
 				<Table.Header>
@@ -418,12 +421,12 @@
 						</Table.Head>
 						{#if withLot}<Table.Head class="w-40 min-w-40">{m.offer_per_lot()}</Table.Head>{/if}
 						<Table.Head class="min-w-64">{m.offer_link()}</Table.Head>
-						<Table.Head class="w-12"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+						<Table.Head class="w-24"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each offers ?? [] as offer, row (offer)}
-						{@render offerRow(offer, row, withLot)}
+					{#each offerView.rows as offer (offer)}
+						{@render offerRow(offer, offers?.indexOf(offer) ?? 0, withLot)}
 					{:else}
 						<Table.Row>
 							<Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
@@ -433,7 +436,7 @@
 					{/each}
 				</Table.Body>
 			</Table.Root>
-			{@render addRow(m.offer_add(), addOffer)}
+			<TablePagination view={offerView} />
 		</div>
 	</section>
 {/snippet}
@@ -477,27 +480,31 @@
 			</Table.Cell>
 		{/if}
 		<Table.Cell>
-			<div class="flex gap-1">
-				<Input
-					id={`offer-${row}-link`}
-					type="url"
-					aria-label={m.offer_link()}
-					bind:value={offer.link}
-				/>
-				<Button
-					variant="ghost"
-					size="icon"
-					href={offer.link || undefined}
-					target="_blank"
-					rel="noreferrer"
-					disabled={!offer.link}
-					aria-label={m.offer_open()}
-				>
-					<ExternalLinkIcon />
-				</Button>
+			<Input
+				id={`offer-${row}-link`}
+				type="url"
+				aria-label={m.offer_link()}
+				bind:value={offer.link}
+			/>
+		</Table.Cell>
+		<Table.Cell>
+			<div class="flex justify-end gap-2">
+				{#if offer.link}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						class="text-muted-foreground hover:text-foreground"
+						href={offer.link}
+						target="_blank"
+						rel="noreferrer"
+						aria-label={m.offer_open()}
+					>
+						<ExternalLinkIcon />
+					</Button>
+				{/if}
+				{@render removal(() => offers && removeFrom(offers, offer))}
 			</div>
 		</Table.Cell>
-		<Table.Cell>{@render removal(() => offers && removeFrom(offers, offer))}</Table.Cell>
 	</Table.Row>
 {/snippet}
 

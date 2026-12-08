@@ -7,7 +7,14 @@
 
 	import type { Supplier } from './example.svelte.js';
 
-	let { supplier = $bindable() }: { supplier: Supplier } = $props();
+	let {
+		supplier = $bindable(),
+		wide = false
+	}: {
+		supplier: Supplier;
+		/** Puts the short email and phone fields side by side, on a page rather than a dialog. */
+		wide?: boolean;
+	} = $props();
 </script>
 
 <Field.Field>
@@ -18,14 +25,16 @@
 	<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
 	<Input id="supplier-site" type="url" bind:value={supplier.site} />
 </Field.Field>
-<Field.Field>
-	<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>
-	<ContactInput id="supplier-email" kind="email" bind:value={supplier.email} />
-</Field.Field>
-<Field.Field>
-	<Field.Label for="supplier-phone">{m.supplier_phone()}</Field.Label>
-	<ContactInput id="supplier-phone" kind="phone" bind:value={supplier.phone} />
-</Field.Field>
+<div class={wide ? 'grid grid-cols-2 items-start gap-4' : 'contents'}>
+	<Field.Field>
+		<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>
+		<ContactInput id="supplier-email" kind="email" bind:value={supplier.email} />
+	</Field.Field>
+	<Field.Field>
+		<Field.Label for="supplier-phone">{m.supplier_phone()}</Field.Label>
+		<ContactInput id="supplier-phone" kind="phone" bind:value={supplier.phone} />
+	</Field.Field>
+</div>
 <Field.Field>
 	<Field.Label for="supplier-note">{m.supplier_note()}</Field.Label>
 	<Textarea id="supplier-note" bind:value={supplier.note} />
