@@ -19,6 +19,7 @@
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -34,6 +35,7 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { isRowClick } from '#lib/row-click.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
@@ -420,17 +422,15 @@
 					</Table.Header>
 					<Table.Body>
 						{#each soldView.rows as entry (entry.offer)}
+							{@const href = resolve('/components/[kind]/[index]', {
+								kind: entry.kind,
+								index: String(entry.at)
+							})}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={() =>
-									goto(
-										resolve('/components/[kind]/[index]', {
-											kind: entry.kind,
-											index: String(entry.at)
-										})
-									)}
+								onclick={(event: MouseEvent) => isRowClick(event) && goto(href)}
 							>
-								<Table.Cell class="font-medium">{entry.name}</Table.Cell>
+								<Table.Cell><RowLink {href}>{entry.name}</RowLink></Table.Cell>
 								<Table.Cell>{entry.brand}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(Number(entry.offer.price))}

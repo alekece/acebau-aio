@@ -7,6 +7,7 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -102,12 +103,12 @@
 		};
 	}
 
-	function openProduct(product: Product) {
-		void goto(resolve('/products/[slug]', { slug: product.slug }));
-	}
+	const productPage = (product: Product) => resolve('/products/[slug]', { slug: product.slug });
+	const variantPage = (product: Product, variant: Variant) =>
+		resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku });
 
-	function openVariant(product: Product, variant: Variant) {
-		void goto(resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku }));
+	function openProduct(product: Product) {
+		void goto(productPage(product));
 	}
 
 	function startCreating() {
@@ -221,7 +222,9 @@
 								/>
 							{/if}
 						</Table.Cell>
-						<Table.Cell class="font-medium">{productName(product)}</Table.Cell>
+						<Table.Cell>
+							<RowLink href={productPage(product)}>{productName(product)}</RowLink>
+						</Table.Cell>
 						<Table.Cell>{product.collection}</Table.Cell>
 						<Table.Cell>{product.category}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
@@ -248,13 +251,16 @@
 						{#each variants as variant (variant)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(product, variant)}
+								onclick={(event: MouseEvent) =>
+									isRowClick(event) && goto(variantPage(product, variant))}
 							>
 								<Table.Cell></Table.Cell>
 								<Table.Cell colspan={3}>
 									<span class="flex items-center gap-3">
 										<Thumbnail src={variant.photo} alt={variant.sku} class="size-7" />
-										<span class="font-mono text-xs font-medium">{variant.sku}</span>
+										<span class="font-mono text-xs">
+											<RowLink href={variantPage(product, variant)}>{variant.sku}</RowLink>
+										</span>
 										<span class="text-muted-foreground">
 											{Object.values(variant.options).join(' · ')}
 										</span>

@@ -7,6 +7,7 @@
 
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -117,11 +118,15 @@
 		}[kind];
 	}
 
-	/** Opens the item's own page, where all its fields are edited. */
-	function open(kind: Tab, item: Machine | Model | Environment) {
+	/** The address of the item's own page, where all its fields are edited. */
+	function pageOf(kind: Tab, item: Machine | Model | Environment) {
 		const index = { machines, models, environments }[kind].indexOf(item as never);
 
-		void goto(resolve('/machines/[kind]/[index]', { kind, index: String(index) }));
+		return resolve('/machines/[kind]/[index]', { kind, index: String(index) });
+	}
+
+	function open(kind: Tab, item: Machine | Model | Environment) {
+		void goto(pageOf(kind, item));
 	}
 
 	function startCreating(kind: Tab) {
@@ -236,7 +241,9 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('machines', machine)}
 							>
-								<Table.Cell class="font-medium">{machine.name}</Table.Cell>
+								<Table.Cell>
+									<RowLink href={pageOf('machines', machine)}>{machine.name}</RowLink>
+								</Table.Cell>
 								<Table.Cell>{machine.model}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{millimetre.format(Number(machine.nozzle))}
@@ -301,7 +308,9 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('models', model)}
 							>
-								<Table.Cell class="font-medium">{model.brand}</Table.Cell>
+								<Table.Cell>
+									<RowLink href={pageOf('models', model)}>{model.brand}</RowLink>
+								</Table.Cell>
 								<Table.Cell class="font-medium">{model.name}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{m.model_power_value({ watts: number.format(Number(model.power)) })}
@@ -386,7 +395,9 @@
 								onclick={(event: MouseEvent) =>
 									isRowClick(event) && open('environments', environment)}
 							>
-								<Table.Cell class="font-medium">{environment.name}</Table.Cell>
+								<Table.Cell>
+									<RowLink href={pageOf('environments', environment)}>{environment.name}</RowLink>
+								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(Number(environment.electricity))}/kWh
 								</Table.Cell>

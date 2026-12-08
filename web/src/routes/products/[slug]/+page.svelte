@@ -19,6 +19,7 @@
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -188,10 +189,12 @@
 		void autosave.save();
 	}
 
-	function openVariant(variant: Variant) {
-		if (!product) return;
+	function variantPage(variant: Variant) {
+		return resolve('/products/[slug]/[sku]', { slug: page.params.slug ?? '', sku: variant.sku });
+	}
 
-		void goto(resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku }));
+	function openVariant(variant: Variant) {
+		void goto(variantPage(variant));
 	}
 
 	// A new option stays apart until it is confirmed; the existing variants then get it empty, to fill in.
@@ -586,7 +589,9 @@
 								<Table.Cell>
 									<Thumbnail src={variant.photo} alt={variant.sku} />
 								</Table.Cell>
-								<Table.Cell class="font-mono text-xs font-medium">{variant.sku}</Table.Cell>
+								<Table.Cell class="font-mono text-xs">
+									<RowLink href={variantPage(variant)}>{variant.sku}</RowLink>
+								</Table.Cell>
 								<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(priceOf(variant))}

@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -89,13 +90,15 @@
 		void autosave.save();
 	}
 
+	function machinePage(item: Machine) {
+		return resolve('/machines/[kind]/[index]', {
+			kind: 'machines',
+			index: String(machines.indexOf(item))
+		});
+	}
+
 	function openMachine(item: Machine) {
-		void goto(
-			resolve('/machines/[kind]/[index]', {
-				kind: 'machines',
-				index: String(machines.indexOf(item))
-			})
-		);
+		void goto(machinePage(item));
 	}
 </script>
 
@@ -216,7 +219,7 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
 							>
-								<Table.Cell class="font-medium">{item.name}</Table.Cell>
+								<Table.Cell><RowLink href={machinePage(item)}>{item.name}</RowLink></Table.Cell>
 								<Table.Cell>{model ? item.environment : item.model}</Table.Cell>
 								<Table.Cell class="tabular-nums">
 									{millimetre.format(Number(item.nozzle))}
