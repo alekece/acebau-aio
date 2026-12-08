@@ -268,7 +268,6 @@
 	"settings_tab_products": "Produits",
 	"settings_tab_lists": "Métadonnées",
 	"settings_tab_display": "Affichage",
-	"settings_sku_pattern": "Modèle de SKU",
 	"settings_sku_example": "Exemple",
 	"settings_code": "Code",
 	"settings_used_by": "Utilisations",
@@ -329,5 +328,6 @@
 	"section_characteristics": "Caractéristiques",
 	"section_purchase": "Achat",
 	"section_usage": "Usage",
-	"section_model": "Modèle 3D"
+	"section_model": "Modèle 3D",
+	"settings_sku_section": "SKU"
 }

@@ -534,7 +534,7 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="products" class="flex flex-col gap-8">
-				<Section title={m.settings_sku_pattern()} padded>
+				<Section title={m.settings_sku_section()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						<Field.Field class="lg:col-span-2">
 							<HintedLabel
