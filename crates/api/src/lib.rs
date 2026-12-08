@@ -302,6 +302,7 @@ mod tests {
 
         for (field, value) in [
             ("name", json!("  ")),
+            ("name", json!("Local\u{0}Lorient")),
             ("electricity_price", json!("-0.01")),
             ("electricity_price", json!(0.18)),
             ("electricity_price", json!("cheap")),
@@ -333,9 +334,23 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");
 
-        let (_, list) = Api::get(router, "/api/environments").await;
+        let (_, list) = Api::get(router.clone(), "/api/environments").await;
 
         assert_eq!(list, json!([]));
+
+        let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &lorient()).await;
+        let uri = format!("/api/environments/{}", created["id"]);
+
+        for body in &invalid {
+            let (status, error) = Api::json(router.clone(), "PUT", &uri, body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let (_, read) = Api::get(router, &uri).await;
+
+        assert_eq!(read, created);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -495,7 +510,9 @@ mod tests {
 
         for (field, value) in [
             ("brand", json!(" ")),
+            ("brand", json!("Bambu\u{0}Lab")),
             ("name", json!("")),
+            ("name", json!("H2\u{0}D")),
             ("power", json!("0")),
             ("power", json!(200)),
             ("lifetime", json!("-1")),
@@ -516,9 +533,23 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{body}");
         }
 
-        let (_, list) = Api::get(router, "/api/models").await;
+        let (_, list) = Api::get(router.clone(), "/api/models").await;
 
         assert_eq!(list, json!([]));
+
+        let (_, created) = Api::json(router.clone(), "POST", "/api/models", &h2d()).await;
+        let uri = format!("/api/models/{}", created["id"]);
+
+        for body in &invalid {
+            let (status, error) = Api::json(router.clone(), "PUT", &uri, body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let (_, read) = Api::get(router, &uri).await;
+
+        assert_eq!(read, created);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

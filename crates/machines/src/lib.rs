@@ -8,6 +8,8 @@ use thiserror::Error;
 pub enum EnvironmentError {
     #[error("the name is empty")]
     EmptyName,
+    #[error("the name contains a NUL character")]
+    NulInName,
     #[error("the electricity price is negative")]
     NegativeElectricityPrice,
     #[error("the utilization rate is not above 0 and at most 1")]
@@ -23,8 +25,12 @@ pub enum EnvironmentError {
 pub enum ModelError {
     #[error("the brand is empty")]
     EmptyBrand,
+    #[error("the brand contains a NUL character")]
+    NulInBrand,
     #[error("the name is empty")]
     EmptyName,
+    #[error("the name contains a NUL character")]
+    NulInName,
     #[error("the power is not above 0")]
     NonPositivePower,
     #[error("the lifetime is not above 0")]
@@ -51,7 +57,7 @@ pub struct EnvironmentFields {
 }
 
 impl EnvironmentFields {
-    /// Validates an environment's fields: a name that is not blank, once trimmed; prices and rates that are not
+    /// Validates an environment's fields: a name that is not blank, once trimmed, and holds no NUL character; prices and rates that are not
     /// negative; and a utilization rate above 0 and at most 1, the share of time its machines print.
     pub fn new(
         name: &str,
@@ -64,6 +70,10 @@ impl EnvironmentFields {
 
         if name.is_empty() {
             return Err(EnvironmentError::EmptyName);
+        }
+
+        if name.contains('\0') {
+            return Err(EnvironmentError::NulInName);
         }
 
         if electricity_price.value() < Decimal::ZERO {
@@ -134,7 +144,8 @@ pub struct ModelFields {
 }
 
 impl ModelFields {
-    /// Validates a model's fields: a brand and a name that are not blank, once trimmed; a power and a lifetime
+    /// Validates a model's fields: a brand and a name that are not blank, once trimmed, and hold no NUL character; a
+    /// power and a lifetime
     /// above 0; and a maintenance that is not negative.
     pub fn new(
         brand: &str,
@@ -150,8 +161,16 @@ impl ModelFields {
             return Err(ModelError::EmptyBrand);
         }
 
+        if brand.contains('\0') {
+            return Err(ModelError::NulInBrand);
+        }
+
         if name.is_empty() {
             return Err(ModelError::EmptyName);
+        }
+
+        if name.contains('\0') {
+            return Err(ModelError::NulInName);
         }
 
         if power.value() <= Decimal::ZERO {
@@ -240,6 +259,10 @@ mod tests {
         let cases = [
             (EnvironmentFields::with(" ", 0, half, 0, 0), EnvironmentError::EmptyName),
             (
+                EnvironmentFields::with("a\0b", 0, half, 0, 0),
+                EnvironmentError::NulInName,
+            ),
+            (
                 EnvironmentFields::with("a", -1, half, 0, 0),
                 EnvironmentError::NegativeElectricityPrice,
             ),
@@ -293,7 +316,9 @@ mod tests {
     fn invalid_model_fields_are_rejected() {
         let cases = [
             (ModelFields::with(" ", "H2D", 1, 1, 0), ModelError::EmptyBrand),
+            (ModelFields::with("Bambu\0Lab", "H2D", 1, 1, 0), ModelError::NulInBrand),
             (ModelFields::with("Bambu Lab", " ", 1, 1, 0), ModelError::EmptyName),
+            (ModelFields::with("Bambu Lab", "H\0D", 1, 1, 0), ModelError::NulInName),
             (
                 ModelFields::with("Bambu Lab", "H2D", 0, 1, 0),
                 ModelError::NonPositivePower,
