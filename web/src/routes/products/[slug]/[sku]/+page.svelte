@@ -13,6 +13,7 @@
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
+	import SortableHead from '#lib/components/SortableHead.svelte';
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
@@ -21,11 +22,12 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import TableSection from '#lib/components/TableSection.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import { SHOWN_COST } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { TableView } from '#lib/table-view.svelte.js';
 
 	import {
 		filamentName,
@@ -199,6 +201,26 @@
 		sections.flatMap(({ kind }) => variant?.recipe.filter((line) => line.kind === kind) ?? [])
 	);
 
+	const costOf = (line: RecipeLine) => {
+		const cost = line.cost ?? estimatedCost(line);
+
+		return cost === undefined ? undefined : typeof cost === 'number' ? cost : cost[SHOWN_COST];
+	};
+
+	// Sorted on demand, otherwise in the order of its kinds; a recipe is short enough for a single page.
+	const RECIPE_PAGE = 1000;
+
+	const recipeView = new TableView(
+		() => ordered,
+		{
+			element: (line) => elementOf(line),
+			filament: (line) => (line.kind === 'piece' ? line.filament : ''),
+			quantity: (line) => Number(line.quantity),
+			cost: (line) => costOf(line) ?? 0
+		},
+		RECIPE_PAGE
+	);
+
 	function kindOf(element: string): Kind {
 		if (pieces.some((item) => item.reference === element)) return 'piece';
 
@@ -351,11 +373,13 @@
 				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Field.Group>
-				<VariantFields bind:variant={version.variants[index]} {version} full onchange={save} />
-			</Field.Group>
+			<Section title={m.section_information()} padded>
+				<Field.Group>
+					<VariantFields bind:variant={version.variants[index]} {version} full onchange={save} />
+				</Field.Group>
+			</Section>
 
-			<TableSection title={m.recipe()}>
+			<Section title={m.recipe()}>
 				{#snippet actions()}
 					<Button variant="outline" disabled={Boolean(newLine)} onclick={addLine}>
 						<PlusIcon />{m.recipe_add()}
@@ -364,17 +388,33 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.recipe_item()}</Table.Head>
-							<Table.Head class="w-72 min-w-72">{m.piece_filament()}</Table.Head>
-							<Table.Head class="w-40 min-w-40">{m.recipe_quantity()}</Table.Head>
-							<Table.Head class="w-32 text-right">{m.recipe_cost()}</Table.Head>
+							<SortableHead view={recipeView} column="element" label={m.recipe_item()} />
+							<SortableHead
+								view={recipeView}
+								column="filament"
+								label={m.piece_filament()}
+								class="w-72 min-w-72"
+							/>
+							<SortableHead
+								view={recipeView}
+								column="quantity"
+								label={m.recipe_quantity()}
+								class="w-40 min-w-40"
+							/>
+							<SortableHead
+								view={recipeView}
+								column="cost"
+								label={m.recipe_cost()}
+								class="w-32"
+								end
+							/>
 							<Table.Head class="w-28 min-w-28">
 								<span class="sr-only">{m.row_actions()}</span>
 							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each ordered as line, row (line)}
+						{#each recipeView.rows as line, row (line)}
 							{@render recipeRow(line, `line-${row}`, false)}
 						{:else}
 							{#if !newLine}
@@ -388,7 +428,7 @@
 						{#if newLine}{@render recipeRow(newLine, 'line-new', true)}{/if}
 					</Table.Body>
 				</Table.Root>
-			</TableSection>
+			</Section>
 		</form>
 
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
@@ -451,13 +491,11 @@
 			/>
 		</Table.Cell>
 		<Table.Cell class="text-right">
-			{@const cost = line.cost ?? estimatedCost(line)}
+			{@const cost = costOf(line)}
 			{#if cost === undefined}
 				<span class="text-muted-foreground">—</span>
 			{:else}
-				<span class="tabular-nums">
-					{euro.format(typeof cost === 'number' ? cost : cost[SHOWN_COST])}
-				</span>
+				<span class="tabular-nums">{euro.format(cost)}</span>
 			{/if}
 		</Table.Cell>
 		<Table.Cell>

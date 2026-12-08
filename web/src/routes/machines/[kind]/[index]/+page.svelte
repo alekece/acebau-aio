@@ -8,7 +8,7 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import TableSection from '#lib/components/TableSection.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
@@ -162,19 +162,21 @@
 
 	<!-- A field saves when it is left or, for a choice, when it is picked. -->
 	<form onchange={save} onsubmit={(event) => event.preventDefault()}>
-		<Field.Group>
-			{#if kind === 'machines' && machine}
-				<MachineFields bind:machine={machines[index]} full onchange={save} />
-			{:else if kind === 'models' && model}
-				<ModelFields bind:model={models[index]} full />
-			{:else if kind === 'environments' && environment}
-				<EnvironmentFields bind:environment={environments[index]} full />
-			{/if}
-		</Field.Group>
+		<Section title={m.section_information()} padded>
+			<Field.Group>
+				{#if kind === 'machines' && machine}
+					<MachineFields bind:machine={machines[index]} full onchange={save} />
+				{:else if kind === 'models' && model}
+					<ModelFields bind:model={models[index]} full />
+				{:else if kind === 'environments' && environment}
+					<EnvironmentFields bind:environment={environments[index]} full />
+				{/if}
+			</Field.Group>
+		</Section>
 	</form>
 
 	{#if model || environment}
-		<TableSection title={m.environment_machines()}>
+		<Section title={m.environment_machines()}>
 			{#snippet actions()}
 				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
 			{/snippet}
@@ -236,7 +238,7 @@
 			{:else}
 				<p class="p-6 text-center text-sm text-muted-foreground">{m.attached_none()}</p>
 			{/if}
-		</TableSection>
+		</Section>
 	{/if}
 
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>

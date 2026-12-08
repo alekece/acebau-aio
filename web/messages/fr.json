@@ -43,6 +43,8 @@
 	"more_info": "Plus d'informations",
 	"delete": "Supprimer",
 	"row_actions": "Actions",
+	"section_toggle": "Afficher ou masquer {title}",
+	"section_information": "Informations",
 	"model_add": "Nouveau modèle",
 	"model_brand": "Marque",
 	"model_name": "Nom",

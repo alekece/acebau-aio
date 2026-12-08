@@ -31,7 +31,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import TableSection from '#lib/components/TableSection.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
@@ -331,9 +331,11 @@
 				{/each}
 			</section>
 
-			<Field.Group><PieceFields bind:piece={pieces[index]} /></Field.Group>
+			<Section title={m.section_information()} padded>
+				<Field.Group><PieceFields bind:piece={pieces[index]} /></Field.Group>
+			</Section>
 
-			<TableSection id="profiles" title={m.piece_profiles()}>
+			<Section id="profiles" title={m.piece_profiles()}>
 				{#snippet actions()}
 					<Button variant="outline" onclick={addProfile}><PlusIcon />{m.profile_add()}</Button>
 				{/snippet}
@@ -378,16 +380,24 @@
 						{#if newProfile}{@render profileRow(newProfile, 'new', true)}{/if}
 					</Table.Body>
 				</Table.Root>
-			</TableSection>
+			</Section>
 		{:else if material}
-			<Field.Group><MaterialFields bind:material={materials[index]} onchange={save} /></Field.Group>
+			<Section title={m.section_information()} padded>
+				<Field.Group>
+					<MaterialFields bind:material={materials[index]} onchange={save} />
+				</Field.Group>
+			</Section>
 			{@render offerTable(true)}
 		{:else if filament}
-			<Field.Group><FilamentFields bind:filament={filaments[index]} /></Field.Group>
+			<Section title={m.section_information()} padded>
+				<Field.Group><FilamentFields bind:filament={filaments[index]} /></Field.Group>
+			</Section>
 			{@render offerTable(false)}
 		{:else if supplier}
-			<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
-			<TableSection title={m.offers()}>
+			<Section title={m.section_information()} padded>
+				<Field.Group><SupplierFields bind:supplier={suppliers[index]} wide /></Field.Group>
+			</Section>
+			<Section title={m.offers()}>
 				{#snippet actions()}
 					<SearchInput bind:value={soldView.search} />
 				{/snippet}
@@ -438,7 +448,7 @@
 					</Table.Body>
 				</Table.Root>
 				<TablePagination view={soldView} />
-			</TableSection>
+			</Section>
 		{/if}
 	</form>
 
@@ -446,7 +456,7 @@
 </main>
 
 {#snippet offerTable(withLot: boolean)}
-	<TableSection title={m.offers()}>
+	<Section title={m.offers()}>
 		{#snippet actions()}
 			<SearchInput bind:value={offerView.search} />
 			<Button variant="outline" onclick={addOffer}><PlusIcon />{m.offer_add()}</Button>
@@ -504,7 +514,7 @@
 			</Table.Body>
 		</Table.Root>
 		<TablePagination view={offerView} />
-	</TableSection>
+	</Section>
 {/snippet}
 
 {#snippet profileRow(profile: Profile, row: number | 'new', pending: boolean)}

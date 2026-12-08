@@ -43,6 +43,8 @@
 	"more_info": "More information",
 	"delete": "Delete",
 	"row_actions": "Actions",
+	"section_toggle": "Show or hide {title}",
+	"section_information": "Details",
 	"model_add": "New model",
 	"model_brand": "Brand",
 	"model_name": "Name",

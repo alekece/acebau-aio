@@ -23,7 +23,7 @@
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import TableSection from '#lib/components/TableSection.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import ValuePicker from '#lib/components/ValuePicker.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
@@ -481,15 +481,17 @@
 				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Field.Group>
-				<ProductFields
-					bind:product={products[index]}
-					bind:version={product.versions[versionIndex]}
-					onchange={save}
-				/>
-			</Field.Group>
+			<Section title={m.section_information()} padded>
+				<Field.Group>
+					<ProductFields
+						bind:product={products[index]}
+						bind:version={product.versions[versionIndex]}
+						onchange={save}
+					/>
+				</Field.Group>
+			</Section>
 
-			<TableSection title={m.product_options()}>
+			<Section title={m.product_options()}>
 				{#snippet actions()}
 					<Button
 						variant="outline"
@@ -532,9 +534,9 @@
 						{#if newOption}{@render optionRow(newOption, 'option-new', true)}{/if}
 					</Table.Body>
 				</Table.Root>
-			</TableSection>
+			</Section>
 
-			<TableSection title={m.product_variants()}>
+			<Section title={m.product_variants()}>
 				{#snippet actions()}
 					<SearchInput bind:value={variantView.search} />
 					<Button variant="outline" onclick={startVariant}><PlusIcon />{m.variant_add()}</Button>
@@ -623,9 +625,9 @@
 					</Table.Body>
 				</Table.Root>
 				<TablePagination view={variantView} />
-			</TableSection>
+			</Section>
 
-			<TableSection title={m.product_files()}>
+			<Section title={m.product_files()}>
 				{#snippet actions()}
 					<Button variant="outline" onclick={() => (addingFile = true)}>
 						<PlusIcon />{m.product_file_add()}
@@ -682,7 +684,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
-			</TableSection>
+			</Section>
 		</form>
 
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>

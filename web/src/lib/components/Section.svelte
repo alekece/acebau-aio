@@ -1,0 +1,39 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+
+	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+
+	let {
+		id,
+		title,
+		padded = false,
+		actions,
+		children
+	}: {
+		/** Lets a link lead straight to the section. */
+		id?: string;
+		title: string;
+		/** Spaces fields from the frame; a table fills it edge to edge. */
+		padded?: boolean;
+		/** The search and buttons acting on the content, at the right of the title. */
+		actions?: Snippet;
+		children: Snippet;
+	} = $props();
+
+	let open = $state(true);
+</script>
+
+<!-- A part of a page: its title and actions, then its content in a frame, folded away when not needed. -->
+<section {id} class="flex flex-col gap-3">
+	<div class="flex flex-wrap items-center justify-between gap-2">
+		<div class="-ml-2 flex items-center gap-1">
+			<ExpandButton bind:open label={m.section_toggle({ title })} />
+			<h2 class="text-sm font-medium">{title}</h2>
+		</div>
+		{#if actions && open}<div class="flex items-center gap-2">{@render actions()}</div>{/if}
+	</div>
+	{#if open}
+		<div class="rounded-lg border {padded ? 'p-4' : ''}">{@render children()}</div>
+	{/if}
+</section>
