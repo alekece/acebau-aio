@@ -125,7 +125,7 @@
 	</Breadcrumb.Root>
 </header>
 
-<main class="mx-auto flex w-full max-w-3xl flex-col gap-8 p-6">
+<main class="mx-auto flex w-full max-w-6xl flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
@@ -143,7 +143,7 @@
 				<span><StateBadge bind:machine={machines[index]} onchange={save} /></span>
 			</div>
 			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
-				<span class="text-xs text-muted-foreground">{m.machine_hourly_cost()}</span>
+				<span class="text-xs text-muted-foreground">{m.machine_cost()}</span>
 				<span class="font-medium tabular-nums">{euro.format(machine.cost)}{m.per_hour()}</span>
 			</div>
 			<div class="flex flex-col gap-1.5 rounded-lg border p-3">
@@ -153,7 +153,7 @@
 						value={Math.min(machine.lifetimeUsed, 1) * 100}
 						tone={lifetimeTone(machine.lifetimeUsed)}
 					/>
-					<span class="text-xs tabular-nums">{percent.format(machine.lifetimeUsed)}</span>
+					<span class="font-medium tabular-nums">{percent.format(machine.lifetimeUsed)}</span>
 				</div>
 			</div>
 		</section>

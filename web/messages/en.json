@@ -27,7 +27,7 @@
 	"machine_environment": "Environment",
 	"machine_state": "State",
 	"machine_state_change": "Change state",
-	"machine_hourly_cost": "Hourly cost",
+	"machine_cost": "Cost",
 	"machine_purchase_price": "Purchase price",
 	"machine_purchase_date": "Purchase date",
 	"machine_printed_hours": "Printed hours",

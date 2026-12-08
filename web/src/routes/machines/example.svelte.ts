@@ -1,13 +1,9 @@
-import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-import WrenchIcon from '@lucide/svelte/icons/wrench';
-
 import { m } from '#lib/paraglide/messages.js';
 
 export const states = {
-	available: { label: m.state_available, icon: CircleCheckIcon, variant: 'success' },
-	maintenance: { label: m.state_maintenance, icon: WrenchIcon, variant: 'warning' },
-	broken: { label: m.state_broken, icon: TriangleAlertIcon, variant: 'destructive' }
+	available: { label: m.state_available, variant: 'success' },
+	maintenance: { label: m.state_maintenance, variant: 'warning' },
+	broken: { label: m.state_broken, variant: 'destructive' }
 } as const;
 
 export type State = keyof typeof states;

@@ -209,6 +209,20 @@
 		return () => entries.splice(entries.indexOf(entry), 1);
 	}
 
+	let fileInput = $state<HTMLInputElement | null>(null);
+
+	function replaceFile(version: { file: string; size: string; added: string }, event: Event) {
+		const file = (event.currentTarget as HTMLInputElement).files?.[0];
+
+		if (!file) return;
+
+		Object.assign(version, {
+			file: file.name,
+			size: `${(file.size / 1_000_000).toFixed(1).replace('.', ',')} Mo`,
+			added: '08/12/2026'
+		});
+	}
+
 	async function addVersion() {
 		await new Promise((resolve) => setTimeout(resolve, 600));
 
@@ -301,6 +315,16 @@
 						size={shown.size}
 						added={shown.added}
 						onpreview={() => (previewing = true)}
+						onreplace={() => fileInput?.click()}
+					/>
+					<!-- Replacing the file corrects this version in place; a real change is a new version. -->
+					<input
+						bind:this={fileInput}
+						type="file"
+						accept=".3mf"
+						class="sr-only"
+						tabindex="-1"
+						onchange={(event: Event) => replaceFile(shown, event)}
 					/>
 				{/each}
 			</section>
