@@ -53,6 +53,7 @@
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
 	const model = $derived(kind === 'models' ? models[index] : undefined);
 	const environment = $derived(kind === 'environments' ? environments[index] : undefined);
+	const attached = $derived(model ? machinesOf(model) : environment ? machinesIn(environment) : []);
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
@@ -65,7 +66,6 @@
 	function currentName() {
 		return machine?.name ?? (model ? modelName(model) : undefined) ?? environment?.name ?? '';
 	}
-	const attached = $derived(model ? machinesOf(model) : environment ? machinesIn(environment) : []);
 
 	function save() {
 		title = currentName();

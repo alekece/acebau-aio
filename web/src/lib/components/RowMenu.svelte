@@ -2,6 +2,7 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -12,9 +13,12 @@
 	const TOOLTIP_DELAY = 600;
 
 	let {
+		warning,
 		onduplicate,
 		ondelete
 	}: {
+		/** Something the item lacks, shown first; following it starts fixing it. */
+		warning?: { label: string; onclick: () => void };
 		onduplicate?: () => void;
 		ondelete: () => void;
 	} = $props();
@@ -23,6 +27,24 @@
 <!-- The actions show as icons on a wide screen and gather in a menu on a narrow one. -->
 <div class="flex justify-end gap-2">
 	<Tooltip.Provider delayDuration={TOOLTIP_DELAY}>
+		{#if warning}
+			<Tooltip.Root>
+				<Tooltip.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="icon-sm"
+							aria-label={warning.label}
+							onclick={warning.onclick}
+						>
+							<TriangleAlertIcon />
+						</Button>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content>{warning.label}</Tooltip.Content>
+			</Tooltip.Root>
+		{/if}
 		{#if onduplicate}
 			<Tooltip.Root>
 				<Tooltip.Trigger>
