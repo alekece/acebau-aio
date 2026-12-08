@@ -1,5 +1,4 @@
 <script lang="ts">
-	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { untrack } from 'svelte';
 
@@ -7,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import Figure from '#lib/components/Figure.svelte';
@@ -387,11 +387,6 @@
 			</Section>
 
 			<Section title={m.recipe()}>
-				{#snippet actions()}
-					<Button variant="outline" disabled={Boolean(newLine)} onclick={addLine}>
-						<PlusIcon />{m.recipe_add()}
-					</Button>
-				{/snippet}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -432,7 +427,11 @@
 								</Table.Row>
 							{/if}
 						{/each}
-						{#if newLine}{@render recipeRow(newLine, 'line-new', true)}{/if}
+						{#if newLine}
+							{@render recipeRow(newLine, 'line-new', true)}
+						{:else}
+							<AddRow columns={5} label={m.recipe_add()} onclick={addLine} />
+						{/if}
 					</Table.Body>
 				</Table.Root>
 			</Section>

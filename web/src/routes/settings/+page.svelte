@@ -7,6 +7,7 @@
 
 	import { resolve } from '$app/paths';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import ColorInput from '#lib/components/ColorInput.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -485,7 +486,6 @@
 								{@const option = shownAttribute}
 								<div class="flex flex-wrap items-end gap-4 border-b p-4">
 									{@render optionFields('option', option)}
-									{@render addButton(newValue?.option === option, () => startValue(option))}
 								</div>
 								<Table.Root>
 									<Table.Header>
@@ -507,6 +507,12 @@
 										{/each}
 										{#if newValue?.option === option}
 											{@render valueRow(option, newValue.value, 'option-value-new', true)}
+										{:else}
+											<AddRow
+												columns={option.kind === 'color' ? 5 : 4}
+												label={m.option_value_add()}
+												onclick={() => startValue(option)}
+											/>
 										{/if}
 									</Table.Body>
 								</Table.Root>
@@ -790,10 +796,6 @@
 {#snippet listEntries(type: ListType)}
 	{@const list = lists[type]}
 	<div class="flex min-w-0 flex-col">
-		<div class="flex flex-wrap items-center gap-4 border-b p-4">
-			<h3 class="text-sm font-medium">{list.label()}</h3>
-			{@render addButton(Boolean(newEntry), () => (newEntry = { name: '', code: '' }))}
-		</div>
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
@@ -867,17 +869,16 @@
 							/>
 						</Table.Cell>
 					</Table.Row>
+				{:else}
+					<AddRow
+						columns={list.coded ? 4 : 3}
+						label={m.option_value_add()}
+						onclick={() => (newEntry = { name: '', code: '' })}
+					/>
 				{/if}
 			</Table.Body>
 		</Table.Root>
 	</div>
-{/snippet}
-
-<!-- Adds a value to the list or attribute shown, as a row to fill in at the end of its table. -->
-{#snippet addButton(disabled: boolean, onclick: () => void)}
-	<Button variant="outline" class="ml-auto" {disabled} {onclick}>
-		<PlusIcon />{m.option_value_add()}
-	</Button>
 {/snippet}
 
 <!-- On a page the fields keep a set width; in a dialog they share its width. -->

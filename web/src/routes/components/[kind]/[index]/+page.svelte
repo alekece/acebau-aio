@@ -9,6 +9,7 @@
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
+	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
@@ -351,9 +352,6 @@
 			</Section>
 
 			<Section id="profiles" title={m.piece_profiles()}>
-				{#snippet actions()}
-					<Button variant="outline" onclick={addProfile}><PlusIcon />{m.profile_add()}</Button>
-				{/snippet}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -392,7 +390,11 @@
 								</Table.Row>
 							{/if}
 						{/each}
-						{#if newProfile}{@render profileRow(newProfile, 'new', true)}{/if}
+						{#if newProfile}
+							{@render profileRow(newProfile, 'new', true)}
+						{:else}
+							<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
+						{/if}
 					</Table.Body>
 				</Table.Root>
 			</Section>
@@ -474,7 +476,6 @@
 	<Section title={m.offers()}>
 		{#snippet actions()}
 			<SearchInput bind:value={offerView.search} />
-			<Button variant="outline" onclick={addOffer}><PlusIcon />{m.offer_add()}</Button>
 		{/snippet}
 		<Table.Root>
 			<Table.Header>
@@ -525,7 +526,11 @@
 						</Table.Row>
 					{/if}
 				{/each}
-				{#if newOffer}{@render offerRow(newOffer, 'offer-new', withLot, true)}{/if}
+				{#if newOffer}
+					{@render offerRow(newOffer, 'offer-new', withLot, true)}
+				{:else}
+					<AddRow columns={withLot ? 6 : 4} label={m.offer_add()} onclick={addOffer} />
+				{/if}
 			</Table.Body>
 		</Table.Root>
 		<TablePagination view={offerView} />

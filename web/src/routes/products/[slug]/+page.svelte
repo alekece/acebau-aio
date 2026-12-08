@@ -10,6 +10,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Autosave } from '#lib/autosave.svelte.js';
+	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -537,14 +538,6 @@
 			</Section>
 
 			<Section title={m.product_options()}>
-				{#snippet actions()}
-					<Button
-						variant="outline"
-						onclick={() => (newOption = { name: '', source: '', values: [] })}
-					>
-						<PlusIcon />{m.option_add()}
-					</Button>
-				{/snippet}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -576,7 +569,15 @@
 								</Table.Row>
 							{/if}
 						{/each}
-						{#if newOption}{@render optionRow(newOption, 'option-new', true)}{/if}
+						{#if newOption}
+							{@render optionRow(newOption, 'option-new', true)}
+						{:else}
+							<AddRow
+								columns={4}
+								label={m.option_add()}
+								onclick={() => (newOption = { name: '', source: '', values: [] })}
+							/>
+						{/if}
 					</Table.Body>
 				</Table.Root>
 			</Section>
