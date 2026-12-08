@@ -8,6 +8,7 @@
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -262,7 +263,7 @@
 				</Table.Root>
 				<TablePagination view={attachedView} />
 			{:else}
-				<p class="p-6 text-center text-sm text-muted-foreground">{m.attached_none()}</p>
+				<EmptyState icon={PrinterIcon} label={m.attached_none()} />
 			{/if}
 		</Section>
 	{/if}

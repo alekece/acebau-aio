@@ -15,7 +15,7 @@
 		filament: Filament;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange?: () => void;
-		/** Puts the short fields side by side, on a page rather than a dialog. */
+		/** Lays the fields out for a page: the short ones stacked beside the description. */
 		wide?: boolean;
 	} = $props();
 
@@ -35,8 +35,7 @@
 	}
 </script>
 
-<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
+{#snippet brand()}
 	<Field.Field>
 		<Field.Label for="filament-brand" required>{m.filament_brand()}</Field.Label>
 		<CreatableCombobox
@@ -48,6 +47,9 @@
 			oncreate={() => {}}
 		/>
 	</Field.Field>
+{/snippet}
+
+{#snippet type()}
 	<Field.Field>
 		<Field.Label for="filament-type" required>{m.filament_type()}</Field.Label>
 		<CreatableCombobox
@@ -59,7 +61,10 @@
 			oncreate={() => {}}
 		/>
 	</Field.Field>
-	<Field.Field class={wide ? '' : 'sm:col-span-2'}>
+{/snippet}
+
+{#snippet color()}
+	<Field.Field>
 		<Field.Label for="filament-color" required>{m.filament_color()}</Field.Label>
 		<div class="flex gap-2">
 			<div class="min-w-0 flex-1">
@@ -75,8 +80,35 @@
 			<ColorInput label={m.filament_swatch()} bind:value={filament.swatch} />
 		</div>
 	</Field.Field>
-	<Field.Field class="sm:col-span-2 {wide ? 'lg:col-span-3' : ''}">
+{/snippet}
+
+{#snippet description(fill: boolean)}
+	<Field.Field class={fill ? 'flex-1' : ''}>
 		<Field.Label for="filament-description">{m.description()}</Field.Label>
-		<Textarea id="filament-description" bind:value={filament.description} />
+		<Textarea
+			id="filament-description"
+			class={fill ? 'min-h-24 flex-1 resize-none' : ''}
+			bind:value={filament.description}
+		/>
 	</Field.Field>
-</div>
+{/snippet}
+
+<!-- On a page, the short fields stack beside the description, which fills their height; in a dialog they share
+     lines above it. -->
+{#if wide}
+	<div class="grid gap-4 lg:grid-cols-3">
+		<div class="flex flex-col gap-4">
+			{@render brand()}
+			{@render type()}
+			{@render color()}
+		</div>
+		<div class="flex lg:col-span-2">{@render description(true)}</div>
+	</div>
+{:else}
+	<div class="grid items-start gap-4 sm:grid-cols-2">
+		{@render brand()}
+		{@render type()}
+		<div class="sm:col-span-2">{@render color()}</div>
+		<div class="sm:col-span-2">{@render description(false)}</div>
+	</div>
+{/if}

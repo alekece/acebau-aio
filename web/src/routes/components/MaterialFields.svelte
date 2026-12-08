@@ -17,17 +17,19 @@
 		material: Material;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
-		/** Puts the short fields on one line on a large screen, for a page rather than a dialog. */
+		/** Lays the fields out for a page: the short ones stacked beside the description. */
 		wide?: boolean;
 	} = $props();
 </script>
 
-<!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
-	<Field.Field class="sm:col-span-2 {wide ? 'lg:col-span-1' : ''}">
+{#snippet name()}
+	<Field.Field>
 		<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
 		<Input id="material-name" required bind:value={material.name} />
 	</Field.Field>
+{/snippet}
+
+{#snippet category()}
 	<Field.Field>
 		<Field.Label for="material-category" required>{m.material_category()}</Field.Label>
 		<CreatableCombobox
@@ -39,6 +41,9 @@
 			oncreate={(name: string) => categories.push(name)}
 		/>
 	</Field.Field>
+{/snippet}
+
+{#snippet unit()}
 	<Field.Field>
 		<HintedLabel
 			for="material-unit"
@@ -61,8 +66,35 @@
 			</Select.Content>
 		</Select.Root>
 	</Field.Field>
-	<Field.Field class="sm:col-span-2 {wide ? 'lg:col-span-3' : ''}">
+{/snippet}
+
+{#snippet description(fill: boolean)}
+	<Field.Field class={fill ? 'flex-1' : ''}>
 		<Field.Label for="material-description">{m.description()}</Field.Label>
-		<Textarea id="material-description" bind:value={material.description} />
+		<Textarea
+			id="material-description"
+			class={fill ? 'min-h-24 flex-1 resize-none' : ''}
+			bind:value={material.description}
+		/>
 	</Field.Field>
-</div>
+{/snippet}
+
+<!-- On a page, the short fields stack beside the description, which fills their height; in a dialog they share
+     lines above it. -->
+{#if wide}
+	<div class="grid gap-4 lg:grid-cols-3">
+		<div class="flex flex-col gap-4">
+			{@render name()}
+			{@render category()}
+			{@render unit()}
+		</div>
+		<div class="flex lg:col-span-2">{@render description(true)}</div>
+	</div>
+{:else}
+	<div class="grid items-start gap-4 sm:grid-cols-2">
+		<div class="sm:col-span-2">{@render name()}</div>
+		{@render category()}
+		{@render unit()}
+		<div class="sm:col-span-2">{@render description(false)}</div>
+	</div>
+{/if}
