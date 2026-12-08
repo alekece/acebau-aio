@@ -1,0 +1,67 @@
+<script lang="ts">
+	import CopyIcon from '@lucide/svelte/icons/copy';
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+
+	import IconButton from '#lib/components/IconButton.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+
+	let {
+		warning,
+		onduplicate,
+		ondelete
+	}: {
+		/** Something the item lacks, shown first; following it starts fixing it. */
+		warning?: { label: string; onclick: () => void };
+		onduplicate?: () => void;
+		ondelete: () => void;
+	} = $props();
+</script>
+
+<!-- The actions show as icons on a wide screen and gather in a menu on a narrow one. -->
+<div class="flex justify-end gap-2">
+	{#if warning}
+		<IconButton label={warning.label} onclick={warning.onclick}><TriangleAlertIcon /></IconButton>
+	{/if}
+	{#if onduplicate}
+		<IconButton label={m.duplicate()} class="hidden md:inline-flex" onclick={onduplicate}>
+			<CopyIcon />
+		</IconButton>
+	{/if}
+	<IconButton
+		label={m.delete()}
+		tone="destructive"
+		class="hidden md:inline-flex"
+		onclick={ondelete}
+	>
+		<Trash2Icon />
+	</IconButton>
+
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="ghost"
+					size="icon-sm"
+					class="md:hidden"
+					aria-label={m.row_actions()}
+				>
+					<EllipsisIcon />
+				</Button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end" class="w-auto">
+			{#if onduplicate}
+				<DropdownMenu.Item onclick={onduplicate}><CopyIcon />{m.duplicate()}</DropdownMenu.Item>
+				<DropdownMenu.Separator />
+			{/if}
+			<DropdownMenu.Item variant="destructive" onclick={ondelete}>
+				<Trash2Icon />{m.delete()}
+			</DropdownMenu.Item>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+</div>

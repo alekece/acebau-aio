@@ -3,6 +3,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let { value = $bindable('') }: { value?: string } = $props();
@@ -20,9 +21,23 @@
 	/>
 	{#if value}
 		<InputGroup.Addon align="inline-end">
-			<InputGroup.Button size="icon-xs" aria-label={m.search_clear()} onclick={() => (value = '')}>
-				<XIcon />
-			</InputGroup.Button>
+			<Tooltip.Provider delayDuration={600}>
+				<Tooltip.Root>
+					<Tooltip.Trigger>
+						{#snippet child({ props })}
+							<InputGroup.Button
+								{...props}
+								size="icon-xs"
+								aria-label={m.search_clear()}
+								onclick={() => (value = '')}
+							>
+								<XIcon />
+							</InputGroup.Button>
+						{/snippet}
+					</Tooltip.Trigger>
+					<Tooltip.Content>{m.search_clear()}</Tooltip.Content>
+				</Tooltip.Root>
+			</Tooltip.Provider>
 		</InputGroup.Addon>
 	{/if}
 </InputGroup.Root>

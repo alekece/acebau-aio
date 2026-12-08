@@ -4,9 +4,12 @@ type Value = string | number;
 /** How many rows a table shows at once; a display setting of the web app until a settings page exists. */
 const PAGE_SIZE = 15;
 
+/** How many rows a table nested in a page shows at once, so the page stays short. */
+export const NESTED_PAGE_SIZE = 10;
+
 /** Rows narrowed by a search, ordered by a column and shown a page at a time, as a table shows them. */
 export class TableView<Row> {
-	readonly perPage = PAGE_SIZE;
+	readonly perPage: number;
 
 	sort = $state<{ column: string; descending: boolean } | null>(null);
 	page = $state(1);
@@ -17,9 +20,14 @@ export class TableView<Row> {
 	readonly #columns: Record<string, (row: Row) => Value>;
 
 	/** `columns` gives each sortable column's value; the search looks for its text in all of them. */
-	constructor(rows: () => readonly Row[], columns: Record<string, (row: Row) => Value>) {
+	constructor(
+		rows: () => readonly Row[],
+		columns: Record<string, (row: Row) => Value>,
+		perPage = PAGE_SIZE
+	) {
 		this.#rows = rows;
 		this.#columns = columns;
+		this.perPage = perPage;
 	}
 
 	get search() {

@@ -14,7 +14,9 @@
 		options,
 		placeholder,
 		required = false,
-		oncreate
+		oncreate,
+		mono = false,
+		group
 	}: {
 		id: string;
 		value?: string;
@@ -22,8 +24,12 @@
 		options: readonly string[];
 		placeholder: string;
 		required?: boolean;
-		/** Adds a choice that does not exist yet; it is then selected. */
-		oncreate: (name: string) => void;
+		/** Adds a choice that does not exist yet, then selects it; without it, only existing choices are offered. */
+		oncreate?: (name: string) => void;
+		/** Writes choices like codes and references, in the monospaced font: all of them, or those it picks. */
+		mono?: boolean | ((option: string) => boolean);
+		/** Sorts the choices under headings, such as the kinds of a recipe's elements. */
+		group?: (option: string) => string;
 	} = $props();
 
 	let open = $state(false);
@@ -38,6 +44,15 @@
 		options.some((option) => option.toLocaleLowerCase() === search.trim().toLocaleLowerCase())
 	);
 
+	const isMono = (option: string) => (typeof mono === 'function' ? mono(option) : mono);
+	const groups = $derived(
+		group
+			? Object.entries(Object.groupBy(matching, group)).map(
+					([heading, options]) => [heading, options ?? []] as const
+				)
+			: ([['', matching]] as const)
+	);
+
 	function choose(option: string) {
 		value = option;
 		open = false;
@@ -47,7 +62,7 @@
 	function create() {
 		const name = search.trim();
 
-		oncreate(name);
+		oncreate?.(name);
 		choose(name);
 	}
 </script>
@@ -62,9 +77,9 @@
 				role="combobox"
 				aria-expanded={open}
 				aria-required={required}
-				class="w-full justify-between font-normal"
+				class="w-full justify-between font-normal {value && isMono(value) ? 'font-mono' : ''}"
 			>
-				<span class={value ? '' : 'text-muted-foreground'}>{value || placeholder}</span>
+				<span class="truncate {value ? '' : 'text-muted-foreground'}">{value || placeholder}</span>
 				<ChevronsUpDownIcon class="text-muted-foreground" />
 			</Button>
 		{/snippet}
@@ -74,20 +89,28 @@
 		<Command.Root shouldFilter={false}>
 			<Command.Input placeholder={m.search()} bind:value={search} />
 			<Command.List>
-				<Command.Group>
-					{#each matching as option (option)}
-						<Command.Item value={option} onSelect={() => choose(option)}>
-							<CheckIcon class={option === value ? '' : 'invisible'} />
-							{option}
-						</Command.Item>
-					{/each}
-					{#if search.trim() && !exists}
+				{#each groups as [heading, options] (heading)}
+					<Command.Group heading={heading || undefined}>
+						{#each options as option (option)}
+							<Command.Item
+								value={option}
+								class={isMono(option) ? 'font-mono' : ''}
+								onSelect={() => choose(option)}
+							>
+								<CheckIcon class={option === value ? '' : 'invisible'} />
+								{option}
+							</Command.Item>
+						{/each}
+					</Command.Group>
+				{/each}
+				{#if oncreate && search.trim() && !exists}
+					<Command.Group>
 						<Command.Item value={`+ ${search}`} onSelect={create}>
 							<PlusIcon />
 							{m.create_named({ name: search.trim() })}
 						</Command.Item>
-					{/if}
-				</Command.Group>
+					</Command.Group>
+				{/if}
 			</Command.List>
 		</Command.Root>
 	</Popover.Content>

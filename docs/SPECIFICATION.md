@@ -24,9 +24,44 @@ Planned in this order, each one building on the previous ones:
 
 1. **Machines and environments.** Printer models, the physical machines bought, and the environments they run in.
 2. **Components.** The printed pieces, materials and filaments a product is made of, and the suppliers selling them.
-3. **Product sheet.** Products, their variants and recipes, and the calculated cost, prices and margins.
+3. **Products.** Products, their versions, options, variants and recipes, and the calculated cost, prices and margins.
+4. **Settings.** What every screen shares: the option library, the SKU pattern, the cost shown and the target
+   margins, the lists grown from fields, page sizes and preferred units.
 
-Later: stock, production, orders, resellers, finance and product user manuals.
+Later: sales (carriers and channels), stock, production, orders, resellers and finance.
+
+## Interface
+
+Every screen follows the same rules, so what is learnt on one works on the others.
+
+- **Lists.** A screen lists its items in a table, with tabs when it has several kinds of item. A table has a search
+  field, sorts by a click on a column header, and shows 15 rows a page; a table inside a page shows 10. Clicking a
+  row opens the item's own page, with a breadcrumb back to the list.
+- **Row actions.** Duplicating and deleting show as icons at the end of each row on a wide screen and gather in a
+  menu on a small one. Every button showing only an icon shows its label on hover; a chevron folding rows away does
+  not need one.
+- **Creating.** A dialog asks for the essential fields, then opens the new item's page to fill in the rest.
+  Duplicating opens the same dialog filled with a copy, named with « (copie) »; nothing exists until it is
+  confirmed.
+- **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and lists what
+  goes with it. It is permanent.
+- **Item pages.** The title shows the saved name. Calculated figures sit in blocks under it, a detail such as a
+  cost's split showing on hover. The rest is made of sections: a title, its actions on the right, then its content
+  in a frame, fields or a table; a section folds away from the chevron before its title. Short fields share a line
+  on a wide screen, three at most; a description or a note takes the whole line.
+- **Saving.** A field saves when it is left or, for a choice, when it is picked; there is no save button. An icon
+  next to the title shows the save in progress, then done, or failed with the reason under the title. A success
+  shows nothing more; an error always says why.
+- **Tables edited in place.** In a page, the rows of a table, such as a piece's profiles or a material's offers,
+  are edited where they are. A new row stays apart, with its required fields marked, until it is confirmed or
+  cancelled; removing a row asks first.
+- **Files.** A file is dropped on a zone or picked with a click on it. A 3D model shows as a card: a click on it
+  shows the model in 3D, to rotate, zoom and pan, and its actions download or replace it.
+- **Colours.** A colour shows as a dot of its shade before its name: filaments, and machine states (available,
+  in maintenance, broken).
+- **Costs.** A cost calculated on each machine able to make the item shows one value: the median by default, or
+  the cheapest, the average or the dearest, as set in the settings.
+- **Hints.** A hint is one plain sentence a user understands at a glance.
 
 ## Cost model
 
@@ -57,46 +92,49 @@ Each screen's design refines these rules.
 - A **printed piece** takes a mass of filament and a printing time, both depending on the machine that prints it.
   Its cost is the filament's mass times its price per kilogram times the loss factor, plus the printing time times
   the machine's hourly cost.
-- A product uses one default filament; a printed piece can override it.
+- Each printed piece of a recipe is printed in the filament chosen for it on that line.
 - A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
   among the places selling it. The stock will later record what each purchase actually cost.
-- The **manufacturing cost** of a product is its materials, its printed pieces (filament and machine time
-  included), and its manual labour at the labour rate of the environment it is made in.
-- The **shipping cost** is its packaging, the carrier's price and the sales channel's fees.
-- The retail price is set on the product and may be overridden by a variant. The reseller price is the retail
-  price excluding VAT divided by a divider, 2.2 by default and adjustable per product.
+- The **manufacturing cost** of a variant is its whole cost: its printed pieces (filament and machine time
+  included), its materials, its packaging and its manual labour at the labour rate of the environment it is made
+  in. It is calculated on each machine able to print its pieces, giving the cheapest, the median, the average and
+  the dearest.
+- The **shipping cost** is the carrier's price and the sales channel's fees.
+- The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
+  that price divided by a divider, 2.2 by default and set per version.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
 - The loss factor and the overhead factor are global settings.
 
 ## Machines screen
 
-One page, **Machines**, with three tabs: Machines, Models and Environments. Each tab is a table with a button to add
-an item, a search field and, on each row, actions to edit and delete it. Clicking a column header sorts the table
-by it, and a table longer than a page is shown a page at a time: 15 rows, set in the web app until a settings page
-exists. Adding and editing happen in a dialog; a deletion asks for confirmation first and is permanent.
+One page, **Machines**, with three tabs: Machines, Models and Environments, each listing its items as the interface
+describes.
 
-### Machines tab
+### Machines
 
-- Columns: nickname, model, nozzle, environment, state, hourly cost and lifetime used.
-- Fields: nickname, model, environment, purchase price, additional parts, nozzle diameter, purchase date and printed
-  hours.
-- A machine is available, in maintenance or broken. A new machine is available; clicking the state in the table
-  changes it. Only an available machine can be used for production, but every machine shares its environment's
-  fixed costs.
+- Columns: nickname, model, nozzle, environment and state.
+- A machine is available, in maintenance or broken. A new machine is available. Its state changes where it shows,
+  in a list, on its page or in the table of a model or an environment, without opening it. Only an available
+  machine can be used for production, but every machine shares its environment's fixed costs.
+- Creating asks for the nickname, model, environment, nozzle, purchase price and printed hours.
+- Its page shows three figures, its state, its hourly cost and the lifetime used, then its fields: nickname, model,
+  environment, purchase price, additional parts, purchase date, nozzle diameter and printed hours.
 - The lifetime used is the machine's printed hours over its model's lifetime, as a percentage that can pass 100 %.
   It turns to a warning from a threshold set in the configuration, 80 % by default, and to an alert from 100 %.
 
-### Models tab
+### Models
 
 - Columns: brand, name, average power, lifetime and number of machines.
 - Fields: brand, name, average power (W or kW), lifetime in printing hours and yearly maintenance.
+- Its page lists its machines: nickname, environment, nozzle and state.
 - Deleting a model deletes the machines that use it; the confirmation says so and lists them.
 
-### Environments tab
+### Environments
 
 - Columns: name, electricity price, utilization rate, fixed costs, labour rate and number of machines.
-- Fields: name, electricity price per kWh, utilization rate, fixed costs (per month or per year) and labour rate per
-  hour. Fixed costs default to zero.
+- Fields: name, electricity price per kWh, utilization rate, labour rate per hour and fixed costs (per month or per
+  year). Fixed costs default to zero.
+- Its page lists its machines: nickname, model, nozzle and state.
 - Deleting an environment deletes the machines in it; the confirmation says so and lists them.
 
 ### Acceptance
@@ -109,78 +147,151 @@ exists. Adding and editing happen in a dialog; a deletion asks for confirmation 
 
 ## Components screen
 
-One page, **Components**, with four tabs: Printed pieces, Materials, Filaments and Suppliers. Each tab is a table
-like the Machines screen's: search, sorting by column, a button to add an item, and actions to edit and delete each
-row. Clicking a printed piece, a material or a filament opens a side panel with what belongs to it; the row's edit
-action only changes its own fields. On a small screen the panel takes the whole width.
+One page, **Components**, with four tabs: Printed pieces, Materials, Filaments and Suppliers, each listing its items
+as the interface describes.
 
-### Printed pieces tab
+### Printed pieces
 
 - A printed piece is known by a unique reference made of the product, the piece and the size, such as
-  `ONDRA-SOCLE-L`. Each size is its own piece, with its own file, versions and profiles; searching `ONDRA-SOCLE`
-  finds every size.
+  `ONDRA-SOCLE-L`, written in the monospaced font of references and SKUs. Each size is its own piece, with its own
+  file, versions and profiles; searching `ONDRA-SOCLE` finds every size.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
-- A piece without any profile shows a warning among its row's actions; clicking it adds a profile.
-- Fields: reference, 3MF file and an optional description. Creating a piece makes its file the first version;
-  editing it can replace the current version's file, for instance after a wrong upload. The panel shows the
-  description above the versions. The piece's own fields are edited from the table's row action; its versions and
-  profiles are managed in the panel.
+- A piece without any profile shows a warning among its row's actions; clicking it adds a profile in a dialog.
+- Creating asks for the reference, the 3MF file, which becomes the first version, and an optional description.
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
-  customer's lamp. Adding a version makes it current; choosing a version in the panel makes it current at once. A
-  version's file can be downloaded and viewed in 3D, to rotate, zoom and pan it.
-- Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament mass
-  of one piece, the most pieces that fit on a plate (one by default) and a quality rating from one to five stars. A full
-  plate takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
-  profile for its model and nozzle; among available machines, the best rated profile wins. Adding a version offers,
-  ticked by default, to start from the previous version's profiles; unticked, its profiles are entered again.
+  customer's lamp. Its page shows the current version and its file first: choosing another version makes it
+  current at once, and a new version makes itself current. The file can be viewed in 3D, downloaded, or replaced
+  to correct the current version, for instance a small printing defect; a real change is a new version.
+- Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
+  mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
+  takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
+  profile for its model and nozzle; among available machines, the best rated profile wins. A new version offers,
+  ticked by default, to start from the previous version's profiles. The profiles are a table edited in place.
 - Deleting a piece deletes its versions, their files and their profiles.
 
-### Materials tab
+### Materials
 
-- A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category, unit
-  and an optional description. The unit says how a product uses it: by the piece, the metre or the gram. Its panel shows
-  the category under its name. A material has one category, shown as plain text; categories form a list that grows by
-  typing a new one.
+- A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category,
+  unit and an optional description. The unit says how a product uses it: by the piece, the metre or the gram.
+  Categories form a list that grows by typing a new one.
 - Columns: name, category, best price per unit and number of offers.
-- An **offer** says where to buy it: supplier, brand, lot price excluding VAT, quantity per lot in the material's unit,
-  such as a 10 m roll, and link. The unit price is the lot price over the quantity per lot; the offer keeps both, so a
-  cost multiplies by the quantity before dividing and stays exact. The best offer is found by comparing lot prices
-  cross-multiplied by the other offer's quantity per lot; it is never stored, and each offer's price history records its
-  lot price and quantity per lot. The panel lists the offers, each with its link and its actions.
-- Deleting a material deletes its offers. Once products exist, the confirmation will also list the products using
-  it.
+- An **offer** says where to buy it: supplier, brand, lot price excluding VAT, quantity per lot in the material's
+  unit, such as a 10 m roll, and link, opened from its row when there is one. The unit price is the lot price over
+  the quantity per lot; the offer keeps both, so a cost multiplies by the quantity before dividing and stays exact.
+  The best offer is found by comparing lot prices cross-multiplied by the other offer's quantity per lot; it is
+  never stored, and each offer's price history records its lot price and quantity per lot. The offers are a table
+  edited in place.
+- The same material from two brands is one material with two offers when they are interchangeable, and two
+  materials when they are not.
+- Deleting a material deletes its offers. Once products exist, the confirmation also lists the products using it.
 
-### Filaments tab
+### Filaments
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
-  cost differently. Fields: brand, type, colour name, shade, shown as a swatch next to the colour, and an optional
-  description.
+  cost differently. Fields: brand, type and colour, each picked from those already used or typed anew, the shade,
+  shown as a dot before the colour, and an optional description.
 - Columns: brand, type, colour, best price per kilogram and number of offers.
-- Its panel shows the shade beside its name.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
 
-### Suppliers tab
+### Suppliers
 
 - Fields: name, website, email, phone and note. The email and phone are checked once the field is left; the phone
   is grouped as it is typed and read as French without a country prefix.
 - An offer can create a supplier by typing a new name.
+- Its page lists the offers it makes, materials and filaments together: the item, its brand and its price.
+  Clicking one opens the item; offers are edited there.
 - Deleting a supplier deletes its offers; the confirmation lists the materials and filaments they belonged to.
 
 ### Acceptance
 
 - A piece's file is the 3MF model exported from the modelling software and keeps its name; a new version never
   replaces an older one's file.
-- An item's own fields, its description included, are edited from the table's row action; a panel manages what
-  belongs to the item, such as versions, profiles and offers.
-- Sorting, searching and pagination work on the table of every tab of the Machines and Components screens.
-- In every dialog, a required field is marked with an asterisk; the others are optional.
+- Sorting, searching and pagination work on every list and every table inside a page.
+- Removing a profile or an offer asks for confirmation.
+
+## Products screen
+
+One page, **Products**, listing the products as the interface describes; a product opens its page, and a variant
+its own page under it.
+
+### Products and versions
+
+- A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
+  of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
+  Categories and collections form lists that grow by typing a new one.
+- A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
+  reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
+  version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
+  start from the previous one's price, description and files, and from its options and variants.
+- Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
+- Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
+  price (the reseller price on hover), the manufacturing cost and both margins. Then the version with its assembled
+  3D model, the fields, the options, the variants and the files (a notice, a visual, a label…, each with a type).
+- The list shows the name, collection, category, number of variants and price; on a wide screen, both margins too.
+  When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.
+
+### Options
+
+- Options are defined once for every product in the **option library**: an option, such as Couleur, and its values,
+  each with a short code for SKUs, such as Café `CA`. The settings manage the library; a product can add an option
+  or a value to it on the way, with a code suggested from its name.
+- A product takes an option from the library under a name of its own and picks the values it uses: a lamp in two
+  colours has « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value used by
+  variants deletes them, after a confirmation listing them.
+
+### Variants
+
+- A variant is one combination of the version's options, with a **SKU**, a photo, its price when it differs from
+  the version's, its labour time, its packed length, width, height and weight, all optional but the labour time,
+  and its recipe.
+- The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
+  changed in the settings. Each part is replaced by a code and empty parts are left out; `{options}` puts the code
+  of each option value, in the order of the options, with a dash between them: `OND-LAM-M-CA`.
+- A collection, a category, a product's name and an option value get a code when they are created: the first three
+  letters of their name in capitals, two letters of each word for an option value (Bleu ciel is `BLCI`), with a
+  number when another one already has it. The settings list the collections, categories and option values to change
+  their code, for instance to the English word. Two variants cannot share their options, so neither their SKU.
+- A SKU is set when the variant is created and kept: the shop, labels and stock use it. When the options change, a
+  button regenerates it, shown only when the new SKU is free.
+- Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
+  another one's recipe; a copy takes, unless unticked, the recipe, characteristics and price of its source.
+- Its page shows its price (the reseller price on hover), its manufacturing cost (split on hover between printing,
+  materials, packaging and labour) and both margins. Its photo shows next to its SKU and changes with a click.
+- The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
+  materials and packaging (the materials whose category is a packaging one); a printed piece then asks for its
+  filament. The quantity is in the element's unit. A line shows its cost as soon as it is complete. The table
+  sorts by any column and otherwise keeps the order of the groups.
+
+### Acceptance
+
+- Every cost, price and margin comes from the API; the web app only shows them.
+- A variant created from a version's options gets the SKU of the pattern; changing its options never changes its
+  SKU by itself.
+- Deleting a product deletes its versions, variants and recipes; deleting a variant deletes its recipe.
+
+## Settings screen
+
+To be specified before it is built. It gathers what every screen shares:
+
+- the option library: its options, their values and the values' codes;
+- the collections and categories of products with their codes, and the SKU pattern;
+- the cost shown (the cheapest, the median, the average or the dearest) and the target margin of each sales
+  channel, under which a margin turns to a warning;
+- the lists grown from fields, such as material categories and file types, to rename or remove;
+- page sizes and preferred units, such as m or mm, and W or kW;
+- what the configuration sets today, such as the loss and overhead factors and the lifetime warning threshold.
 
 ## Not planned yet
 
 - Authentication: added when the application is hosted outside the local network.
 - Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
   machine with its maintenance history and planning.
-- A page per model, with its photo and its machines, and a page per environment.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
 - Marketplace integrations.
+- Technical documents of materials and filaments (technical and safety data sheets, declarations of conformity),
+  per brand for a material, gathered later into a product's technical file for EU compliance.
+- A quick view of an item in a side panel, opened from its row without leaving the list.
+- Linking a colour of the option library to its filaments, so a variant's recipe suggests its filament.
+- A visual pass: a manufacturing cost split shown as a stacked bar, margins coloured against their target, the
+  product's picture next to its name (the thumbnail of its 3MF model), and motion on interactions.
