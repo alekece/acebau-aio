@@ -36,17 +36,17 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type Model = components['schemas']['ModelRecord'];
-	type ModelPatch = components['schemas']['ModelPatch'];
+	type Model = components['schemas']['MachineModelRecord'];
+	type ModelPatch = components['schemas']['MachineModelPatch'];
 	type Environment = components['schemas']['EnvironmentRecord'];
 	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 
 	const MODEL_FIELDS: Array<keyof ModelPatch> = [
 		'brand',
 		'name',
-		'power',
-		'lifetime',
-		'maintenance'
+		'power_consumption',
+		'average_lifetime',
+		'maintenance_cost'
 	];
 	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentPatch> = [
 		'name',
@@ -135,7 +135,8 @@
 		}
 
 		if (kind === 'models') {
-			const read = () => ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } }));
+			const read = () =>
+				ApiError.unwrap(api.GET('/api/machine-models/{id}', { params: { path: { id } } }));
 
 			show(resourceOf(kind, id), read, (loaded) => {
 				model = loaded;
@@ -156,7 +157,9 @@
 
 	/** The API address of a model or an environment, which names its saves and loads across pages. */
 	function resourceOf(kind: 'models' | 'environments', id: number) {
-		return `/api/${kind}/${id}`;
+		const resource = kind === 'models' ? 'machine-models' : kind;
+
+		return `/api/${resource}/${id}`;
 	}
 
 	function modelName(saved: Model) {
@@ -193,11 +196,14 @@
 
 		if (!saved) return;
 
-		const body = changes<ModelPatch>(current, saved, MODEL_FIELDS, 'maintenance');
+		const body = changes<ModelPatch>(current, saved, MODEL_FIELDS, 'maintenance_cost');
 
 		if (Object.keys(body).length === 0) return;
 
-		const request = api.PATCH('/api/models/{id}', { params: { path: { id: current.id } }, body });
+		const request = api.PATCH('/api/machine-models/{id}', {
+			params: { path: { id: current.id } },
+			body
+		});
 
 		title = modelName(await ApiError.unwrap(request));
 		savedModels.set(current.id, { ...saved, ...body });

@@ -38,7 +38,7 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+		 * Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
 		 *     environment as it is.
 		 */
 		patch: operations['update_environment'];
@@ -61,7 +61,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/models': {
+	'/api/machine-models': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -69,17 +69,17 @@ export interface paths {
 			cookie?: never;
 		};
 		/** Lists every model, ordered by brand then name. */
-		get: operations['list_models'];
+		get: operations['list_machine_models'];
 		put?: never;
 		/** Creates a model. */
-		post: operations['create_model'];
+		post: operations['create_machine_model'];
 		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
 		trace?: never;
 	};
-	'/api/models/{id}': {
+	'/api/machine-models/{id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -87,18 +87,18 @@ export interface paths {
 			cookie?: never;
 		};
 		/** Reads a model. */
-		get: operations['get_model'];
+		get: operations['get_machine_model'];
 		put?: never;
 		post?: never;
 		/** Deletes a model for good. */
-		delete: operations['delete_model'];
+		delete: operations['delete_machine_model'];
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+		 * Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
 		 *     model as it is.
 		 */
-		patch: operations['update_model'];
+		patch: operations['update_machine_model'];
 		trace?: never;
 	};
 }
@@ -161,34 +161,34 @@ export interface components {
 		 */
 		Fraction: string;
 		/** @description A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT. */
-		Model: {
-			/** @description With the name, unique among models. */
-			brand: components['schemas']['NonBlank'];
+		MachineModel: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
-			lifetime: components['schemas']['Positive_Time'];
-			maintenance?: components['schemas']['NonNegative_PricePerPeriod'] | null;
+			average_lifetime: components['schemas']['Positive_Time'];
+			/** @description With the name, unique among machine models. */
+			brand: components['schemas']['NonBlank'];
+			maintenance_cost?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			/** @description The name within the brand. */
 			name: components['schemas']['NonBlank'];
 			/** @description The average power a machine of this model draws while printing, above 0. */
-			power: components['schemas']['Positive_Power'];
+			power_consumption: components['schemas']['Positive_Power'];
 		};
-		ModelPatch: {
+		MachineModelPatch: {
+			average_lifetime?: components['schemas']['Positive_Time'];
 			brand?: components['schemas']['NonBlank'];
-			lifetime?: components['schemas']['Positive_Time'];
-			maintenance?: components['schemas']['NonNegative_PricePerPeriod'] | null;
+			maintenance_cost?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			name?: components['schemas']['NonBlank'];
-			power?: components['schemas']['Positive_Power'];
+			power_consumption?: components['schemas']['Positive_Power'];
 		};
-		ModelRecord: {
-			/** @description With the name, unique among models. */
-			brand: components['schemas']['NonBlank'];
+		MachineModelRecord: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
-			lifetime: components['schemas']['Positive_Time'];
-			maintenance?: components['schemas']['NonNegative_PricePerPeriod'] | null;
+			average_lifetime: components['schemas']['Positive_Time'];
+			/** @description With the name, unique among machine models. */
+			brand: components['schemas']['NonBlank'];
+			maintenance_cost?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			/** @description The name within the brand. */
 			name: components['schemas']['NonBlank'];
 			/** @description The average power a machine of this model draws while printing, above 0. */
-			power: components['schemas']['Positive_Power'];
+			power_consumption: components['schemas']['Positive_Power'];
 		} & {
 			/**
 			 * Format: int64
@@ -492,7 +492,7 @@ export interface operations {
 			};
 		};
 	};
-	list_models: {
+	list_machine_models: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -507,7 +507,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ModelRecord'][];
+					'application/json': components['schemas']['MachineModelRecord'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -521,7 +521,7 @@ export interface operations {
 			};
 		};
 	};
-	create_model: {
+	create_machine_model: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -530,7 +530,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Model'];
+				'application/json': components['schemas']['MachineModel'];
 			};
 		};
 		responses: {
@@ -540,7 +540,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ModelRecord'];
+					'application/json': components['schemas']['MachineModelRecord'];
 				};
 			};
 			/** @description Another model has this brand and name */
@@ -572,7 +572,7 @@ export interface operations {
 			};
 		};
 	};
-	get_model: {
+	get_machine_model: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -590,7 +590,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ModelRecord'];
+					'application/json': components['schemas']['MachineModelRecord'];
 				};
 			};
 			/** @description No model has this identifier */
@@ -613,7 +613,7 @@ export interface operations {
 			};
 		};
 	};
-	delete_model: {
+	delete_machine_model: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -652,7 +652,7 @@ export interface operations {
 			};
 		};
 	};
-	update_model: {
+	update_machine_model: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -664,7 +664,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['ModelPatch'];
+				'application/json': components['schemas']['MachineModelPatch'];
 			};
 		};
 		responses: {
@@ -674,7 +674,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ModelRecord'];
+					'application/json': components['schemas']['MachineModelRecord'];
 				};
 			};
 			/** @description No model has this identifier */

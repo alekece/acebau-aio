@@ -50,8 +50,8 @@
 	type Tab = 'machines' | 'models' | 'environments';
 	type Environment = components['schemas']['EnvironmentRecord'];
 	type NewEnvironment = components['schemas']['Environment'];
-	type Model = components['schemas']['ModelRecord'];
-	type NewModel = components['schemas']['Model'];
+	type Model = components['schemas']['MachineModelRecord'];
+	type NewModel = components['schemas']['MachineModel'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -77,7 +77,7 @@
 		remove: () => Promise<unknown>;
 	} | null>(null);
 	let deleting = $state(false);
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')));
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')));
 	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
 
 	const views = {
@@ -94,13 +94,13 @@
 		models: new TableView(() => models.items, {
 			brand: (model) => model.brand,
 			name: (model) => model.name,
-			power: {
-				key: (model) => new Big(model.power),
-				text: (model) => [powerText(model), model.power]
+			power_consumption: {
+				key: (model) => new Big(model.power_consumption),
+				text: (model) => [powerText(model), model.power_consumption]
 			},
-			lifetime: {
-				key: (model) => new Big(model.lifetime),
-				text: (model) => [lifetimeText(model), model.lifetime]
+			average_lifetime: {
+				key: (model) => new Big(model.average_lifetime),
+				text: (model) => [lifetimeText(model), model.average_lifetime]
 			},
 			machines: () => 0
 		}),
@@ -155,9 +155,9 @@
 			models: {
 				brand: '',
 				name: '',
-				power: '',
-				lifetime: '25000',
-				maintenance: '0'
+				power_consumption: '',
+				average_lifetime: '25000',
+				maintenance_cost: '0'
 			} satisfies NewModel,
 			environments: {
 				name: '',
@@ -207,9 +207,9 @@
 		const name = m.copy_of({ name: item.name });
 
 		if (kind === 'models') {
-			const { brand, power, lifetime, maintenance } = item as Model;
+			const { brand, power_consumption, average_lifetime, maintenance_cost } = item as Model;
 
-			draft = { brand, name, power, lifetime, maintenance };
+			draft = { brand, name, power_consumption, average_lifetime, maintenance_cost };
 		} else if (kind === 'environments') {
 			const { electricity_price, usage, fixed_costs, labour_rate } = item as Environment;
 
@@ -228,7 +228,9 @@
 
 		if (kind === 'models') {
 			const body = item as NewModel;
-			const created = await ApiError.unwrap(api.POST('/api/models', { body })).catch(failed);
+			const created = await ApiError.unwrap(api.POST('/api/machine-models', { body })).catch(
+				failed
+			);
 
 			creating = null;
 			open(kind, created);
@@ -273,7 +275,9 @@
 	/** Deletes the model for good, then lists what remains. */
 	function deleteModel(model: Model) {
 		return async () => {
-			const request = api.DELETE('/api/models/{id}', { params: { path: { id: model.id } } });
+			const request = api.DELETE('/api/machine-models/{id}', {
+				params: { path: { id: model.id } }
+			});
 
 			await ApiError.unwrap(request).catch(failed);
 			models.deleted(model.id);
@@ -311,11 +315,11 @@
 	}
 
 	function powerText(model: Model) {
-		return m.model_power_value({ watts: number.format(Number(model.power)) });
+		return m.model_power_value({ watts: number.format(Number(model.power_consumption)) });
 	}
 
 	function lifetimeText(model: Model) {
-		return m.model_lifetime_value({ hours: number.format(Number(model.lifetime)) });
+		return m.model_lifetime_value({ hours: number.format(Number(model.average_lifetime)) });
 	}
 
 	function electricityText(environment: Environment) {
@@ -430,14 +434,14 @@
 							<SortableHead view={views.models} column="name" label={m.model_name()} />
 							<SortableHead
 								view={views.models}
-								column="power"
+								column="power_consumption"
 								label={m.model_power()}
 								class="w-40"
 								end
 							/>
 							<SortableHead
 								view={views.models}
-								column="lifetime"
+								column="average_lifetime"
 								label={m.model_lifetime()}
 								class="w-40"
 								end

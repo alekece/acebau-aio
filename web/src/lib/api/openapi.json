@@ -203,7 +203,7 @@
         "tags": [
           "environments"
         ],
-        "summary": "Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the\nenvironment as it is.",
+        "summary": "Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the\nenvironment as it is.",
         "operationId": "update_environment",
         "parameters": [
           {
@@ -305,13 +305,13 @@
         }
       }
     },
-    "/api/models": {
+    "/api/machine-models": {
       "get": {
         "tags": [
-          "models"
+          "machine-models"
         ],
         "summary": "Lists every model, ordered by brand then name.",
-        "operationId": "list_models",
+        "operationId": "list_machine_models",
         "responses": {
           "200": {
             "description": "Every model, ordered by brand then name",
@@ -320,7 +320,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ModelRecord"
+                    "$ref": "#/components/schemas/MachineModelRecord"
                   }
                 }
               }
@@ -340,15 +340,15 @@
       },
       "post": {
         "tags": [
-          "models"
+          "machine-models"
         ],
         "summary": "Creates a model.",
-        "operationId": "create_model",
+        "operationId": "create_machine_model",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Model"
+                "$ref": "#/components/schemas/MachineModel"
               }
             }
           },
@@ -360,7 +360,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModelRecord"
+                  "$ref": "#/components/schemas/MachineModelRecord"
                 }
               }
             }
@@ -398,13 +398,13 @@
         }
       }
     },
-    "/api/models/{id}": {
+    "/api/machine-models/{id}": {
       "get": {
         "tags": [
-          "models"
+          "machine-models"
         ],
         "summary": "Reads a model.",
-        "operationId": "get_model",
+        "operationId": "get_machine_model",
         "parameters": [
           {
             "name": "id",
@@ -423,7 +423,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModelRecord"
+                  "$ref": "#/components/schemas/MachineModelRecord"
                 }
               }
             }
@@ -452,10 +452,10 @@
       },
       "delete": {
         "tags": [
-          "models"
+          "machine-models"
         ],
         "summary": "Deletes a model for good.",
-        "operationId": "delete_model",
+        "operationId": "delete_machine_model",
         "parameters": [
           {
             "name": "id",
@@ -496,10 +496,10 @@
       },
       "patch": {
         "tags": [
-          "models"
+          "machine-models"
         ],
-        "summary": "Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the\nmodel as it is.",
-        "operationId": "update_model",
+        "summary": "Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the\nmodel as it is.",
+        "operationId": "update_machine_model",
         "parameters": [
           {
             "name": "id",
@@ -516,7 +516,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ModelPatch"
+                "$ref": "#/components/schemas/MachineModelPatch"
               }
             }
           },
@@ -528,7 +528,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModelRecord"
+                  "$ref": "#/components/schemas/MachineModelRecord"
                 }
               }
             }
@@ -740,25 +740,25 @@
           "0.5"
         ]
       },
-      "Model": {
+      "MachineModel": {
         "type": "object",
         "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
         "required": [
           "brand",
           "name",
-          "power",
-          "lifetime"
+          "power_consumption",
+          "average_lifetime"
         ],
         "properties": {
-          "brand": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "With the name, unique among models."
-          },
-          "lifetime": {
+          "average_lifetime": {
             "$ref": "#/components/schemas/Positive_Time",
             "description": "The printing hours a machine of this model is expected to last, above 0."
           },
-          "maintenance": {
+          "brand": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "With the name, unique among machine models."
+          },
+          "maintenance_cost": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
@@ -773,22 +773,22 @@
             "$ref": "#/components/schemas/NonBlank",
             "description": "The name within the brand."
           },
-          "power": {
+          "power_consumption": {
             "$ref": "#/components/schemas/Positive_Power",
             "description": "The average power a machine of this model draws while printing, above 0."
           }
         }
       },
-      "ModelPatch": {
+      "MachineModelPatch": {
         "type": "object",
         "properties": {
+          "average_lifetime": {
+            "$ref": "#/components/schemas/Positive_Time"
+          },
           "brand": {
             "$ref": "#/components/schemas/NonBlank"
           },
-          "lifetime": {
-            "$ref": "#/components/schemas/Positive_Time"
-          },
-          "maintenance": {
+          "maintenance_cost": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NonNegative_PricePerPeriod"
@@ -801,12 +801,12 @@
           "name": {
             "$ref": "#/components/schemas/NonBlank"
           },
-          "power": {
+          "power_consumption": {
             "$ref": "#/components/schemas/Positive_Power"
           }
         }
       },
-      "ModelRecord": {
+      "MachineModelRecord": {
         "allOf": [
           {
             "type": "object",
@@ -814,19 +814,19 @@
             "required": [
               "brand",
               "name",
-              "power",
-              "lifetime"
+              "power_consumption",
+              "average_lifetime"
             ],
             "properties": {
-              "brand": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "With the name, unique among models."
-              },
-              "lifetime": {
+              "average_lifetime": {
                 "$ref": "#/components/schemas/Positive_Time",
                 "description": "The printing hours a machine of this model is expected to last, above 0."
               },
-              "maintenance": {
+              "brand": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "With the name, unique among machine models."
+              },
+              "maintenance_cost": {
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
@@ -841,7 +841,7 @@
                 "$ref": "#/components/schemas/NonBlank",
                 "description": "The name within the brand."
               },
-              "power": {
+              "power_consumption": {
                 "$ref": "#/components/schemas/Positive_Power",
                 "description": "The average power a machine of this model draws while printing, above 0."
               }

@@ -3,4 +3,4 @@
 pub mod crud;
 pub mod environments;
 pub mod health;
-pub mod models;
+pub mod machine_models;
