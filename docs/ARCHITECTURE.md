@@ -30,8 +30,8 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
   implementing `Unit`, and is stored in its canonical units.
 
-Planned: `acebau-core` for calculations that span the model without touching the database, such as an hourly
-cost computed from `acebau-unit` values, and an MCP server exposing the same operations as the REST API.
+Calculations on the data model, such as a machine's hourly cost, live with it in `acebau-database`. Planned: an
+MCP server exposing the same operations as the REST API.
 
 ## API
 

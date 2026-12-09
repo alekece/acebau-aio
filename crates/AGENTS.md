@@ -18,8 +18,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - Route handlers hold no business logic: they read their inputs, call well-named operations, possibly several,
   and shape the response. An entity that needs its own operations gets its own repository trait, extending the
   generic one.
-- Make meaning explicit in types: a value that breaks a rule cannot be built, and an unknown value is absent
-  (`None`, `NULL`), never a sentinel such as 0. Stored data is read as it is, never silently normalized.
+- Make meaning explicit in types: a field value that breaks its rule cannot be built, rules spanning an entity are
+  checked before it is persisted, and an unknown value is absent (`None`, `NULL`), never a sentinel such as 0.
+  Stored data is read as it is, never silently normalized.
 - Persist only an entity whose whole rules have been checked; an update applies its changes to the stored entity
   and checks the result before writing it.
 - Model invariants in types and validate external input at its boundary. Money and quantities use `Decimal`.
