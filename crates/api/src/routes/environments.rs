@@ -63,7 +63,7 @@ pub async fn get_environment(
     crud::get::<Environment>(database, id).await
 }
 
-/// Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+/// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
 /// environment as it is.
 #[utoipa::path(
     patch,
@@ -317,6 +317,13 @@ mod tests {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
             assert_eq!(error["code"], "invalid_input", "{body}");
         }
+
+        let (status, error) = app
+            .json("POST", "/api/environments", &json!(["Array environment"]))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
 
         let request = Request::post("/api/environments")
             .header(header::CONTENT_TYPE, "application/json")
