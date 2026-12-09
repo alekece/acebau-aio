@@ -41,6 +41,19 @@ impl Name {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    #[cfg(feature = "sqlx")]
+    fn from_stored(name: String) -> Result<Self, ValueError> {
+        if name.is_empty() {
+            return Err(ValueError::BlankName);
+        }
+
+        if name.contains('\0') {
+            return Err(ValueError::NulInName);
+        }
+
+        Ok(Self(name))
+    }
 }
 
 impl TryFrom<String> for Name {
@@ -100,7 +113,7 @@ mod sqlx_impl {
         String: Decode<'r, DB>,
     {
         fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-            String::decode(value)?.try_into().map_err(Into::into)
+            Name::from_stored(String::decode(value)?).map_err(Into::into)
         }
     }
 }
@@ -149,6 +162,20 @@ mod tests {
         assert_eq!(Name::new("  Local Lorient ").unwrap().as_str(), "Local Lorient");
         assert_eq!(Name::new(" \t "), Err(ValueError::BlankName));
         assert_eq!(Name::new("Local\0Lorient"), Err(ValueError::NulInName));
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn stored_names_are_kept_exactly() {
+        for name in [" Local", "Local ", "\u{00a0}Local"] {
+            assert_eq!(Name::from_stored(name.to_owned()).unwrap().as_str(), name);
+        }
+
+        assert_eq!(Name::from_stored(String::new()), Err(ValueError::BlankName));
+        assert_eq!(
+            Name::from_stored("Local\0Lorient".to_owned()),
+            Err(ValueError::NulInName)
+        );
     }
 
     #[test]

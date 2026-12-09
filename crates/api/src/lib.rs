@@ -345,16 +345,49 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn database_rejects_noncanonical_names(pool: PgPool) {
-        let result = sqlx::query(
-            "INSERT INTO environments (name, electricity_price, utilization, labour_rate) \
-             VALUES ($1, 0.2, 0.5, 20)",
-        )
-        .bind(" Local Lorient ")
-        .execute(&pool)
-        .await;
+    async fn database_rejects_blank_names(pool: PgPool) {
+        for name in [" \t ", "\u{00a0}"] {
+            let result = sqlx::query(
+                "INSERT INTO environments (name, electricity_price, utilization, labour_rate) \
+                 VALUES ($1, 0.2, 0.5, 20)",
+            )
+            .bind(name)
+            .execute(&pool)
+            .await;
 
-        assert!(result.unwrap_err().as_database_error().unwrap().is_check_violation());
+            assert!(
+                result.unwrap_err().as_database_error().unwrap().is_check_violation(),
+                "{name:?}"
+            );
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_patch_preserves_a_stored_name_byte_for_byte(pool: PgPool) {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, utilization, labour_rate) \
+             VALUES ($1, 0.2, 0.5, 20), ('Local Lorient', 0.2, 0.5, 20) RETURNING id",
+        )
+        .bind("\u{00a0}Local Lorient")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let router = Api::router(Database::from(pool.clone()));
+        let id = ids.first().copied().unwrap();
+        let uri = format!("/api/environments/{id}");
+        let (status, updated) = Api::json(router, "PATCH", &uri, &json!({ "labour_rate": "25" })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["name"], "\u{00a0}Local Lorient");
+        assert_eq!(updated["labour_rate"], "25");
+
+        let stored: String = sqlx::query_scalar("SELECT name FROM environments WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(stored, "\u{00a0}Local Lorient");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

@@ -12,7 +12,7 @@ publish = false
 acebau-core = { path = "crates/core" }
 acebau-database = { path = "crates/database" }
 acebau-unit = { path = "crates/unit" }
-serde_with = { version = "3.25.0", default-features = false, features = ["alloc"] }
+serde_with = { version = "3.25.0", default-features = false, features = ["alloc", "macros"] }
 struct-patch = { version = "0.14.5", default-features = false }
 
 [workspace.lints.clippy]

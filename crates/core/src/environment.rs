@@ -18,29 +18,37 @@ pub struct EnvironmentId(pub i64);
 #[cfg_attr(feature = "sqlx", derive(sqlx::FromRow))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[derive(Patch)]
+#[patch(attribute(cfg_attr(
+    feature = "serde",
+    serde_with::apply(
+        Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
+        Option<Name> => #[serde(default, deserialize_with = "crate::deserialize_present")],
+        Option<NonNegative<_>> => #[serde(default, deserialize_with = "crate::deserialize_present")],
+        Option<Utilization> => #[serde(default, deserialize_with = "crate::deserialize_present")],
+    )
+)))]
+#[patch(attribute(cfg_attr(
+    feature = "utoipa",
+    serde_with::apply(
+        Option<Option<_>> => #[schema(nullable = true)],
+        Option<Name> => #[schema(nullable = false)],
+        Option<NonNegative<_>> => #[schema(nullable = false)],
+        Option<Utilization> => #[schema(nullable = false)],
+    )
+)))]
 #[patch(attribute(derive(Debug, Default, PartialEq)))]
 #[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 pub struct Environment {
     /// Unique among environments.
-    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
-    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub name: Name,
     /// What electricity costs there, at least 0.
-    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
-    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub electricity_price: NonNegative<PricePerEnergy>,
-    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
-    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub utilization: Utilization,
     /// Costs of the place, such as rent, shared across its machines' printing hours, at least 0.
     #[cfg_attr(feature = "serde", serde(default))]
-    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
-    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub fixed_costs: Option<NonNegative<PricePerPeriod>>,
     /// What an hour of work costs for the people who work there, at least 0.
-    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
-    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub labour_rate: NonNegative<PricePerTime>,
 }
 
