@@ -948,10 +948,7 @@
 			<div
 				class="grid aspect-video place-items-center rounded-lg border border-dashed bg-muted text-sm text-muted-foreground"
 			>
-				<div class="flex flex-col items-center gap-2">
-					<BoxIcon class="size-6" />
-					{m.model_no_preview()}
-				</div>
+				<BoxIcon class="size-6" />
 			</div>
 		{/if}
 	</Dialog.Content>

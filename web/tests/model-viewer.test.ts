@@ -54,9 +54,11 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 		buffer: Buffer.from('')
 	});
 	({ viewer } = await openPreview(page));
-	await expect(page.getByRole('dialog')).toContainText(
-		"Ce type de fichier n'a pas d'aperçu 3D : téléchargez-le pour l'ouvrir."
-	);
+	await expect(
+		page.getByText("Ce type de fichier n'a pas d'aperçu 3D : téléchargez-le pour l'ouvrir.", {
+			exact: true
+		})
+	).toHaveCount(1);
 	await expect(viewer).toHaveCount(0);
 });
 
