@@ -25,15 +25,14 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
   the API rejects an invalid body when extracting it. It also holds the connection pool, the migrations and a
   `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, patches and deletes records.
   An insert takes a `Validated<E>`; an update takes a patch, locks the row in a transaction, then applies the
-  patch and validates the merged entity there before writing it. An entity needing more, such as filtered reads or
-  answers with calculated figures, gets its own repository trait extending `Repository<E>`. The calculations on
-  the data model, such as a machine's hourly cost, live with the entities they read. Its `serde` and `utoipa`
-  features read, write and describe its types.
+  patch and validates the merged entity there before writing it. Its `serde` and `utoipa` features read, write
+  and describe its types.
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
   implementing `Unit`, and is stored in its canonical units. A calculation runs on `Exact` values, rounding only
   its result, to ten decimal places, when a decimal cannot hold it.
 
-Planned: an MCP server exposing the same operations as the REST API.
+Planned: `acebau-core` for calculations that span the model without touching the database, such as an hourly
+cost computed from `acebau-unit` values, and an MCP server exposing the same operations as the REST API.
 
 ## API
 
