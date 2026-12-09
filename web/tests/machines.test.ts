@@ -518,7 +518,7 @@ test('saves cleared additional parts and purchase date as null', async ({ page }
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 
-test('a held machine save never blocks another machine, and counts stay unknown until listed', async ({
+test('a held machine save never blocks another machine, its counts or the machines of an environment', async ({
 	page
 }) => {
 	const api = fakeApi([machine('Bambi'), machine('Krakken', { environment_id: 2 })]);
@@ -548,13 +548,56 @@ test('a held machine save never blocks another machine, and counts stay unknown 
 
 	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
 
-	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toBeVisible();
-	await expect(count('Atelier maison')).toHaveText('—');
-	await expect(count('Local Lorient')).toHaveText('—');
-
-	save.release();
+	// A nickname changes no count, so the counts never wait for it.
 	await expect(count('Atelier maison')).toHaveText('1');
 	await expect(count('Local Lorient')).toHaveText('1');
-	await page.getByRole('tab', { name: 'Machines' }).click();
+
+	await rows(page).filter({ hasText: 'Atelier maison' }).getByRole('link').click();
+	await expect(page.getByRole('main').getByRole('link', { name: 'Krakken' })).toBeVisible();
+
+	save.release();
+	await page.getByRole('link', { name: 'Machines' }).first().click();
 	await expect(rows(page).first()).toContainText('Bambino');
+});
+
+test('moving a machine updates the counts and the costs of the machines it leaves', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+
+	await open(page, api, '/machines/machines/2');
+	await expect(page.getByRole('heading', { name: 'Krakken' })).toBeVisible();
+	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
+	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await rows(page).filter({ hasText: 'Bambi' }).getByRole('link').click();
+	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
+
+	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
+
+	await page.locator('#machine-environment').click();
+	await page.getByRole('option', { name: 'Atelier maison' }).click();
+	await save.held;
+
+	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('tab', { name: 'Environnements' }).click();
+
+	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
+
+	// A move changes the counts, so they stay unknown until it is saved.
+	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toBeVisible();
+	await expect(count('Atelier maison')).toHaveText('—');
+
+	// Back to the machine left behind while the move is held.
+	while (!/\/machines\/machines\/2$/.test(page.url())) await page.goBack();
+	// The fake API only stores figures; alone in Local Lorient, Krakken bears all its fixed costs.
+	api.machines[1].hourly_cost = '1.8498630072';
+	save.release();
+
+	await expect(page.getByText(/1,85\s€\/h/)).toBeVisible();
+	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
+
+	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('tab', { name: 'Environnements' }).click();
+	await expect(count('Atelier maison')).toHaveText('1');
+	await expect(count('Local Lorient')).toHaveText('1');
 });

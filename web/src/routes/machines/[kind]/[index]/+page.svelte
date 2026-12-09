@@ -34,8 +34,10 @@
 	import MachineFields from '../../MachineFields.svelte';
 	import {
 		MACHINE_FIELDS,
+		PLACEMENTS,
 		changesOf,
 		figuresOf,
+		machineChangesOf,
 		lifetimeTones,
 		machineResource,
 		modelName,
@@ -117,7 +119,7 @@
 		const query = kind === 'models' ? { machine_model: id } : { environment: id };
 
 		return ApiError.unwrap(api.GET('/api/machines', { params: { query } }));
-	}, ['machines']);
+	}, [PLACEMENTS]);
 	/** What the attached machines show besides their nickname: their environment on a model, their model elsewhere. */
 	const otherColumn = $derived(kind === 'models' ? 'environment' : 'model');
 	const attachedView = new TableView(
@@ -143,8 +145,9 @@
 		});
 	}
 
+	// The attached machines wait only for saves that move a machine, but show the nickname and state any save changes.
 	$effect(() => {
-		void savesEnded(attached.kinds);
+		void savesEnded(['machines']);
 		untrack(() => {
 			if (kind !== 'machines') void attached.load().catch(() => {});
 		});
@@ -378,10 +381,13 @@
 			changed = changesOf('environments', current.id);
 		} else if (kind === 'machines' && machine) {
 			const current = $state.snapshot(machine);
+			const saved = savedMachines.get(current.id);
 
 			persist = () => saveMachine(current);
 			resource = machineResource(current.id);
-			changed = changesOf('machines', current.id);
+			changed = saved
+				? machineChangesOf(current.id, saved, current)
+				: changesOf('machines', current.id);
 		}
 
 		void autosave.save(persist, resource, changed);

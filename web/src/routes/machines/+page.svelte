@@ -38,6 +38,7 @@
 	import EnvironmentFields from './EnvironmentFields.svelte';
 	import MachineFields from './MachineFields.svelte';
 	import {
+		PLACEMENTS,
 		changesOf,
 		machineResource,
 		modelName,
@@ -70,6 +71,8 @@
 		environments: m.machines_tab_environments
 	});
 	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')), ['machines']);
+	// The machines as models and environments count them, which only a move, a creation or a deletion changes.
+	const placements = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')), [PLACEMENTS]);
 	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')), ['models']);
 	const environments = new ApiList(
 		() => ApiError.unwrap(api.GET('/api/environments')),
@@ -206,7 +209,7 @@
 
 	// Lists each kind again once a save of it ends, by this page or one left since, so no list shows values older
 	// than a save.
-	for (const list of [machines, models, environments]) {
+	for (const list of [machines, placements, models, environments]) {
 		$effect(() => {
 			void savesEnded(list.kinds);
 			untrack(() => void reload(list));
@@ -293,9 +296,9 @@
 
 	/** How many machines are listed of a model or in an environment; unknown until the machines are listed. */
 	function machineCount(field: 'machine_model_id' | 'environment_id', id: number) {
-		if (!machines.loaded) return undefined;
+		if (!placements.loaded) return undefined;
 
-		return machines.items.filter((machine) => machine[field] === id).length;
+		return placements.items.filter((machine) => machine[field] === id).length;
 	}
 
 	/** Lists again, showing why a list failed without failing the action that asked for it. */
@@ -317,7 +320,8 @@
 
 			await ApiError.unwrap(request).catch(failed);
 			machines.deleted(machine.id);
-			await reload(machines);
+			placements.deleted(machine.id);
+			await reload(machines, placements);
 		};
 	}
 
@@ -327,8 +331,12 @@
 
 		await ApiError.unwrap(request);
 		models.deleted(model.id);
-		for (const machine of attached) machines.deleted(machine.id);
-		await reload(models, machines);
+		for (const machine of attached) {
+			machines.deleted(machine.id);
+			placements.deleted(machine.id);
+		}
+
+		await reload(models, machines, placements);
 	}
 
 	/** Deletes the environment for good, which deletes its machines, then lists what remains. */
@@ -339,8 +347,12 @@
 
 		await ApiError.unwrap(request);
 		environments.deleted(environment.id);
-		for (const machine of attached) machines.deleted(machine.id);
-		await reload(environments, machines);
+		for (const machine of attached) {
+			machines.deleted(machine.id);
+			placements.deleted(machine.id);
+		}
+
+		await reload(environments, machines, placements);
 	}
 
 	/**

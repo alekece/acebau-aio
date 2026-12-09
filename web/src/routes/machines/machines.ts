@@ -52,8 +52,37 @@ export function changesOf(kind: 'machines' | 'models' | 'environments', id: numb
 	return [kind, `${kind}/${id}`];
 }
 
+/**
+ * The kind of data saying which model and environment each machine belongs to: the machine counts of models and
+ * environments and their lists of machines show it.
+ */
+export const PLACEMENTS = 'machine-placements';
+
+type Placement = Pick<Machine, 'machine_model_id' | 'environment_id'>;
+
+/**
+ * What a save of the machine `id` changes when it moves it from `saved` to `current`. A move also changes where it
+ * is placed and the figures of the machines in the environments it leaves and joins, which share their fixed costs.
+ */
+export function machineChangesOf(id: number, saved: Placement, current: Placement) {
+	const changes = changesOf('machines', id);
+
+	if (saved.environment_id !== current.environment_id) {
+		return [
+			...changes,
+			PLACEMENTS,
+			`environments/${saved.environment_id}`,
+			`environments/${current.environment_id}`
+		];
+	}
+
+	if (saved.machine_model_id !== current.machine_model_id) return [...changes, PLACEMENTS];
+
+	return changes;
+}
+
 /** What the figures of a machine show besides the machine itself: its model and its environment. */
-export function figuresOf(machine: Pick<Machine, 'machine_model_id' | 'environment_id'>) {
+export function figuresOf(machine: Placement) {
 	return [`models/${machine.machine_model_id}`, `environments/${machine.environment_id}`];
 }
 

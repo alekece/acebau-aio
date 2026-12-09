@@ -4,8 +4,10 @@ use std::{collections::HashMap, num::NonZeroU32};
 
 use acebau_core::{LifetimeStatus, MachineInputs};
 use acebau_database::{
-    Database, Error as DatabaseError, Record, Repository, Validated,
-    models::{Environment, EnvironmentId, Machine, MachineId, MachineModel, MachineModelId, MachinePatch},
+    Database, Error as DatabaseError, Record, Validated,
+    models::{
+        Environment, EnvironmentId, Machine, MachineId, MachineModel, MachineModelId, MachinePatch, MachineWithOwners,
+    },
     types::NonNegative,
 };
 use acebau_unit::{Fraction, PricePerTime};
@@ -128,12 +130,13 @@ impl MachineView {
         Ok(views)
     }
 
-    /// The machine `id` with its figures calculated with `settings`. Fails as not found when it does not exist.
-    async fn fetch_one(database: &Database, settings: MachineSettings, id: MachineId) -> Result<Self, ErrorResponse> {
-        Self::fetch(database, settings, |record| record.id == id)
-            .await?
-            .pop()
-            .ok_or_else(ErrorResponse::not_found)
+    /// The machine of `owners`, with its figures calculated with `settings`.
+    fn with_owners(owners: MachineWithOwners, settings: MachineSettings) -> Self {
+        let (record, machine_model, environment, machines_in_environment) = owners;
+        // The count includes the machine itself.
+        let machines_in_environment = NonZeroU32::new(machines_in_environment).unwrap_or(NonZeroU32::MIN);
+
+        Self::new(record, &machine_model, &environment, machines_in_environment, settings)
     }
 }
 
@@ -185,10 +188,9 @@ pub async fn create_machine(
     State(settings): State<MachineSettings>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineView>), ErrorResponse> {
-    let record = Repository::<Machine>::insert(&database, &entity).await?;
-    let view = MachineView::fetch_one(&database, settings, record.id).await?;
+    let machine = database.insert_machine(&entity).await?;
 
-    Ok((StatusCode::CREATED, Json(view)))
+    Ok((StatusCode::CREATED, Json(MachineView::with_owners(machine, settings))))
 }
 
 /// Reads a machine.
@@ -208,7 +210,9 @@ pub async fn get_machine(
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineView>, ErrorResponse> {
-    Ok(Json(MachineView::fetch_one(&database, settings, id).await?))
+    let machine = database.fetch_machine_with_owners(id).await?;
+
+    Ok(Json(MachineView::with_owners(machine, settings)))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
@@ -233,9 +237,9 @@ pub async fn update_machine(
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineView>, ErrorResponse> {
-    Repository::<Machine>::update(&database, id, patch).await?;
+    let machine = database.update_machine(id, patch).await?;
 
-    Ok(Json(MachineView::fetch_one(&database, settings, id).await?))
+    Ok(Json(MachineView::with_owners(machine, settings)))
 }
 
 /// Deletes a machine for good.
@@ -602,6 +606,48 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_machine_write_whose_answer_cannot_be_read_writes_nothing(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
+
+        // A stored name that is blank cannot be read back, so the environment of the answer fails to read.
+        let unreadable: i64 = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             VALUES (' ', 0.2, 0.5, 20) RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let unreadable_machine = machine("Lost", &machine_model_id, &json!(unreadable));
+        let (status, error) = app.json("POST", "/api/machines", &unreadable_machine).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error["code"], "unavailable");
+        let machines: i64 = sqlx::query_scalar("SELECT count(*) FROM machines")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(machines, 0, "nothing is created");
+
+        let created = create(
+            &app,
+            "/api/machines",
+            &machine("Bambi", &machine_model_id, &environment_id),
+        )
+        .await;
+        let uri = format!("/api/machines/{}", created["id"]);
+        let (status, _) = app.json("PATCH", &uri, &json!({ "environment_id": unreadable })).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+        let (_, read) = app.get(&uri).await;
+
+        assert_eq!(read, created, "nothing is changed");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
