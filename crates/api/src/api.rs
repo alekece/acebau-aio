@@ -1,10 +1,7 @@
-use std::{net::SocketAddr, path::Path};
+use std::net::SocketAddr;
 
 use acebau_database::Database;
-use axum::{
-    Router,
-    routing::{any, get},
-};
+use axum::{Router, routing::get};
 use tokio::{
     net::TcpListener,
     signal::{
@@ -12,10 +9,7 @@ use tokio::{
         unix::{SignalKind, signal},
     },
 };
-use tower_http::{
-    services::{ServeDir, ServeFile},
-    trace::TraceLayer,
-};
+use tower_http::trace::TraceLayer;
 use url::Url;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -48,12 +42,10 @@ impl Api {
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        let router = match config.web_dir {
-            Some(web_dir) => Self::with_web_app(Self::router(database), &web_dir),
-            None => Self::router(database),
-        };
-
-        Ok(Self { listener, router })
+        Ok(Self {
+            listener,
+            router: Self::router(database),
+        })
     }
 
     /// Serves requests until the process is asked to stop, then lets running requests finish.
@@ -116,18 +108,6 @@ impl Api {
             .layer(TraceLayer::new_for_http())
             .with_state(database)
     }
-
-    /// Serves the built web app next to the API: any page outside the API opens the app.
-    pub(crate) fn with_web_app(router: Router, web_dir: &Path) -> Router {
-        let web_app = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-        let not_found = any(|| async { ErrorResponse::not_found() });
-
-        router
-            .route("/api", not_found.clone())
-            .route("/api/", not_found.clone())
-            .route("/api/{*path}", not_found)
-            .fallback_service(web_app)
-    }
 }
 
 #[cfg(test)]
@@ -143,36 +123,22 @@ mod tests {
     use crate::{DatabaseConfig, test::TestApp};
 
     #[tokio::test]
-    async fn web_app_serves_its_index_for_unknown_pages_but_not_for_unknown_api_routes() {
-        let app = TestApp::without_database().with_web_app();
+    async fn routing_errors_use_the_shared_error_body() {
+        let app = TestApp::without_database();
 
-        let (status, _, _) = app.send(Request::get("/machines").body(Body::empty()).unwrap()).await;
-
-        assert_eq!(status, StatusCode::OK);
-
-        for uri in ["/api", "/api/", "/api/unknown"] {
+        for uri in ["/api", "/api/", "/api/unknown", "/machines"] {
             let (status, body) = app.get(uri).await;
 
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
             assert_eq!(body["code"], "not_found", "{uri}");
         }
-    }
 
-    #[tokio::test]
-    async fn routing_errors_use_the_shared_error_body_with_or_without_the_web_app() {
-        for app in [TestApp::without_database(), TestApp::without_database().with_web_app()] {
-            let (status, body) = app.get("/api/unknown").await;
+        let request = Request::post("/api/health").body(Body::empty()).unwrap();
+        let (status, headers, body) = app.send(request).await;
 
-            assert_eq!(status, StatusCode::NOT_FOUND);
-            assert_eq!(body["code"], "not_found");
-
-            let request = Request::post("/api/health").body(Body::empty()).unwrap();
-            let (status, headers, body) = app.send(request).await;
-
-            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
-            assert_eq!(body["code"], "method_not_allowed");
-            assert!(headers.contains_key(header::ALLOW));
-        }
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(body["code"], "method_not_allowed");
+        assert!(headers.contains_key(header::ALLOW));
     }
 
     #[tokio::test]
@@ -192,7 +158,6 @@ mod tests {
             port: 0,
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
-            web_dir: None,
         };
 
         let Err(error) = Api::init(config).await else {

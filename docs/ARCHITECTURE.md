@@ -53,8 +53,9 @@ cost computed from `acebau-unit` values, and an MCP server exposing the same ope
 
 ## Web app
 
-SvelteKit in single-page mode with `adapter-static`. In production the API serves the built files and falls back
-to `index.html` for every page; in development Vite serves the app and proxies `/api` to the API. Server-side
+SvelteKit in single-page mode with `adapter-static`. In production [Caddy](https://caddyserver.com) serves the
+built files, falls back to `index.html` for every page and forwards `/api` to the API, which serves only the API;
+in development Vite serves the app and proxies `/api` to the API. Server-side
 rendering is not used: the app has one user and no public pages. Printed pieces are previewed in 3D with
 [three.js](https://threejs.org) and its 3MF loader.
 
@@ -84,7 +85,10 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
   `RUST_LOG` for logging.
 - The API listens on the loopback address by default. Authentication comes before any hosting outside the local
   network.
-- The `Dockerfile` builds one image with the API and the web app; `compose.yaml` runs it with PostgreSQL.
+- The `Dockerfile` builds the API image and `web/Dockerfile` a Caddy image with the built web app, listening on
+  plain HTTP. `compose.yaml` runs both with PostgreSQL and publishes only Caddy, on the loopback address:
+  `docker compose up --build` runs the whole app, while development runs the database alone and the API and Vite
+  outside Docker.
   Continuous deployment will reuse the photo-proofing project's pipeline once the application is hosted.
 
 ## Rejected for now

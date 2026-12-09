@@ -18,7 +18,7 @@ The whole app runs in Docker:
 docker compose up --build
 ```
 
-Then open [localhost:8080](http://localhost:8080).
+Then open [localhost:8080](http://localhost:8080), where Caddy serves the web app and forwards `/api` to the API.
 
 To develop, you also need Rust and Node 24 with pnpm. Copy `config.example.toml` to `config.toml` and start the
 database:
@@ -33,6 +33,8 @@ Then run the API and the web app, each in its own terminal:
 cargo run --bin acebau-api -- --config config.toml serve   # API on http://127.0.0.1:8080
 pnpm --dir web install && pnpm --dir web dev                # web app on http://localhost:5173, reloads on save
 ```
+
+Vite serves the web app and forwards `/api` to the API.
 
 The API's description is served at `/api/openapi.json`.
 

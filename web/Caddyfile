@@ -1,0 +1,22 @@
+{
+	# Plain HTTP on a local port: no certificates and no admin endpoint.
+	auto_https off
+	admin off
+	persist_config off
+}
+
+:8080 {
+	encode
+
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy api:8080
+	}
+
+	# A single-page app: any page that is not a file opens `index.html` and the client router takes over.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

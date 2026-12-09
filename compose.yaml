@@ -1,5 +1,6 @@
 # `docker compose up -d --wait database` for development; `docker compose up --build` runs the whole app
-# at http://localhost:8080. Local-only synthetic credentials.
+# at http://localhost:8080, where Caddy serves the web app and forwards `/api` to the API. Local-only synthetic
+# credentials.
 services:
   database:
     image: postgres:19-alpine
@@ -17,15 +18,21 @@ services:
       timeout: 5s
       retries: 15
 
-  app:
+  # Reachable only from the other services: the web app is the way in.
+  api:
     build: .
     environment:
       ACEBAU_DATABASE_URL: postgres://acebau:acebau-local-only@database:5432/acebau
-    ports:
-      - "127.0.0.1:8080:8080"
     depends_on:
       database:
         condition: service_healthy
+
+  web:
+    build: web
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - api
 
 volumes:
   database:

@@ -1,7 +1,5 @@
 **/target
-**/node_modules
-web/.svelte-kit
-web/build
+web
 .git
 .worktrees
 config.toml

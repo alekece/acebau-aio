@@ -28,7 +28,7 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			// A single-page app: the API serves `index.html` for every page and the client router takes over.
+			// A single-page app: Caddy serves `index.html` for every page and the client router takes over.
 			adapter: adapter({ fallback: 'index.html' }),
 			// In development, Alt+X then a click on any element opens its source in the editor set by LAUNCH_EDITOR.
 			inspector: {
