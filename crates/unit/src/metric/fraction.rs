@@ -11,8 +11,8 @@ impl Unit for FractionUnit {
         Decimal::ONE
     }
 
-    fn symbol(self) -> &'static str {
-        ""
+    fn symbol(self) -> Option<&'static str> {
+        None
     }
 
     fn largest() -> Self {

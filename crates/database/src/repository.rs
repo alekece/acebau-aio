@@ -1,8 +1,6 @@
 use std::future::Future;
 
-use acebau_core::Record;
-
-use crate::DatabaseError;
+use crate::{DatabaseError, Record};
 
 /// The stored records of type `T`.
 pub trait Repository<T: Record> {

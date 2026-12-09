@@ -141,7 +141,7 @@ export interface components {
 		NonNegative_PricePerEnergy: string;
 		/**
 		 * Format: decimal
-		 * @description An exact decimal number, in €/year.
+		 * @description An exact decimal number, in €/yr.
 		 * @example 0.5
 		 */
 		NonNegative_PricePerPeriod: string;

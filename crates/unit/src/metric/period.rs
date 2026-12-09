@@ -18,11 +18,11 @@ impl Unit for PeriodUnit {
         }
     }
 
-    fn symbol(self) -> &'static str {
-        match self {
-            Self::Month => "month",
-            Self::Year => "year",
-        }
+    fn symbol(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Month => "mo",
+            Self::Year => "yr",
+        })
     }
 
     fn largest() -> Self {

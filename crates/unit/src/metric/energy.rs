@@ -18,11 +18,11 @@ impl Unit for EnergyUnit {
         }
     }
 
-    fn symbol(self) -> &'static str {
-        match self {
+    fn symbol(self) -> Option<&'static str> {
+        Some(match self {
             Self::WattHour => "Wh",
             Self::KilowattHour => "kWh",
-        }
+        })
     }
 
     fn largest() -> Self {

@@ -459,7 +459,7 @@
       "NonNegative_PricePerPeriod": {
         "type": "string",
         "format": "decimal",
-        "description": "An exact decimal number, in €/year.",
+        "description": "An exact decimal number, in €/yr.",
         "examples": [
           "0.5"
         ]

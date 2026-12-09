@@ -212,7 +212,14 @@ mod utoipa {
 
     impl<N: Unit, D: Unit> PartialSchema for Ratio<N, D> {
         fn schema() -> RefOr<Schema> {
-            decimal_schema(&format!("{}/{}", N::default().symbol(), D::largest().symbol()))
+            let unit = match (N::default().symbol(), D::largest().symbol()) {
+                (Some(numerator), Some(denominator)) => Some(format!("{numerator}/{denominator}")),
+                (Some(numerator), None) => Some(numerator.to_owned()),
+                (None, Some(denominator)) => Some(format!("1/{denominator}")),
+                (None, None) => None,
+            };
+
+            decimal_schema(unit.as_deref())
         }
     }
 

@@ -14,8 +14,8 @@ impl Unit for PriceUnit {
         Decimal::ONE
     }
 
-    fn symbol(self) -> &'static str {
-        "€"
+    fn symbol(self) -> Option<&'static str> {
+        Some("€")
     }
 
     fn largest() -> Self {

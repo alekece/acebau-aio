@@ -1,10 +1,10 @@
 //! The environments machines run in.
 
 use acebau_core::{Environment, EnvironmentChangeset, EnvironmentId, NewEnvironment};
-use acebau_database::{Database, Repository};
+use acebau_database::Database;
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse};
+use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
 
 /// Lists every environment, ordered by name.
 #[utoipa::path(
@@ -16,8 +16,8 @@ use crate::{json::Json, path::Path, response::ErrorResponse};
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_environments(State(database): State<Database>) -> Result<Json<Vec<Environment>>, ErrorResponse> {
-    Ok(Json(database.fetch_all().await?))
+pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<Environment>>, ErrorResponse> {
+    crud::list::<Environment>(database).await
 }
 
 /// Creates an environment.
@@ -34,10 +34,10 @@ pub async fn list_environments(State(database): State<Database>) -> Result<Json<
     ),
 )]
 pub async fn create_environment(
-    State(database): State<Database>,
-    Json(new): Json<NewEnvironment>,
+    database: State<Database>,
+    new: Json<NewEnvironment>,
 ) -> Result<(StatusCode, Json<Environment>), ErrorResponse> {
-    Ok((StatusCode::CREATED, Json(database.insert(&new).await?)))
+    crud::create::<Environment>(database, new).await
 }
 
 /// Reads an environment.
@@ -53,10 +53,10 @@ pub async fn create_environment(
     ),
 )]
 pub async fn get_environment(
-    State(database): State<Database>,
-    Path(id): Path<EnvironmentId>,
+    database: State<Database>,
+    id: Path<EnvironmentId>,
 ) -> Result<Json<Environment>, ErrorResponse> {
-    Ok(Json(database.fetch_by_id(id).await?))
+    crud::get::<Environment>(database, id).await
 }
 
 /// Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
@@ -76,11 +76,11 @@ pub async fn get_environment(
     ),
 )]
 pub async fn update_environment(
-    State(database): State<Database>,
-    Path(id): Path<EnvironmentId>,
-    Json(changeset): Json<EnvironmentChangeset>,
+    database: State<Database>,
+    id: Path<EnvironmentId>,
+    changeset: Json<EnvironmentChangeset>,
 ) -> Result<Json<Environment>, ErrorResponse> {
-    Ok(Json(database.update(id, &changeset).await?))
+    crud::update::<Environment>(database, id, changeset).await
 }
 
 /// Deletes an environment for good.
@@ -96,10 +96,8 @@ pub async fn update_environment(
     ),
 )]
 pub async fn delete_environment(
-    State(database): State<Database>,
-    Path(id): Path<EnvironmentId>,
+    database: State<Database>,
+    id: Path<EnvironmentId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    Repository::<Environment>::delete(&database, id).await?;
-
-    Ok(StatusCode::NO_CONTENT)
+    crud::delete::<Environment>(database, id).await
 }

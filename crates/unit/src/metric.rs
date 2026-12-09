@@ -217,11 +217,11 @@ pub(crate) mod utoipa {
         }
     }
 
-    /// Describes a quantity, a metric or a ratio, stored in `unit`, which is empty for a dimensionless one.
-    pub(crate) fn decimal_schema(unit: &str) -> RefOr<Schema> {
+    /// Describes a quantity, a metric or a ratio, stored in `unit`, which is absent for a dimensionless one.
+    pub(crate) fn decimal_schema(unit: Option<&str>) -> RefOr<Schema> {
         let description = match unit {
-            "" => "An exact decimal number, without unit.".to_owned(),
-            unit => format!("An exact decimal number, in {unit}."),
+            None => "An exact decimal number, without unit.".to_owned(),
+            Some(unit) => format!("An exact decimal number, in {unit}."),
         };
 
         ObjectBuilder::new()

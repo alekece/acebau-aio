@@ -14,8 +14,8 @@ impl Unit for TimeUnit {
         Decimal::ONE
     }
 
-    fn symbol(self) -> &'static str {
-        "h"
+    fn symbol(self) -> Option<&'static str> {
+        Some("h")
     }
 
     fn largest() -> Self {

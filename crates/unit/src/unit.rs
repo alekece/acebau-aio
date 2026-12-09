@@ -14,8 +14,8 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug {
     /// How many of the smallest unit make one of this unit.
     fn factor(self) -> Decimal;
 
-    /// The unit's symbol, such as `kWh`; empty for a dimensionless quantity.
-    fn symbol(self) -> &'static str;
+    /// The unit's symbol, such as `kWh`; absent for a dimensionless quantity.
+    fn symbol(self) -> Option<&'static str>;
 
     /// The dimension's largest unit.
     fn largest() -> Self;

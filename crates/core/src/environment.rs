@@ -2,7 +2,7 @@ use acebau_unit::{Decimal, Fraction, PricePerEnergy, PricePerPeriod, PricePerTim
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::{Name, NonNegative, Record, ValueError};
+use crate::{Name, NonNegative, ValueError};
 
 /// The identifier of an environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -27,16 +27,6 @@ pub struct Environment {
     pub fixed_costs: NonNegative<PricePerPeriod>,
     /// What an hour of work costs for the people who work there, at least 0.
     pub labour_rate: NonNegative<PricePerTime>,
-}
-
-impl Record for Environment {
-    type Changeset = EnvironmentChangeset;
-    type Id = EnvironmentId;
-    type New = NewEnvironment;
-
-    fn id(&self) -> EnvironmentId {
-        self.id
-    }
 }
 
 /// An environment to create. Prices exclude VAT.

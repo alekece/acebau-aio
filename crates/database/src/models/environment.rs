@@ -1,8 +1,18 @@
-//! The environments machines run in.
+//! PostgreSQL storage for environments.
 
 use acebau_core::{Environment, EnvironmentChangeset, EnvironmentId, NewEnvironment};
 
 use crate::{Database, DatabaseError, Repository};
+
+impl crate::Record for Environment {
+    type Changeset = EnvironmentChangeset;
+    type Id = EnvironmentId;
+    type New = NewEnvironment;
+
+    fn id(&self) -> EnvironmentId {
+        self.id
+    }
+}
 
 impl Repository<Environment> for Database {
     async fn fetch_all(&self) -> Result<Vec<Environment>, DatabaseError> {

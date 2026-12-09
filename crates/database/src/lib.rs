@@ -1,6 +1,6 @@
 //! Access to the PostgreSQL database that stores every business record.
 
-mod environments;
+mod models;
 mod repository;
 
 use std::time::Duration;
@@ -9,7 +9,7 @@ use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
 
-pub use crate::repository::Repository;
+pub use crate::{models::Record, repository::Repository};
 
 /// How long an operation waits for a free connection before failing, so an unreachable database is reported
 /// quickly.
