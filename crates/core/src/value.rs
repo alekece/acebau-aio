@@ -19,7 +19,6 @@ pub enum ValueError {
 /// cannot hold.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
-#[cfg_attr(feature = "sqlx", derive(sqlx::Type), sqlx(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Name(String);
 
@@ -55,6 +54,44 @@ impl TryFrom<String> for Name {
 impl fmt::Display for Name {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
+    }
+}
+
+#[cfg(feature = "sqlx")]
+mod sqlx_impl {
+    use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
+
+    use super::Name;
+
+    impl<DB: Database> Type<DB> for Name
+    where
+        String: Type<DB>,
+    {
+        fn type_info() -> DB::TypeInfo {
+            String::type_info()
+        }
+
+        fn compatible(type_info: &DB::TypeInfo) -> bool {
+            String::compatible(type_info)
+        }
+    }
+
+    impl<'q, DB: Database> Encode<'q, DB> for Name
+    where
+        String: Encode<'q, DB>,
+    {
+        fn encode_by_ref(&self, buffer: &mut DB::ArgumentBuffer) -> Result<IsNull, BoxDynError> {
+            self.0.encode_by_ref(buffer)
+        }
+    }
+
+    impl<'r, DB: Database> Decode<'r, DB> for Name
+    where
+        String: Decode<'r, DB>,
+    {
+        fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
+            String::decode(value)?.try_into().map_err(Into::into)
+        }
     }
 }
 

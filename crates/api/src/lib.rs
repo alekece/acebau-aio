@@ -356,6 +356,26 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn names_are_validated_when_read_from_the_database(pool: PgPool) {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, utilization, labour_rate) \
+             VALUES ($1, 0, 1, 0) RETURNING id",
+        )
+        .bind("\t")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let router = Api::router(Database::from(pool));
+
+        for uri in ["/api/environments".to_owned(), format!("/api/environments/{id}")] {
+            let (status, error) = Api::get(router.clone(), &uri).await;
+
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            assert_eq!(error["code"], "unavailable", "{uri}");
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn rejected_input_is_not_reflected_in_error_context(pool: PgPool) {
         let router = Api::router(Database::from(pool));
         let mut invalid_body = environment("Local Lorient");
