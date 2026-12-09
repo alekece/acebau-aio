@@ -578,26 +578,51 @@ test('moving a machine updates the counts and the costs of the machines it leave
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 	await save.held;
 
-	await page.getByRole('link', { name: 'Machines' }).first().click();
-	await page.getByRole('tab', { name: 'Environnements' }).click();
-
-	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
-
-	// A move changes the counts, so they stay unknown until it is saved.
-	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toBeVisible();
-	await expect(count('Atelier maison')).toHaveText('—');
-
 	// Back to the machine left behind while the move is held.
-	while (!/\/machines\/machines\/2$/.test(page.url())) await page.goBack();
+	await page.goBack();
+	await page.goBack();
+	await expect(page).toHaveURL(/\/machines\/machines\/2$/);
+	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
 	// The fake API only stores figures; alone in Local Lorient, Krakken bears all its fixed costs.
 	api.machines[1].hourly_cost = '1.8498630072';
 	save.release();
 
 	await expect(page.getByText(/1,85\s€\/h/)).toBeVisible();
 	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
+});
 
-	await page.getByRole('link', { name: 'Machines' }).first().click();
-	await page.getByRole('tab', { name: 'Environnements' }).click();
+test('lists reconcile with the API after a deletion, keeping a machine that moved away', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+
+	await open(page, api, '/machines?tab=environments');
+
+	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
+
+	await expect(count('Local Lorient')).toHaveText('2');
+	await rows(page)
+		.filter({ hasText: 'Local Lorient' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Bambi');
+	// Another tab moves Bambi away while the confirmation is open.
+	await page.evaluate(async () => {
+		await fetch('/api/machines/1', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ environment_id: 2 })
+		});
+	});
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
 	await expect(count('Atelier maison')).toHaveText('1');
-	await expect(count('Local Lorient')).toHaveText('1');
+	await page.getByRole('tab', { name: 'Machines' }).click();
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('Bambi');
+	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
 });

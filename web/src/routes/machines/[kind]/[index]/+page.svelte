@@ -11,7 +11,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros, exactly } from '#lib/format.js';
-	import { Autosave, fresh, savesEnded } from '#lib/autosave.svelte.js';
+	import { Autosave, savesEnded, settled } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -34,10 +34,6 @@
 	import MachineFields from '../../MachineFields.svelte';
 	import {
 		MACHINE_FIELDS,
-		PLACEMENTS,
-		changesOf,
-		figuresOf,
-		machineChangesOf,
 		lifetimeTones,
 		machineResource,
 		modelName,
@@ -97,17 +93,14 @@
 	const savedEnvironments = new SvelteMap<number, Required<EnvironmentPatch>>();
 	let loadError = $state<unknown>();
 	let loads = 0;
-	// How many saves the machine's figures depend on had ended when they were last read.
-	let figuresRead = 0;
+	// How many times the machine's figures have been read, so an older read never shows after a newer one.
+	let figureReads = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
 	// The models and environments a machine can be of and run in, and the names its tables show.
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')), ['models']);
-	const environments = new ApiList(
-		() => ApiError.unwrap(api.GET('/api/environments')),
-		['environments']
-	);
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')));
+	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
 	const modelNames = $derived(new Map(models.items.map((item) => [item.id, modelName(item)])));
 	const environmentNames = $derived(
 		new Map(environments.items.map((item) => [item.id, item.name]))
@@ -119,7 +112,7 @@
 		const query = kind === 'models' ? { machine_model: id } : { environment: id };
 
 		return ApiError.unwrap(api.GET('/api/machines', { params: { query } }));
-	}, [PLACEMENTS]);
+	});
 	/** What the attached machines show besides their nickname: their environment on a model, their model elsewhere. */
 	const otherColumn = $derived(kind === 'models' ? 'environment' : 'model');
 	const attachedView = new TableView(
@@ -136,43 +129,16 @@
 		NESTED_PAGE_SIZE
 	);
 
-	// Once a save ends, by this page or one left since, reads again what it changed and the page shows without
-	// editing it: the names and the attached machines.
-	for (const list of [models, environments]) {
-		$effect(() => {
-			void savesEnded(list.kinds);
-			untrack(() => void list.load().catch(() => {}));
-		});
-	}
-
-	// The attached machines wait only for saves that move a machine, but show the nickname and state any save changes.
+	// Once a save ends, by this page or one left since, lists again in the background what the page shows without
+	// editing it: the names, the attached machines and the machine's figures, which its model and environment change.
 	$effect(() => {
-		void savesEnded(['machines']);
+		void savesEnded();
 		untrack(() => {
+			void models.load().catch(() => {});
+			void environments.load().catch(() => {});
+
 			if (kind !== 'machines') void attached.load().catch(() => {});
-		});
-	});
-
-	// Once a save of the machine, its model or its environment ends, reads its figures again; the fields being
-	// edited are never replaced.
-	$effect(() => {
-		const saved = kind === 'machines' ? savedMachines.get(index) : undefined;
-
-		if (!saved) return;
-
-		const id = index;
-		const ended = savesEnded([`machines/${id}`, ...figuresOf(saved)]);
-
-		untrack(() => {
-			if (ended === figuresRead) return;
-
-			const load = loads;
-
-			figuresRead = ended;
-			fresh([`machines/${id}`], () => readMachine(id), figuresOf).then(
-				(read) => load === loads && showFigures(read),
-				() => {}
-			);
+			if (kind === 'machines' && machine) readFigures(machine.id);
 		});
 	});
 
@@ -184,7 +150,7 @@
 		untrack(() => open(shown, id));
 	});
 
-	/** Shows the item `id` of `shown`, once no save changing it is in flight, by this page or one left since. */
+	/** Shows the item `id` of `shown`, once no save of it is in flight, by this page or one left since. */
 	function open(shown: Kind, id: number) {
 		const load = ++loads;
 
@@ -210,9 +176,8 @@
 
 		if (shown === 'machines') {
 			show(
-				fresh([`machines/${id}`], () => readMachine(id), figuresOf),
+				settled(machineResource(id)).then(() => readMachine(id)),
 				(loaded) => {
-					figuresRead = savesEnded([`machines/${id}`, ...figuresOf(loaded)]);
 					savedMachines.set(id, fieldsOf<MachinePatch>(loaded, MACHINE_FIELDS));
 					machine = loaded;
 					title = loaded.nickname;
@@ -222,7 +187,7 @@
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/machine-models/{id}', { params: { path: { id } } }));
 
-			show(fresh([`models/${id}`], read), (loaded) => {
+			show(settled(`/api/machine-models/${id}`).then(read), (loaded) => {
 				savedModels.set(id, fieldsOf<ModelPatch>(loaded, MODEL_FIELDS));
 				model = loaded;
 				title = modelName(loaded);
@@ -231,7 +196,7 @@
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
-			show(fresh([`environments/${id}`], read), (loaded) => {
+			show(settled(`/api/environments/${id}`).then(read), (loaded) => {
 				savedEnvironments.set(id, fieldsOf<EnvironmentPatch>(loaded, ENVIRONMENT_FIELDS));
 				environment = loaded;
 				title = loaded.name;
@@ -243,6 +208,16 @@
 
 	function readMachine(id: number) {
 		return ApiError.unwrap(api.GET('/api/machines/{id}', { params: { path: { id } } }));
+	}
+
+	/** Reads the figures of the machine `id` again, unless the page shows another one or reads them again meanwhile. */
+	function readFigures(id: number) {
+		const read = ++figureReads;
+
+		readMachine(id).then(
+			(saved) => read === figureReads && showFigures(saved),
+			() => {}
+		);
 	}
 
 	function otherName(item: Machine) {
@@ -365,32 +340,25 @@
 	function save() {
 		let persist: (() => Promise<unknown>) | undefined;
 		let resource: string | undefined;
-		let changed: readonly string[] = [];
 
 		if (kind === 'models' && model) {
 			const current = $state.snapshot(model);
 
 			persist = () => saveModel(current);
 			resource = `/api/machine-models/${current.id}`;
-			changed = changesOf('models', current.id);
 		} else if (kind === 'environments' && environment) {
 			const current = $state.snapshot(environment);
 
 			persist = () => saveEnvironment(current);
 			resource = `/api/environments/${current.id}`;
-			changed = changesOf('environments', current.id);
 		} else if (kind === 'machines' && machine) {
 			const current = $state.snapshot(machine);
-			const saved = savedMachines.get(current.id);
 
 			persist = () => saveMachine(current);
 			resource = machineResource(current.id);
-			changed = saved
-				? machineChangesOf(current.id, saved, current)
-				: changesOf('machines', current.id);
 		}
 
-		void autosave.save(persist, resource, changed);
+		void autosave.save(persist, resource);
 	}
 
 	/** Shows the machine's new state at once, then saves it like its other fields. */
@@ -399,23 +367,10 @@
 		save();
 	}
 
-	/** Shows the attached machine's new state at once, then saves it; a failure lists them again as saved. */
+	/** Shows the attached machine's new state at once, then saves it; the list then shows it as saved. */
 	function changeAttachedState(item: Machine, state: MachineState) {
-		const id = item.id;
-
 		attached.saved({ ...item, state });
-		void autosave.save(
-			async () => {
-				try {
-					attached.saved(await patchMachine(id, { state }));
-				} catch (error) {
-					void attached.load().catch(() => {});
-					throw error;
-				}
-			},
-			machineResource(id),
-			changesOf('machines', id)
-		);
+		void autosave.save(() => patchMachine(item.id, { state }), machineResource(item.id));
 	}
 
 	function machinePage(item: Machine) {

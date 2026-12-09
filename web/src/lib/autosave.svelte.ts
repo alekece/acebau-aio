@@ -1,57 +1,25 @@
 /** How long "Saved" stays visible after a save succeeds. */
 const SAVED_DURATION = 1500;
 
-/**
- * The latest queued save of each resource, settled once it and every save queued before it have ended, with what
- * they change.
- */
+/** The latest queued save of each resource, settled once it and every save queued before it have ended. */
 // Nothing displays the queues, so they need no reactivity.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
-const queues = new Map<unknown, { queue: Promise<void>; changes: readonly string[] }>();
+const queues = new Map<unknown, Promise<void>>();
 
-/**
- * How many saves, by any page, have ended for each part of the data they change, a kind or one record of it; a page
- * reads again what it shows of a part when its count grows.
- */
-const ended = $state<Record<string, number>>({});
+/** How many saves have ended, by any page. */
+let ended = $state(0);
 
-/** How many saves have ended, whatever they changed; nothing displays it, so it needs no reactivity. */
-let endedInAll = 0;
-
-/** How many saves changing any of `kinds` have ended; read in an effect, it runs the effect again when one ends. */
-export function savesEnded(kinds: readonly string[]) {
-	return kinds.reduce((count, kind) => count + (ended[kind] ?? 0), 0);
-}
-
-/** The saves in flight that change any of `kinds`. */
-function pending(kinds: readonly string[]) {
-	return [...queues.values()]
-		.filter((queued) => queued.changes.some((kind) => kinds.includes(kind)))
-		.map((queued) => queued.queue);
+/** How many saves have ended, by any page; read in an effect, it runs the effect again when one ends. */
+export function savesEnded() {
+	return ended;
 }
 
 /**
- * Reads with `read`, which shows data of `kinds` and of the further kinds `dependsOn` names from what it read,
- * once no save changing any of them is in flight, by any page, and again until none started or ended during a read,
- * so what it gives is never older than such a save. Saves of other kinds never delay it.
+ * Waits until every save of the resource queued so far, by any page, has ended, so a page reading it then never gets
+ * values older than a save still in flight.
  */
-export async function fresh<Data>(
-	kinds: readonly string[],
-	read: () => Promise<Data>,
-	dependsOn: (data: Data) => readonly string[] = () => []
-) {
-	for (let needed = kinds; ;) {
-		for (let waiting = pending(needed); waiting.length; waiting = pending(needed)) {
-			await Promise.all(waiting);
-		}
-
-		const count = endedInAll;
-		const data = await read();
-
-		needed = [...kinds, ...dependsOn(data)];
-
-		if (!pending(needed).length && count === endedInAll) return data;
-	}
+export async function settled(resource: unknown) {
+	for (let queue = queues.get(resource); queue; queue = queues.get(resource)) await queue;
 }
 
 /** Saves each change as it is made and tells how the latest save went. */
@@ -73,16 +41,10 @@ export class Autosave {
 	/**
 	 * Saves once every earlier save of the same resource, by any page, has ended, so saves reach the API in the order
 	 * they were made. `resource` names what is saved, such as its API address; by default, what this page saves.
-	 * `changes` names the kinds of data the save changes, so the reads of them wait for it.
 	 */
-	save(
-		persist: () => Promise<unknown> = this.#persist,
-		resource: unknown = this,
-		changes: readonly string[] = []
-	) {
+	save(persist: () => Promise<unknown> = this.#persist, resource: unknown = this) {
 		const save = ++this.#saves;
-		const earlier = queues.get(resource);
-		const saved = (earlier?.queue ?? Promise.resolve()).then(() => persist());
+		const saved = (queues.get(resource) ?? Promise.resolve()).then(() => persist());
 		const queue = saved.then(
 			() => {},
 			() => {}
@@ -91,12 +53,10 @@ export class Autosave {
 		clearTimeout(this.#timer);
 		this.status = 'saving';
 		this.error = undefined;
-		// The queue also holds the saves before it, so it changes what they change too.
-		queues.set(resource, { queue, changes: [...(earlier?.changes ?? []), ...changes] });
+		queues.set(resource, queue);
 		void queue.then(() => {
-			if (queues.get(resource)?.queue === queue) queues.delete(resource);
-			endedInAll++;
-			for (const kind of changes) ended[kind] = (ended[kind] ?? 0) + 1;
+			if (queues.get(resource) === queue) queues.delete(resource);
+			ended++;
 		});
 
 		return saved.then(

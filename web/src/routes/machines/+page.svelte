@@ -38,8 +38,6 @@
 	import EnvironmentFields from './EnvironmentFields.svelte';
 	import MachineFields from './MachineFields.svelte';
 	import {
-		PLACEMENTS,
-		changesOf,
 		machineResource,
 		modelName,
 		nozzleMillimetres,
@@ -70,14 +68,9 @@
 		models: m.machines_tab_models,
 		environments: m.machines_tab_environments
 	});
-	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')), ['machines']);
-	// The machines as models and environments count them, which only a move, a creation or a deletion changes.
-	const placements = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')), [PLACEMENTS]);
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')), ['models']);
-	const environments = new ApiList(
-		() => ApiError.unwrap(api.GET('/api/environments')),
-		['environments']
-	);
+	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')));
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')));
+	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
 	let draft = $state<MachineDraft | NewModel | NewEnvironment>(blank('machines'));
@@ -207,14 +200,11 @@
 		throw error;
 	}
 
-	// Lists each kind again once a save of it ends, by this page or one left since, so no list shows values older
-	// than a save.
-	for (const list of [machines, placements, models, environments]) {
-		$effect(() => {
-			void savesEnded(list.kinds);
-			untrack(() => void reload(list));
-		});
-	}
+	// Lists everything again in the background once a save ends, by this page or one left since.
+	$effect(() => {
+		void savesEnded();
+		untrack(() => void reload(machines, models, environments));
+	});
 
 	function startCreating(kind: Tab) {
 		draft = blank(kind);
@@ -296,9 +286,9 @@
 
 	/** How many machines are listed of a model or in an environment; unknown until the machines are listed. */
 	function machineCount(field: 'machine_model_id' | 'environment_id', id: number) {
-		if (!placements.loaded) return undefined;
+		if (!machines.loaded) return undefined;
 
-		return placements.items.filter((machine) => machine[field] === id).length;
+		return machines.items.filter((machine) => machine[field] === id).length;
 	}
 
 	/** Lists again, showing why a list failed without failing the action that asked for it. */
@@ -320,39 +310,28 @@
 
 			await ApiError.unwrap(request).catch(failed);
 			machines.deleted(machine.id);
-			placements.deleted(machine.id);
-			await reload(machines, placements);
+			await reload(machines, models, environments);
 		};
 	}
 
 	/** Deletes the model for good, which deletes its machines, then lists what remains. */
-	async function deleteModel(model: Model, attached: Machine[]) {
+	async function deleteModel(model: Model) {
 		const request = api.DELETE('/api/machine-models/{id}', { params: { path: { id: model.id } } });
 
 		await ApiError.unwrap(request);
 		models.deleted(model.id);
-		for (const machine of attached) {
-			machines.deleted(machine.id);
-			placements.deleted(machine.id);
-		}
-
-		await reload(models, machines, placements);
+		await reload(machines, models, environments);
 	}
 
 	/** Deletes the environment for good, which deletes its machines, then lists what remains. */
-	async function deleteEnvironment(environment: Environment, attached: Machine[]) {
+	async function deleteEnvironment(environment: Environment) {
 		const request = api.DELETE('/api/environments/{id}', {
 			params: { path: { id: environment.id } }
 		});
 
 		await ApiError.unwrap(request);
 		environments.deleted(environment.id);
-		for (const machine of attached) {
-			machines.deleted(machine.id);
-			placements.deleted(machine.id);
-		}
-
-		await reload(environments, machines, placements);
+		await reload(machines, models, environments);
 	}
 
 	/**
@@ -362,7 +341,7 @@
 	async function askCascadeDeletion(
 		filter: { machine_model: number } | { environment: number },
 		ask: (attached: Machine[]) => Omit<NonNullable<typeof deletion>, 'remove'>,
-		deleteWith: (attached: Machine[]) => Promise<void>
+		deleteWith: () => Promise<void>
 	) {
 		const session = ++deletionSession;
 		const request = api.GET('/api/machines', { params: { query: filter } });
@@ -370,25 +349,15 @@
 
 		if (session !== deletionSession) return;
 
-		showDeletion({ ...ask(attached), remove: () => deleteWith(attached).catch(failed) });
+		showDeletion({ ...ask(attached), remove: () => deleteWith().catch(failed) });
 	}
 
 	/** Shows the state picked at once, then saves it after the saves of the machine still in flight. */
 	function changeState(machine: Machine, state: MachineState) {
-		const id = machine.id;
-
 		machines.saved({ ...machine, state });
 		void machineSaves.save(
-			async () => {
-				try {
-					machines.saved(await patchMachine(id, { state }));
-				} catch (error) {
-					void reload(machines);
-					failed(error);
-				}
-			},
-			machineResource(id),
-			changesOf('machines', id)
+			() => patchMachine(machine.id, { state }).catch(failed),
+			machineResource(machine.id)
 		);
 	}
 
@@ -577,7 +546,7 @@
 														: m.model_delete_description(),
 													alsoDeleted: attached.map((machine) => machine.nickname)
 												}),
-												(attached) => deleteModel(model, attached)
+												() => deleteModel(model)
 											)}
 									/>
 								</Table.Cell>
@@ -673,7 +642,7 @@
 														: m.environment_delete_description(),
 													alsoDeleted: attached.map((machine) => machine.nickname)
 												}),
-												(attached) => deleteEnvironment(environment, attached)
+												() => deleteEnvironment(environment)
 											)}
 									/>
 								</Table.Cell>

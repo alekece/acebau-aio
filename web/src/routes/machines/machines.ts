@@ -44,48 +44,6 @@ export const MACHINE_FIELDS = [
 	'state'
 ] as const satisfies ReadonlyArray<keyof MachinePatch>;
 
-/**
- * What a save of a record changes, as reads name what they show: every record of its kind, such as `machines`, and
- * the record itself, such as `machines/3`. A machine's figures also show its model and its environment.
- */
-export function changesOf(kind: 'machines' | 'models' | 'environments', id: number) {
-	return [kind, `${kind}/${id}`];
-}
-
-/**
- * The kind of data saying which model and environment each machine belongs to: the machine counts of models and
- * environments and their lists of machines show it.
- */
-export const PLACEMENTS = 'machine-placements';
-
-type Placement = Pick<Machine, 'machine_model_id' | 'environment_id'>;
-
-/**
- * What a save of the machine `id` changes when it moves it from `saved` to `current`. A move also changes where it
- * is placed and the figures of the machines in the environments it leaves and joins, which share their fixed costs.
- */
-export function machineChangesOf(id: number, saved: Placement, current: Placement) {
-	const changes = changesOf('machines', id);
-
-	if (saved.environment_id !== current.environment_id) {
-		return [
-			...changes,
-			PLACEMENTS,
-			`environments/${saved.environment_id}`,
-			`environments/${current.environment_id}`
-		];
-	}
-
-	if (saved.machine_model_id !== current.machine_model_id) return [...changes, PLACEMENTS];
-
-	return changes;
-}
-
-/** What the figures of a machine show besides the machine itself: its model and its environment. */
-export function figuresOf(machine: Placement) {
-	return [`models/${machine.machine_model_id}`, `environments/${machine.environment_id}`];
-}
-
 /** The API address of a machine, which names its saves and loads across pages. */
 export function machineResource(id: number) {
 	return `/api/machines/${id}`;
