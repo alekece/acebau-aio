@@ -86,9 +86,10 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
 - The API listens on the loopback address by default. Authentication comes before any hosting outside the local
   network.
 - The `Dockerfile` builds the API image and `web/Dockerfile` a Caddy image with the built web app, listening on
-  plain HTTP. `compose.yaml` runs both with PostgreSQL and publishes only Caddy, on the loopback address:
-  `docker compose up --build` runs the whole app, while development runs the database alone and the API and Vite
-  outside Docker.
+  plain HTTP. `compose.yaml` runs both with PostgreSQL and publishes only the Caddy application service, on
+  `127.0.0.1:8080`. PostgreSQL is also published on `127.0.0.1:5432` for development, while the API is reachable
+  only inside Docker. `docker compose up --build` runs the whole app, while development runs the database alone
+  and the API and Vite outside Docker.
   Continuous deployment will reuse the photo-proofing project's pipeline once the application is hosted.
 
 ## Rejected for now

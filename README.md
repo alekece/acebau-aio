@@ -20,6 +20,15 @@ docker compose up --build
 
 Then open [localhost:8080](http://localhost:8080), where Caddy serves the web app and forwards `/api` to the API.
 
+When upgrading an existing Compose project from the former single `app` service, run this once to remove the
+orphaned container that still owns port 8080:
+
+```sh
+docker compose up --build --remove-orphans
+```
+
+This keeps the existing database volume.
+
 To develop, you also need Rust and Node 24 with pnpm. Copy `config.example.toml` to `config.toml` and start the
 database:
 
