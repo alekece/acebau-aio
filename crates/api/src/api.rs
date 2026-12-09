@@ -118,7 +118,6 @@ impl Api {
                 machines::update_machine,
                 machines::delete_machine
             ))
-            .routes(routes!(machines::change_machine_state))
     }
 
     /// Every route of the API, its OpenAPI document included, calculating the machines' figures with `settings`.

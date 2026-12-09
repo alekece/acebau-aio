@@ -11,7 +11,6 @@ type ModelPatch = components['schemas']['MachineModelPatch'];
 type Machine = components['schemas']['MachineView'];
 type NewMachine = components['schemas']['Machine'];
 type MachinePatch = components['schemas']['MachinePatch'];
-type MachineState = components['schemas']['MachineState'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
@@ -137,9 +136,6 @@ export class FakeApi {
 		return this.#machines.saved;
 	}
 
-	/** Every state sent to the state route, with the machine it is for, in order. */
-	readonly savedStates: { id: number; state: MachineState }[] = [];
-
 	async install(page: Page) {
 		await page.route('**/api/**', (route) => this.#answer(route));
 	}
@@ -147,7 +143,7 @@ export class FakeApi {
 	#answer(route: Route) {
 		const path = new URL(route.request().url()).pathname;
 
-		if (route.request().method() === 'DELETE' && !this.#deleteMachinesOf(route, path)) return;
+		if (route.request().method() === 'DELETE') this.#deleteMachinesOf(path);
 
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
@@ -156,59 +152,21 @@ export class FakeApi {
 		return FakeApi.#error(route, 404, 'not_found');
 	}
 
-	/**
-	 * Deletes the machines of the model or in the environment deleted at `path`, as the database cascades, if they are
-	 * exactly those the request confirmed; otherwise answers as the API does and tells the deletion to stop.
-	 */
-	#deleteMachinesOf(route: Route, path: string) {
+	/** Deletes the machines of the model or in the environment deleted at `path`, as the database cascades. */
+	#deleteMachinesOf(path: string) {
 		const [, kind, id] = /^\/api\/(machine-models|environments)\/(\d+)$/.exec(path) ?? [];
 
-		if (kind === undefined) return true;
+		if (kind === undefined) return;
 
 		const field = kind === 'machine-models' ? 'machine_model_id' : 'environment_id';
-		const owned = (item: Machine) => item[field] === Number(id);
 		const machines = this.#machines.items;
-		const confirmed = (route.request().postDataJSON() as { machines?: number[] } | null)?.machines;
 
-		if (!confirmed) {
-			void FakeApi.#error(route, 422, 'invalid_input');
-
-			return false;
-		}
-
-		const attached = machines.filter(owned).map((item) => item.id);
-		const unchanged =
-			new Set(confirmed).size === attached.length &&
-			attached.every((item) => confirmed.includes(item));
-
-		if (!unchanged) {
-			void FakeApi.#error(route, 409, 'attachments_changed');
-
-			return false;
-		}
-
-		machines.splice(0, machines.length, ...machines.filter((item) => !owned(item)));
-
-		return true;
+		machines.splice(0, machines.length, ...machines.filter((item) => item[field] !== Number(id)));
 	}
 
-	/** The machine routes: a list filtered by model or environment, a state route, and the shared record routes. */
+	/** The machine routes: a list filtered by model or environment, and the shared record routes. */
 	#answerForMachines(route: Route, path: string) {
 		const request = route.request();
-		const state = /^\/api\/machines\/(\d+)\/state$/.exec(path);
-
-		if (state && request.method() === 'PUT') {
-			const machine = this.#machines.items.find((item) => item.id === Number(state[1]));
-
-			if (!machine) return FakeApi.#error(route, 404, 'not_found');
-
-			const { state: changed } = request.postDataJSON() as { state: MachineState };
-
-			machine.state = changed;
-			this.savedStates.push({ id: machine.id, state: changed });
-
-			return route.fulfill({ json: machine });
-		}
 
 		if (path === this.#machines.path && request.method() === 'GET') {
 			const query = new URL(request.url()).searchParams;

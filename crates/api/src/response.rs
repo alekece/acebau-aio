@@ -32,8 +32,6 @@ pub enum ErrorCode {
     UnknownReference,
     /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
-    /// The records deleted with a record changed since its deletion was confirmed, so it was kept.
-    AttachmentsChanged,
 }
 
 /// A failed request, as the client receives it.
@@ -89,10 +87,6 @@ impl ErrorResponse {
     pub fn name_taken() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::NameTaken)
     }
-
-    pub fn attachments_changed() -> Self {
-        Self::new(StatusCode::CONFLICT, ErrorCode::AttachmentsChanged)
-    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -107,7 +101,6 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::NotFound => return Self::not_found(),
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
             DatabaseError::ForeignKeyViolation { .. } => return Self::unknown_reference(),
-            DatabaseError::MachinesChanged => return Self::attachments_changed(),
             DatabaseError::InvalidValue(_) => return Self::invalid_input(),
             _ => {}
         }

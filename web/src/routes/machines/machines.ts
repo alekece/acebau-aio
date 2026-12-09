@@ -31,7 +31,7 @@ export const lifetimeTones = {
 /** How many micrometres, the unit the API counts nozzle diameters in, make a millimetre. */
 export const MICROMETRES_PER_MILLIMETRE = 1000;
 
-/** The fields of a machine a change may hold: all but its identifier, its state and its figures. */
+/** The fields of a machine a change may hold: all but its identifier and its figures. */
 export const MACHINE_FIELDS = [
 	'nickname',
 	'machine_model_id',
@@ -40,7 +40,8 @@ export const MACHINE_FIELDS = [
 	'additional_parts',
 	'nozzle_diameter',
 	'purchase_date',
-	'printed_time'
+	'printed_time',
+	'state'
 ] as const satisfies ReadonlyArray<keyof MachinePatch>;
 
 /**
@@ -61,7 +62,7 @@ export function machineResource(id: number) {
 	return `/api/machines/${id}`;
 }
 
-/** The fields of a machine to create a copy of it, without its identifier, state and figures. */
+/** The fields of a machine to create a copy of it, available, without its identifier and figures. */
 export function newMachine(machine: Machine): MachineDraft {
 	const {
 		nickname,
@@ -82,14 +83,15 @@ export function newMachine(machine: Machine): MachineDraft {
 		additional_parts,
 		nozzle_diameter,
 		purchase_date,
-		printed_time
+		printed_time,
+		state: 'available'
 	};
 }
 
-/** Saves the machine's new state, and only its state; gives the machine as saved, with its figures. */
-export function saveState(id: number, state: MachineState) {
+/** Saves the fields of `patch` on the machine `id`; gives the machine as saved, with its figures. */
+export function patchMachine(id: number, patch: MachinePatch) {
 	return ApiError.unwrap(
-		api.PUT('/api/machines/{id}/state', { params: { path: { id } }, body: { state } })
+		api.PATCH('/api/machines/{id}', { params: { path: { id } }, body: patch })
 	);
 }
 

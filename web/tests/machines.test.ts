@@ -166,7 +166,7 @@ test('shows the lifetime used with the tone the API rates it', async ({ page }) 
 	await expect(page.locator('[data-slot="progress"] > div')).toHaveClass(/bg-destructive/);
 });
 
-test('changes a state from the list and from the page, through the state route', async ({
+test('changes a state from the list and from the page, through the machine patch', async ({
 	page
 }) => {
 	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
@@ -174,9 +174,8 @@ test('changes a state from the list and from the page, through the state route',
 	await open(page, api);
 	await changeState(page, rows(page).filter({ hasText: 'Bambi' }), 'En panne');
 
-	await expect.poll(() => api.savedStates).toEqual([{ id: 1, state: 'broken' }]);
+	await expect.poll(() => api.savedMachines).toEqual([{ state: 'broken' }]);
 	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
-	expect(api.savedMachines).toHaveLength(0);
 
 	await page.reload();
 	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
@@ -186,6 +185,7 @@ test('changes a state from the list and from the page, through the state route',
 	await changeState(page, content(page), 'En maintenance');
 
 	await expect.poll(() => api.machines[1].state).toBe('maintenance');
+	expect(api.savedMachines.at(-1)).toEqual({ state: 'maintenance' });
 	await page.reload();
 	await expect(content(page)).toContainText('En maintenance');
 });
@@ -323,52 +323,6 @@ async function hold(page: Page, url: string, matches: (method: string) => boolea
 	return { held, release };
 }
 
-test('deleting an environment whose machines changed since the confirmation keeps it and asks again', async ({
-	page
-}) => {
-	const api = fakeApi([machine('Ailleurs')]);
-
-	await open(page, api, '/machines?tab=environments');
-	await rows(page)
-		.filter({ hasText: 'Atelier maison' })
-		.getByRole('button', { name: 'Supprimer' })
-		.click();
-
-	const confirmation = page.getByRole('alertdialog');
-
-	await expect(confirmation).toContainText("L'environnement est supprimé définitivement.");
-	await expect(confirmation).not.toContainText('Ailleurs');
-
-	// Another tab adds a machine to the environment while the confirmation is open.
-	await page.evaluate(
-		async (body) => {
-			await fetch('/api/machines', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(body)
-			});
-		},
-		machine('Bambi', { environment_id: 2 })
-	);
-	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
-
-	await expect(
-		page.getByText(
-			'Les machines concernées ont changé ; vérifiez la nouvelle liste puis confirmez à nouveau.'
-		)
-	).toBeVisible();
-	await expect(confirmation).toContainText(
-		"L'environnement est supprimé définitivement, avec les machines qui s'y trouvent :"
-	);
-	await expect(confirmation).toContainText('Bambi');
-	expect(api.environments.map((item) => item.name)).toContain('Atelier maison');
-	expect(api.machines.map((item) => item.nickname)).toEqual(['Ailleurs', 'Bambi']);
-
-	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
-	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toHaveCount(0);
-	expect(api.machines.map((item) => item.nickname)).toEqual(['Ailleurs']);
-});
-
 test('a machine opened while its environment saves shows the figures of the saved environment', async ({
 	page
 }) => {
@@ -396,7 +350,7 @@ test('the list opened while a state saves shows the saved state', async ({ page 
 	await open(page, api, '/machines/machines/1');
 	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
 
-	const save = await hold(page, '**/api/machines/1/state', (method) => method === 'PUT');
+	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
 
 	await changeState(page, content(page), 'En panne');
 	await save.held;
@@ -407,15 +361,13 @@ test('the list opened while a state saves shows the saved state', async ({ page 
 	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
 });
 
-test('a failed state change shows the saved state again, and the state shown can be picked again', async ({
-	page
-}) => {
+test('a failed state save is sent again with the next save, like any field', async ({ page }) => {
 	const api = fakeApi([machine('Bambi')]);
 	let failures = 1;
 
 	await open(page, api, '/machines/machines/1');
-	await page.route('**/api/machines/1/state', (route) =>
-		failures-- > 0
+	await page.route('**/api/machines/1', (route) =>
+		route.request().method() === 'PATCH' && failures-- > 0
 			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
 			: route.fallback()
 	);
@@ -426,19 +378,14 @@ test('a failed state change shows the saved state again, and the state shown can
 	await expect(
 		page.getByText("L'API ne peut pas répondre pour l'instant ; réessayez plus tard.")
 	).toBeVisible();
-	await expect(badge).toHaveText('Disponible');
+	await expect(badge).toHaveText('En panne');
+	expect(api.machines[0].state).toBe('available');
 
 	await page.locator('#machine-name').fill('Bambino');
 	await page.locator('#machine-name').press('Tab');
 	await expect(page.getByRole('heading', { name: 'Bambino' })).toBeVisible();
-	await expect(page.getByText("L'API ne peut pas répondre pour l'instant")).toHaveCount(0);
-	await expect(badge).toHaveText('Disponible');
-	expect(api.machines[0].state).toBe('available');
-
-	await changeState(page, content(page), 'Disponible');
-	await expect.poll(() => api.savedStates).toEqual([{ id: 1, state: 'available' }]);
-	await changeState(page, content(page), 'En panne');
 	await expect.poll(() => api.machines[0].state).toBe('broken');
+	expect(api.savedMachines).toEqual([{ nickname: 'Bambino', state: 'broken' }]);
 	await expect(badge).toHaveText('En panne');
 });
 
@@ -457,11 +404,8 @@ test('shows exact amounts rounded only for display', async ({ page }) => {
 	await expect(rows(page).first()).toContainText(/20,01\s€\/h/);
 });
 
-test('a late list of machines never reopens a deletion cancelled since, nor changes another', async ({
-	page
-}) => {
-	const api = fakeApi();
-	let holdRefresh = false;
+test('a late list of machines never opens a deletion asked before another', async ({ page }) => {
+	const api = fakeApi([machine('Bambi')]);
 	let release!: () => void;
 	let started!: () => void;
 	const released = new Promise<void>((resolve) => (release = resolve));
@@ -471,9 +415,6 @@ test('a late list of machines never reopens a deletion cancelled since, nor chan
 	await page.route(
 		(url) => url.pathname === '/api/machines' && url.searchParams.get('environment') === '1',
 		async (route) => {
-			if (!holdRefresh) return route.fallback();
-
-			holdRefresh = false;
 			started();
 			await released;
 
@@ -484,36 +425,22 @@ test('a late list of machines never reopens a deletion cancelled since, nor chan
 		.filter({ hasText: 'Local Lorient' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
-
-	const confirmation = page.getByRole('alertdialog');
-
-	await expect(confirmation).toContainText('Supprimer Local Lorient ?');
-	await page.evaluate(async (body) => {
-		await fetch('/api/machines', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(body)
-		});
-	}, machine('Bambi'));
-	holdRefresh = true;
-	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await held;
-	await confirmation.getByRole('button', { name: 'Annuler' }).click();
-	await expect(confirmation).toHaveCount(0);
-	// The focus returns to the button that opened it, whose tooltip covers the row above.
-	await page.keyboard.press('Escape');
 	await rows(page)
 		.filter({ hasText: 'Atelier maison' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+
 	await expect(confirmation).toContainText('Supprimer Atelier maison ?');
 
-	const refreshed = page.waitForResponse(
+	const listed = page.waitForResponse(
 		(response) => new URL(response.url()).searchParams.get('environment') === '1'
 	);
 
 	release();
-	await refreshed;
+	await listed;
 	await expect(confirmation).toContainText('Supprimer Atelier maison ?');
 	await expect(confirmation).not.toContainText('Bambi');
 

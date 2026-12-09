@@ -41,7 +41,7 @@
 		modelName,
 		nozzleMillimetres,
 		nozzleText,
-		saveState,
+		patchMachine,
 		states,
 		type Environment,
 		type Machine,
@@ -97,9 +97,6 @@
 	let loads = 0;
 	// How many saves the machine's figures depend on had ended when they were last read.
 	let figuresRead = 0;
-	// The machine's state picked last while its save is in flight; the badge shows it until the API answers.
-	let pickedState = $state<MachineState>();
-	let picks = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
@@ -195,7 +192,6 @@
 		title = '';
 		attached.items = [];
 		attached.loaded = false;
-		pickedState = undefined;
 
 		/** Shows the item read, unless another page opened meanwhile. */
 		function show<Item>(read: Promise<Item>, loaded: (item: Item) => void) {
@@ -350,29 +346,16 @@
 	}
 
 	/**
-	 * Shows the saved nickname and state and what the API calculated, unless the page shows another machine by now;
-	 * the fields being edited keep what is typed in them.
+	 * Shows the saved nickname and what the API calculated, unless the page shows another machine by now; the fields,
+	 * the state among them, keep what is being edited.
 	 */
 	function showFigures(saved: Machine) {
 		if (machine?.id !== saved.id) return;
 
 		title = saved.nickname;
-		machine.state = saved.state;
 		machine.hourly_cost = saved.hourly_cost;
 		machine.lifetime_used = saved.lifetime_used;
 		machine.lifetime = saved.lifetime;
-	}
-
-	/**
-	 * Shows the machine as the API saved it, unless the page shows another machine by now; its fields were saved
-	 * before, as saves of a machine run in order.
-	 */
-	function showSaved(saved: Machine) {
-		if (machine?.id !== saved.id) return;
-
-		savedMachines.set(saved.id, fieldsOf<MachinePatch>(saved, MACHINE_FIELDS));
-		machine = saved;
-		title = saved.nickname;
 	}
 
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
@@ -404,26 +387,10 @@
 		void autosave.save(persist, resource, changed);
 	}
 
-	/**
-	 * Shows the machine's new state at once, then saves it, and only it, after the machine's saves in flight. Once the
-	 * latest pick is answered, the badge shows the state as saved: the one picked, or the previous one if it failed.
-	 */
+	/** Shows the machine's new state at once, then saves it like its other fields. */
 	function changeState(shown: Machine, state: MachineState) {
-		const id = shown.id;
-		const pick = ++picks;
-
-		pickedState = state;
-		void autosave.save(
-			async () => {
-				try {
-					showSaved(await saveState(id, state));
-				} finally {
-					if (pick === picks) pickedState = undefined;
-				}
-			},
-			machineResource(id),
-			changesOf('machines', id)
-		);
+		shown.state = state;
+		save();
 	}
 
 	/** Shows the attached machine's new state at once, then saves it; a failure lists them again as saved. */
@@ -434,7 +401,7 @@
 		void autosave.save(
 			async () => {
 				try {
-					attached.saved(await saveState(id, state));
+					attached.saved(await patchMachine(id, { state }));
 				} catch (error) {
 					void attached.load().catch(() => {});
 					throw error;
@@ -501,7 +468,7 @@
 			<Figure label={m.machine_state()}>
 				<span>
 					<StateBadge
-						state={pickedState ?? machine.state}
+						state={machine.state}
 						onchange={(state: MachineState) => machine && changeState(machine, state)}
 					/>
 				</span>

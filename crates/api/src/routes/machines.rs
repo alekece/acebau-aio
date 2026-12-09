@@ -1,16 +1,11 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
-use std::{
-    collections::{BTreeSet, HashMap},
-    num::NonZeroU32,
-};
+use std::{collections::HashMap, num::NonZeroU32};
 
 use acebau_core::{LifetimeStatus, MachineInputs};
 use acebau_database::{
     Database, Error as DatabaseError, Record, Repository, Validated,
-    models::{
-        Environment, EnvironmentId, Machine, MachineId, MachineModel, MachineModelId, MachinePatch, MachineState,
-    },
+    models::{Environment, EnvironmentId, Machine, MachineId, MachineModel, MachineModelId, MachinePatch},
     types::NonNegative,
 };
 use acebau_unit::{Fraction, PricePerTime};
@@ -34,28 +29,12 @@ pub struct MachineFilter {
     environment: Option<EnvironmentId>,
 }
 
-/// The machines a deletion of their machine model or environment was confirmed with.
-#[derive(Debug, Default, Deserialize, ToSchema)]
-pub struct ConfirmedMachines {
-    /// The identifiers of every machine shown as deleted with it; empty when none was.
-    #[schema(value_type = Vec<i64>)]
-    pub machines: BTreeSet<MachineId>,
-}
-
-/// The new state of a machine.
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct MachineStateChange {
-    pub state: MachineState,
-}
-
 /// A machine as it is shown: its record and its figures, calculated each time it is read, never entered.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MachineView {
     #[serde(flatten)]
     #[schema(value_type = MachineRecord)]
     pub record: MachineRecord,
-    /// Whether it can print; only its own route changes it.
-    pub state: MachineState,
     /// What an hour of printing on it costs, excluding VAT; null when too large to be calculated.
     #[schema(required = true)]
     pub hourly_cost: Option<PricePerTime>,
@@ -67,11 +46,10 @@ pub struct MachineView {
 }
 
 impl MachineView {
-    /// The machine `record` in `state`, of `machine_model` in `environment`, shared by `machines_in_environment`
-    /// machines, with its figures calculated with `settings`.
+    /// The machine `record` of `machine_model` in `environment`, shared by `machines_in_environment` machines, with
+    /// its figures calculated with `settings`.
     fn new(
         record: Record<Machine>,
-        state: MachineState,
         machine_model: &MachineModel,
         environment: &Environment,
         machines_in_environment: NonZeroU32,
@@ -97,7 +75,6 @@ impl MachineView {
             lifetime_used: inputs.lifetime_used().ok(),
             lifetime: inputs.lifetime_status(settings.lifetime_warning),
             record,
-            state,
         }
     }
 
@@ -121,15 +98,15 @@ impl MachineView {
 
         let mut machines_in_environments = HashMap::<EnvironmentId, u32>::new();
 
-        for (machine, _) in &machines {
+        for machine in &machines {
             *machines_in_environments.entry(machine.data.environment_id).or_default() += 1;
         }
 
         // Read in one snapshot, every machine's machine model and environment are present.
         let views = machines
             .into_iter()
-            .filter(|(record, _)| filter(record))
-            .filter_map(|(record, state)| {
+            .filter(filter)
+            .filter_map(|record| {
                 let machine_model = machine_models.get(&record.data.machine_model_id)?;
                 let environment = environments.get(&record.data.environment_id)?;
 
@@ -140,7 +117,6 @@ impl MachineView {
 
                 Some(Self::new(
                     record,
-                    state,
                     machine_model,
                     environment,
                     machines_in_environment,
@@ -235,8 +211,8 @@ pub async fn get_machine(
     Ok(Json(MachineView::fetch_one(&database, settings, id).await?))
 }
 
-/// Changes the fields the body holds and keeps the others; its state changes only through its own route. An empty
-/// body changes nothing and answers the machine as it is.
+/// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
+/// machine as it is.
 #[utoipa::path(
     patch,
     path = "/api/machines/{id}",
@@ -258,31 +234,6 @@ pub async fn update_machine(
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineView>, ErrorResponse> {
     Repository::<Machine>::update(&database, id, patch).await?;
-
-    Ok(Json(MachineView::fetch_one(&database, settings, id).await?))
-}
-
-/// Changes only the state of a machine.
-#[utoipa::path(
-    put,
-    path = "/api/machines/{id}/state",
-    tag = "machines",
-    params(("id" = i64, Path, description = "The machine's identifier")),
-    request_body = MachineStateChange,
-    responses(
-        (status = OK, description = "The machine as saved, with its figures", body = MachineView),
-        (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body does not hold a state", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
-    ),
-)]
-pub async fn change_machine_state(
-    State(database): State<Database>,
-    State(settings): State<MachineSettings>,
-    Path(id): Path<MachineId>,
-    Json(change): Json<MachineStateChange>,
-) -> Result<Json<MachineView>, ErrorResponse> {
-    database.update_machine_state(id, change.state).await?;
 
     Ok(Json(MachineView::fetch_one(&database, settings, id).await?))
 }
@@ -369,10 +320,7 @@ mod tests {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
         let (other_machine_model_id, other_environment_id) = create_machine_model_and_environment(&app, "B").await;
-        let mut bambi = machine(" Bambi ", &machine_model_id, &environment_id);
-
-        bambi["state"] = json!("broken");
-
+        let bambi = machine(" Bambi ", &machine_model_id, &environment_id);
         let created = create(&app, "/api/machines", &bambi).await;
 
         assert_eq!(created["nickname"], "Bambi");
@@ -381,7 +329,10 @@ mod tests {
         assert_eq!(created["additional_parts"], Value::Null);
         assert_eq!(created["nozzle_diameter"], "400");
         assert_eq!(created["purchase_date"], Value::Null);
-        assert_eq!(created["state"], "available", "a new machine is available");
+        assert_eq!(
+            created["state"], "available",
+            "a machine created without a state is available"
+        );
         assert_eq!(created["lifetime_used"], "0");
         assert_eq!(created["lifetime"], "sound");
         assert!(created["hourly_cost"].is_string(), "{created}");
@@ -551,56 +502,36 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn only_the_state_route_changes_a_machine_state(pool: PgPool) {
+    async fn a_machine_state_is_created_and_changed_like_its_other_fields(pool: PgPool) {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
-        let created = create(
-            &app,
-            "/api/machines",
-            &machine("Bambi", &machine_model_id, &environment_id),
-        )
-        .await;
-        let uri = format!("/api/machines/{}", created["id"]);
-        let state_uri = format!("{uri}/state");
+        let mut bambi = machine("Bambi", &machine_model_id, &environment_id);
 
-        let (status, changed) = app.json("PUT", &state_uri, &json!({ "state": "broken" })).await;
+        bambi["state"] = json!("maintenance");
+
+        let created = create(&app, "/api/machines", &bambi).await;
+        let uri = format!("/api/machines/{}", created["id"]);
+
+        assert_eq!(created["state"], "maintenance");
+
+        let (status, changed) = app.json("PATCH", &uri, &json!({ "state": "broken" })).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(changed["state"], "broken");
-        assert_eq!(changed["nickname"], "Bambi");
-        assert_eq!(
-            changed["hourly_cost"], created["hourly_cost"],
-            "the answer is the whole machine"
-        );
+        assert_eq!(changed["nickname"], "Bambi", "fields left out keep their value");
+        assert_eq!(changed["hourly_cost"], created["hourly_cost"]);
 
-        let renamed = json!({ "nickname": "Bambo", "state": "available" });
-        let (status, updated) = app.json("PATCH", &uri, &renamed).await;
+        for invalid in [json!("lost"), json!("Broken"), json!(null)] {
+            let patch = json!({ "state": invalid });
+            let (status, error) = app.json("PATCH", &uri, &patch).await;
 
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(updated["nickname"], "Bambo");
-        assert_eq!(updated["state"], "broken", "a change of fields keeps the state");
-
-        for invalid in [
-            json!({ "state": "lost" }),
-            json!({ "state": "Broken" }),
-            json!({ "state": null }),
-            json!("broken"),
-            json!({}),
-        ] {
-            let (status, error) = app.json("PUT", &state_uri, &invalid).await;
-
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{invalid}");
-            assert_eq!(error["code"], "invalid_input", "{invalid}");
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}");
+            assert_eq!(error["code"], "invalid_input", "{patch}");
         }
-
-        let (status, maintained) = app.json("PUT", &state_uri, &json!({ "state": "maintenance" })).await;
-
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(maintained["state"], "maintenance");
 
         let (_, read) = app.get(&uri).await;
 
-        assert_eq!(read, maintained);
+        assert_eq!(read, changed, "a rejected state changes nothing");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -712,11 +643,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_a_machine_model_or_an_environment_deletes_its_confirmed_machines(pool: PgPool) {
+    async fn deleting_a_machine_model_or_an_environment_deletes_its_machines(pool: PgPool) {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
         let (other_machine_model_id, other_environment_id) = create_machine_model_and_environment(&app, "B").await;
-        let mut ids = Vec::new();
 
         for body in [
             machine("Of model A in A", &machine_model_id, &environment_id),
@@ -724,11 +654,10 @@ mod tests {
             machine("Of model A in B", &machine_model_id, &other_environment_id),
             machine("Of model B in B", &other_machine_model_id, &other_environment_id),
         ] {
-            ids.push(create(&app, "/api/machines", &body).await["id"].clone());
+            create(&app, "/api/machines", &body).await;
         }
 
-        let uri = format!("/api/machine-models/{machine_model_id}");
-        let (status, _) = app.json("DELETE", &uri, &json!({ "machines": [ids[2], ids[0]] })).await;
+        let (status, _) = app.delete(&format!("/api/machine-models/{machine_model_id}")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
@@ -736,53 +665,10 @@ mod tests {
             ["Of model B in A", "Of model B in B"]
         );
 
-        let uri = format!("/api/environments/{environment_id}");
-        let (status, _) = app.json("DELETE", &uri, &json!({ "machines": [ids[1]] })).await;
+        let (status, _) = app.delete(&format!("/api/environments/{environment_id}")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(nicknames(&app, "/api/machines").await, ["Of model B in B"]);
-    }
-
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_a_machine_model_or_an_environment_whose_machines_changed_keeps_everything(pool: PgPool) {
-        let app = TestApp::new(pool);
-        let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
-        let (_, other_environment_id) = create_machine_model_and_environment(&app, "B").await;
-        let bambi = create(
-            &app,
-            "/api/machines",
-            &machine("Bambi", &machine_model_id, &environment_id),
-        )
-        .await;
-        let elsewhere = machine("Elsewhere", &machine_model_id, &other_environment_id);
-        let elsewhere = create(&app, "/api/machines", &elsewhere).await;
-        let environment_uri = format!("/api/environments/{environment_id}");
-        let model_uri = format!("/api/machine-models/{machine_model_id}");
-
-        for (uri, confirmed) in [
-            (&environment_uri, json!([])),
-            (&environment_uri, json!([bambi["id"], elsewhere["id"]])),
-            (&model_uri, json!([bambi["id"]])),
-            (&model_uri, json!([bambi["id"], elsewhere["id"], 999])),
-        ] {
-            let (status, error) = app.json("DELETE", uri, &json!({ "machines": confirmed })).await;
-
-            assert_eq!(status, StatusCode::CONFLICT, "{uri} {confirmed}");
-            assert_eq!(error["code"], "attachments_changed", "{uri} {confirmed}");
-        }
-
-        for uri in [&environment_uri, &model_uri] {
-            let (status, error) = app.delete(uri).await;
-
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
-            assert_eq!(error["code"], "invalid_input", "{uri}");
-
-            let (status, _) = app.get(uri).await;
-
-            assert_eq!(status, StatusCode::OK, "{uri} is kept");
-        }
-
-        assert_eq!(nicknames(&app, "/api/machines").await, ["Bambi", "Elsewhere"]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -790,16 +676,13 @@ mod tests {
         let app = TestApp::new(pool);
 
         for uri in ["/api/machines/1", "/api/machines/unknown"] {
-            let state_uri = format!("{uri}/state");
             let (get_status, get_error) = app.get(uri).await;
             let (patch_status, patch_error) = app.json("PATCH", uri, &json!({})).await;
-            let (state_status, state_error) = app.json("PUT", &state_uri, &json!({ "state": "broken" })).await;
             let (delete_status, delete_error) = app.delete(uri).await;
 
             for (status, error) in [
                 (get_status, get_error),
                 (patch_status, patch_error),
-                (state_status, state_error),
                 (delete_status, delete_error),
             ] {
                 assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");

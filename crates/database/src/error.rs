@@ -21,9 +21,6 @@ pub enum Error {
     /// A write would refer to a record that does not exist, through the foreign key `constraint`.
     #[error("the foreign key constraint {constraint} is violated")]
     ForeignKeyViolation { constraint: String },
-    /// The machines of a record being deleted differ from those its deletion was confirmed with.
-    #[error("the machines of the record changed")]
-    MachinesChanged,
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),

@@ -43,7 +43,7 @@
 		modelName,
 		nozzleMillimetres,
 		nozzleText,
-		saveState,
+		patchMachine,
 		states,
 		type Environment,
 		type Machine,
@@ -87,8 +87,8 @@
 	let deleting = $state(false);
 	// Each confirmation asked for, and each closing, starts a new session: what an older one finishes late is dropped.
 	let deletionSession = 0;
-	// Saves each state change after the saves of its machine still in flight, from any page.
-	const stateSaves = new Autosave(() => Promise.resolve());
+	// Saves each change of a machine after its saves still in flight, from any page.
+	const machineSaves = new Autosave(() => Promise.resolve());
 
 	const modelNames = $derived(new Map(models.items.map((model) => [model.id, modelName(model)])));
 	const environmentNames = $derived(
@@ -169,7 +169,8 @@
 				additional_parts: '0',
 				nozzle_diameter: '400',
 				purchase_date: null,
-				printed_time: '0'
+				printed_time: '0',
+				state: 'available'
 			} satisfies MachineDraft,
 			models: {
 				brand: '',
@@ -320,15 +321,9 @@
 		};
 	}
 
-	/**
-	 * Deletes the model for good with the machines listed, which the API checks are still all of its machines; then
-	 * lists what remains.
-	 */
+	/** Deletes the model for good, which deletes its machines, then lists what remains. */
 	async function deleteModel(model: Model, attached: Machine[]) {
-		const request = api.DELETE('/api/machine-models/{id}', {
-			params: { path: { id: model.id } },
-			body: { machines: attached.map((machine) => machine.id) }
-		});
+		const request = api.DELETE('/api/machine-models/{id}', { params: { path: { id: model.id } } });
 
 		await ApiError.unwrap(request);
 		models.deleted(model.id);
@@ -336,14 +331,10 @@
 		await reload(models, machines);
 	}
 
-	/**
-	 * Deletes the environment for good with the machines listed, which the API checks are still all of its machines;
-	 * then lists what remains.
-	 */
+	/** Deletes the environment for good, which deletes its machines, then lists what remains. */
 	async function deleteEnvironment(environment: Environment, attached: Machine[]) {
 		const request = api.DELETE('/api/environments/{id}', {
-			params: { path: { id: environment.id } },
-			body: { machines: attached.map((machine) => machine.id) }
+			params: { path: { id: environment.id } }
 		});
 
 		await ApiError.unwrap(request);
@@ -353,37 +344,21 @@
 	}
 
 	/**
-	 * Asks to delete a model or an environment, listing the machines deleted with it as the API has them now. When
-	 * they have changed by the time it is confirmed, nothing is deleted and the confirmation lists them again. Each
-	 * step belongs to `session`: once that confirmation is closed or another asked for, nothing more is shown.
+	 * Asks to delete a model or an environment, listing the machines deleted with it as the API has them now. Once
+	 * that confirmation is closed or another asked for, nothing more is shown.
 	 */
 	async function askCascadeDeletion(
 		filter: { machine_model: number } | { environment: number },
 		ask: (attached: Machine[]) => Omit<NonNullable<typeof deletion>, 'remove'>,
-		deleteWith: (attached: Machine[]) => Promise<void>,
-		session = ++deletionSession
+		deleteWith: (attached: Machine[]) => Promise<void>
 	) {
+		const session = ++deletionSession;
 		const request = api.GET('/api/machines', { params: { query: filter } });
 		const attached = await ApiError.unwrap(request).catch(failed);
 
 		if (session !== deletionSession) return;
 
-		showDeletion({
-			...ask(attached),
-			remove: () =>
-				deleteWith(attached).catch(async (error: unknown) => {
-					if (
-						error instanceof ApiError &&
-						error.code === 'attachments_changed' &&
-						session === deletionSession
-					) {
-						void reload(machines);
-						await askCascadeDeletion(filter, ask, deleteWith, session).catch(() => {});
-					}
-
-					failed(error);
-				})
-		});
+		showDeletion({ ...ask(attached), remove: () => deleteWith(attached).catch(failed) });
 	}
 
 	/** Shows the state picked at once, then saves it after the saves of the machine still in flight. */
@@ -391,10 +366,10 @@
 		const id = machine.id;
 
 		machines.saved({ ...machine, state });
-		void stateSaves.save(
+		void machineSaves.save(
 			async () => {
 				try {
-					machines.saved(await saveState(id, state));
+					machines.saved(await patchMachine(id, { state }));
 				} catch (error) {
 					void reload(machines);
 					failed(error);
