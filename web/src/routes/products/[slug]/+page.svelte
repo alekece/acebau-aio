@@ -6,13 +6,14 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
-	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import BoxIcon from '@lucide/svelte/icons/box';
 	import { untrack } from 'svelte';
 
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { euros, fileSize } from '#lib/format.js';
+	import { modelFormat } from '#lib/model-format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import ShownValue from '#lib/components/ShownValue.svelte';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
@@ -28,6 +29,7 @@
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
+	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
@@ -931,14 +933,25 @@
 			</Dialog.Title>
 			<Dialog.Description>{m.piece_preview_description()}</Dialog.Description>
 		</Dialog.Header>
-		<div
-			class="grid aspect-video place-items-center rounded-lg border border-dashed bg-muted text-sm text-muted-foreground"
-		>
-			<div class="flex flex-col items-center gap-2">
-				<RotateCwIcon class="size-6" />
-				{m.piece_preview_placeholder()}
+		<!-- The prototype has no stored file yet: every model shows the sample of its format. -->
+		{@const format = version?.model && modelFormat(version.model.file)}
+		{#if format}
+			<ModelViewer
+				url={asset(`samples/sample.${format}`)}
+				{format}
+				label={product && version ? `${productName(product)} · v${version.number}` : ''}
+				class="aspect-video"
+			/>
+		{:else}
+			<div
+				class="grid aspect-video place-items-center rounded-lg border border-dashed bg-muted text-sm text-muted-foreground"
+			>
+				<div class="flex flex-col items-center gap-2">
+					<BoxIcon class="size-6" />
+					{m.model_no_preview()}
+				</div>
 			</div>
-		</div>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>
 

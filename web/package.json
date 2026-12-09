@@ -36,6 +36,7 @@
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/big.js": "^7.0.0",
 		"@types/node": "^26",
+		"@types/three": "^0.187.0",
 		"bits-ui": "^2.24.0",
 		"cn": "^0.5.2",
 		"eslint": "^10.15.0",
@@ -61,7 +62,8 @@
 	"dependencies": {
 		"big.js": "^7.0.1",
 		"libphonenumber-js": "^1.13.18",
-		"openapi-fetch": "^0.17.0"
+		"openapi-fetch": "^0.17.0",
+		"three": "^0.187.0"
 	},
 	"packageManager": "pnpm@10.13.1"
 }

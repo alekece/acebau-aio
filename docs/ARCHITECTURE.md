@@ -55,8 +55,9 @@ cost computed from `acebau-unit` values, and an MCP server exposing the same ope
 
 SvelteKit in single-page mode with `adapter-static`. In production the API serves the built files and falls back
 to `index.html` for every page; in development Vite serves the app and proxies `/api` to the API. Server-side
-rendering is not used: the app has one user and no public pages. Printed pieces are previewed in 3D with
-[three.js](https://threejs.org) and its 3MF loader.
+rendering is not used: the app has one user and no public pages. 3MF and STL models are previewed in 3D with
+[three.js](https://threejs.org) and its 3MF and STL loaders, loaded only when a preview opens; STEP files are not
+previewed.
 
 ## Data
 

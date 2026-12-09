@@ -22,6 +22,9 @@
 	/* Text on an item's own colour, such as a filament shade: whichever reads best on it, in both modes. */
 	--swatch-ink-dark: oklch(0 0 0);
 	--swatch-ink-light: oklch(1 0 0);
+
+	/* The surface of a model shown in 3D. */
+	--model: oklch(0.72 0.02 60);
 }
 
 .dark {
@@ -32,6 +35,7 @@
 	--warning: oklch(0.8 0.14 80);
 	--destructive-foreground: oklch(0.985 0 0);
 	--overlay: oklch(0 0 0 / 40%);
+	--model: oklch(0.78 0.02 60);
 }
 
 :root {

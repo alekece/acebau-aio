@@ -3,11 +3,10 @@
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import { untrack } from 'svelte';
 
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { euros, fileSize } from '#lib/format.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
@@ -23,6 +22,7 @@
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
+	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
@@ -710,14 +710,13 @@
 			<Dialog.Title>{piece ? `${piece.reference} · v${piece.current}` : ''}</Dialog.Title>
 			<Dialog.Description>{m.piece_preview_description()}</Dialog.Description>
 		</Dialog.Header>
-		<div
-			class="grid aspect-video place-items-center rounded-lg border border-dashed bg-muted text-sm text-muted-foreground"
-		>
-			<div class="flex flex-col items-center gap-2">
-				<RotateCwIcon class="size-6" />
-				{m.piece_preview_placeholder()}
-			</div>
-		</div>
+		<!-- The prototype has no stored file yet: every piece shows the same sample. -->
+		<ModelViewer
+			url={asset('samples/sample.3mf')}
+			format="3mf"
+			label={piece ? `${piece.reference} · v${piece.current}` : ''}
+			class="aspect-video"
+		/>
 	</Dialog.Content>
 </Dialog.Root>
 
