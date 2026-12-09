@@ -10,8 +10,8 @@ const SAVED_DURATION = 1500;
 const queues = new Map<unknown, { queue: Promise<void>; changes: readonly string[] }>();
 
 /**
- * How many saves, by any page, have ended for each part of the data they change, such as `machines` for any
- * machine or `machines/3` for one; a page reads again what it shows of a part when its count grows.
+ * How many saves, by any page, have ended for each part of the data they change, a kind or one record of it; a page
+ * reads again what it shows of a part when its count grows.
  */
 const ended = $state<Record<string, number>>({});
 
@@ -31,9 +31,9 @@ function pending(kinds: readonly string[]) {
 }
 
 /**
- * Reads with `read`, which shows data of `kinds` and of the further kinds `dependsOn` names from what it read, such
- * as a machine's model, once no save changing any of them is in flight, by any page, and again until none started
- * or ended during a read, so what it gives is never older than such a save. Saves of other kinds never delay it.
+ * Reads with `read`, which shows data of `kinds` and of the further kinds `dependsOn` names from what it read,
+ * once no save changing any of them is in flight, by any page, and again until none started or ended during a read,
+ * so what it gives is never older than such a save. Saves of other kinds never delay it.
  */
 export async function fresh<Data>(
 	kinds: readonly string[],
@@ -73,7 +73,7 @@ export class Autosave {
 	/**
 	 * Saves once every earlier save of the same resource, by any page, has ended, so saves reach the API in the order
 	 * they were made. `resource` names what is saved, such as its API address; by default, what this page saves.
-	 * `changes` names the kinds of data the save changes, such as `machines`, so the reads of them wait for it.
+	 * `changes` names the kinds of data the save changes, so the reads of them wait for it.
 	 */
 	save(
 		persist: () => Promise<unknown> = this.#persist,

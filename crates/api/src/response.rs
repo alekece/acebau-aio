@@ -28,11 +28,11 @@ pub enum ErrorCode {
     Unavailable,
     /// The request's body or query is malformed or one of its values breaks a rule.
     InvalidInput,
-    /// The request refers to a record that does not exist, such as a machine to its model.
+    /// The request refers to a record that does not exist.
     UnknownReference,
     /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
-    /// The machines of a model or an environment changed since its deletion was confirmed, so it was kept.
+    /// The records deleted with a record changed since its deletion was confirmed, so it was kept.
     AttachmentsChanged,
 }
 

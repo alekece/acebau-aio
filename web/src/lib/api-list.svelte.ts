@@ -14,7 +14,7 @@ export class ApiList<Item extends { id: number }> {
 
 	/**
 	 * `list` requests every item; a rejection leaves the current items and rejects `load`. `kinds` names the kinds of
-	 * data the items show, such as `machines`, whose saves in flight the list waits for.
+	 * data the items show, whose saves in flight the list waits for.
 	 */
 	constructor(
 		list: () => Promise<Item[]>,

@@ -72,10 +72,10 @@
 			<Field.Label for="machine-model" required>{m.machine_model()}</Field.Label>
 			{@render choice(
 				'machine-model',
-				machine.model_id,
+				machine.machine_model_id,
 				models.map((model) => ({ value: model.id, label: modelName(model) })),
 				(value) => {
-					machine.model_id = value;
+					machine.machine_model_id = value;
 					onchange();
 				}
 			)}

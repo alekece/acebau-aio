@@ -7,9 +7,9 @@ const LIST = '/machines?tab=models';
 const p1s = {
 	brand: 'Bambu Lab',
 	name: 'P1S',
-	power: '110',
-	lifetime: '25000',
-	maintenance: '55'
+	power_consumption: '110',
+	average_lifetime: '25000',
+	maintenance_cost: '55'
 };
 
 async function open(page: Page, api: FakeApi, path = LIST) {
@@ -29,12 +29,18 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page }) 
 		[],
 		[
 			p1s,
-			{ brand: 'Prusa', name: 'MK3S+', power: '80', lifetime: '30000', maintenance: '80' },
+			{
+				brand: 'Prusa',
+				name: 'MK3S+',
+				power_consumption: '80',
+				average_lifetime: '30000',
+				maintenance_cost: '80'
+			},
 			...Array.from({ length: 15 }, (_, index) => ({
 				...p1s,
 				brand: 'Creality',
 				name: `K${String(index + 1).padStart(2, '0')}`,
-				power: String(200 + index)
+				power_consumption: String(200 + index)
 			}))
 		]
 	);
@@ -65,8 +71,14 @@ test('searches models in the units they are shown in and sorts close decimals ex
 	const api = new FakeApi(
 		[],
 		[
-			{ ...p1s, brand: 'Anker', name: 'Higher', power: '200.000000000000001' },
-			{ ...p1s, brand: 'Bambu Lab', name: 'H2D', power: '200', lifetime: '21900' }
+			{ ...p1s, brand: 'Anker', name: 'Higher', power_consumption: '200.000000000000001' },
+			{
+				...p1s,
+				brand: 'Bambu Lab',
+				name: 'H2D',
+				power_consumption: '200',
+				average_lifetime: '21900'
+			}
 		]
 	);
 
@@ -115,7 +127,7 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	let patches = 0;
 
 	await open(page, api, '/machines/models/1');
-	await page.route('**/api/models/1', async (route) => {
+	await page.route('**/api/machine-models/1', async (route) => {
 		if (route.request().method() !== 'PATCH' || patches++ > 0) return route.fallback();
 
 		startRename();
@@ -139,8 +151,8 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	await page.locator('#model-maintenance').press('Tab');
 
 	await expect.poll(() => api.savedModels.length).toBe(2);
-	expect(api.savedModels).toEqual([{ name: 'P1S Combo' }, { maintenance: '70' }]);
-	expect(api.models[0]).toMatchObject({ name: 'P1S Combo', maintenance: '70' });
+	expect(api.savedModels).toEqual([{ name: 'P1S Combo' }, { maintenance_cost: '70' }]);
+	expect(api.models[0]).toMatchObject({ name: 'P1S Combo', maintenance_cost: '70' });
 });
 
 test('adds a model in kilowatts, edits it on its page and deletes it from the list', async ({
@@ -168,15 +180,15 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await expect(page.getByRole('heading', { name: 'Bambu Lab H2D' })).toBeVisible();
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
 	expect(api.savedModels[0]).toMatchObject({
-		power: '200',
-		lifetime: '21900',
-		maintenance: '165'
+		power_consumption: '200',
+		average_lifetime: '21900',
+		maintenance_cost: '165'
 	});
 
 	await page.locator('#model-maintenance').fill('180');
 	await page.locator('#model-maintenance').press('Tab');
-	await expect.poll(() => api.models[0].maintenance).toBe('180');
-	expect(api.savedModels.at(-1)).toEqual({ maintenance: '180' });
+	await expect.poll(() => api.models[0].maintenance_cost).toBe('180');
+	expect(api.savedModels.at(-1)).toEqual({ maintenance_cost: '180' });
 
 	await page.reload();
 	await expect(page.locator('#model-maintenance')).toHaveValue('180');
@@ -216,19 +228,19 @@ test('saves a cleared maintenance as null on creation and on the page', async ({
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
-	expect(api.savedModels[0]).not.toHaveProperty('maintenance');
-	expect(api.models[0].maintenance).toBeNull();
+	expect(api.savedModels[0]).not.toHaveProperty('maintenance_cost');
+	expect(api.models[0].maintenance_cost).toBeNull();
 
 	const maintenance = page.locator('#model-maintenance');
 
 	await maintenance.fill('165');
 	await maintenance.press('Tab');
-	await expect.poll(() => api.models[0].maintenance).toBe('165');
+	await expect.poll(() => api.models[0].maintenance_cost).toBe('165');
 
 	await maintenance.fill('');
 	await maintenance.press('Tab');
-	await expect.poll(() => api.models[0].maintenance).toBeNull();
-	expect(api.savedModels.at(-1)).toEqual({ maintenance: null });
+	await expect.poll(() => api.models[0].maintenance_cost).toBeNull();
+	expect(api.savedModels.at(-1)).toEqual({ maintenance_cost: null });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 

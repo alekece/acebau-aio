@@ -11,7 +11,7 @@ export type Machine = components['schemas']['MachineView'];
 export type NewMachine = components['schemas']['Machine'];
 export type MachinePatch = components['schemas']['MachinePatch'];
 export type MachineState = components['schemas']['MachineState'];
-export type Model = components['schemas']['ModelRecord'];
+export type Model = components['schemas']['MachineModelRecord'];
 export type Environment = components['schemas']['EnvironmentRecord'];
 
 /** Each state's name and the colour it shows with. */
@@ -34,7 +34,7 @@ export const MICROMETRES_PER_MILLIMETRE = 1000;
 /** The fields of a machine a change may hold: all but its identifier, its state and its figures. */
 export const MACHINE_FIELDS = [
 	'nickname',
-	'model_id',
+	'machine_model_id',
 	'environment_id',
 	'purchase_price',
 	'additional_parts',
@@ -52,8 +52,8 @@ export function changesOf(kind: 'machines' | 'models' | 'environments', id: numb
 }
 
 /** What the figures of a machine show besides the machine itself: its model and its environment. */
-export function figuresOf(machine: Pick<Machine, 'model_id' | 'environment_id'>) {
-	return [`models/${machine.model_id}`, `environments/${machine.environment_id}`];
+export function figuresOf(machine: Pick<Machine, 'machine_model_id' | 'environment_id'>) {
+	return [`models/${machine.machine_model_id}`, `environments/${machine.environment_id}`];
 }
 
 /** The API address of a machine, which names its saves and loads across pages. */
@@ -65,7 +65,7 @@ export function machineResource(id: number) {
 export function newMachine(machine: Machine): MachineDraft {
 	const {
 		nickname,
-		model_id,
+		machine_model_id,
 		environment_id,
 		purchase_price,
 		additional_parts,
@@ -76,7 +76,7 @@ export function newMachine(machine: Machine): MachineDraft {
 
 	return {
 		nickname,
-		model_id,
+		machine_model_id,
 		environment_id,
 		purchase_price,
 		additional_parts,
@@ -86,10 +86,10 @@ export function newMachine(machine: Machine): MachineDraft {
 	};
 }
 
-/** Saves the machine's new state, and only its state; gives the machine as saved. */
+/** Saves the machine's new state, and only its state; gives the machine as saved, with its figures. */
 export function saveState(id: number, state: MachineState) {
 	return ApiError.unwrap(
-		api.PUT('/api/machines/{id}/state', { params: { path: { id } }, body: state })
+		api.PUT('/api/machines/{id}/state', { params: { path: { id } }, body: { state } })
 	);
 }
 
@@ -113,6 +113,6 @@ export function nozzleText(machine: Pick<Machine, 'nozzle_diameter'>) {
 	return exactly(millimetre, nozzleMillimetres(machine));
 }
 
-/** A machine being created, whose model and environment may not be picked yet; the API makes it available. */
-export type MachineDraft = Omit<NewMachine, 'model_id' | 'environment_id' | 'state'> &
-	Partial<Pick<NewMachine, 'model_id' | 'environment_id'>>;
+/** A machine being created, whose model and environment may not be picked yet. */
+export type MachineDraft = Omit<NewMachine, 'machine_model_id' | 'environment_id'> &
+	Partial<Pick<NewMachine, 'machine_model_id' | 'environment_id'>>;

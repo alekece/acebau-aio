@@ -9,8 +9,8 @@
 //! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
 //! `serde` feature, a quantity is written as an exact decimal string in those units and only read from one.
 //!
-//! A calculation chaining several operations, such as a cost, runs on [`Exact`] values, which never round, and
-//! carries its result to ten decimal places only when a decimal cannot hold it exactly.
+//! A calculation chaining several operations runs on [`Exact`] values, which never round, and carries its result
+//! to ten decimal places only when a decimal cannot hold it exactly.
 
 mod calculation;
 mod exact;
@@ -35,7 +35,7 @@ pub use crate::{
 pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;
 /// A price of working time, stored in €/h.
 pub type PricePerTime = Ratio<PriceUnit, TimeUnit>;
-/// A working time per calendar period, such as the hours a machine prints in a year, stored in h/year.
+/// A working time per calendar period, stored in h/year.
 pub type TimePerPeriod = Ratio<TimeUnit, PeriodUnit>;
 /// A recurring price, stored in €/year.
 pub type PricePerPeriod = Ratio<PriceUnit, PeriodUnit>;

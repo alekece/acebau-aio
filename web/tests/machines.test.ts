@@ -15,16 +15,16 @@ const environment = {
 const model = {
 	brand: 'Bambu Lab',
 	name: 'P1S',
-	power: '110',
-	lifetime: '21900',
-	maintenance: '55'
+	power_consumption: '110',
+	average_lifetime: '21900',
+	maintenance_cost: '55'
 };
 
 /** A machine nicknamed `nickname`, of the first model in the first environment unless `fields` say otherwise. */
 function machine(nickname: string, fields: Partial<MachineSeed> = {}): MachineSeed {
 	return {
 		nickname,
-		model_id: 1,
+		machine_model_id: 1,
 		environment_id: 1,
 		purchase_price: '549',
 		additional_parts: '45',
@@ -39,7 +39,7 @@ function machine(nickname: string, fields: Partial<MachineSeed> = {}): MachineSe
 function fakeApi(machines: MachineSeed[] = []) {
 	return new FakeApi(
 		[environment, { ...environment, name: 'Atelier maison', fixed_costs: '0' }],
-		[model, { ...model, name: 'H2D', power: '200' }],
+		[model, { ...model, name: 'H2D', power_consumption: '200' }],
 		machines
 	);
 }
@@ -72,7 +72,7 @@ test('lists machines with their model and environment, sorting, search and pages
 }) => {
 	const api = fakeApi([
 		machine('Bambi'),
-		machine('Krakken', { model_id: 2, environment_id: 2, nozzle_diameter: '600' }),
+		machine('Krakken', { machine_model_id: 2, environment_id: 2, nozzle_diameter: '600' }),
 		...Array.from({ length: 14 }, (_, index) =>
 			machine(`Ferme ${String(index + 1).padStart(2, '0')}`, { nozzle_diameter: '200' })
 		)
@@ -123,7 +123,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
 	expect(api.savedMachines[0]).toMatchObject({
 		nickname: 'Bambi',
-		model_id: 1,
+		machine_model_id: 1,
 		environment_id: 2,
 		nozzle_diameter: '600',
 		purchase_price: '549',
@@ -196,7 +196,7 @@ test('model and environment pages list their machines, and their lists count the
 	const api = fakeApi([
 		machine('Bambi'),
 		machine('Krakken', { environment_id: 2 }),
-		machine('Vieille', { model_id: 2 })
+		machine('Vieille', { machine_model_id: 2 })
 	]);
 
 	await open(page, api, '/machines?tab=models');

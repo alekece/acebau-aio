@@ -1,6 +1,6 @@
 //! Machines and their PostgreSQL storage.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use acebau_unit::{Length, Price, Time};
 #[cfg(feature = "serde")]
@@ -10,9 +10,16 @@ use time::Date;
 
 use crate::{
     Apply, Database, Entity, Error, Record, Repository, Validated,
-    models::{EnvironmentId, ModelId},
+    models::{Environment, EnvironmentId, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Positive},
 };
+
+/// Every machine with its state, every machine model and every environment.
+pub type MachinesWithOwners = (
+    Vec<(Record<Machine>, MachineState)>,
+    Vec<Record<MachineModel>>,
+    Vec<Record<Environment>>,
+);
 
 /// The identifier of a machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -22,7 +29,7 @@ use crate::{
 pub struct MachineId(pub i64);
 
 /// Whether a machine can print: only an available one is used for production, but every machine shares its
-/// environment's fixed costs. A new machine is available.
+/// environment's fixed costs. A new machine is available, and its state changes apart from its fields.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
 #[sqlx(type_name = "machine_state", rename_all = "lowercase")]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
@@ -37,11 +44,11 @@ pub enum MachineState {
 /// What machines belong to: deleting it deletes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MachineOwner {
-    Model(ModelId),
+    MachineModel(MachineModelId),
     Environment(EnvironmentId),
 }
 
-/// A physical printer of a model, running in an environment. Prices exclude VAT.
+/// A physical printer of a machine model, running in an environment. Prices exclude VAT.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -50,7 +57,7 @@ pub enum MachineOwner {
     serde_with::apply(
         Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
         Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<ModelId> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<MachineModelId> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
         Option<EnvironmentId> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
         Option<NonNegative<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
         Option<Positive<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
@@ -61,7 +68,7 @@ pub enum MachineOwner {
     serde_with::apply(
         Option<Option<_>> => #[schema(nullable = true)],
         Option<NonBlank> => #[schema(nullable = false)],
-        Option<ModelId> => #[schema(nullable = false)],
+        Option<MachineModelId> => #[schema(nullable = false)],
         Option<EnvironmentId> => #[schema(nullable = false)],
         Option<NonNegative<_>> => #[schema(nullable = false)],
         Option<Positive<_>> => #[schema(nullable = false)],
@@ -73,8 +80,8 @@ pub enum MachineOwner {
 pub struct Machine {
     /// Unique among machines.
     pub nickname: NonBlank,
-    /// The model it is.
-    pub model_id: ModelId,
+    /// The machine model it is.
+    pub machine_model_id: MachineModelId,
     /// The environment it runs in.
     pub environment_id: EnvironmentId,
     /// What it was bought for, at least 0.
@@ -89,14 +96,6 @@ pub struct Machine {
     pub purchase_date: Option<Date>,
     /// The time it has printed, read from the printer, at least 0.
     pub printed_time: NonNegative<Time>,
-    /// Whether it can print. Only its own route changes it: a state sent with the other fields is ignored.
-    #[patch(skip)]
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "crate::types::deserialize_ignored")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(read_only, required = true))]
-    pub state: MachineState,
 }
 
 impl Entity for Machine {
@@ -105,15 +104,60 @@ impl Entity for Machine {
 }
 
 impl Database {
+    /// Every machine with its state, machine model and environment, each ordered as its repository orders it, read
+    /// in one snapshot so every machine's machine model and environment are among them.
+    pub async fn fetch_machines_with_owners(&self) -> Result<MachinesWithOwners, Error> {
+        let mut transaction = self
+            .pool
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .await?;
+
+        let records: Vec<Record<Machine>> = sqlx::query_as("SELECT * FROM machines ORDER BY nickname")
+            .fetch_all(&mut *transaction)
+            .await?;
+
+        let states: HashMap<MachineId, MachineState> = sqlx::query_as("SELECT id, state FROM machines")
+            .fetch_all(&mut *transaction)
+            .await?
+            .into_iter()
+            .collect();
+
+        let machine_models = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name")
+            .fetch_all(&mut *transaction)
+            .await?;
+
+        let environments = sqlx::query_as("SELECT * FROM environments ORDER BY name")
+            .fetch_all(&mut *transaction)
+            .await?;
+
+        transaction.commit().await?;
+
+        let machines = records
+            .into_iter()
+            .map(|record| {
+                let state = states.get(&record.id).copied().unwrap_or_default();
+
+                (record, state)
+            })
+            .collect();
+
+        Ok((machines, machine_models, environments))
+    }
+
     /// Changes the state of the machine `id`, and only its state. Fails with [`Error::NotFound`] when it does not
     /// exist.
-    pub async fn update_machine_state(&self, id: MachineId, state: MachineState) -> Result<Record<Machine>, Error> {
-        sqlx::query_as("UPDATE machines SET state = $2 WHERE id = $1 RETURNING *")
+    pub async fn update_machine_state(&self, id: MachineId, state: MachineState) -> Result<(), Error> {
+        let result = sqlx::query("UPDATE machines SET state = $2 WHERE id = $1")
             .bind(id)
             .bind(state)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(Error::NotFound)
+            .execute(&self.pool)
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
     }
 
     /// Deletes `owner` for good with its machines, provided they are still exactly the `confirmed` ones. Fails with
@@ -125,11 +169,11 @@ impl Database {
         confirmed: &BTreeSet<MachineId>,
     ) -> Result<(), Error> {
         let (id, lock, attached, delete) = match owner {
-            MachineOwner::Model(ModelId(id)) => (
+            MachineOwner::MachineModel(MachineModelId(id)) => (
                 id,
-                "SELECT 1 FROM models WHERE id = $1 FOR UPDATE",
-                "SELECT id FROM machines WHERE model_id = $1",
-                "DELETE FROM models WHERE id = $1",
+                "SELECT 1 FROM machine_models WHERE id = $1 FOR UPDATE",
+                "SELECT id FROM machines WHERE machine_model_id = $1",
+                "DELETE FROM machine_models WHERE id = $1",
             ),
             MachineOwner::Environment(EnvironmentId(id)) => (
                 id,
@@ -187,19 +231,18 @@ impl Repository<Machine> for Database {
         let machine: &Machine = entity;
 
         let id = sqlx::query_scalar(
-            "INSERT INTO machines (nickname, model_id, environment_id, purchase_price, additional_parts, \
-             nozzle_diameter, purchase_date, printed_time, state) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+            "INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, additional_parts, \
+             nozzle_diameter, purchase_date, printed_time) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(&machine.nickname)
-        .bind(machine.model_id)
+        .bind(machine.machine_model_id)
         .bind(machine.environment_id)
         .bind(machine.purchase_price)
         .bind(machine.additional_parts)
         .bind(machine.nozzle_diameter)
         .bind(machine.purchase_date)
         .bind(machine.printed_time)
-        .bind(machine.state)
         .fetch_one(&self.pool)
         .await?;
 
@@ -209,11 +252,10 @@ impl Repository<Machine> for Database {
         })
     }
 
-    /// Keeps the state as it is: only [`Database::update_machine_state`] changes it.
     async fn update(&self, id: MachineId, patch: MachinePatch) -> Result<Record<Machine>, Error> {
         let query = "UPDATE machines SET \
                      nickname = $2, \
-                     model_id = $3, \
+                     machine_model_id = $3, \
                      environment_id = $4, \
                      purchase_price = $5, \
                      additional_parts = $6, \
@@ -235,7 +277,7 @@ impl Repository<Machine> for Database {
         sqlx::query(query)
             .bind(id)
             .bind(&machine.nickname)
-            .bind(machine.model_id)
+            .bind(machine.machine_model_id)
             .bind(machine.environment_id)
             .bind(machine.purchase_price)
             .bind(machine.additional_parts)
@@ -276,7 +318,7 @@ mod tests {
     #[test]
     fn machines_deserialize_only_when_valid_with_optional_fields_defaulting_to_none() {
         let machine: Machine = serde_json::from_str(
-            r#"{"nickname": " Bambi ", "model_id": 1, "environment_id": 2, "purchase_price": "549",
+            r#"{"nickname": " Bambi ", "machine_model_id": 1, "environment_id": 2, "purchase_price": "549",
                 "nozzle_diameter": "400", "purchase_date": "2025-03-14", "printed_time": "8000"}"#,
         )
         .unwrap();
@@ -290,31 +332,20 @@ mod tests {
         );
 
         for invalid in [
-            r#"{"nickname": " ", "model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "0"}"#,
-            r#"{"nickname": "a", "model_id": 1, "environment_id": 1, "purchase_price": "-1", "nozzle_diameter": "400", "printed_time": "0"}"#,
-            r#"{"nickname": "a", "model_id": 1, "environment_id": 1, "purchase_price": "0", "additional_parts": "-1", "nozzle_diameter": "400", "printed_time": "0"}"#,
-            r#"{"nickname": "a", "model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "0", "printed_time": "0"}"#,
-            r#"{"nickname": "a", "model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "-1"}"#,
-            r#"{"nickname": "a", "model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "0", "purchase_date": "2025-02-30"}"#,
+            r#"{"nickname": " ", "machine_model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "0"}"#,
+            r#"{"nickname": "a", "machine_model_id": 1, "environment_id": 1, "purchase_price": "-1", "nozzle_diameter": "400", "printed_time": "0"}"#,
+            r#"{"nickname": "a", "machine_model_id": 1, "environment_id": 1, "purchase_price": "0", "additional_parts": "-1", "nozzle_diameter": "400", "printed_time": "0"}"#,
+            r#"{"nickname": "a", "machine_model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "0", "printed_time": "0"}"#,
+            r#"{"nickname": "a", "machine_model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "-1"}"#,
+            r#"{"nickname": "a", "machine_model_id": 1, "environment_id": 1, "purchase_price": "0", "nozzle_diameter": "400", "printed_time": "0", "purchase_date": "2025-02-30"}"#,
         ] {
             assert!(serde_json::from_str::<Machine>(invalid).is_err(), "{invalid}");
         }
     }
 
     #[test]
-    fn new_machines_are_available_whatever_state_they_are_sent_with() {
-        let machine: Machine = serde_json::from_str(
-            r#"{"nickname": "Bambi", "model_id": 1, "environment_id": 1, "purchase_price": "0",
-                "nozzle_diameter": "400", "printed_time": "0", "state": "broken"}"#,
-        )
-        .unwrap();
-
-        assert_eq!(machine.state, MachineState::Available);
-    }
-
-    #[test]
-    fn patches_hold_only_the_fields_sent_each_validated_and_never_the_state() {
-        let kept: MachinePatch = serde_json::from_str(r#"{"printed_time": "12", "state": "broken"}"#).unwrap();
+    fn patches_hold_only_the_fields_sent_each_validated() {
+        let kept: MachinePatch = serde_json::from_str(r#"{"printed_time": "12"}"#).unwrap();
         let cleared: MachinePatch = serde_json::from_str(r#"{"purchase_date": null}"#).unwrap();
 
         assert_eq!(
@@ -326,6 +357,6 @@ mod tests {
         );
         assert_eq!(cleared.purchase_date, Some(None));
         assert!(serde_json::from_str::<MachinePatch>(r#"{"nozzle_diameter": "0"}"#).is_err());
-        assert!(serde_json::from_str::<MachinePatch>(r#"{"model_id": null}"#).is_err());
+        assert!(serde_json::from_str::<MachinePatch>(r#"{"machine_model_id": null}"#).is_err());
     }
 }

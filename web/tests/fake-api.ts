@@ -5,9 +5,9 @@ import type { components } from '../src/lib/api/schema.js';
 type Environment = components['schemas']['EnvironmentRecord'];
 type NewEnvironment = components['schemas']['Environment'];
 type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
-type Model = components['schemas']['ModelRecord'];
-type NewModel = components['schemas']['Model'];
-type ModelPatch = components['schemas']['ModelPatch'];
+type Model = components['schemas']['MachineModelRecord'];
+type NewModel = components['schemas']['MachineModel'];
+type ModelPatch = components['schemas']['MachineModelPatch'];
 type Machine = components['schemas']['MachineView'];
 type NewMachine = components['schemas']['Machine'];
 type MachinePatch = components['schemas']['MachinePatch'];
@@ -18,7 +18,7 @@ type ErrorCode = components['schemas']['ErrorCode'];
 export type MachineSeed = Omit<NewMachine, 'state'> &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
 
-/** The records of one API resource, such as `/api/models`, and how the API stores and orders them. */
+/** The records of one API resource, such as `/api/machine-models`, and how the API stores and orders them. */
 class Resource<Item extends { id: number }, New extends object, Patch extends object> {
 	readonly items: Item[] = [];
 	/** Every request body sent to create or change a record, in order. */
@@ -79,8 +79,8 @@ export class FakeApi {
 		(environment) => environment.name
 	);
 	readonly #models = new Resource<Model, NewModel, ModelPatch>(
-		'/api/models',
-		{ maintenance: null },
+		'/api/machine-models',
+		{ maintenance_cost: null },
 		['brand', 'name'],
 		(model) => `${model.brand}\u0000${model.name}`
 	);
@@ -161,11 +161,11 @@ export class FakeApi {
 	 * exactly those the request confirmed; otherwise answers as the API does and tells the deletion to stop.
 	 */
 	#deleteMachinesOf(route: Route, path: string) {
-		const [, kind, id] = /^\/api\/(models|environments)\/(\d+)$/.exec(path) ?? [];
+		const [, kind, id] = /^\/api\/(machine-models|environments)\/(\d+)$/.exec(path) ?? [];
 
 		if (kind === undefined) return true;
 
-		const field = kind === 'models' ? 'model_id' : 'environment_id';
+		const field = kind === 'machine-models' ? 'machine_model_id' : 'environment_id';
 		const owned = (item: Machine) => item[field] === Number(id);
 		const machines = this.#machines.items;
 		const confirmed = (route.request().postDataJSON() as { machines?: number[] } | null)?.machines;
@@ -202,9 +202,9 @@ export class FakeApi {
 
 			if (!machine) return FakeApi.#error(route, 404, 'not_found');
 
-			const changed = request.postDataJSON() as MachineState;
+			const { state: changed } = request.postDataJSON() as { state: MachineState };
 
-			Object.assign(machine, { state: changed });
+			machine.state = changed;
 			this.savedStates.push({ id: machine.id, state: changed });
 
 			return route.fulfill({ json: machine });
@@ -212,13 +212,13 @@ export class FakeApi {
 
 		if (path === this.#machines.path && request.method() === 'GET') {
 			const query = new URL(request.url()).searchParams;
-			const model = query.get('model');
+			const model = query.get('machine_model');
 			const environment = query.get('environment');
 			const listed = this.#machines
 				.sorted()
 				.filter(
 					(machine) =>
-						(model === null || machine.model_id === Number(model)) &&
+						(model === null || machine.machine_model_id === Number(model)) &&
 						(environment === null || machine.environment_id === Number(environment))
 				);
 
@@ -228,7 +228,7 @@ export class FakeApi {
 		if (['POST', 'PATCH'].includes(request.method())) {
 			const body = request.postDataJSON() as MachinePatch;
 			const references = [
-				[body.model_id, this.#models.items],
+				[body.machine_model_id, this.#models.items],
 				[body.environment_id, this.#environments.items]
 			] as const;
 

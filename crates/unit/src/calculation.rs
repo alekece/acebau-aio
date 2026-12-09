@@ -9,7 +9,7 @@ use crate::{
     exact::{InexactError, ToDecimal, ToRational},
 };
 
-/// How many decimal places a result that a decimal cannot hold exactly, such as 10 € for 3, is carried to.
+/// How many decimal places a result that a decimal cannot hold exactly is carried to.
 const CARRIED_PLACES: u32 = 10;
 
 /// A quantity of type `Q`, a [`Metric`] or a [`Ratio`], in the middle of a calculation.
@@ -48,13 +48,12 @@ impl<Q> Exact<Q> {
 }
 
 impl<U: Unit> Exact<Metric<U>> {
-    /// The rate of `self` per `denominator`, such as a price per hour from a price and a time. Fails when
-    /// `denominator` is zero.
+    /// The rate of `self` per `denominator`. Fails when `denominator` is zero.
     pub fn checked_per<D: Unit>(self, denominator: Exact<Metric<D>>) -> Result<Exact<Ratio<U, D>>, InexactError> {
         self.divided(denominator.value).map(Exact::from_rational)
     }
 
-    /// The share `self` is of `whole`, such as 0.5 for 1 h of 2 h. Fails when `whole` is zero.
+    /// The share `self` is of `whole`. Fails when `whole` is zero.
     pub fn checked_fraction_of(self, whole: Self) -> Result<Exact<Fraction>, InexactError> {
         self.divided(whole.value).map(Exact::from_rational)
     }
@@ -67,13 +66,12 @@ impl<U: Unit> Exact<Metric<U>> {
 }
 
 impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
-    /// The quantity of the numerator's dimension over `metric`, such as the price of some energy.
+    /// The quantity of the numerator's dimension over `metric`.
     pub fn over(self, metric: Exact<Metric<D>>) -> Exact<Metric<N>> {
         Exact::from_rational(self.value * metric.value)
     }
 
-    /// The rate of `self` per `other`, both over the same dimension, such as a price per hour from a price and a
-    /// time per year. Fails when `other` is zero.
+    /// The rate of `self` per `other`, both over the same dimension. Fails when `other` is zero.
     pub fn checked_per<E: Unit>(self, other: Exact<Ratio<E, D>>) -> Result<Exact<Ratio<N, E>>, InexactError> {
         self.divided(other.value).map(Exact::from_rational)
     }

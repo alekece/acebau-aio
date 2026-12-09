@@ -7,7 +7,7 @@ use thiserror::Error;
 #[error("the quantity is not above 0")]
 pub struct PositiveError;
 
-/// A quantity that is above zero, such as a machine's power.
+/// A quantity above zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent, no_pg_array)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]

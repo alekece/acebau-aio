@@ -3,7 +3,7 @@ use crate::{Decimal, Metric, Unit};
 /// A power, stored in watts.
 pub type Power = Metric<PowerUnit>;
 
-/// A unit of power, such as the electricity a machine draws while it prints.
+/// A unit of power.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PowerUnit {
     #[default]

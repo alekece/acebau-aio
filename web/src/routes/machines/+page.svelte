@@ -58,7 +58,7 @@
 
 	type Tab = 'machines' | 'models' | 'environments';
 	type NewEnvironment = components['schemas']['Environment'];
-	type NewModel = components['schemas']['Model'];
+	type NewModel = components['schemas']['MachineModel'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -70,7 +70,7 @@
 		environments: m.machines_tab_environments
 	});
 	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')), ['machines']);
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')), ['models']);
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')), ['models']);
 	const environments = new ApiList(
 		() => ApiError.unwrap(api.GET('/api/environments')),
 		['environments']
@@ -98,7 +98,7 @@
 	const views = {
 		machines: new TableView(() => machines.items, {
 			name: (machine) => machine.nickname,
-			model: (machine) => modelNames.get(machine.model_id) ?? '',
+			model: (machine) => modelNames.get(machine.machine_model_id) ?? '',
 			nozzle: {
 				key: (machine) => new Big(machine.nozzle_diameter),
 				text: (machine) => [nozzleText(machine), nozzleMillimetres(machine).toString()]
@@ -109,17 +109,17 @@
 		models: new TableView(() => models.items, {
 			brand: (model) => model.brand,
 			name: (model) => model.name,
-			power: {
-				key: (model) => new Big(model.power),
-				text: (model) => [powerText(model), model.power]
+			power_consumption: {
+				key: (model) => new Big(model.power_consumption),
+				text: (model) => [powerText(model), model.power_consumption]
 			},
-			lifetime: {
-				key: (model) => new Big(model.lifetime),
-				text: (model) => [lifetimeText(model), model.lifetime]
+			average_lifetime: {
+				key: (model) => new Big(model.average_lifetime),
+				text: (model) => [lifetimeText(model), model.average_lifetime]
 			},
 			machines: {
-				key: (model) => machineCount('model_id', model.id) ?? -1,
-				text: (model) => String(machineCount('model_id', model.id) ?? '')
+				key: (model) => machineCount('machine_model_id', model.id) ?? -1,
+				text: (model) => String(machineCount('machine_model_id', model.id) ?? '')
 			}
 		}),
 		environments: new TableView(() => environments.items, {
@@ -163,7 +163,7 @@
 		return {
 			machines: {
 				nickname: '',
-				model_id: models.items[0]?.id,
+				machine_model_id: models.items[0]?.id,
 				environment_id: environments.items[0]?.id,
 				purchase_price: '',
 				additional_parts: '0',
@@ -174,9 +174,9 @@
 			models: {
 				brand: '',
 				name: '',
-				power: '',
-				lifetime: '25000',
-				maintenance: '0'
+				power_consumption: '',
+				average_lifetime: '25000',
+				maintenance_cost: '0'
 			} satisfies NewModel,
 			environments: {
 				name: '',
@@ -222,9 +222,9 @@
 		const name = m.copy_of({ name: 'nickname' in item ? item.nickname : item.name });
 
 		if (kind === 'models') {
-			const { brand, power, lifetime, maintenance } = item as Model;
+			const { brand, power_consumption, average_lifetime, maintenance_cost } = item as Model;
 
-			draft = { brand, name, power, lifetime, maintenance };
+			draft = { brand, name, power_consumption, average_lifetime, maintenance_cost };
 		} else if (kind === 'environments') {
 			const { electricity_price, usage, fixed_costs, labour_rate } = item as Environment;
 
@@ -243,7 +243,9 @@
 
 		if (kind === 'models') {
 			const body = item as NewModel;
-			const created = await ApiError.unwrap(api.POST('/api/models', { body })).catch(failed);
+			const created = await ApiError.unwrap(api.POST('/api/machine-models', { body })).catch(
+				failed
+			);
 
 			creating = null;
 			open(kind, created);
@@ -289,7 +291,7 @@
 	}
 
 	/** How many machines are listed of a model or in an environment; unknown until the machines are listed. */
-	function machineCount(field: 'model_id' | 'environment_id', id: number) {
+	function machineCount(field: 'machine_model_id' | 'environment_id', id: number) {
 		if (!machines.loaded) return undefined;
 
 		return machines.items.filter((machine) => machine[field] === id).length;
@@ -323,7 +325,7 @@
 	 * lists what remains.
 	 */
 	async function deleteModel(model: Model, attached: Machine[]) {
-		const request = api.DELETE('/api/models/{id}', {
+		const request = api.DELETE('/api/machine-models/{id}', {
 			params: { path: { id: model.id } },
 			body: { machines: attached.map((machine) => machine.id) }
 		});
@@ -356,7 +358,7 @@
 	 * step belongs to `session`: once that confirmation is closed or another asked for, nothing more is shown.
 	 */
 	async function askCascadeDeletion(
-		filter: { model: number } | { environment: number },
+		filter: { machine_model: number } | { environment: number },
 		ask: (attached: Machine[]) => Omit<NonNullable<typeof deletion>, 'remove'>,
 		deleteWith: (attached: Machine[]) => Promise<void>,
 		session = ++deletionSession
@@ -410,11 +412,11 @@
 
 	// Each value as its table shows it, rounded only for display; the search looks in these texts too.
 	function powerText(model: Model) {
-		return m.model_power_value({ watts: exactly(number, model.power) });
+		return m.model_power_value({ watts: exactly(number, model.power_consumption) });
 	}
 
 	function lifetimeText(model: Model) {
-		return m.model_lifetime_value({ hours: exactly(number, model.lifetime) });
+		return m.model_lifetime_value({ hours: exactly(number, model.average_lifetime) });
 	}
 
 	function electricityText(environment: Environment) {
@@ -493,7 +495,7 @@
 								<Table.Cell>
 									<RowLink href={pageOf('machines', machine)}>{machine.nickname}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{modelNames.get(machine.model_id)}</Table.Cell>
+								<Table.Cell>{modelNames.get(machine.machine_model_id)}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{nozzleText(machine)}
 								</Table.Cell>
@@ -534,14 +536,14 @@
 							<SortableHead view={views.models} column="name" label={m.model_name()} />
 							<SortableHead
 								view={views.models}
-								column="power"
+								column="power_consumption"
 								label={m.model_power()}
 								class="w-40"
 								end
 							/>
 							<SortableHead
 								view={views.models}
-								column="lifetime"
+								column="average_lifetime"
 								label={m.model_lifetime()}
 								class="w-40"
 								end
@@ -573,14 +575,14 @@
 									{lifetimeText(model)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{machineCount('model_id', model.id) ?? '—'}
+									{machineCount('machine_model_id', model.id) ?? '—'}
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('models', model)}
 										ondelete={() =>
 											askCascadeDeletion(
-												{ model: model.id },
+												{ machine_model: model.id },
 												(attached) => ({
 													title: m.delete_title({ name: modelName(model) }),
 													description: attached.length

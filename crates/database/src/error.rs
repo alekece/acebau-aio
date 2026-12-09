@@ -18,8 +18,7 @@ pub enum Error {
     /// A write would duplicate a value that `constraint` keeps unique, such as a name.
     #[error("the unique constraint {constraint} is violated")]
     UniqueViolation { constraint: String },
-    /// A write would refer to a record that does not exist, through the foreign key `constraint`, such as a
-    /// machine to its model.
+    /// A write would refer to a record that does not exist, through the foreign key `constraint`.
     #[error("the foreign key constraint {constraint} is violated")]
     ForeignKeyViolation { constraint: String },
     /// The machines of a record being deleted differ from those its deletion was confirmed with.

@@ -9,59 +9,56 @@ use serde::{Deserialize, Serialize};
 
 use crate::{LifetimeWarning, OverheadFactor};
 
-/// The hours in a year of 365 days, over which a machine's expected printing hours are counted.
+/// The hours in a year of 365 days.
 const HOURS_PER_YEAR: u32 = 8760;
 
-/// How far a machine is into its model's lifetime.
+/// How much of its average lifetime a machine has printed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
 pub enum LifetimeStatus {
-    /// Below the share of its lifetime set as the warning.
+    /// Below the warning share of its average lifetime.
     Sound,
-    /// From the share set as the warning, until its whole lifetime.
+    /// From the warning share of its average lifetime, below the whole of it.
     Ageing,
-    /// Past its whole lifetime.
+    /// At or past its whole average lifetime.
     WornOut,
 }
 
-/// What a machine's figures are calculated from: values of the machine, its model and its environment. Prices
-/// exclude VAT.
+/// The values a printing machine's figures are calculated from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MachineInputs {
-    /// What the machine was bought for.
+    /// What the machine cost to buy.
     pub purchase_price: Price,
-    /// What the parts it needed to start cost.
+    /// What the parts bought with the machine cost.
     pub additional_parts: Price,
-    /// The time it has printed.
+    /// The time the machine has printed.
     pub printed_time: Time,
-    /// The average power its model draws while printing.
-    pub power: Power,
-    /// The printing hours its model is expected to last; a lifetime of 0 makes its figures fail.
-    pub lifetime: Time,
-    /// What its model costs to maintain.
-    pub maintenance: PricePerPeriod,
-    /// What electricity costs in its environment.
+    /// The average power the machine draws while printing.
+    pub power_consumption: Power,
+    /// The printing time the machine is expected to last.
+    pub average_lifetime: Time,
+    /// What maintaining the machine costs over time.
+    pub maintenance_cost: PricePerPeriod,
+    /// The price of the electricity the machine draws.
     pub electricity_price: PricePerEnergy,
-    /// The share of time the machines of its environment are expected to print; a usage of 0 makes its hourly cost
-    /// fail.
+    /// The share of time the machine is expected to print.
     pub usage: Fraction,
-    /// The costs of its environment, shared across the printing hours of the machines there.
+    /// The costs shared by the machines that print in the same place.
     pub fixed_costs: PricePerPeriod,
-    /// How many machines run in its environment, itself included.
+    /// How many machines share the fixed costs, this one included.
     pub machines_in_environment: NonZeroU32,
 }
 
 impl MachineInputs {
-    /// What an hour of printing on the machine costs: its electricity and amortization, multiplied by
-    /// `overhead_factor`, plus its share of its environment's fixed costs, spread over the expected printing hours of
-    /// the machines in its environment.
+    /// What an hour of printing costs: electricity and amortization, multiplied by `overhead_factor`, plus the share
+    /// of the fixed costs over the expected printing hours of every machine sharing them.
     ///
-    /// Its electricity is its model's power at the environment's electricity price; its amortization, its purchase
-    /// price and additional parts over its model's lifetime, plus its model's yearly maintenance over its expected
-    /// printing hours per year. A machine is expected to print the hours in a year times its environment's usage.
-    /// Calculated exactly, then carried to ten decimal places when a decimal cannot hold it; fails when it is too
-    /// large for a decimal or a divisor is 0.
+    /// Electricity is the power consumption at the electricity price. Amortization is the purchase price and
+    /// additional parts over the average lifetime, plus the maintenance cost over the expected printing hours. A
+    /// machine is expected to print the hours of a year of 365 days times its usage. The result is exact, carried to
+    /// ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a divisor is
+    /// 0.
     pub fn hourly_cost(&self, overhead_factor: OverheadFactor) -> Result<PricePerTime, InexactError> {
         let hour = Exact::from(Time::from_hours(1));
 
@@ -73,13 +70,13 @@ impl MachineInputs {
         .scaled(self.usage.value());
 
         let electricity = Exact::from(self.electricity_price)
-            .over(Exact::from(self.power).during(hour.clone()))
+            .over(Exact::from(self.power_consumption).during(hour.clone()))
             .checked_per(hour)?;
 
         let purchase = Exact::from(self.purchase_price) + Exact::from(self.additional_parts);
 
-        let amortization = purchase.checked_per(Exact::from(self.lifetime))?
-            + Exact::from(self.maintenance).checked_per(expected_hours.clone())?;
+        let amortization = purchase.checked_per(Exact::from(self.average_lifetime))?
+            + Exact::from(self.maintenance_cost).checked_per(expected_hours.clone())?;
 
         let shared_hours = expected_hours.scaled(Decimal::from(self.machines_in_environment.get()));
         let fixed_costs = Exact::from(self.fixed_costs).checked_per(shared_hours)?;
@@ -87,19 +84,18 @@ impl MachineInputs {
         ((electricity + amortization).scaled(overhead_factor.get()) + fixed_costs).carried()
     }
 
-    /// The share of its model's lifetime the machine has printed, which passes 1 once the lifetime is over. Carried
-    /// to ten decimal places when a decimal cannot hold it; fails when it is too large for a decimal or the lifetime
-    /// is 0.
+    /// The share of the average lifetime printed, above 1 past it. Carried to ten decimal places when a decimal
+    /// cannot hold it; fails when it is too large for a decimal or the average lifetime is 0.
     pub fn lifetime_used(&self) -> Result<Fraction, InexactError> {
         Exact::from(self.printed_time)
-            .checked_fraction_of(Exact::from(self.lifetime))?
+            .checked_fraction_of(Exact::from(self.average_lifetime))?
             .carried()
     }
 
-    /// How far into its model's lifetime the machine is: ageing from `warning`, worn out from the whole lifetime.
+    /// How much of the average lifetime is printed: ageing from the `warning` share, worn out from the whole of it.
     pub fn lifetime_status(&self, warning: LifetimeWarning) -> LifetimeStatus {
         let printed = Exact::from(self.printed_time);
-        let lifetime = Exact::from(self.lifetime);
+        let lifetime = Exact::from(self.average_lifetime);
 
         if printed >= lifetime {
             LifetimeStatus::WornOut
@@ -133,9 +129,9 @@ mod tests {
             purchase_price: Price::new(price),
             additional_parts: Price::new(parts),
             printed_time: Time::from_hours(printed),
-            power: Power::from_watts(power),
-            lifetime: Time::from_hours(lifetime),
-            maintenance: PricePerPeriod::new(maintenance),
+            power_consumption: Power::from_watts(power),
+            average_lifetime: Time::from_hours(lifetime),
+            maintenance_cost: PricePerPeriod::new(maintenance),
             electricity_price: PricePerEnergy::new(electricity),
             usage: Fraction::new(usage),
             fixed_costs: PricePerPeriod::with_units(fixed, PriceUnit::Euro, PeriodUnit::Month),

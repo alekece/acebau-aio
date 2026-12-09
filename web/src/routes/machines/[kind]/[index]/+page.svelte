@@ -53,15 +53,15 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type ModelPatch = components['schemas']['ModelPatch'];
+	type ModelPatch = components['schemas']['MachineModelPatch'];
 	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 
 	const MODEL_FIELDS: Array<keyof ModelPatch> = [
 		'brand',
 		'name',
-		'power',
-		'lifetime',
-		'maintenance'
+		'power_consumption',
+		'average_lifetime',
+		'maintenance_cost'
 	];
 	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentPatch> = [
 		'name',
@@ -104,7 +104,7 @@
 	let title = $state('');
 
 	// The models and environments a machine can be of and run in, and the names its tables show.
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/models')), ['models']);
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')), ['models']);
 	const environments = new ApiList(
 		() => ApiError.unwrap(api.GET('/api/environments')),
 		['environments']
@@ -117,7 +117,7 @@
 	// The machines of the model or in the environment the page shows.
 	const attached = new ApiList(() => {
 		const id = index;
-		const query = kind === 'models' ? { model: id } : { environment: id };
+		const query = kind === 'models' ? { machine_model: id } : { environment: id };
 
 		return ApiError.unwrap(api.GET('/api/machines', { params: { query } }));
 	}, ['machines']);
@@ -220,7 +220,8 @@
 				}
 			);
 		} else if (shown === 'models') {
-			const read = () => ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } }));
+			const read = () =>
+				ApiError.unwrap(api.GET('/api/machine-models/{id}', { params: { path: { id } } }));
 
 			show(fresh([`models/${id}`], read), (loaded) => {
 				savedModels.set(id, fieldsOf<ModelPatch>(loaded, MODEL_FIELDS));
@@ -249,7 +250,7 @@
 		return (
 			(otherColumn === 'environment'
 				? environmentNames.get(item.environment_id)
-				: modelNames.get(item.model_id)) ?? ''
+				: modelNames.get(item.machine_model_id)) ?? ''
 		);
 	}
 
@@ -293,11 +294,14 @@
 
 		if (!saved) return;
 
-		const body = changes(current, saved, MODEL_FIELDS, ['maintenance']);
+		const body = changes(current, saved, MODEL_FIELDS, ['maintenance_cost']);
 
 		if (Object.keys(body).length === 0) return;
 
-		const request = api.PATCH('/api/models/{id}', { params: { path: { id: current.id } }, body });
+		const request = api.PATCH('/api/machine-models/{id}', {
+			params: { path: { id: current.id } },
+			body
+		});
 
 		title = modelName(await ApiError.unwrap(request));
 		savedModels.set(current.id, { ...saved, ...body });
@@ -352,11 +356,23 @@
 	function showFigures(saved: Machine) {
 		if (machine?.id !== saved.id) return;
 
-		const { state, hourly_cost, lifetime_used, lifetime } = saved;
-
 		title = saved.nickname;
-		// The state is read-only for requests, not for the page that shows it.
-		Object.assign(machine, { state, hourly_cost, lifetime_used, lifetime });
+		machine.state = saved.state;
+		machine.hourly_cost = saved.hourly_cost;
+		machine.lifetime_used = saved.lifetime_used;
+		machine.lifetime = saved.lifetime;
+	}
+
+	/**
+	 * Shows the machine as the API saved it, unless the page shows another machine by now; its fields were saved
+	 * before, as saves of a machine run in order.
+	 */
+	function showSaved(saved: Machine) {
+		if (machine?.id !== saved.id) return;
+
+		savedMachines.set(saved.id, fieldsOf<MachinePatch>(saved, MACHINE_FIELDS));
+		machine = saved;
+		title = saved.nickname;
 	}
 
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
@@ -369,7 +385,7 @@
 			const current = $state.snapshot(model);
 
 			persist = () => saveModel(current);
-			resource = `/api/models/${current.id}`;
+			resource = `/api/machine-models/${current.id}`;
 			changed = changesOf('models', current.id);
 		} else if (kind === 'environments' && environment) {
 			const current = $state.snapshot(environment);
@@ -400,7 +416,7 @@
 		void autosave.save(
 			async () => {
 				try {
-					showFigures(await saveState(id, state));
+					showSaved(await saveState(id, state));
 				} finally {
 					if (pick === picks) pickedState = undefined;
 				}

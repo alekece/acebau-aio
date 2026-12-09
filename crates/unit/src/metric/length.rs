@@ -3,7 +3,7 @@ use crate::{Decimal, Metric, Unit};
 /// A length, stored in micrometres.
 pub type Length = Metric<LengthUnit>;
 
-/// A unit of length, such as the diameter of a nozzle.
+/// A unit of length.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum LengthUnit {
     #[default]
