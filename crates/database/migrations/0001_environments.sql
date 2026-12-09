@@ -5,6 +5,6 @@ CREATE TABLE environments (
     name text NOT NULL UNIQUE CHECK (btrim(name) <> ''),
     electricity_price numeric NOT NULL CHECK (electricity_price >= 0),
     utilization numeric NOT NULL CHECK (utilization > 0 AND utilization <= 1),
-    fixed_costs numeric NOT NULL DEFAULT 0 CHECK (fixed_costs >= 0),
+    fixed_costs numeric CHECK (fixed_costs >= 0),
     labour_rate numeric NOT NULL CHECK (labour_rate >= 0)
 );

@@ -13,15 +13,7 @@ struct EnvironmentRow {
 }
 
 impl EnvironmentRow {
-    fn into_record(mut self) -> Result<Record<Environment>, DatabaseError> {
-        if self
-            .data
-            .fixed_costs
-            .is_some_and(|cost| cost.get() == Default::default())
-        {
-            self.data.fixed_costs = None;
-        }
-
+    fn into_record(self) -> Result<Record<Environment>, DatabaseError> {
         let data = self.data.validate().map_err(DatabaseError::Invalid)?.into_inner();
 
         Ok(Record { id: self.id, data })
@@ -56,7 +48,7 @@ impl Repository<Environment> for Database {
         .bind(&environment.name)
         .bind(environment.electricity_price)
         .bind(environment.utilization)
-        .bind(environment.fixed_costs.unwrap_or_default())
+        .bind(environment.fixed_costs)
         .bind(environment.labour_rate)
         .fetch_one(&self.pool)
         .await?;
@@ -69,11 +61,11 @@ impl Repository<Environment> for Database {
 
     async fn update(&self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, DatabaseError> {
         let query = "UPDATE environments SET \
-                     name = $2, \
-                     electricity_price = $3, \
-                     utilization = $4, \
-                     fixed_costs = $5, \
-                     labour_rate = $6 \
+                     name = CASE WHEN $2 THEN $3 ELSE name END, \
+                     electricity_price = CASE WHEN $4 THEN $5 ELSE electricity_price END, \
+                     utilization = CASE WHEN $6 THEN $7 ELSE utilization END, \
+                     fixed_costs = CASE WHEN $8 THEN $9 ELSE fixed_costs END, \
+                     labour_rate = CASE WHEN $10 THEN $11 ELSE labour_rate END \
                      WHERE id = $1";
         let mut transaction = self.pool.begin().await?;
 
@@ -83,15 +75,25 @@ impl Repository<Environment> for Database {
             .await?
             .ok_or(DatabaseError::NotFound)?
             .into_record()?;
+        let changes_name = patch.name.is_some();
+        let changes_electricity_price = patch.electricity_price.is_some();
+        let changes_utilization = patch.utilization.is_some();
+        let changes_fixed_costs = patch.fixed_costs.is_some();
+        let changes_labour_rate = patch.labour_rate.is_some();
         let validated = patch.apply(record.data).validate().map_err(DatabaseError::Invalid)?;
         let environment = validated.get();
 
         sqlx::query(query)
             .bind(id)
+            .bind(changes_name)
             .bind(&environment.name)
+            .bind(changes_electricity_price)
             .bind(environment.electricity_price)
+            .bind(changes_utilization)
             .bind(environment.utilization)
-            .bind(environment.fixed_costs.unwrap_or_default())
+            .bind(changes_fixed_costs)
+            .bind(environment.fixed_costs)
+            .bind(changes_labour_rate)
             .bind(environment.labour_rate)
             .execute(&mut *transaction)
             .await?;
