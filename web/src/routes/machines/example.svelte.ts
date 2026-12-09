@@ -33,7 +33,7 @@ export type Model = {
 export type Environment = {
 	name: string;
 	electricity: string;
-	utilization: string;
+	usage: string;
 	fixedCosts?: string;
 	labourRate: string;
 };
@@ -100,14 +100,14 @@ export const environments = $state<Environment[]>([
 	{
 		name: 'Atelier maison',
 		electricity: '0.18',
-		utilization: '50',
+		usage: '50',
 		fixedCosts: '0',
 		labourRate: '20'
 	},
 	{
 		name: 'Local Lorient',
 		electricity: '0.21',
-		utilization: '35',
+		usage: '35',
 		fixedCosts: '5400',
 		labourRate: '20'
 	}

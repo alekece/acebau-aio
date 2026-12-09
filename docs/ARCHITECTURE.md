@@ -14,12 +14,24 @@ AI assistant ── MCP ────┘
 
 All Rust code lives under `crates/` in one Cargo workspace. A crate is added when a screen needs it, not ahead.
 
-- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description, configuration and the serving of the
-  built web app. It is the only crate that knows HTTP.
-- `acebau-database`: the connection pool, migrations and queries. It is the only crate that uses SQLx.
+- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and the views wrapping `Record<E>`,
+  configuration and the serving of the built web app. It is the only crate that knows HTTP.
+- `acebau-database`: the data model and its persistence. Its `models` hold each `Entity`, such as `Environment`,
+  with a typed identifier so identifiers of different tables never mix, a generated patch type and one `Record<E>`
+  wrapper holding the identifier beside flattened data, read straight from queries. Its `types` hold the field
+  types that carry an invariant, such as `NonBlank`, `NonNegative` and `Percentage`; fields enforce their own
+  invariants, `Entity::validate` checks the entity's own rules, such as an environment's usage above 0, and
+  returns a `Validated<E>` that only this crate can build. Deserializing a `Validated<E>` validates the entity, so
+  the API rejects an invalid body when extracting it. It also holds the connection pool, the migrations and a
+  `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, patches and deletes records.
+  An insert takes a `Validated<E>`; an update takes a patch, locks the row in a transaction, then applies the
+  patch and validates the merged entity there before writing it. Its `serde` and `utoipa` features read, write
+  and describe its types.
+- `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
+  implementing `Unit`, and is stored in its canonical units.
 
-Planned: a crate of typed units for quantities and money, domain crates as screens need them, and an MCP server
-exposing the same operations as the REST API.
+Planned: `acebau-core` for calculations that span the model without touching the database, such as an hourly
+cost computed from `acebau-unit` values, and an MCP server exposing the same operations as the REST API.
 
 ## API
 
@@ -29,6 +41,10 @@ exposing the same operations as the REST API.
   [openapi-typescript](https://openapi-ts.dev/) and called through
   [openapi-fetch](https://openapi-ts.dev/openapi-fetch/). `pnpm --dir web openapi` regenerates both; a test and CI
   reject stale files, so the Rust code stays the single source of the API's shape.
+- `POST` creates a record and `PATCH` changes only the fields its body holds.
+- Standard CRUD handlers are generic over `Entity`, `Entity::Patch`, `Record<E>` and `Repository<E>`; resource
+  modules retain their OpenAPI contracts and can use custom handlers when they need filtered reads or separate
+  calculated view types.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
 - Every failed request under `/api` answers with the same error body: a stable `code` that the web app
@@ -50,7 +66,10 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
   largest denominator unit (€/kg, €/h, €/kWh), so converting an input only ever multiplies.
 - A priced item stores its current price, and every price change, including the first, appends a dated row to
   its price history.
-- Migrations run at startup and only add to the schema; destructive changes need an explicit command.
+- Migrations run at startup, one per new table. A change to a table that no deployed release has included edits
+  the migration that created it, so a development database may need to be recreated; once a deployed release
+  includes a table, its creating migration never changes and a new migration changes it. Destructive changes need
+  an explicit command.
 - Files, such as the 3MF models of printed pieces, are stored on disk in a directory set in the configuration (a
   Docker volume in production), with their metadata in the database. The API serves them.
 

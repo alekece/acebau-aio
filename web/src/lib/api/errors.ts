@@ -1,0 +1,55 @@
+import { m } from '#lib/paraglide/messages.js';
+
+import type { components } from './schema';
+
+type ErrorCode = components['schemas']['ErrorCode'];
+
+/** What each error code tells the user; a new code fails the type check until it has a message. */
+const messages: Record<ErrorCode, () => string> = {
+	invalid_input: m.error_invalid_input,
+	name_taken: m.error_name_taken,
+	not_found: m.error_not_found,
+	method_not_allowed: m.error_method_not_allowed,
+	unavailable: m.error_unavailable
+};
+
+/** A failed API request, with the error code the API answered, if it answered at all. */
+export class ApiError extends Error {
+	readonly code: ErrorCode | undefined;
+
+	constructor(code: ErrorCode | undefined) {
+		super(code ?? 'unreachable');
+		this.code = code;
+	}
+
+	/** Waits for a request made with the typed client: its data, or an `ApiError` when it failed. */
+	static async unwrap<Data>(
+		request: Promise<{ data?: Data; error?: unknown; response: Response }>
+	): Promise<Data> {
+		let result;
+
+		try {
+			result = await request;
+		} catch {
+			throw new ApiError(undefined);
+		}
+
+		if (!result.response.ok) throw new ApiError(ApiError.#codeOf(result.error));
+
+		return result.data as Data;
+	}
+
+	/** The translated reason of a failure, from its error code. */
+	static message(error: unknown) {
+		const code = error instanceof ApiError ? error.code : undefined;
+
+		return code ? messages[code]() : m.error_unreachable();
+	}
+
+	static #codeOf(body: unknown) {
+		const code =
+			typeof body === 'object' && body !== null && 'code' in body ? body.code : undefined;
+
+		return typeof code === 'string' && code in messages ? (code as ErrorCode) : undefined;
+	}
+}

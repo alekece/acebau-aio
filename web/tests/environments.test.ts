@@ -1,0 +1,284 @@
+import { expect, test, type Page, type Request } from '@playwright/test';
+
+import { FakeApi } from './fake-api.js';
+
+const LIST = '/machines?tab=environments';
+
+const workshop = {
+	name: 'Atelier maison',
+	electricity_price: '0.18',
+	usage: '0.5',
+	fixed_costs: '0',
+	labour_rate: '15'
+};
+
+async function open(page: Page, api: FakeApi, path = LIST) {
+	await api.install(page);
+	await page.goto(path);
+}
+
+function rows(page: Page) {
+	return page
+		.getByRole('tabpanel')
+		.getByRole('row')
+		.filter({ hasNot: page.getByRole('columnheader') });
+}
+
+test('lists environments with sorting, search and pages of 15 rows', async ({ page }) => {
+	const api = new FakeApi([
+		workshop,
+		{ ...workshop, name: 'Local Lorient', labour_rate: '20', fixed_costs: '5400' },
+		...Array.from({ length: 15 }, (_, index) => ({
+			...workshop,
+			name: `Usine ${String(index + 1).padStart(2, '0')}`,
+			labour_rate: String(30 + index)
+		}))
+	]);
+
+	await open(page, api);
+
+	await expect(rows(page)).toHaveCount(15);
+	await expect(rows(page).first()).toContainText('Atelier maison');
+
+	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+
+	await expect(lorient).toContainText(/450,00\s€\/mois/);
+	await expect(lorient).toContainText(/50\s%/);
+	await expect(page.getByRole('columnheader', { name: 'Machines' })).toBeVisible();
+	await expect(lorient.getByRole('cell').nth(5)).toHaveText('0');
+
+	await page.getByRole('button', { name: "Main d'œuvre" }).click();
+	await page.getByRole('button', { name: "Main d'œuvre" }).click();
+	await expect(rows(page).first()).toContainText('Usine 15');
+
+	await page.getByPlaceholder('Rechercher…').fill('lorient');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('Local Lorient');
+});
+
+test('adds an environment, edits it on its page and deletes it from the list', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await expect(rows(page)).toContainText(["Aucun environnement pour l'instant"]);
+
+	await page.getByRole('button', { name: 'Nouvel environnement' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#environment-name').fill('Local Lorient');
+	await dialog.locator('#environment-electricity').fill('0.2016');
+	await dialog.locator('#environment-usage').fill('35');
+	await dialog.locator('#environment-labour-rate').fill('20');
+	await dialog.locator('#environment-fixed-costs').fill('450');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
+	await expect(page.getByRole('heading', { name: 'Local Lorient' })).toBeVisible();
+	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
+	expect(api.saved[0]).toMatchObject({ usage: '0.35', fixed_costs: '5400' });
+
+	await page.locator('#environment-labour-rate').fill('22.5');
+	await page.locator('#environment-labour-rate').press('Tab');
+	await expect.poll(() => api.environments[0].labour_rate).toBe('22.5');
+
+	const fixedCosts = page.locator('#environment-fixed-costs');
+
+	await expect(fixedCosts).toHaveValue('450');
+	await page.getByRole('button', { name: 'HT/mois' }).click();
+	await page.getByRole('menuitemradio', { name: 'HT/an' }).click();
+	await expect(fixedCosts).toHaveValue('5400');
+
+	await page.reload();
+	await expect(page.locator('#environment-labour-rate')).toHaveValue('22.5');
+	await expect(page.locator('#environment-usage')).toHaveValue('35');
+	await page.getByRole('button', { name: 'HT/mois' }).click();
+	await page.getByRole('menuitemradio', { name: 'HT/an' }).click();
+	await expect(fixedCosts).toHaveValue('5400');
+
+	await page.getByRole('link', { name: 'Environnements' }).click();
+
+	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+
+	await expect(lorient).toContainText(/450,00\s€\/mois/);
+	await lorient.getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText("L'environnement est supprimé définitivement.");
+	await page.route('**/api/environments', (route) =>
+		route.request().method() === 'GET'
+			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
+			: route.fallback()
+	);
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(lorient).toHaveCount(0);
+	expect(api.environments).toHaveLength(0);
+});
+
+test('saves cleared fixed costs as 0 on creation and on the page', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouvel environnement' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#environment-name').fill('Local Lorient');
+	await dialog.locator('#environment-electricity').fill('0.2016');
+	await dialog.locator('#environment-labour-rate').fill('20');
+	await dialog.locator('#environment-fixed-costs').fill('');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
+	expect(api.saved[0]).not.toHaveProperty('fixed_costs');
+	expect(api.environments[0].fixed_costs).toBeNull();
+
+	const fixedCosts = page.locator('#environment-fixed-costs');
+
+	await fixedCosts.fill('450');
+	await fixedCosts.press('Tab');
+	await expect.poll(() => api.environments[0].fixed_costs).toBe('5400');
+
+	await fixedCosts.fill('');
+	await fixedCosts.press('Tab');
+	await expect.poll(() => api.environments[0].fixed_costs).toBeNull();
+	expect(api.saved.at(-1)).toEqual({ fixed_costs: null });
+	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
+});
+
+test('serializes delayed environment saves without losing the newer values', async ({ page }) => {
+	const api = new FakeApi([workshop]);
+	let startFirstPatch!: () => void;
+	let finishFirstPatch!: () => void;
+	const firstPatchStarted = new Promise<void>((resolve) => (startFirstPatch = resolve));
+	const firstPatchFinished = new Promise<void>((resolve) => (finishFirstPatch = resolve));
+	let patches = 0;
+
+	await open(page, api, '/machines/environments/1');
+	await page.route('**/api/environments/1', async (route) => {
+		if (route.request().method() !== 'PATCH' || patches++ > 0) return route.fallback();
+
+		startFirstPatch();
+		await firstPatchFinished;
+
+		return route.fallback();
+	});
+
+	const electricity = page.locator('#environment-electricity');
+	const labourRate = page.locator('#environment-labour-rate');
+	const fixedCosts = page.locator('#environment-fixed-costs');
+
+	await electricity.fill('0.25');
+	await electricity.press('Tab');
+	await firstPatchStarted;
+	await labourRate.fill('25');
+	await labourRate.press('Tab');
+	await fixedCosts.fill('-1');
+	finishFirstPatch();
+
+	await expect.poll(() => api.saved.length).toBe(2);
+	expect(api.saved).toEqual([{ electricity_price: '0.25' }, { labour_rate: '25' }]);
+	await page.reload();
+	await expect(electricity).toHaveValue('0.25');
+	await expect(labourRate).toHaveValue('25');
+	await expect(fixedCosts).toHaveValue('0');
+});
+
+test('does not restore an environment from an older list response after deletion', async ({
+	page
+}) => {
+	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
+	let finishFirstRefresh!: () => void;
+	const firstRefreshFinished = new Promise<void>((resolve) => (finishFirstRefresh = resolve));
+	let captureRefresh!: (request: Request) => void;
+	const firstRefreshCaptured = new Promise<Request>((resolve) => (captureRefresh = resolve));
+	let holdNextRefresh = false;
+
+	await open(page, api);
+	await expect(rows(page)).toHaveCount(2);
+	holdNextRefresh = true;
+	await page.route('**/api/environments', async (route) => {
+		if (route.request().method() !== 'GET' || !holdNextRefresh) return route.fallback();
+
+		holdNextRefresh = false;
+
+		const stale = structuredClone(api.environments);
+
+		expect(stale).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
+		captureRefresh(route.request());
+		await firstRefreshFinished;
+		return route.fulfill({ json: stale });
+	});
+
+	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
+	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+
+	await atelier.getByRole('button', { name: 'Supprimer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect.poll(() => api.environments.length).toBe(1);
+	await expect(atelier).toHaveCount(0);
+
+	const heldRefresh = await firstRefreshCaptured;
+
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Annuler' }).click();
+	await lorient.getByRole('button', { name: 'Supprimer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect.poll(() => api.environments.length).toBe(0);
+	await expect(lorient).toHaveCount(0);
+	finishFirstRefresh();
+
+	const staleResponse = await heldRefresh.response();
+
+	expect(await staleResponse?.json()).toContainEqual(
+		expect.objectContaining({ name: 'Local Lorient' })
+	);
+	await staleResponse?.finished();
+	// Two frames let the app apply the stale list it has just read, and render it.
+	await page.evaluate(
+		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+	);
+	await expect(atelier).toHaveCount(0);
+	await expect(lorient).toHaveCount(0);
+});
+
+test('duplicates an environment through the dialog, then opens the copy', async ({ page }) => {
+	const api = new FakeApi([workshop]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await expect(dialog.locator('#environment-name')).toHaveValue('Atelier maison (copie)');
+	await expect(dialog.locator('#environment-usage')).toHaveValue('50');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/machines\/environments\/2$/);
+	await expect(page.getByRole('heading', { name: 'Atelier maison (copie)' })).toBeVisible();
+	expect(api.environments[1]).toMatchObject({ ...workshop, name: 'Atelier maison (copie)' });
+});
+
+test('says why a request failed from its error code', async ({ page }) => {
+	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+	await page.getByRole('dialog').locator('#environment-name').fill('Local Lorient');
+	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	expect(api.environments).toHaveLength(2);
+
+	await page.goto('/machines/environments/1');
+	await page.locator('#environment-name').fill('Local Lorient');
+	await page.locator('#environment-name').press('Tab');
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Atelier maison' })).toBeVisible();
+
+	await page.goto('/machines/environments/9');
+	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
+});

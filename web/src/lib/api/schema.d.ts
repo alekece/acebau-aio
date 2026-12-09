@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+	'/api/environments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every environment, ordered by name. */
+		get: operations['list_environments'];
+		put?: never;
+		/** Creates an environment. */
+		post: operations['create_environment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/environments/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads an environment. */
+		get: operations['get_environment'];
+		put?: never;
+		post?: never;
+		/** Deletes an environment for good. */
+		delete: operations['delete_environment'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+		 *     environment as it is.
+		 */
+		patch: operations['update_environment'];
+		trace?: never;
+	};
 	'/api/health': {
 		parameters: {
 			query?: never;
@@ -25,18 +65,86 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
+		Environment: {
+			/** @description What electricity costs there, at least 0. */
+			electricity_price: components['schemas']['NonNegative_PricePerEnergy'];
+			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
+			/** @description What an hour of work costs for the people who work there, at least 0. */
+			labour_rate: components['schemas']['NonNegative_PricePerTime'];
+			/** @description Unique among environments. */
+			name: components['schemas']['NonBlank'];
+			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
+			usage: components['schemas']['Percentage'];
+		};
+		EnvironmentPatch: {
+			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
+			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
+			labour_rate?: components['schemas']['NonNegative_PricePerTime'];
+			name?: components['schemas']['NonBlank'];
+			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
+			usage?: components['schemas']['Percentage'];
+		};
+		EnvironmentRecord: {
+			/** @description What electricity costs there, at least 0. */
+			electricity_price: components['schemas']['NonNegative_PricePerEnergy'];
+			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
+			/** @description What an hour of work costs for the people who work there, at least 0. */
+			labour_rate: components['schemas']['NonNegative_PricePerTime'];
+			/** @description Unique among environments. */
+			name: components['schemas']['NonBlank'];
+			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
+			usage: components['schemas']['Percentage'];
+		} & {
+			/**
+			 * Format: int64
+			 * @description The identifier of an environment.
+			 */
+			id: number;
+		};
 		/**
 		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
 		 *     breaks every client that knows it.
 		 * @enum {string}
 		 */
-		ErrorCode: 'not_found' | 'method_not_allowed' | 'unavailable';
+		ErrorCode: 'not_found' | 'method_not_allowed' | 'unavailable' | 'invalid_input' | 'name_taken';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
 			/** @description Details for developers, sent by debug builds only. */
 			context?: string[];
 		};
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		Fraction: string;
+		/**
+		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
+		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
+		 */
+		NonBlank: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/kWh.
+		 * @example 0.5
+		 */
+		NonNegative_PricePerEnergy: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/yr.
+		 * @example 0.5
+		 */
+		NonNegative_PricePerPeriod: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/h.
+		 * @example 0.5
+		 */
+		NonNegative_PricePerTime: string;
+		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
+		Percentage: components['schemas']['Fraction'];
 	};
 	responses: never;
 	parameters: never;
@@ -46,6 +154,229 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	list_environments: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Every environment, ordered by name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EnvironmentRecord'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Environment'];
+			};
+		};
+		responses: {
+			/** @description The created environment */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EnvironmentRecord'];
+				};
+			};
+			/** @description Another environment has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The environment */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EnvironmentRecord'];
+				};
+			};
+			/** @description No environment has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The environment is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No environment has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_environment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EnvironmentPatch'];
+			};
+		};
+		responses: {
+			/** @description The environment as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EnvironmentRecord'];
+				};
+			};
+			/** @description No environment has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another environment has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	health: {
 		parameters: {
 			query?: never;

@@ -10,6 +10,277 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/environments": {
+      "get": {
+        "tags": [
+          "environments"
+        ],
+        "summary": "Lists every environment, ordered by name.",
+        "operationId": "list_environments",
+        "responses": {
+          "200": {
+            "description": "Every environment, ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EnvironmentRecord"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "environments"
+        ],
+        "summary": "Creates an environment.",
+        "operationId": "create_environment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Environment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another environment has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/environments/{id}": {
+      "get": {
+        "tags": [
+          "environments"
+        ],
+        "summary": "Reads an environment.",
+        "operationId": "get_environment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The environment's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No environment has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "environments"
+        ],
+        "summary": "Deletes an environment for good.",
+        "operationId": "delete_environment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The environment's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The environment is deleted"
+          },
+          "404": {
+            "description": "No environment has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "environments"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the\nenvironment as it is.",
+        "operationId": "update_environment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The environment's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The environment as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No environment has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another environment has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -37,13 +308,138 @@
   },
   "components": {
     "schemas": {
+      "Environment": {
+        "type": "object",
+        "description": "A place machines run in, such as the home workshop. Prices exclude VAT.",
+        "required": [
+          "name",
+          "electricity_price",
+          "usage",
+          "labour_rate"
+        ],
+        "properties": {
+          "electricity_price": {
+            "$ref": "#/components/schemas/NonNegative_PricePerEnergy",
+            "description": "What electricity costs there, at least 0."
+          },
+          "fixed_costs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
+                "description": "Costs of the place, such as rent, shared across its machines' printing hours, at least 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labour_rate": {
+            "$ref": "#/components/schemas/NonNegative_PricePerTime",
+            "description": "What an hour of work costs for the people who work there, at least 0."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among environments."
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The share of time its machines are expected to print, above 0 and at most 1."
+          }
+        }
+      },
+      "EnvironmentPatch": {
+        "type": "object",
+        "properties": {
+          "electricity_price": {
+            "$ref": "#/components/schemas/NonNegative_PricePerEnergy"
+          },
+          "fixed_costs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_PricePerPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labour_rate": {
+            "$ref": "#/components/schemas/NonNegative_PricePerTime"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The share of time its machines are expected to print, above 0 and at most 1."
+          }
+        }
+      },
+      "EnvironmentRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A place machines run in, such as the home workshop. Prices exclude VAT.",
+            "required": [
+              "name",
+              "electricity_price",
+              "usage",
+              "labour_rate"
+            ],
+            "properties": {
+              "electricity_price": {
+                "$ref": "#/components/schemas/NonNegative_PricePerEnergy",
+                "description": "What electricity costs there, at least 0."
+              },
+              "fixed_costs": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
+                    "description": "Costs of the place, such as rent, shared across its machines' printing hours, at least 0."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "labour_rate": {
+                "$ref": "#/components/schemas/NonNegative_PricePerTime",
+                "description": "What an hour of work costs for the people who work there, at least 0."
+              },
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Unique among environments."
+              },
+              "usage": {
+                "$ref": "#/components/schemas/Percentage",
+                "description": "The share of time its machines are expected to print, above 0 and at most 1."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The identifier of an environment."
+              }
+            }
+          }
+        ]
+      },
       "ErrorCode": {
         "type": "string",
         "description": "What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one\nbreaks every client that knows it.",
         "enum": [
           "not_found",
           "method_not_allowed",
-          "unavailable"
+          "unavailable",
+          "invalid_input",
+          "name_taken"
         ]
       },
       "ErrorResponse": {
@@ -64,6 +460,46 @@
             "description": "Details for developers, sent by debug builds only."
           }
         }
+      },
+      "Fraction": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, without unit.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "NonBlank": {
+        "type": "string",
+        "description": "Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing\none trims its surrounding whitespace; one read from the database keeps the stored text exactly."
+      },
+      "NonNegative_PricePerEnergy": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/kWh.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "NonNegative_PricePerPeriod": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/yr.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "NonNegative_PricePerTime": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/h.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "Percentage": {
+        "$ref": "#/components/schemas/Fraction",
+        "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
       }
     }
   }

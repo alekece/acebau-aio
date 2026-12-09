@@ -4,14 +4,16 @@
 //! app translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
-use acebau_database::DatabaseError;
+use acebau_database::Error as DatabaseError;
 use axum::{
-    Json,
+    extract::rejection::{JsonRejection, PathRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
 use utoipa::ToSchema;
+
+use crate::json::Json;
 
 /// What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
 /// breaks every client that knows it.
@@ -24,6 +26,10 @@ pub enum ErrorCode {
     MethodNotAllowed,
     /// The API cannot serve requests for now; trying again later may work.
     Unavailable,
+    /// The request's body is malformed or one of its values breaks a rule.
+    InvalidInput,
+    /// Another record of the same kind already has this name.
+    NameTaken,
 }
 
 /// A failed request, as the client receives it.
@@ -67,6 +73,14 @@ impl ErrorResponse {
     pub fn unavailable() -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable)
     }
+
+    pub fn invalid_input() -> Self {
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::InvalidInput)
+    }
+
+    pub fn name_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::NameTaken)
+    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -77,8 +91,29 @@ impl IntoResponse for ErrorResponse {
 
 impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
+        match error {
+            DatabaseError::NotFound => return Self::not_found(),
+            DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
+            DatabaseError::InvalidValue(_) => return Self::invalid_input(),
+            _ => {}
+        }
+
         tracing::error!(%error, "database operation failed");
 
         Self::unavailable().with_context("the database operation failed")
+    }
+}
+
+/// A body that is malformed or breaks a rule of its domain type. The context never quotes the body.
+impl From<JsonRejection> for ErrorResponse {
+    fn from(_rejection: JsonRejection) -> Self {
+        Self::invalid_input().with_context("the request body could not be read")
+    }
+}
+
+/// A path parameter that does not parse names no existing record.
+impl From<PathRejection> for ErrorResponse {
+    fn from(_rejection: PathRejection) -> Self {
+        Self::not_found().with_context("the path parameter could not be read")
     }
 }

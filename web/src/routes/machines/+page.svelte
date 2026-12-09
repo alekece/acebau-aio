@@ -1,12 +1,20 @@
 <script lang="ts">
+	import HouseIcon from '@lucide/svelte/icons/house';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { onMount } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
+	import { api } from '#lib/api/client.js';
+	import { ApiError } from '#lib/api/errors.js';
+	import type { components } from '#lib/api/schema.js';
 	import { euros } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
@@ -26,14 +34,12 @@
 
 	import EnvironmentFields from './EnvironmentFields.svelte';
 	import {
-		environments,
+		environments as exampleEnvironments,
 		machines,
-		machinesIn,
 		machinesOf,
 		modelName,
 		models,
 		states,
-		type Environment,
 		type Machine,
 		type Model
 	} from './example.svelte.js';
@@ -42,6 +48,8 @@
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
+	type Environment = components['schemas']['EnvironmentRecord'];
+	type NewEnvironment = components['schemas']['Environment'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
@@ -59,14 +67,17 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
-	let draft = $state<Machine | Model | Environment>(blank('machines'));
+	let draft = $state<Machine | Model | NewEnvironment>(blank('machines'));
 	let deletion = $state<{
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
-		remove: () => void;
+		remove: () => Promise<unknown>;
 	} | null>(null);
 	let deleting = $state(false);
+	let environments = $state<Environment[]>([]);
+	let environmentLoads = 0;
+	const deletedEnvironments = new SvelteSet<number>();
 
 	const views = {
 		machines: new TableView(() => machines, {
@@ -85,11 +96,11 @@
 		}),
 		environments: new TableView(() => environments, {
 			name: (environment) => environment.name,
-			electricity: (environment) => Number(environment.electricity),
-			utilization: (environment) => Number(environment.utilization),
-			fixedCosts: (environment) => Number(environment.fixedCosts ?? 0),
-			labourRate: (environment) => Number(environment.labourRate),
-			machines: (environment) => machinesIn(environment).length
+			electricity: (environment) => Number(environment.electricity_price),
+			usage: (environment) => Number(environment.usage),
+			fixedCosts: (environment) => Number(environment.fixed_costs),
+			labourRate: (environment) => Number(environment.labour_rate),
+			machines: () => 0
 		})
 	};
 
@@ -104,7 +115,7 @@
 			machines: {
 				name: '',
 				model: modelName(models[0]),
-				environment: environments[0].name,
+				environment: exampleEnvironments[0].name,
 				state: 'available',
 				price: '',
 				nozzle: '0.4',
@@ -116,16 +127,21 @@
 			models: { brand: '', name: '', power: '', lifetime: '25000' } satisfies Model,
 			environments: {
 				name: '',
-				electricity: '',
-				utilization: '50',
-				labourRate: ''
-			} satisfies Environment
+				electricity_price: '',
+				usage: '0.5',
+				fixed_costs: '0',
+				labour_rate: ''
+			} satisfies NewEnvironment
 		}[kind];
 	}
 
-	/** The address of the item's own page, where all its fields are edited. */
+	/** The address of the item's own page, where all its fields are edited; an environment's is its identifier. */
 	function pageOf(kind: Tab, item: Machine | Model | Environment) {
-		const index = { machines, models, environments }[kind].indexOf(item as never);
+		let index;
+
+		if ('id' in item) index = item.id;
+		else if (kind === 'machines') index = machines.indexOf(item as Machine);
+		else index = models.indexOf(item as Model);
 
 		return resolve('/machines/[kind]/[index]', { kind, index: String(index) });
 	}
@@ -134,6 +150,25 @@
 		void goto(pageOf(kind, item));
 	}
 
+	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
+	function failed(error: unknown): never {
+		toast.error(ApiError.message(error));
+		throw error;
+	}
+
+	async function loadEnvironments() {
+		const load = ++environmentLoads;
+		const loaded = await ApiError.unwrap(api.GET('/api/environments')).catch(failed);
+
+		if (load === environmentLoads) {
+			environments = loaded.filter((environment) => !deletedEnvironments.has(environment.id));
+		}
+	}
+
+	onMount(() => {
+		loadEnvironments().catch(() => {});
+	});
+
 	function startCreating(kind: Tab) {
 		draft = blank(kind);
 		creating = { kind, copy: false };
@@ -141,7 +176,18 @@
 
 	/** Prefills the dialog with the item's fields, so the copy can be adjusted or cancelled before it exists. */
 	function startDuplicating(kind: Tab, item: Machine | Model | Environment) {
-		draft = { ...item, name: m.copy_of({ name: item.name }) };
+		const name = m.copy_of({ name: item.name });
+
+		draft =
+			'id' in item
+				? {
+						name,
+						electricity_price: item.electricity_price,
+						usage: item.usage,
+						fixed_costs: item.fixed_costs,
+						labour_rate: item.labour_rate
+					}
+				: { ...item, name };
 		creating = { kind, copy: true };
 	}
 
@@ -149,6 +195,16 @@
 	async function create() {
 		const kind = creating?.kind;
 		const item = $state.snapshot(draft);
+
+		if (kind === 'environments') {
+			const body = item as NewEnvironment;
+			const created = await ApiError.unwrap(api.POST('/api/environments', { body })).catch(failed);
+
+			creating = null;
+			open(kind, created);
+
+			return;
+		}
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
@@ -158,9 +214,6 @@
 			} else if (kind === 'models') {
 				models.push(item as Model);
 				open(kind, models[models.length - 1]);
-			} else if (kind === 'environments') {
-				environments.push(item as Environment);
-				open(kind, environments[environments.length - 1]);
 			}
 
 			creating = null;
@@ -173,17 +226,28 @@
 	}
 
 	async function remove() {
-		const target = deletion;
-
-		await new Promise((resolve) => setTimeout(resolve, 800));
-
-		if (!target) return;
-
-		target.remove();
+		await deletion?.remove();
 	}
 
 	function without<Item>(items: Item[], item: Item) {
-		return () => items.splice(items.indexOf(item), 1);
+		return async () => {
+			await new Promise((resolve) => setTimeout(resolve, 800));
+			items.splice(items.indexOf(item), 1);
+		};
+	}
+
+	/** Deletes the environment for good, then lists what remains. */
+	function deleteEnvironment(environment: Environment) {
+		return async () => {
+			const request = api.DELETE('/api/environments/{id}', {
+				params: { path: { id: environment.id } }
+			});
+
+			await ApiError.unwrap(request).catch(failed);
+			deletedEnvironments.add(environment.id);
+			environments = environments.filter((item) => item.id !== environment.id);
+			await loadEnvironments().catch(() => {});
+		};
 	}
 </script>
 
@@ -361,8 +425,8 @@
 							/>
 							<SortableHead
 								view={views.environments}
-								column="utilization"
-								label={m.environment_utilization()}
+								column="usage"
+								label={m.environment_usage()}
 								class="w-40"
 								end
 							/>
@@ -391,7 +455,7 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each views.environments.rows as environment (environment)}
+						{#each views.environments.rows as environment (environment.id)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) =>
@@ -401,38 +465,38 @@
 									<RowLink href={pageOf('environments', environment)}>{environment.name}</RowLink>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(environment.electricity))}/kWh
+									{euro.format(Number(environment.electricity_price))}/kWh
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{percent.format(Number(environment.utilization) / 100)}
+									{percent.format(Number(environment.usage))}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(environment.fixedCosts ?? 0) / 12)}{m.per_month()}
+									{euro.format(Number(environment.fixed_costs) / 12)}{m.per_month()}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(environment.labourRate))}{m.per_hour()}
+									{euro.format(Number(environment.labour_rate))}{m.per_hour()}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{machinesIn(environment).length}
-								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">0</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('environments', environment)}
 										ondelete={() => {
-											const used = machinesIn(environment);
+											const attached: string[] = [];
 
 											askDeletion({
 												title: m.delete_title({ name: environment.name }),
-												description: used.length
+												description: attached.length
 													? m.environment_delete_cascade_description()
 													: m.environment_delete_description(),
-												alsoDeleted: used.map((machine) => machine.name),
-												remove: without(environments, environment)
+												alsoDeleted: attached,
+												remove: deleteEnvironment(environment)
 											});
 										}}
 									/>
 								</Table.Cell>
 							</Table.Row>
+						{:else}
+							<EmptyRow columns={7} icon={HouseIcon} label={m.environment_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -441,7 +505,9 @@
 		</Tabs.Content>
 	</Tabs.Root>
 
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
+	{#if tab.current !== 'environments'}
+		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
+	{/if}
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
@@ -460,7 +526,7 @@
 			{:else if creating?.kind === 'models'}
 				<ModelFields bind:model={draft as Model} full={creating.copy} />
 			{:else if creating?.kind === 'environments'}
-				<EnvironmentFields bind:environment={draft as Environment} full={creating.copy} />
+				<EnvironmentFields bind:environment={draft as NewEnvironment} />
 			{/if}
 		</Field.Group>
 		<Dialog.Footer>
