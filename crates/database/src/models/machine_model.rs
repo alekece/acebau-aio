@@ -60,7 +60,9 @@ impl Entity for MachineModel {
 }
 
 impl Repository<MachineModel> for Database {
-    async fn fetch_all(&self) -> Result<Vec<Record<MachineModel>>, Error> {
+    type Filter = ();
+
+    async fn find(&self, (): ()) -> Result<Vec<Record<MachineModel>>, Error> {
         let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name")
             .fetch_all(&self.pool)
             .await?;

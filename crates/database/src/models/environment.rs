@@ -79,7 +79,9 @@ impl Entity for Environment {
 }
 
 impl Repository<Environment> for Database {
-    async fn fetch_all(&self) -> Result<Vec<Record<Environment>>, Error> {
+    type Filter = ();
+
+    async fn find(&self, (): ()) -> Result<Vec<Record<Environment>>, Error> {
         let records = sqlx::query_as("SELECT * FROM environments ORDER BY name")
             .fetch_all(&self.pool)
             .await?;

@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::Path};
 
-use acebau_database::Database;
+use acebau_database::{Database, models::MachineSettings};
 use axum::{
     Router,
     extract::FromRef,
@@ -22,7 +22,7 @@ use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    ApiConfig, Error, MachineSettings,
+    ApiConfig, Error,
     json::Json,
     response::ErrorResponse,
     routes::{environments, health, machine_models, machines},
@@ -50,7 +50,7 @@ impl Api {
     pub async fn init(config: ApiConfig) -> Result<Self, Error> {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let database = Database::connect_with(&database_url, config.database.into()).await?;
-        let settings = MachineSettings::from(&config);
+        let settings = config.machine_settings();
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -149,7 +149,7 @@ impl Api {
 mod tests {
     use std::{error::Error, fs, path::PathBuf};
 
-    use acebau_core::{LifetimeWarning, OverheadFactor};
+    use acebau_database::models::{LifetimeWarning, OverheadFactor};
     use axum::{
         body::Body,
         http::{Request, StatusCode, header},

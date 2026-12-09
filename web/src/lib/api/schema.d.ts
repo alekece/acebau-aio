@@ -111,7 +111,7 @@ export interface paths {
 		/** Lists the machines, ordered by nickname: every one, or only those of a machine model, in an environment, or both. */
 		get: operations['list_machines'];
 		put?: never;
-		/** Creates a machine, available. */
+		/** Creates a machine, available unless the body sets its state. */
 		post: operations['create_machine'];
 		delete?: never;
 		options?: never;
@@ -326,18 +326,18 @@ export interface components {
 			 */
 			id: number;
 		};
+		/** @description A machine with its figures, calculated each time it is read, never entered. */
+		MachineReport: components['schemas']['MachineRecord'] & {
+			hourly_cost: components['schemas']['PricePerTime'] | null;
+			lifetime: components['schemas']['LifetimeStatus'];
+			lifetime_used: components['schemas']['Fraction'] | null;
+		};
 		/**
 		 * @description Whether a machine can print: only an available one is used for production, but every machine shares its
 		 *     environment's fixed costs. A new machine is available.
 		 * @enum {string}
 		 */
 		MachineState: 'available' | 'maintenance' | 'broken';
-		/** @description A machine as it is shown: its record and its figures, calculated each time it is read, never entered. */
-		MachineView: components['schemas']['MachineRecord'] & {
-			hourly_cost: components['schemas']['PricePerTime'] | null;
-			lifetime: components['schemas']['LifetimeStatus'];
-			lifetime_used: components['schemas']['Fraction'] | null;
-		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
 		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -901,7 +901,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineView'][];
+					'application/json': components['schemas']['MachineReport'][];
 				};
 			};
 			/** @description A query parameter is malformed */
@@ -943,7 +943,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineView'];
+					'application/json': components['schemas']['MachineReport'];
 				};
 			};
 			/** @description Another machine has this nickname */
@@ -993,7 +993,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineView'];
+					'application/json': components['schemas']['MachineReport'];
 				};
 			};
 			/** @description No machine has this identifier */
@@ -1077,7 +1077,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineView'];
+					'application/json': components['schemas']['MachineReport'];
 				};
 			};
 			/** @description No machine has this identifier */

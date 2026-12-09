@@ -6,9 +6,7 @@ version = 4
 name = "acebau-api"
 version = "0.1.0"
 dependencies = [
- "acebau-core",
  "acebau-database",
- "acebau-unit",
  "axum",
  "clap",
  "clap-config-fallback",
@@ -30,19 +28,6 @@ dependencies = [
  "url",
  "utoipa",
  "utoipa-axum",
-]
-
-[[package]]
-name = "acebau-core"
-version = "0.1.0"
-dependencies = [
- "acebau-unit",
- "derive_more",
- "rust_decimal",
- "serde",
- "serde_with",
- "thiserror",
- "utoipa",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ import type { components } from '#lib/api/schema.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
-export type Machine = components['schemas']['MachineView'];
+export type Machine = components['schemas']['MachineReport'];
 export type NewMachine = components['schemas']['Machine'];
 export type MachinePatch = components['schemas']['MachinePatch'];
 export type MachineState = components['schemas']['MachineState'];

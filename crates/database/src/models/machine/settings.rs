@@ -13,6 +13,13 @@ pub enum SettingError {
     OutOfRange,
 }
 
+/// The settings every machine's figures are calculated with.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct MachineSettings {
+    pub overhead_factor: OverheadFactor,
+    pub lifetime_warning: LifetimeWarning,
+}
+
 /// What multiplies a machine's electricity and amortization for unexpected expenses: 1.3 for 30 % more. At least 1;
 /// 1.3 by default. Read from and written as the exact decimal it holds, such as `1.3`.
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -52,7 +59,7 @@ impl FromStr for OverheadFactor {
     }
 }
 
-/// The share of its model's lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8 for 80 %, the
+/// The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8 for 80 %, the
 /// default. Read from and written as the exact decimal it holds, such as `0.8`.
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[display("{}", _0.value())]

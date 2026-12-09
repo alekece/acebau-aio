@@ -1,7 +1,9 @@
 use std::{net::IpAddr, path::PathBuf};
 
-use acebau_core::{LifetimeWarning, OverheadFactor};
-use acebau_database::DatabaseOptions;
+use acebau_database::{
+    DatabaseOptions,
+    models::{LifetimeWarning, MachineSettings, OverheadFactor},
+};
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
@@ -43,18 +45,12 @@ pub struct ApiConfig {
     pub lifetime_warning: LifetimeWarning,
 }
 
-/// The settings every machine's figures are calculated with.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct MachineSettings {
-    pub overhead_factor: OverheadFactor,
-    pub lifetime_warning: LifetimeWarning,
-}
-
-impl From<&ApiConfig> for MachineSettings {
-    fn from(config: &ApiConfig) -> Self {
-        Self {
-            overhead_factor: config.overhead_factor,
-            lifetime_warning: config.lifetime_warning,
+impl ApiConfig {
+    /// The settings every machine's figures are calculated with.
+    pub fn machine_settings(&self) -> MachineSettings {
+        MachineSettings {
+            overhead_factor: self.overhead_factor,
+            lifetime_warning: self.lifetime_warning,
         }
     }
 }

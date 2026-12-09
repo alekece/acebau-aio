@@ -1,144 +1,12 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
-use std::{collections::HashMap, num::NonZeroU32};
-
-use acebau_core::{LifetimeStatus, MachineInputs};
 use acebau_database::{
-    Database, Error as DatabaseError, Record, Validated,
-    models::{
-        Environment, EnvironmentId, Machine, MachineId, MachineModel, MachineModelId, MachinePatch, MachineWithOwners,
-    },
-    types::NonNegative,
+    Database, Validated,
+    models::{Machine, MachineFilter, MachineId, MachinePatch, MachineReport, MachineRepository, MachineSettings},
 };
-use acebau_unit::{Fraction, PricePerTime};
 use axum::{extract::State, http::StatusCode};
-use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 
-use crate::{MachineSettings, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
-
-type MachineRecord = Record<Machine>;
-
-/// Which machines to list: every one, or only those of a machine model, in an environment, or both.
-#[derive(Debug, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct MachineFilter {
-    /// Only the machines of the machine model with this identifier.
-    #[param(value_type = Option<i64>)]
-    machine_model: Option<MachineModelId>,
-    /// Only the machines in the environment with this identifier.
-    #[param(value_type = Option<i64>)]
-    environment: Option<EnvironmentId>,
-}
-
-/// A machine as it is shown: its record and its figures, calculated each time it is read, never entered.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct MachineView {
-    #[serde(flatten)]
-    #[schema(value_type = MachineRecord)]
-    pub record: MachineRecord,
-    /// What an hour of printing on it costs, excluding VAT; null when too large to be calculated.
-    #[schema(required = true)]
-    pub hourly_cost: Option<PricePerTime>,
-    /// The share of its machine model's average lifetime it has printed, above 1 past it; null when too large to be
-    /// calculated.
-    #[schema(required = true)]
-    pub lifetime_used: Option<Fraction>,
-    pub lifetime: LifetimeStatus,
-}
-
-impl MachineView {
-    /// The machine `record` of `machine_model` in `environment`, shared by `machines_in_environment` machines, with
-    /// its figures calculated with `settings`.
-    fn new(
-        record: Record<Machine>,
-        machine_model: &MachineModel,
-        environment: &Environment,
-        machines_in_environment: NonZeroU32,
-        settings: MachineSettings,
-    ) -> Self {
-        let machine = &record.data;
-
-        let inputs = MachineInputs {
-            purchase_price: machine.purchase_price.get(),
-            additional_parts: machine.additional_parts.map(NonNegative::get).unwrap_or_default(),
-            printed_time: machine.printed_time.get(),
-            power_consumption: machine_model.power_consumption.get(),
-            average_lifetime: machine_model.average_lifetime.get(),
-            maintenance_cost: machine_model.maintenance_cost.map(NonNegative::get).unwrap_or_default(),
-            electricity_price: environment.electricity_price.get(),
-            usage: environment.usage.get(),
-            fixed_costs: environment.fixed_costs.map(NonNegative::get).unwrap_or_default(),
-            machines_in_environment,
-        };
-
-        Self {
-            hourly_cost: inputs.hourly_cost(settings.overhead_factor).ok(),
-            lifetime_used: inputs.lifetime_used().ok(),
-            lifetime: inputs.lifetime_status(settings.lifetime_warning),
-            record,
-        }
-    }
-
-    /// The machines `filter` keeps, ordered by nickname, with their figures calculated with `settings`.
-    async fn fetch(
-        database: &Database,
-        settings: MachineSettings,
-        filter: impl Fn(&Record<Machine>) -> bool,
-    ) -> Result<Vec<Self>, DatabaseError> {
-        let (machines, machine_models, environments) = database.fetch_machines_with_owners().await?;
-
-        let machine_models: HashMap<MachineModelId, MachineModel> = machine_models
-            .into_iter()
-            .map(|record| (record.id, record.data))
-            .collect();
-
-        let environments: HashMap<EnvironmentId, Environment> = environments
-            .into_iter()
-            .map(|record| (record.id, record.data))
-            .collect();
-
-        let mut machines_in_environments = HashMap::<EnvironmentId, u32>::new();
-
-        for machine in &machines {
-            *machines_in_environments.entry(machine.data.environment_id).or_default() += 1;
-        }
-
-        // Read in one snapshot, every machine's machine model and environment are present.
-        let views = machines
-            .into_iter()
-            .filter(filter)
-            .filter_map(|record| {
-                let machine_model = machine_models.get(&record.data.machine_model_id)?;
-                let environment = environments.get(&record.data.environment_id)?;
-
-                let machines_in_environment = machines_in_environments
-                    .get(&record.data.environment_id)
-                    .copied()
-                    .and_then(NonZeroU32::new)?;
-
-                Some(Self::new(
-                    record,
-                    machine_model,
-                    environment,
-                    machines_in_environment,
-                    settings,
-                ))
-            })
-            .collect();
-
-        Ok(views)
-    }
-
-    /// The machine of `owners`, with its figures calculated with `settings`.
-    fn with_owners(owners: MachineWithOwners, settings: MachineSettings) -> Self {
-        let (record, machine_model, environment, machines_in_environment) = owners;
-        // The count includes the machine itself.
-        let machines_in_environment = NonZeroU32::new(machines_in_environment).unwrap_or(NonZeroU32::MIN);
-
-        Self::new(record, &machine_model, &environment, machines_in_environment, settings)
-    }
-}
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 /// Lists the machines, ordered by nickname: every one, or only those of a machine model, in an environment, or both.
 #[utoipa::path(
@@ -147,7 +15,7 @@ impl MachineView {
     tag = "machines",
     params(MachineFilter),
     responses(
-        (status = OK, description = "The machines, ordered by nickname", body = Vec<MachineView>),
+        (status = OK, description = "The machines, ordered by nickname", body = Vec<MachineReport>),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -156,28 +24,18 @@ pub async fn list_machines(
     State(database): State<Database>,
     State(settings): State<MachineSettings>,
     Query(filter): Query<MachineFilter>,
-) -> Result<Json<Vec<MachineView>>, ErrorResponse> {
-    let views = MachineView::fetch(&database, settings, |record| {
-        filter
-            .machine_model
-            .is_none_or(|machine_model| record.data.machine_model_id == machine_model)
-            && filter
-                .environment
-                .is_none_or(|environment| record.data.environment_id == environment)
-    })
-    .await?;
-
-    Ok(Json(views))
+) -> Result<Json<Vec<MachineReport>>, ErrorResponse> {
+    Ok(Json(database.find_machines(filter, &settings).await?))
 }
 
-/// Creates a machine, available.
+/// Creates a machine, available unless the body sets its state.
 #[utoipa::path(
     post,
     path = "/api/machines",
     tag = "machines",
     request_body = Machine,
     responses(
-        (status = CREATED, description = "The created machine", body = MachineView),
+        (status = CREATED, description = "The created machine", body = MachineReport),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the machine model or the environment does not exist", body = ErrorResponse),
         (status = CONFLICT, description = "Another machine has this nickname", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -187,10 +45,11 @@ pub async fn create_machine(
     State(database): State<Database>,
     State(settings): State<MachineSettings>,
     Json(entity): Json<Validated<Machine>>,
-) -> Result<(StatusCode, Json<MachineView>), ErrorResponse> {
-    let machine = database.insert_machine(&entity).await?;
-
-    Ok((StatusCode::CREATED, Json(MachineView::with_owners(machine, settings))))
+) -> Result<(StatusCode, Json<MachineReport>), ErrorResponse> {
+    Ok((
+        StatusCode::CREATED,
+        Json(database.create_machine(&entity, &settings).await?),
+    ))
 }
 
 /// Reads a machine.
@@ -200,7 +59,7 @@ pub async fn create_machine(
     tag = "machines",
     params(("id" = i64, Path, description = "The machine's identifier")),
     responses(
-        (status = OK, description = "The machine", body = MachineView),
+        (status = OK, description = "The machine", body = MachineReport),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -209,10 +68,8 @@ pub async fn get_machine(
     State(database): State<Database>,
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
-) -> Result<Json<MachineView>, ErrorResponse> {
-    let machine = database.fetch_machine_with_owners(id).await?;
-
-    Ok(Json(MachineView::with_owners(machine, settings)))
+) -> Result<Json<MachineReport>, ErrorResponse> {
+    Ok(Json(database.get_machine(id, &settings).await?))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
@@ -224,7 +81,7 @@ pub async fn get_machine(
     params(("id" = i64, Path, description = "The machine's identifier")),
     request_body = MachinePatch,
     responses(
-        (status = OK, description = "The machine as saved", body = MachineView),
+        (status = OK, description = "The machine as saved", body = MachineReport),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the machine model or the environment does not exist", body = ErrorResponse),
         (status = CONFLICT, description = "Another machine has this nickname", body = ErrorResponse),
@@ -236,10 +93,8 @@ pub async fn update_machine(
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
-) -> Result<Json<MachineView>, ErrorResponse> {
-    let machine = database.update_machine(id, patch).await?;
-
-    Ok(Json(MachineView::with_owners(machine, settings)))
+) -> Result<Json<MachineReport>, ErrorResponse> {
+    Ok(Json(database.update_machine(id, patch, &settings).await?))
 }
 
 /// Deletes a machine for good.
@@ -260,11 +115,12 @@ pub async fn delete_machine(database: State<Database>, id: Path<MachineId>) -> R
 
 #[cfg(test)]
 mod tests {
+    use acebau_database::models::MachineSettings;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::{MachineSettings, test::TestApp};
+    use crate::test::TestApp;
 
     /// A valid machine body nicknamed `nickname`, of the machine model `machine_model_id` in the environment `environment_id`,
     /// without its optional additional parts and purchase date.

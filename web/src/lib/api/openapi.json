@@ -613,7 +613,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/MachineView"
+                    "$ref": "#/components/schemas/MachineReport"
                   }
                 }
               }
@@ -645,7 +645,7 @@
         "tags": [
           "machines"
         ],
-        "summary": "Creates a machine, available.",
+        "summary": "Creates a machine, available unless the body sets its state.",
         "operationId": "create_machine",
         "requestBody": {
           "content": {
@@ -663,7 +663,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineView"
+                  "$ref": "#/components/schemas/MachineReport"
                 }
               }
             }
@@ -726,7 +726,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineView"
+                  "$ref": "#/components/schemas/MachineReport"
                 }
               }
             }
@@ -831,7 +831,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineView"
+                  "$ref": "#/components/schemas/MachineReport"
                 }
               }
             }
@@ -1369,16 +1369,7 @@
           }
         ]
       },
-      "MachineState": {
-        "type": "string",
-        "description": "Whether a machine can print: only an available one is used for production, but every machine shares its\nenvironment's fixed costs. A new machine is available.",
-        "enum": [
-          "available",
-          "maintenance",
-          "broken"
-        ]
-      },
-      "MachineView": {
+      "MachineReport": {
         "allOf": [
           {
             "$ref": "#/components/schemas/MachineRecord"
@@ -1419,7 +1410,16 @@
             }
           }
         ],
-        "description": "A machine as it is shown: its record and its figures, calculated each time it is read, never entered."
+        "description": "A machine with its figures, calculated each time it is read, never entered."
+      },
+      "MachineState": {
+        "type": "string",
+        "description": "Whether a machine can print: only an available one is used for production, but every machine shares its\nenvironment's fixed costs. A new machine is available.",
+        "enum": [
+          "available",
+          "maintenance",
+          "broken"
+        ]
       },
       "NonBlank": {
         "type": "string",

@@ -14,8 +14,8 @@ AI assistant ── MCP ────┘
 
 All Rust code lives under `crates/` in one Cargo workspace. A crate is added when a screen needs it, not ahead.
 
-- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and the views wrapping `Record<E>`,
-  configuration and the serving of the built web app. It is the only crate that knows HTTP.
+- `acebau-api`: the HTTP server. Axum routes and their OpenAPI description, configuration and the serving of the
+  built web app. It is the only crate that knows HTTP.
 - `acebau-database`: the data model and its persistence. Its `models` hold each `Entity`, such as `Environment`,
   with a typed identifier so identifiers of different tables never mix, a generated patch type and one `Record<E>`
   wrapper holding the identifier beside flattened data, read straight from queries. Its `types` hold the field
@@ -25,14 +25,13 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
   the API rejects an invalid body when extracting it. It also holds the connection pool, the migrations and a
   `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, patches and deletes records.
   An insert takes a `Validated<E>`; an update takes a patch, locks the row in a transaction, then applies the
-  patch and validates the merged entity there before writing it. Its `serde` and `utoipa` features read, write
-  and describe its types.
+  patch and validates the merged entity there before writing it. An entity needing more, such as filtered reads or
+  answers with calculated figures, gets its own repository trait extending `Repository<E>`. The calculations on
+  the data model, such as a machine's hourly cost, live with the entities they read. Its `serde` and `utoipa`
+  features read, write and describe its types.
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
   implementing `Unit`, and is stored in its canonical units. A calculation runs on `Exact` values, rounding only
   its result, to ten decimal places, when a decimal cannot hold it.
-- `acebau-core`: calculations that span the model without touching the database, such as a machine's hourly cost.
-  They take plain `acebau-unit` values, never records, so the crate does not depend on `acebau-database`; the API
-  converts records into their inputs.
 
 Planned: an MCP server exposing the same operations as the REST API.
 
@@ -46,8 +45,8 @@ Planned: an MCP server exposing the same operations as the REST API.
   reject stale files, so the Rust code stays the single source of the API's shape.
 - `POST` creates a record and `PATCH` changes only the fields its body holds.
 - Standard CRUD handlers are generic over `Entity`, `Entity::Patch`, `Record<E>` and `Repository<E>`; resource
-  modules retain their OpenAPI contracts and can use custom handlers when they need filtered reads or separate
-  calculated view types.
+  modules retain their OpenAPI contracts and can use their own handlers, holding no logic, when they call an
+  entity's own repository operations.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
 - Every failed request under `/api` answers with the same error body: a stable `code` that the web app

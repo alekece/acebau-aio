@@ -9,6 +9,9 @@ mod machine_model;
 
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
-    machine::{Machine, MachineId, MachinePatch, MachineState, MachineWithOwners, MachinesWithOwners},
+    machine::{
+        LifetimeStatus, LifetimeWarning, Machine, MachineFilter, MachineId, MachinePatch, MachineReport,
+        MachineRepository, MachineSettings, MachineState, OverheadFactor, SettingError,
+    },
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
 };

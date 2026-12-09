@@ -14,6 +14,6 @@ mod time;
 
 pub use crate::{
     api::Api,
-    config::{ApiConfig, DatabaseConfig, MachineSettings},
+    config::{ApiConfig, DatabaseConfig},
     error::Error,
 };
