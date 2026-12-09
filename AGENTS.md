@@ -28,6 +28,10 @@ on docs.
   operations; the web app displays costs, prices and stock, it never computes them.
 - Numbers are exact: money and quantities never use floating point, and are rounded only for display.
 - Never lose data implicitly: no destructive migration, startup step or command without explicit intent.
+- Weigh each edge case by its likelihood and what it breaks. Handle the nominal path and the errors it can meet;
+  for unlikely situations, such as edits from two tabs at once, guard only what could corrupt stored data and
+  accept a display that catches up later.
+- Name things precisely, after what they are in the domain (`machine_models`, `power_consumption`).
 
 ## Pull requests
 
