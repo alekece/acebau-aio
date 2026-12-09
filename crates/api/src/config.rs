@@ -1,4 +1,4 @@
-use std::{net::IpAddr, num::NonZeroU32, path::PathBuf};
+use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::DatabaseOptions;
 use clap::Args;
@@ -42,12 +42,7 @@ pub struct DatabaseConfig {
     pub max_connections: Option<RangedU32<1, 100>>,
 
     /// How long a request waits for a free database connection before failing, such as `5s` or `1m 30s`.
-    #[arg(
-        long = "database-acquire-timeout",
-        env = "ACEBAU_DATABASE_ACQUIRE_TIMEOUT",
-        value_parser = clap::value_parser!(RangedHumanDuration<1, 3600>)
-    )]
-    #[config(value_format = format_duration)]
+    #[arg(long = "database-acquire-timeout", env = "ACEBAU_DATABASE_ACQUIRE_TIMEOUT")]
     pub acquire_timeout: Option<RangedHumanDuration<1, 3600>>,
 }
 
@@ -56,22 +51,13 @@ impl From<DatabaseConfig> for DatabaseOptions {
         let defaults = Self::default();
 
         Self {
-            max_connections: config
-                .max_connections
-                .and_then(|value| NonZeroU32::new(value.get()))
-                .unwrap_or(defaults.max_connections),
+            max_connections: config.max_connections.unwrap_or(defaults.max_connections),
             acquire_timeout: config
                 .acquire_timeout
                 .map(|timeout| **timeout)
                 .unwrap_or(defaults.acquire_timeout),
         }
     }
-}
-
-/// Writes `duration` in the friendly format `RangedHumanDuration` reads.
-fn format_duration(duration: RangedHumanDuration<1, 3600>) -> String {
-    jiff::SignedDuration::try_from(**duration)
-        .map_or_else(|error| error.to_string(), |duration| format!("{duration:#}"))
 }
 
 #[cfg(test)]

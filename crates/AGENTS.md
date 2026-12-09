@@ -36,6 +36,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - A module groups the types, traits and functions of one scope; split it into submodules only when it grows large.
 - Within a file: type aliases, constants, errors, types, traits, implementations, then handlers. Keep each type's impls under
   it. Prefer a widely used crate over hand-written boilerplate.
+- A reusable value type offers the usual traits that make sense for it: comparison, ordering, hashing, display,
+  and serialization both ways.
 - A module names its error variants after what happened in its own domain, and groups causes that are the same
   event.
 - Doc comments state what an item does and its contract, not how it is implemented.

@@ -8,8 +8,6 @@ use crate::{
 /// A database operation that failed.
 #[derive(Debug, ThisError)]
 pub enum Error {
-    #[error("invalid database options")]
-    InvalidOptions,
     #[error("cannot connect to the database")]
     Connect(#[source] sqlx::Error),
     #[error("cannot migrate the database")]

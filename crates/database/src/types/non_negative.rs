@@ -4,10 +4,8 @@ use thiserror::Error;
 
 /// Why a quantity is not non-negative.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum NonNegativeError {
-    #[error("the quantity is negative")]
-    Negative,
-}
+#[error("the quantity is negative")]
+pub struct NonNegativeError;
 
 /// A quantity that is at least zero, such as a price.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -19,7 +17,7 @@ pub struct NonNegative<T>(T);
 impl<T: PartialOrd + Default> NonNegative<T> {
     pub fn new(quantity: T) -> Result<Self, NonNegativeError> {
         if quantity < T::default() {
-            return Err(NonNegativeError::Negative);
+            return Err(NonNegativeError);
         }
 
         Ok(Self(quantity))
@@ -54,9 +52,6 @@ mod tests {
             NonNegative::new(PricePerTime::default()).unwrap().get(),
             PricePerTime::default()
         );
-        assert_eq!(
-            NonNegative::new(PricePerTime::new(dec!(-0.01))),
-            Err(NonNegativeError::Negative)
-        );
+        assert_eq!(NonNegative::new(PricePerTime::new(dec!(-0.01))), Err(NonNegativeError));
     }
 }

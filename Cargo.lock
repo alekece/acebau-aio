@@ -35,6 +35,7 @@ name = "acebau-database"
 version = "0.1.0"
 dependencies = [
  "acebau-unit",
+ "deranged",
  "derive_more",
  "rust_decimal",
  "serde",

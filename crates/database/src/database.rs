@@ -1,8 +1,6 @@
-use std::{
-    num::NonZeroU32,
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 
+use deranged::RangedU32;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use url::Url;
 
@@ -12,7 +10,7 @@ use crate::{Error, MIGRATOR};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DatabaseOptions {
     /// The most connections open at once.
-    pub max_connections: NonZeroU32,
+    pub max_connections: RangedU32<1, 100>,
     /// How long an operation waits for a free connection before failing.
     pub acquire_timeout: Duration,
 }
@@ -21,7 +19,7 @@ pub struct DatabaseOptions {
 impl Default for DatabaseOptions {
     fn default() -> Self {
         Self {
-            max_connections: NonZeroU32::MIN.saturating_add(9),
+            max_connections: RangedU32::new_static::<10>(),
             acquire_timeout: Duration::from_secs(5),
         }
     }
@@ -42,8 +40,6 @@ impl Database {
 
     /// Connects to the database at `url` with `options` and applies the migrations it lacks.
     pub async fn connect_with(url: &Url, options: DatabaseOptions) -> Result<Self, Error> {
-        Self::validate_options(options)?;
-
         let pool = PgPoolOptions::new()
             .max_connections(options.max_connections.get())
             .acquire_timeout(options.acquire_timeout)
@@ -54,13 +50,6 @@ impl Database {
         MIGRATOR.run(&pool).await.map_err(Error::Migrate)?;
 
         Ok(Self { pool })
-    }
-
-    fn validate_options(options: DatabaseOptions) -> Result<(), Error> {
-        Instant::now()
-            .checked_add(options.acquire_timeout)
-            .map(|_| ())
-            .ok_or(Error::InvalidOptions)
     }
 
     /// Checks that the database is reachable.
@@ -74,22 +63,5 @@ impl Database {
 impl From<PgPool> for Database {
     fn from(pool: PgPool) -> Self {
         Self { pool }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn invalid_acquire_timeouts_are_rejected_before_connecting() {
-        let options = DatabaseOptions {
-            acquire_timeout: Duration::MAX,
-            ..DatabaseOptions::default()
-        };
-        assert!(matches!(
-            Database::validate_options(options),
-            Err(Error::InvalidOptions)
-        ));
     }
 }

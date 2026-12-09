@@ -1,12 +1,20 @@
-use std::{str::FromStr, time::Duration};
+use std::{fmt, str::FromStr, time::Duration};
 
-use derive_more::Deref;
+use derive_more::{Deref, Display};
 use jiff::SignedDuration;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// A non-negative duration parsed from a friendly string such as `5s` or `1m 30s`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deref)]
+/// A non-negative duration read from and written as a friendly string such as `5s` or `1m 30s`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deref)]
 pub struct HumanDuration(Duration);
+
+impl fmt::Display for HumanDuration {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let duration = SignedDuration::try_from(self.0).map_err(|_| fmt::Error)?;
+
+        write!(formatter, "{duration:#}")
+    }
+}
 
 impl FromStr for HumanDuration {
     type Err = String;
@@ -30,14 +38,14 @@ impl<'de> Deserialize<'de> for HumanDuration {
 
 impl Serialize for HumanDuration {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let duration = SignedDuration::try_from(self.0).map_err(serde::ser::Error::custom)?;
-
-        serializer.collect_str(&format_args!("{duration:#}"))
+        serializer.collect_str(self)
     }
 }
 
-/// A human duration constrained to `MIN..=MAX` whole seconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deref)]
+/// A human duration between `MIN` and `MAX` seconds inclusive. Only the bounds are whole seconds: a fractional
+/// duration such as `1.25s` is accepted between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deref, Display, Serialize)]
+#[serde(transparent)]
 pub struct RangedHumanDuration<const MIN: u64, const MAX: u64>(HumanDuration);
 
 impl<const MIN: u64, const MAX: u64> FromStr for RangedHumanDuration<MIN, MAX> {
@@ -66,12 +74,6 @@ impl<'de, const MIN: u64, const MAX: u64> Deserialize<'de> for RangedHumanDurati
     }
 }
 
-impl<const MIN: u64, const MAX: u64> Serialize for RangedHumanDuration<MIN, MAX> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(serializer)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,5 +97,18 @@ mod tests {
         assert!("1h 1ms".parse::<Timeout>().is_err());
         assert!("-5s".parse::<Timeout>().is_err());
         assert!("soon".parse::<Timeout>().is_err());
+        assert_eq!(**"1.25s".parse::<Timeout>().unwrap(), Duration::from_millis(1250));
+    }
+
+    #[test]
+    fn human_durations_display_what_they_parse() {
+        for text in ["5s", "1m 30s", "1.25s"] {
+            let duration: RangedHumanDuration<1, 3600> = text.parse().unwrap();
+
+            assert_eq!(
+                duration.to_string().parse::<RangedHumanDuration<1, 3600>>().unwrap(),
+                duration
+            );
+        }
     }
 }
