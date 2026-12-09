@@ -2,7 +2,7 @@ use thiserror::Error as ThisError;
 
 use crate::{
     models::EnvironmentError,
-    types::{NonBlankError, NonNegativeError, PercentageError},
+    types::{NonBlankError, NonNegativeError, PercentageError, PositiveError},
 };
 
 /// A database operation that failed.
@@ -52,6 +52,12 @@ impl From<NonNegativeError> for Error {
 
 impl From<PercentageError> for Error {
     fn from(error: PercentageError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<PositiveError> for Error {
+    fn from(error: PositiveError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }

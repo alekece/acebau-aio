@@ -203,7 +203,7 @@
         "tags": [
           "environments"
         ],
-        "summary": "Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the\nenvironment as it is.",
+        "summary": "Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the\nenvironment as it is.",
         "operationId": "update_environment",
         "parameters": [
           {
@@ -294,6 +294,277 @@
           },
           "503": {
             "description": "The API cannot serve requests for now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/machine-models": {
+      "get": {
+        "tags": [
+          "machine-models"
+        ],
+        "summary": "Lists every model, ordered by brand then name.",
+        "operationId": "list_machine_models",
+        "responses": {
+          "200": {
+            "description": "Every model, ordered by brand then name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MachineModelRecord"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "machine-models"
+        ],
+        "summary": "Creates a model.",
+        "operationId": "create_machine_model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineModel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineModelRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another model has this brand and name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/machine-models/{id}": {
+      "get": {
+        "tags": [
+          "machine-models"
+        ],
+        "summary": "Reads a model.",
+        "operationId": "get_machine_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineModelRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "machine-models"
+        ],
+        "summary": "Deletes a model for good.",
+        "operationId": "delete_machine_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The model is deleted"
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "machine-models"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the\nmodel as it is.",
+        "operationId": "update_machine_model",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineModelPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The model as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineModelRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another model has this brand and name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -469,6 +740,128 @@
           "0.5"
         ]
       },
+      "MachineModel": {
+        "type": "object",
+        "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
+        "required": [
+          "brand",
+          "name",
+          "power_consumption",
+          "average_lifetime"
+        ],
+        "properties": {
+          "average_lifetime": {
+            "$ref": "#/components/schemas/Positive_Time",
+            "description": "The printing hours a machine of this model is expected to last, above 0."
+          },
+          "brand": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "With the name, unique among machine models."
+          },
+          "maintenance_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
+                "description": "What a machine of this model costs to maintain, at least 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "The name within the brand."
+          },
+          "power_consumption": {
+            "$ref": "#/components/schemas/Positive_Power",
+            "description": "The average power a machine of this model draws while printing, above 0."
+          }
+        }
+      },
+      "MachineModelPatch": {
+        "type": "object",
+        "properties": {
+          "average_lifetime": {
+            "$ref": "#/components/schemas/Positive_Time"
+          },
+          "brand": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "maintenance_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_PricePerPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "power_consumption": {
+            "$ref": "#/components/schemas/Positive_Power"
+          }
+        }
+      },
+      "MachineModelRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
+            "required": [
+              "brand",
+              "name",
+              "power_consumption",
+              "average_lifetime"
+            ],
+            "properties": {
+              "average_lifetime": {
+                "$ref": "#/components/schemas/Positive_Time",
+                "description": "The printing hours a machine of this model is expected to last, above 0."
+              },
+              "brand": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "With the name, unique among machine models."
+              },
+              "maintenance_cost": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
+                    "description": "What a machine of this model costs to maintain, at least 0."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The name within the brand."
+              },
+              "power_consumption": {
+                "$ref": "#/components/schemas/Positive_Power",
+                "description": "The average power a machine of this model draws while printing, above 0."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The identifier of a model."
+              }
+            }
+          }
+        ]
+      },
       "NonBlank": {
         "type": "string",
         "description": "Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing\none trims its surrounding whitespace; one read from the database keeps the stored text exactly."
@@ -500,6 +893,22 @@
       "Percentage": {
         "$ref": "#/components/schemas/Fraction",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
+      },
+      "Positive_Power": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in W.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "Positive_Time": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in h.",
+        "examples": [
+          "0.5"
+        ]
       }
     }
   }

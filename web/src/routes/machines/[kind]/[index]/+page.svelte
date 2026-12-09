@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PrinterIcon from '@lucide/svelte/icons/printer';
+	import Big from 'big.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -9,7 +10,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros } from '#lib/format.js';
-	import { Autosave } from '#lib/autosave.svelte.js';
+	import { Autosave, settled } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -29,27 +30,29 @@
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
-	import {
-		lifetimeTone,
-		machines,
-		modelName,
-		models,
-		states,
-		type Machine
-	} from '../../example.svelte.js';
+	import { lifetimeTone, machines, states, type Machine } from '../../example.svelte.js';
 	import MachineFields from '../../MachineFields.svelte';
 	import ModelFields from '../../ModelFields.svelte';
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
+	type Model = components['schemas']['MachineModelRecord'];
+	type ModelPatch = components['schemas']['MachineModelPatch'];
 	type Environment = components['schemas']['EnvironmentRecord'];
 	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
-	type EnvironmentField = Exclude<keyof EnvironmentPatch, 'fixed_costs'>;
 
-	const ENVIRONMENT_FIELDS: EnvironmentField[] = [
+	const MODEL_FIELDS: Array<keyof ModelPatch> = [
+		'brand',
+		'name',
+		'power_consumption',
+		'average_lifetime',
+		'maintenance_cost'
+	];
+	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentPatch> = [
 		'name',
 		'electricity_price',
 		'usage',
+		'fixed_costs',
 		'labour_rate'
 	];
 
@@ -67,29 +70,34 @@
 		environments: m.machines_tab_environments
 	};
 
-	// Each change is sent as soon as it is made; for machines and models, the example stands in for the API.
+	// Each change is sent as soon as it is made; for machines, the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const kind = $derived(page.params.kind as Kind);
 	const index = $derived(Number(page.params.index));
 	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
-	const model = $derived(kind === 'models' ? models[index] : undefined);
-	// An environment comes from the API, found by its identifier in the address.
+	// A model or an environment comes from the API, found by its identifier in the address.
+	let model = $state<Model>();
 	let environment = $state<Environment>();
-	// Each environment's fields as last saved, by identifier, so a save sends only what changed since.
+	// Each model's and environment's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedModels = new SvelteMap<number, Model>();
 	const savedEnvironments = new SvelteMap<number, Environment>();
 	let loadError = $state<unknown>();
+	let loads = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
-	// Found by the saved name, which machines refer to.
-	const attached = $derived(model ? machines.filter((item) => item.model === title) : []);
+	// No machine is stored in the API yet, so none is attached to a model or an environment.
+	const attached: Machine[] = [];
 	const attachedView = new TableView(
 		() => attached,
 		{
 			name: (item) => item.name,
 			environment: (item) => item.environment,
-			nozzle: (item) => Number(item.nozzle),
+			nozzle: {
+				key: (item) => new Big(item.nozzle || 0),
+				text: (item) => [millimetre.format(Number(item.nozzle)), item.nozzle]
+			},
 			state: (item) => states[item.state].label()
 		},
 		NESTED_PAGE_SIZE
@@ -98,52 +106,107 @@
 	// A new page, even of another kind with the same index, starts from its saved name.
 	$effect.pre(() => {
 		void [kind, index];
-		title = untrack(currentName);
+		title = untrack(() => machine?.name ?? '');
 	});
 
 	$effect(() => {
-		if (kind !== 'environments') return;
-
 		const id = index;
+		const load = ++loads;
 
+		model = undefined;
 		environment = undefined;
 		loadError = undefined;
-		ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } })).then(
-			(loaded) => {
-				if (id !== index) return;
 
+		/**
+		 * Shows the item once its saves still in flight, even from a page left since, have ended, unless another page
+		 * opened meanwhile.
+		 */
+		function show<Item>(resource: string, read: () => Promise<Item>, loaded: (item: Item) => void) {
+			settled(resource)
+				.then(read)
+				.then(
+					(item) => {
+						if (load === loads) loaded(item);
+					},
+					(error: unknown) => {
+						if (load === loads) loadError = error;
+					}
+				);
+		}
+
+		if (kind === 'models') {
+			const read = () =>
+				ApiError.unwrap(api.GET('/api/machine-models/{id}', { params: { path: { id } } }));
+
+			show(resourceOf(kind, id), read, (loaded) => {
+				model = loaded;
+				savedModels.set(id, loaded);
+				title = modelName(loaded);
+			});
+		} else if (kind === 'environments') {
+			const read = () =>
+				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
+
+			show(resourceOf(kind, id), read, (loaded) => {
 				environment = loaded;
 				savedEnvironments.set(id, loaded);
 				title = loaded.name;
-			},
-			(error: unknown) => {
-				if (id === index) loadError = error;
-			}
-		);
+			});
+		}
 	});
 
-	function currentName() {
-		return machine?.name ?? (model ? modelName(model) : undefined) ?? '';
+	/** The API address of a model or an environment, which names its saves and loads across pages. */
+	function resourceOf(kind: 'models' | 'environments', id: number) {
+		const resource = kind === 'models' ? 'machine-models' : kind;
+
+		return `/api/${resource}/${id}`;
+	}
+
+	function modelName(saved: Model) {
+		return `${saved.brand} ${saved.name}`;
 	}
 
 	/**
-	 * The fields of `current` that differ from `saved`. Cleared fixed costs become null; another cleared field is
-	 * sent empty, for the API to reject.
+	 * The `fields` of `current` that differ from `saved`. The cleared `optional` field becomes null; another cleared
+	 * field is sent empty, for the API to reject.
 	 */
-	function environmentChanges(current: Environment, saved: Environment) {
-		const patch: EnvironmentPatch = {};
+	function changes<Patch>(
+		current: Partial<Record<keyof Patch, string | null>>,
+		saved: Partial<Record<keyof Patch, string | null>>,
+		fields: Array<keyof Patch>,
+		optional: keyof Patch
+	) {
+		const patch: Partial<Record<keyof Patch, string | null>> = {};
 
-		for (const field of ENVIRONMENT_FIELDS) {
-			const value = current[field] ?? '';
+		for (const field of fields) {
+			const value = current[field] ?? (field === optional ? null : '');
 
-			if (value !== saved[field]) patch[field] = value;
+			if (value !== (saved[field] ?? null)) patch[field] = value;
 		}
 
-		const fixedCosts = current.fixed_costs ?? null;
+		return patch as Patch;
+	}
 
-		if (fixedCosts !== saved.fixed_costs) patch.fixed_costs = fixedCosts;
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows the name as saved.
+	 */
+	async function saveModel(current: Model) {
+		const saved = savedModels.get(current.id);
 
-		return patch;
+		if (!saved) return;
+
+		const body = changes<ModelPatch>(current, saved, MODEL_FIELDS, 'maintenance_cost');
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/machine-models/{id}', {
+			params: { path: { id: current.id } },
+			body
+		});
+
+		title = modelName(await ApiError.unwrap(request));
+		savedModels.set(current.id, { ...saved, ...body });
 	}
 
 	/**
@@ -155,7 +218,7 @@
 
 		if (!saved) return;
 
-		const body = environmentChanges(current, saved);
+		const body = changes<EnvironmentPatch>(current, saved, ENVIRONMENT_FIELDS, 'fixed_costs');
 
 		if (Object.keys(body).length === 0) return;
 
@@ -168,24 +231,26 @@
 		savedEnvironments.set(current.id, { ...saved, ...body });
 	}
 
-	/** A renamed model keeps its machines, which refer to it by name. */
+	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
 	function save() {
 		let persist: (() => Promise<unknown>) | undefined;
+		let resource: string | undefined;
 
-		if (kind === 'environments' && environment) {
+		if (kind === 'models' && model) {
+			const current = $state.snapshot(model);
+
+			persist = () => saveModel(current);
+			resource = resourceOf(kind, current.id);
+		} else if (kind === 'environments' && environment) {
 			const current = $state.snapshot(environment);
 
 			persist = () => saveEnvironment(current);
+			resource = resourceOf(kind, current.id);
+		} else if (machine) {
+			title = machine.name;
 		}
 
-		if (kind !== 'environments') {
-			const name = currentName();
-
-			for (const item of attached) item.model = name;
-			title = name;
-		}
-
-		void autosave.save(persist);
+		void autosave.save(persist, resource);
 	}
 
 	function machinePage(item: Machine) {
@@ -270,10 +335,10 @@
 	>
 		{#if kind === 'models' && model}
 			<Section title={m.section_information()} padded>
-				<ModelFields bind:model={models[index]} full part="identity" />
+				<ModelFields bind:model part="identity" />
 			</Section>
 			<Section title={m.section_characteristics()} padded>
-				<ModelFields bind:model={models[index]} full wide part="characteristics" />
+				<ModelFields bind:model wide part="characteristics" />
 			</Section>
 		{:else if kind === 'machines' && machine}
 			<Section title={m.section_information()} padded>
@@ -294,7 +359,7 @@
 		{/if}
 	</form>
 
-	{#if model || kind === 'environments'}
+	{#if kind !== 'machines'}
 		<Section title={m.environment_machines()}>
 			{#snippet actions()}
 				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
@@ -356,7 +421,7 @@
 		</Section>
 	{/if}
 
-	{#if kind !== 'environments'}
+	{#if kind === 'machines'}
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	{/if}
 </main>

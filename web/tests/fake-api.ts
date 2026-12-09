@@ -5,45 +5,138 @@ import type { components } from '../src/lib/api/schema.js';
 type Environment = components['schemas']['EnvironmentRecord'];
 type NewEnvironment = components['schemas']['Environment'];
 type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
+type Model = components['schemas']['MachineModelRecord'];
+type NewModel = components['schemas']['MachineModel'];
+type ModelPatch = components['schemas']['MachineModelPatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
-/** An in-memory stand-in for the API's environment routes, answering as the real API does. */
-export class FakeApi {
-	readonly environments: Environment[] = [];
-	/** Every request body sent to create or change an environment, in order. */
-	readonly saved: Array<NewEnvironment | EnvironmentPatch> = [];
+/** The records of one API resource, such as `/api/machine-models`, and how the API stores and orders them. */
+class Resource<Item extends { id: number }, New extends object, Patch extends object> {
+	readonly items: Item[] = [];
+	/** Every request body sent to create or change a record, in order. */
+	readonly saved: Array<New | Patch> = [];
 
 	#nextId = 1;
 
-	constructor(environments: NewEnvironment[] = []) {
-		for (const input of environments) this.#create(input);
+	constructor(
+		readonly path: string,
+		/** The fields the API sets when a new record omits them. */
+		readonly defaults: Partial<Item>,
+		/** The text fields, which the API trims. */
+		readonly texts: Array<keyof Item & string>,
+		/** What must be unique among the records, such as the name. */
+		readonly key: (item: Item) => string
+	) {}
+
+	/** Whether `path` is the resource's list or one of its records. */
+	serves(path: string) {
+		return path === this.path || path.startsWith(`${this.path}/`);
+	}
+
+	/** The fields of a body as the API stores them, its text trimmed. */
+	stored(body: New | Patch) {
+		const fields = { ...body } as Record<string, unknown>;
+
+		for (const text of this.texts) {
+			if (typeof fields[text] === 'string') fields[text] = fields[text].trim();
+		}
+
+		return fields as Partial<Item>;
+	}
+
+	create(body: New) {
+		const item = { ...this.defaults, ...this.stored(body), id: this.#nextId++ } as Item;
+
+		this.items.push(item);
+
+		return item;
+	}
+
+	/** Whether another record than `id` already has the key of `item`. */
+	taken(item: Item, id?: number) {
+		return this.items.some((other) => this.key(other) === this.key(item) && other.id !== id);
+	}
+
+	sorted() {
+		return this.items.toSorted((a, b) => this.key(a).localeCompare(this.key(b)));
+	}
+}
+
+/** An in-memory stand-in for the API's environment and model routes, answering as the real API does. */
+export class FakeApi {
+	readonly #environments = new Resource<Environment, NewEnvironment, EnvironmentPatch>(
+		'/api/environments',
+		{ fixed_costs: null },
+		['name'],
+		(environment) => environment.name
+	);
+	readonly #models = new Resource<Model, NewModel, ModelPatch>(
+		'/api/machine-models',
+		{ maintenance_cost: null },
+		['brand', 'name'],
+		(model) => `${model.brand}\u0000${model.name}`
+	);
+
+	constructor(environments: NewEnvironment[] = [], models: NewModel[] = []) {
+		for (const body of environments) this.#environments.create(body);
+		for (const body of models) this.#models.create(body);
+	}
+
+	get environments() {
+		return this.#environments.items;
+	}
+
+	/** Every request body sent to create or change an environment, in order. */
+	get saved() {
+		return this.#environments.saved;
+	}
+
+	get models() {
+		return this.#models.items;
+	}
+
+	/** Every request body sent to create or change a model, in order. */
+	get savedModels() {
+		return this.#models.saved;
 	}
 
 	async install(page: Page) {
 		await page.route('**/api/**', (route) => this.#answer(route));
 	}
 
-	async #answer(route: Route) {
+	#answer(route: Route) {
+		const path = new URL(route.request().url()).pathname;
+
+		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
+		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
+
+		return FakeApi.#error(route, 404, 'not_found');
+	}
+
+	static #answerFor<Item extends { id: number }, New extends object, Patch extends object>(
+		route: Route,
+		path: string,
+		resource: Resource<Item, New, Patch>
+	) {
 		const request = route.request();
-		const path = new URL(request.url()).pathname;
 		const method = request.method();
-		const id = Number(/^\/api\/environments\/(\d+)$/.exec(path)?.[1]);
-		const existing = this.environments.find((environment) => environment.id === id);
+		const id = Number(path.slice(resource.path.length + 1));
+		const existing = resource.items.find((item) => item.id === id);
 
-		if (path === '/api/environments' && method === 'GET') {
-			const sorted = this.environments.toSorted((a, b) => a.name.localeCompare(b.name));
-
-			return route.fulfill({ json: sorted });
+		if (path === resource.path && method === 'GET') {
+			return route.fulfill({ json: resource.sorted() });
 		}
 
-		if (path === '/api/environments' && method === 'POST') {
-			const input = request.postDataJSON() as NewEnvironment;
+		if (path === resource.path && method === 'POST') {
+			const body = request.postDataJSON() as New;
 
-			if (this.#taken(input.name)) return FakeApi.#error(route, 409, 'name_taken');
+			if (resource.taken({ ...resource.defaults, ...resource.stored(body) } as Item)) {
+				return FakeApi.#error(route, 409, 'name_taken');
+			}
 
-			this.saved.push(input);
+			resource.saved.push(body);
 
-			return route.fulfill({ status: 201, json: this.#create(input) });
+			return route.fulfill({ status: 201, json: resource.create(body) });
 		}
 
 		if (!existing) return FakeApi.#error(route, 404, 'not_found');
@@ -51,50 +144,26 @@ export class FakeApi {
 		if (method === 'GET') return route.fulfill({ json: existing });
 
 		if (method === 'PATCH') {
-			const patch = request.postDataJSON() as EnvironmentPatch;
-			const name = patch.name?.trim();
+			const patch = request.postDataJSON() as Patch;
+			const changes = resource.stored(patch);
 
-			if (name !== undefined && this.#taken(name, id)) {
+			if (resource.taken({ ...existing, ...changes }, id)) {
 				return FakeApi.#error(route, 409, 'name_taken');
 			}
 
-			this.saved.push(patch);
-			Object.assign(existing, patch, name === undefined ? {} : { name });
+			resource.saved.push(patch);
+			Object.assign(existing, changes);
 
 			return route.fulfill({ json: existing });
 		}
 
 		if (method === 'DELETE') {
-			this.environments.splice(this.environments.indexOf(existing), 1);
+			resource.items.splice(resource.items.indexOf(existing), 1);
 
 			return route.fulfill({ status: 204 });
 		}
 
 		return FakeApi.#error(route, 405, 'method_not_allowed');
-	}
-
-	#create(input: NewEnvironment) {
-		const environment = { id: this.#nextId++, ...FakeApi.#fields(input) };
-
-		this.environments.push(environment);
-
-		return environment;
-	}
-
-	#taken(name: string, id?: number) {
-		return this.environments.some(
-			(environment) => environment.name === name.trim() && environment.id !== id
-		);
-	}
-
-	static #fields(input: NewEnvironment) {
-		return {
-			name: input.name.trim(),
-			electricity_price: input.electricity_price,
-			usage: input.usage,
-			fixed_costs: input.fixed_costs ?? null,
-			labour_rate: input.labour_rate
-		};
 	}
 
 	static #error(route: Route, status: number, code: ErrorCode) {

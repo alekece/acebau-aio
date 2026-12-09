@@ -2,6 +2,7 @@
 
 mod non_negative;
 mod percentage;
+mod positive;
 mod string;
 
 #[cfg(feature = "serde")]
@@ -10,6 +11,7 @@ use serde::Deserialize;
 pub use crate::types::{
     non_negative::{NonNegative, NonNegativeError},
     percentage::{Percentage, PercentageError},
+    positive::{Positive, PositiveError},
     string::{NonBlank, NonBlankError},
 };
 

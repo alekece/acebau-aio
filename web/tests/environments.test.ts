@@ -54,6 +54,15 @@ test('lists environments with sorting, search and pages of 15 rows', async ({ pa
 	await page.getByPlaceholder('Rechercher…').fill('lorient');
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('Local Lorient');
+
+	for (const shown of ['450,00 €', '450.00']) {
+		await page.getByPlaceholder('Rechercher…').fill(shown);
+		await expect(rows(page)).toHaveCount(1);
+		await expect(rows(page).first()).toContainText('Local Lorient');
+	}
+
+	await page.getByPlaceholder('Rechercher…').fill('5400');
+	await expect(rows(page)).toContainText(['Aucun environnement']);
 });
 
 test('adds an environment, edits it on its page and deletes it from the list', async ({ page }) => {

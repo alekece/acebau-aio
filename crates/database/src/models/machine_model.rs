@@ -1,0 +1,200 @@
+//! Printer machine models and their PostgreSQL storage.
+
+use acebau_unit::{Power, PricePerPeriod, Time};
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+use struct_patch::Patch;
+
+use crate::{
+    Apply, Database, Entity, Error, Record, Repository, Validated,
+    types::{NonBlank, NonNegative, Positive},
+};
+
+/// The identifier of a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct MachineModelId(pub i64);
+
+/// A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.
+#[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[patch(attribute(cfg_attr(
+    feature = "serde",
+    serde_with::apply(
+        Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
+        Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<Positive<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+    )
+)))]
+#[patch(attribute(cfg_attr(
+    feature = "utoipa",
+    serde_with::apply(
+        Option<Option<_>> => #[schema(nullable = true)],
+        Option<NonBlank> => #[schema(nullable = false)],
+        Option<Positive<_>> => #[schema(nullable = false)],
+    )
+)))]
+#[patch(attribute(derive(Debug, Default, PartialEq)))]
+#[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
+#[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
+pub struct MachineModel {
+    /// With the name, unique among machine models.
+    pub brand: NonBlank,
+    /// The name within the brand.
+    pub name: NonBlank,
+    /// The average power a machine of this model draws while printing, above 0.
+    pub power_consumption: Positive<Power>,
+    /// The printing hours a machine of this model is expected to last, above 0.
+    pub average_lifetime: Positive<Time>,
+    /// What a machine of this model costs to maintain, at least 0.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub maintenance_cost: Option<NonNegative<PricePerPeriod>>,
+}
+
+impl Entity for MachineModel {
+    type Id = MachineModelId;
+    type Patch = MachineModelPatch;
+}
+
+impl Repository<MachineModel> for Database {
+    async fn fetch_all(&self) -> Result<Vec<Record<MachineModel>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name")
+            .fetch_all(&self.pool)
+            .await?;
+
+        Ok(records)
+    }
+
+    async fn fetch_by_id(&self, id: MachineModelId) -> Result<Record<MachineModel>, Error> {
+        sqlx::query_as("SELECT * FROM machine_models WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&self, entity: &Validated<MachineModel>) -> Result<Record<MachineModel>, Error> {
+        let model: &MachineModel = entity;
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime, maintenance_cost) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(&model.brand)
+        .bind(&model.name)
+        .bind(model.power_consumption)
+        .bind(model.average_lifetime)
+        .bind(model.maintenance_cost)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(Record {
+            id,
+            data: model.clone(),
+        })
+    }
+
+    async fn update(&self, id: MachineModelId, patch: MachineModelPatch) -> Result<Record<MachineModel>, Error> {
+        let query = "UPDATE machine_models SET \
+                     brand = $2, \
+                     name = $3, \
+                     power_consumption = $4, \
+                     average_lifetime = $5, \
+                     maintenance_cost = $6 \
+                     WHERE id = $1";
+        let mut transaction = self.pool.begin().await?;
+
+        let record: Record<MachineModel> = sqlx::query_as("SELECT * FROM machine_models WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let validated = patch.apply(record.data).validate()?;
+        let model: &MachineModel = &validated;
+
+        sqlx::query(query)
+            .bind(id)
+            .bind(&model.brand)
+            .bind(&model.name)
+            .bind(model.power_consumption)
+            .bind(model.average_lifetime)
+            .bind(model.maintenance_cost)
+            .execute(&mut *transaction)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: validated.into_inner(),
+        })
+    }
+
+    async fn delete(&self, id: MachineModelId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM machine_models WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use rust_decimal::dec;
+
+    use super::*;
+
+    #[test]
+    fn models_deserialize_only_when_valid_with_maintenance_defaulting_to_none() {
+        let model: MachineModel = serde_json::from_str(
+            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "21900"}"#,
+        )
+        .unwrap();
+
+        assert_eq!(model.brand.as_str(), "Bambu Lab");
+        assert_eq!(model.name.as_str(), "H2D");
+        assert_eq!(model.power_consumption.get(), Power::from_kilowatts(dec!(0.2)));
+        assert_eq!(model.average_lifetime.get(), Time::from_hours(21_900));
+        assert_eq!(model.maintenance_cost, None);
+
+        for invalid in [
+            r#"{"brand": " ", "name": "H2D", "power_consumption": "1", "average_lifetime": "1"}"#,
+            r#"{"brand": "a", "name": "H2D", "power_consumption": "0", "average_lifetime": "1"}"#,
+            r#"{"brand": "a", "name": "H2D", "power_consumption": "1", "average_lifetime": "-1"}"#,
+            r#"{"brand": "a", "name": "H2D", "power_consumption": "1", "average_lifetime": "1", "maintenance_cost": "-1"}"#,
+        ] {
+            assert!(serde_json::from_str::<MachineModel>(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn patches_hold_only_the_fields_sent_each_validated() {
+        let patch: MachineModelPatch = serde_json::from_str(r#"{"maintenance_cost": "165"}"#).unwrap();
+
+        assert_eq!(
+            patch,
+            MachineModelPatch {
+                maintenance_cost: Some(Some(NonNegative::new(PricePerPeriod::new(165)).unwrap())),
+                ..MachineModelPatch::default()
+            }
+        );
+        assert!(serde_json::from_str::<MachineModelPatch>(r#"{"power_consumption": "0"}"#).is_err());
+        assert!(serde_json::from_str::<MachineModelPatch>(r#"{"power_consumption": null}"#).is_err());
+        assert_eq!(
+            serde_json::from_str::<MachineModelPatch>(r#"{"maintenance_cost": null}"#)
+                .unwrap()
+                .maintenance_cost,
+            Some(None)
+        );
+    }
+}

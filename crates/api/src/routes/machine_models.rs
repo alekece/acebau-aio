@@ -1,0 +1,305 @@
+//! The printer machine models machines are bought as.
+
+use acebau_database::{
+    Database, Record, Validated,
+    models::{MachineModel, MachineModelId, MachineModelPatch},
+};
+use axum::{extract::State, http::StatusCode};
+
+use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+
+type ModelRecord = Record<MachineModel>;
+
+/// Lists every model, ordered by brand then name.
+#[utoipa::path(
+    get,
+    path = "/api/machine-models",
+    tag = "machine-models",
+    responses(
+        (status = OK, description = "Every model, ordered by brand then name", body = Vec<ModelRecord>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_machine_models(database: State<Database>) -> Result<Json<Vec<ModelRecord>>, ErrorResponse> {
+    crud::list::<MachineModel>(database).await
+}
+
+/// Creates a model.
+#[utoipa::path(
+    post,
+    path = "/api/machine-models",
+    tag = "machine-models",
+    request_body = MachineModel,
+    responses(
+        (status = CREATED, description = "The created model", body = ModelRecord),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
+        (status = CONFLICT, description = "Another model has this brand and name", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn create_machine_model(
+    database: State<Database>,
+    entity: Json<Validated<MachineModel>>,
+) -> Result<(StatusCode, Json<ModelRecord>), ErrorResponse> {
+    crud::create::<MachineModel>(database, entity).await
+}
+
+/// Reads a model.
+#[utoipa::path(
+    get,
+    path = "/api/machine-models/{id}",
+    tag = "machine-models",
+    params(("id" = i64, Path, description = "The model's identifier")),
+    responses(
+        (status = OK, description = "The model", body = ModelRecord),
+        (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_machine_model(
+    database: State<Database>,
+    id: Path<MachineModelId>,
+) -> Result<Json<ModelRecord>, ErrorResponse> {
+    crud::get::<MachineModel>(database, id).await
+}
+
+/// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
+/// model as it is.
+#[utoipa::path(
+    patch,
+    path = "/api/machine-models/{id}",
+    tag = "machine-models",
+    params(("id" = i64, Path, description = "The model's identifier")),
+    request_body = MachineModelPatch,
+    responses(
+        (status = OK, description = "The model as saved", body = ModelRecord),
+        (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
+        (status = CONFLICT, description = "Another model has this brand and name", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_machine_model(
+    database: State<Database>,
+    id: Path<MachineModelId>,
+    patch: Json<MachineModelPatch>,
+) -> Result<Json<ModelRecord>, ErrorResponse> {
+    crud::update::<MachineModel>(database, id, patch).await
+}
+
+/// Deletes a model for good.
+#[utoipa::path(
+    delete,
+    path = "/api/machine-models/{id}",
+    tag = "machine-models",
+    params(("id" = i64, Path, description = "The model's identifier")),
+    responses(
+        (status = NO_CONTENT, description = "The model is deleted"),
+        (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_machine_model(
+    database: State<Database>,
+    id: Path<MachineModelId>,
+) -> Result<StatusCode, ErrorResponse> {
+    crud::delete::<MachineModel>(database, id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+
+    use crate::test::TestApp;
+
+    /// A valid model body of `brand` named `name`, without its optional maintenance_cost.
+    fn model(brand: &str, name: &str) -> Value {
+        json!({
+            "brand": brand,
+            "name": name,
+            "power_consumption": "200",
+            "average_lifetime": "21900",
+        })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn machine_models_are_created_listed_read_updated_and_deleted(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let h2d = model(" Bambu Lab ", " H2D ");
+
+        let (status, created) = app.json("POST", "/api/machine-models", &h2d).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["brand"], "Bambu Lab");
+        assert_eq!(created["name"], "H2D");
+        assert_eq!(created["power_consumption"], "200");
+        assert_eq!(created["average_lifetime"], "21900");
+        assert_eq!(created["maintenance_cost"], Value::Null);
+
+        for body in [model("Prusa", "MK3S+"), model("Bambu Lab", "P1S")] {
+            let (status, _) = app.json("POST", "/api/machine-models", &body).await;
+
+            assert_eq!(status, StatusCode::CREATED);
+        }
+
+        let (status, list) = app.get("/api/machine-models").await;
+        let names: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| json!([item["brand"], item["name"]]))
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            names,
+            [
+                json!(["Bambu Lab", "H2D"]),
+                json!(["Bambu Lab", "P1S"]),
+                json!(["Prusa", "MK3S+"])
+            ]
+        );
+
+        let uri = format!("/api/machine-models/{}", created["id"]);
+        let (status, updated) = app.json("PATCH", &uri, &json!({ "maintenance_cost": "165.50" })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["maintenance_cost"], "165.50");
+        assert_eq!(updated["power_consumption"], "200", "fields left out keep their value");
+        assert_eq!(updated["name"], "H2D");
+
+        let (status, unchanged) = app.json("PATCH", &uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged, updated, "an absent field changes nothing");
+
+        let (status, cleared) = app.json("PATCH", &uri, &json!({ "maintenance_cost": null })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cleared["maintenance_cost"], Value::Null);
+
+        let (status, read) = app.get(&uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read, cleared);
+
+        let (status, body) = app.delete(&uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, Value::Null);
+
+        let (status, body) = app.get(&uri).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invalid_machine_models_are_rejected_as_invalid_input(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let invalid_values = [
+            ("brand", json!(" ")),
+            ("brand", json!("Bambu\u{0}Lab")),
+            ("name", json!("")),
+            ("name", json!(null)),
+            ("power_consumption", json!("0")),
+            ("power_consumption", json!(200)),
+            ("average_lifetime", json!("-1")),
+            ("average_lifetime", json!("1.00000000000000000000000000001")),
+            ("maintenance_cost", json!("-0.01")),
+        ];
+
+        for (field, value) in &invalid_values {
+            let mut body = model("Bambu Lab", "H2D");
+
+            body[field] = value.clone();
+            let (status, error) = app.json("POST", "/api/machine-models", &body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let (_, list) = app.get("/api/machine-models").await;
+
+        assert_eq!(list, json!([]));
+
+        let h2d = model("Bambu Lab", "H2D");
+        let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;
+        let uri = format!("/api/machine-models/{}", created["id"]);
+
+        for (field, value) in invalid_values {
+            let patch = json!({ field: value });
+            let (status, error) = app.json("PATCH", &uri, &patch).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}");
+            assert_eq!(error["code"], "invalid_input", "{patch}");
+        }
+
+        let request = Request::patch(&uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"power_consumption":"0","power_consumption":"500"}"#))
+            .unwrap();
+        let (status, _, error) = app.send(request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+
+        let (_, read) = app.get(&uri).await;
+
+        assert_eq!(read, created, "a rejected patch or duplicate field changes nothing");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn model_brands_and_names_are_unique_together(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let h2d = model("Bambu Lab", "H2D");
+        let creality = model("Creality", "H2D");
+        let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;
+        let (status, other) = app.json("POST", "/api/machine-models", &creality).await;
+
+        assert_eq!(status, StatusCode::CREATED, "another brand may use the same name");
+
+        let spaced_h2d = model(" Bambu Lab ", " H2D ");
+        let (status, error) = app.json("POST", "/api/machine-models", &spaced_h2d).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let rebrand = json!({ "brand": "Bambu Lab" });
+        let uri = format!("/api/machine-models/{}", other["id"]);
+        let (status, error) = app.json("PATCH", &uri, &rebrand).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let uri = format!("/api/machine-models/{}", created["id"]);
+        let (status, _) = app.json("PATCH", &uri, &rebrand).await;
+
+        assert_eq!(status, StatusCode::OK, "a model keeps its own brand and name");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn unknown_machine_models_are_not_found(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for uri in ["/api/machine-models/1", "/api/machine-models/unknown"] {
+            let (get_status, get_error) = app.get(uri).await;
+            let (patch_status, patch_error) = app.json("PATCH", uri, &json!({})).await;
+            let (delete_status, delete_error) = app.delete(uri).await;
+
+            for (status, error) in [
+                (get_status, get_error),
+                (patch_status, patch_error),
+                (delete_status, delete_error),
+            ] {
+                assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+                assert_eq!(error["code"], "not_found", "{uri}");
+            }
+        }
+    }
+}

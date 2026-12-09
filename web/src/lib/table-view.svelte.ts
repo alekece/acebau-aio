@@ -1,5 +1,14 @@
-/** A column's value, used to sort the rows. */
-type Value = string | number;
+import Big from 'big.js';
+
+/** A column's sort key: text, a count, or a decimal, compared exactly. */
+type Key = string | number | Big;
+
+/**
+ * A column: its sort key alone, searched as text, or its key with the texts the search looks in, such as the value
+ * as the table shows it.
+ */
+type Column<Row> =
+	((row: Row) => Key) | { key: (row: Row) => Key; text: (row: Row) => string | readonly string[] };
 
 /** How many rows a table shows at once; a display setting of the web app until a settings page exists. */
 const PAGE_SIZE = 15;
@@ -12,22 +21,31 @@ export class TableView<Row> {
 	readonly perPage: number;
 
 	sort = $state<{ column: string; descending: boolean } | null>(null);
-	page = $state(1);
 
+	#page = $state(1);
 	#search = $state('');
 
 	readonly #rows: () => readonly Row[];
-	readonly #columns: Record<string, (row: Row) => Value>;
+	readonly #columns: Record<string, Column<Row>>;
 
-	/** `columns` gives each sortable column's value; the search looks for its text in all of them. */
+	/** `columns` gives each sortable column's key and text; the search looks in the texts of all of them. */
 	constructor(
 		rows: () => readonly Row[],
-		columns: Record<string, (row: Row) => Value>,
+		columns: Record<string, Column<Row>>,
 		perPage = PAGE_SIZE
 	) {
 		this.#rows = rows;
 		this.#columns = columns;
 		this.perPage = perPage;
+	}
+
+	/** The page shown, the last one when fewer rows remain than it starts at. */
+	get page() {
+		return Math.min(this.#page, Math.max(1, Math.ceil(this.matching.length / this.perPage)));
+	}
+
+	set page(page: number) {
+		this.#page = page;
 	}
 
 	get search() {
@@ -42,27 +60,30 @@ export class TableView<Row> {
 
 	/** Every row the search keeps, in the chosen order. */
 	get matching() {
-		const words = this.#search.trim().toLocaleLowerCase();
+		const words = normalize(this.#search.trim());
 		const matching = this.#rows().filter(
 			(row) =>
 				!words ||
-				Object.values(this.#columns).some((value) =>
-					String(value(row)).toLocaleLowerCase().includes(words)
+				Object.values(this.#columns).some((column) =>
+					texts(column, row).some((text) => normalize(text).includes(words))
 				)
 		);
 
 		if (!this.sort) return matching;
 
 		const { column, descending } = this.sort;
-		const value = this.#columns[column];
+		const sortKey = this.#columns[column];
+		const key = typeof sortKey === 'function' ? sortKey : sortKey.key;
 
 		return matching.toSorted((a, b) => {
-			const left = value(a);
-			const right = value(b);
+			const left = key(a);
+			const right = key(b);
 			const order =
-				typeof left === 'number' && typeof right === 'number'
-					? left - right
-					: String(left).localeCompare(String(right), undefined, { numeric: true });
+				left instanceof Big && right instanceof Big
+					? left.cmp(right)
+					: typeof left === 'number' && typeof right === 'number'
+						? left - right
+						: String(left).localeCompare(String(right), undefined, { numeric: true });
 
 			return descending ? -order : order;
 		});
@@ -81,4 +102,18 @@ export class TableView<Row> {
 		else if (!this.sort.descending) this.sort = { column, descending: true };
 		else this.sort = null;
 	}
+}
+
+/** The texts the search looks in for a column of a row. */
+function texts<Row>(column: Column<Row>, row: Row): readonly string[] {
+	if (typeof column === 'function') return [String(column(row))];
+
+	const text = column.text(row);
+
+	return typeof text === 'string' ? [text] : text;
+}
+
+/** Lowercases the text and makes every space, such as the narrow one grouping digits, a plain one. */
+function normalize(text: string) {
+	return text.toLocaleLowerCase().replace(/\s/g, ' ');
 }

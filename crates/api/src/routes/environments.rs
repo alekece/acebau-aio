@@ -63,7 +63,7 @@ pub async fn get_environment(
     crud::get::<Environment>(database, id).await
 }
 
-/// Changes the fields the body holds and keeps the others. An empty body changes nothing and answers the
+/// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
 /// environment as it is.
 #[utoipa::path(
     patch,

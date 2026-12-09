@@ -19,7 +19,8 @@ pub use rust_decimal::Decimal;
 pub use crate::{
     exact::InexactError,
     metric::{
-        Energy, EnergyUnit, Fraction, FractionUnit, Metric, Period, PeriodUnit, Price, PriceUnit, Time, TimeUnit,
+        Energy, EnergyUnit, Fraction, FractionUnit, Metric, Period, PeriodUnit, Power, PowerUnit, Price, PriceUnit,
+        Time, TimeUnit,
     },
     ratio::Ratio,
     unit::Unit,
