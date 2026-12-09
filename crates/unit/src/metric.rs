@@ -221,11 +221,11 @@ pub(crate) mod utoipa {
         }
     }
 
-    /// Describes a quantity, a metric or a ratio, stored in `unit`, which is empty for a dimensionless one.
-    pub(crate) fn decimal_schema(unit: &str) -> RefOr<Schema> {
+    /// Describes a quantity, a metric or a ratio, stored in `unit`, which is absent for a dimensionless one.
+    pub(crate) fn decimal_schema(unit: Option<&str>) -> RefOr<Schema> {
         let description = match unit {
-            "" => "An exact decimal number, without unit.".to_owned(),
-            unit => format!("An exact decimal number, in {unit}."),
+            None => "An exact decimal number, without unit.".to_owned(),
+            Some(unit) => format!("An exact decimal number, in {unit}."),
         };
 
         ObjectBuilder::new()
@@ -312,5 +312,18 @@ mod tests {
         );
         assert_eq!(Energy::new(1).checked_div(dec!(3)), Err(InexactError));
         assert_eq!(Energy::new(1).checked_div(Decimal::ZERO), Err(InexactError));
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn metrics_serialize_as_exact_decimal_strings_in_their_storage_units() {
+        assert_eq!(
+            serde_json::to_string(&Energy::from_kilowatt_hours(2)).unwrap(),
+            r#""2000""#
+        );
+        assert_eq!(
+            serde_json::to_string(&crate::Fraction::new(dec!(0.35))).unwrap(),
+            r#""0.35""#
+        );
     }
 }

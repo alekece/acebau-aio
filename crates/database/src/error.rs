@@ -1,0 +1,69 @@
+use thiserror::Error as ThisError;
+
+use crate::{
+    models::EnvironmentError,
+    types::{NonBlankError, NonNegativeError, PercentageError, PositiveError},
+};
+
+/// A database operation that failed.
+#[derive(Debug, ThisError)]
+pub enum Error {
+    #[error("cannot connect to the database")]
+    Connect(#[source] sqlx::Error),
+    #[error("cannot migrate the database")]
+    Migrate(#[source] sqlx::migrate::MigrateError),
+    /// No record has the requested identifier.
+    #[error("the record does not exist")]
+    NotFound,
+    /// A write would duplicate a value that `constraint` keeps unique, such as a name.
+    #[error("the unique constraint {constraint} is violated")]
+    UniqueViolation { constraint: String },
+    /// A value refused by its type, or an entity refused by one of its rules.
+    #[error(transparent)]
+    InvalidValue(Box<dyn std::error::Error + Send + Sync>),
+    /// Any other failed query, or a stored value its type refuses.
+    #[error("database query failed")]
+    Query(#[source] sqlx::Error),
+}
+
+/// A failed query, telling a unique violation apart.
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        match error.as_database_error() {
+            Some(database_error) if database_error.is_unique_violation() => Self::UniqueViolation {
+                constraint: database_error.constraint().unwrap_or_default().to_owned(),
+            },
+            _ => Self::Query(error),
+        }
+    }
+}
+
+impl From<NonBlankError> for Error {
+    fn from(error: NonBlankError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<NonNegativeError> for Error {
+    fn from(error: NonNegativeError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<PercentageError> for Error {
+    fn from(error: PercentageError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<PositiveError> for Error {
+    fn from(error: PositiveError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<EnvironmentError> for Error {
+    fn from(error: EnvironmentError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}

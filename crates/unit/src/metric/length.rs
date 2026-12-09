@@ -1,5 +1,8 @@
 use crate::{Decimal, Metric, Unit};
 
+/// A length, stored in micrometres.
+pub type Length = Metric<LengthUnit>;
+
 /// A unit of length, such as the diameter of a nozzle.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum LengthUnit {
@@ -18,20 +21,17 @@ impl Unit for LengthUnit {
         }
     }
 
-    fn symbol(self) -> &'static str {
-        match self {
+    fn symbol(self) -> Option<&'static str> {
+        Some(match self {
             Self::Micrometre => "µm",
             Self::Millimetre => "mm",
-        }
+        })
     }
 
     fn largest() -> Self {
         Self::Millimetre
     }
 }
-
-/// A length, stored in micrometres.
-pub type Length = Metric<LengthUnit>;
 
 impl Length {
     pub fn from_micrometres(value: impl Into<Decimal>) -> Self {

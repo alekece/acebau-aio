@@ -2,15 +2,15 @@ import type { Page, Route } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
 
-type Environment = components['schemas']['Environment'];
-type NewEnvironment = components['schemas']['NewEnvironment'];
-type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
-type Model = components['schemas']['Model'];
-type NewModel = components['schemas']['NewModel'];
-type ModelChangeset = components['schemas']['ModelChangeset'];
-type Machine = components['schemas']['MachineReport'];
-type NewMachine = components['schemas']['NewMachine'];
-type MachineChangeset = components['schemas']['MachineChangeset'];
+type Environment = components['schemas']['EnvironmentRecord'];
+type NewEnvironment = components['schemas']['Environment'];
+type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
+type Model = components['schemas']['ModelRecord'];
+type NewModel = components['schemas']['Model'];
+type ModelPatch = components['schemas']['ModelPatch'];
+type Machine = components['schemas']['MachineView'];
+type NewMachine = components['schemas']['Machine'];
+type MachinePatch = components['schemas']['MachinePatch'];
 type MachineState = components['schemas']['MachineState'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
@@ -19,10 +19,10 @@ export type MachineSeed = NewMachine &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
 
 /** The records of one API resource, such as `/api/models`, and how the API stores and orders them. */
-class Resource<Item extends { id: number }, New extends object, Changeset extends object> {
+class Resource<Item extends { id: number }, New extends object, Patch extends object> {
 	readonly items: Item[] = [];
 	/** Every request body sent to create or change a record, in order. */
-	readonly saved: Array<New | Changeset> = [];
+	readonly saved: Array<New | Patch> = [];
 
 	#nextId = 1;
 
@@ -42,7 +42,7 @@ class Resource<Item extends { id: number }, New extends object, Changeset extend
 	}
 
 	/** The fields of a body as the API stores them, its text trimmed. */
-	stored(body: New | Changeset) {
+	stored(body: New | Patch) {
 		const fields = { ...body } as Record<string, unknown>;
 
 		for (const text of this.texts) {
@@ -72,15 +72,15 @@ class Resource<Item extends { id: number }, New extends object, Changeset extend
 
 /** An in-memory stand-in for the API's environment, model and machine routes, answering as the real API does. */
 export class FakeApi {
-	readonly #environments = new Resource<Environment, NewEnvironment, EnvironmentChangeset>(
+	readonly #environments = new Resource<Environment, NewEnvironment, EnvironmentPatch>(
 		'/api/environments',
-		{ fixed_costs: '0' },
+		{ fixed_costs: null },
 		['name'],
 		(environment) => environment.name
 	);
-	readonly #models = new Resource<Model, NewModel, ModelChangeset>(
+	readonly #models = new Resource<Model, NewModel, ModelPatch>(
 		'/api/models',
-		{ maintenance: '0' },
+		{ maintenance: null },
 		['brand', 'name'],
 		(model) => `${model.brand}\u0000${model.name}`
 	);
@@ -224,7 +224,7 @@ export class FakeApi {
 		}
 
 		if (['POST', 'PATCH'].includes(request.method())) {
-			const body = request.postDataJSON() as MachineChangeset;
+			const body = request.postDataJSON() as MachinePatch;
 			// A new machine needs both; a change may leave either out.
 			const optional = request.method() === 'PATCH';
 			const known = (id: number | undefined, records: { id: number }[]) =>
@@ -241,10 +241,10 @@ export class FakeApi {
 		return FakeApi.#answerFor(route, path, this.#machines);
 	}
 
-	static #answerFor<Item extends { id: number }, New extends object, Changeset extends object>(
+	static #answerFor<Item extends { id: number }, New extends object, Patch extends object>(
 		route: Route,
 		path: string,
-		resource: Resource<Item, New, Changeset>
+		resource: Resource<Item, New, Patch>
 	) {
 		const request = route.request();
 		const method = request.method();
@@ -272,14 +272,14 @@ export class FakeApi {
 		if (method === 'GET') return route.fulfill({ json: existing });
 
 		if (method === 'PATCH') {
-			const changeset = request.postDataJSON() as Changeset;
-			const changes = resource.stored(changeset);
+			const patch = request.postDataJSON() as Patch;
+			const changes = resource.stored(patch);
 
 			if (resource.taken({ ...existing, ...changes }, id)) {
 				return FakeApi.#error(route, 409, 'name_taken');
 			}
 
-			resource.saved.push(changeset);
+			resource.saved.push(patch);
 			Object.assign(existing, changes);
 
 			return route.fulfill({ json: existing });

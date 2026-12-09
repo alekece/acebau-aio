@@ -53,20 +53,20 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type ModelChangeset = components['schemas']['ModelChangeset'];
-	type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
+	type ModelPatch = components['schemas']['ModelPatch'];
+	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 
-	const MODEL_FIELDS: Array<keyof ModelChangeset> = [
+	const MODEL_FIELDS: Array<keyof ModelPatch> = [
 		'brand',
 		'name',
 		'power',
 		'lifetime',
 		'maintenance'
 	];
-	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentChangeset> = [
+	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentPatch> = [
 		'name',
 		'electricity_price',
-		'utilization',
+		'usage',
 		'fixed_costs',
 		'labour_rate'
 	];
@@ -90,9 +90,9 @@
 	let model = $state<Model>();
 	let environment = $state<Environment>();
 	// Each record's fields as last saved, by identifier, so a save sends only what changed since.
-	const savedMachines = new SvelteMap<number, Required<MachineChangeset>>();
-	const savedModels = new SvelteMap<number, Required<ModelChangeset>>();
-	const savedEnvironments = new SvelteMap<number, Required<EnvironmentChangeset>>();
+	const savedMachines = new SvelteMap<number, Required<MachinePatch>>();
+	const savedModels = new SvelteMap<number, Required<ModelPatch>>();
+	const savedEnvironments = new SvelteMap<number, Required<EnvironmentPatch>>();
 	let loadError = $state<unknown>();
 	let loads = 0;
 	// How many saves the machine's figures depend on had ended when they were last read.
@@ -262,24 +262,24 @@
 	}
 
 	/**
-	 * The `fields` of `current` that differ from `saved`. A cleared field the API defaults on creation becomes that
-	 * default, as in `defaults`; another cleared field is sent empty, for the API to reject.
+	 * The `fields` of `current` that differ from `saved`. A cleared `optional` field becomes null; another cleared
+	 * field is sent empty, for the API to reject.
 	 */
-	function changes<Changeset extends object>(
-		current: Partial<Changeset>,
-		saved: Required<Changeset>,
-		fields: ReadonlyArray<keyof Changeset>,
-		defaults: Partial<Changeset>
+	function changes<Patch extends object>(
+		current: Partial<Record<keyof Patch, unknown>>,
+		saved: Required<Patch>,
+		fields: ReadonlyArray<keyof Patch>,
+		optional: ReadonlyArray<keyof Patch>
 	) {
-		const changeset: Partial<Changeset> = {};
+		const patch: Partial<Patch> = {};
 
 		for (const field of fields) {
-			const value = current[field] === undefined ? (defaults[field] ?? '') : current[field];
+			const value = current[field] ?? (optional.includes(field) ? null : '');
 
-			if (value !== saved[field]) changeset[field] = value as Changeset[typeof field];
+			if (value !== (saved[field] ?? null)) patch[field] = value as Patch[typeof field];
 		}
 
-		return changeset;
+		return patch as Patch;
 	}
 
 	/**
@@ -291,7 +291,7 @@
 
 		if (!saved) return;
 
-		const body = changes(current, saved, MODEL_FIELDS, { maintenance: '0' });
+		const body = changes(current, saved, MODEL_FIELDS, ['maintenance']);
 
 		if (Object.keys(body).length === 0) return;
 
@@ -310,7 +310,7 @@
 
 		if (!saved) return;
 
-		const body = changes(current, saved, ENVIRONMENT_FIELDS, { fixed_costs: '0' });
+		const body = changes(current, saved, ENVIRONMENT_FIELDS, ['fixed_costs']);
 
 		if (Object.keys(body).length === 0) return;
 

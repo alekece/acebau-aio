@@ -200,7 +200,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	expect(api.models).toHaveLength(0);
 });
 
-test('saves a cleared maintenance as 0 on creation and on the page', async ({ page }) => {
+test('saves a cleared maintenance as null on creation and on the page', async ({ page }) => {
 	const api = new FakeApi();
 
 	await open(page, api);
@@ -217,7 +217,7 @@ test('saves a cleared maintenance as 0 on creation and on the page', async ({ pa
 
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
 	expect(api.savedModels[0]).not.toHaveProperty('maintenance');
-	expect(api.models[0].maintenance).toBe('0');
+	expect(api.models[0].maintenance).toBeNull();
 
 	const maintenance = page.locator('#model-maintenance');
 
@@ -227,8 +227,8 @@ test('saves a cleared maintenance as 0 on creation and on the page', async ({ pa
 
 	await maintenance.fill('');
 	await maintenance.press('Tab');
-	await expect.poll(() => api.models[0].maintenance).toBe('0');
-	expect(api.savedModels.at(-1)).toEqual({ maintenance: '0' });
+	await expect.poll(() => api.models[0].maintenance).toBeNull();
+	expect(api.savedModels.at(-1)).toEqual({ maintenance: null });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 

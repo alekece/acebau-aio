@@ -4,9 +4,9 @@
 //! app translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
-use acebau_database::DatabaseError;
+use acebau_database::Error as DatabaseError;
 use axum::{
-    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
+    extract::rejection::{JsonRejection, PathRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -26,13 +26,10 @@ pub enum ErrorCode {
     MethodNotAllowed,
     /// The API cannot serve requests for now; trying again later may work.
     Unavailable,
-    /// The request's body or query is malformed, one of its values breaks a rule, or it refers to a record that
-    /// does not exist.
+    /// The request's body is malformed or one of its values breaks a rule.
     InvalidInput,
     /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
-    /// The machines of a model or an environment changed since its deletion was confirmed, so it was kept.
-    AttachmentsChanged,
 }
 
 /// A failed request, as the client receives it.
@@ -84,10 +81,6 @@ impl ErrorResponse {
     pub fn name_taken() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::NameTaken)
     }
-
-    pub fn attachments_changed() -> Self {
-        Self::new(StatusCode::CONFLICT, ErrorCode::AttachmentsChanged)
-    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -100,11 +93,8 @@ impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
-            DatabaseError::NameTaken => return Self::name_taken(),
-            DatabaseError::AttachmentsChanged => return Self::attachments_changed(),
-            DatabaseError::UnknownReference => {
-                return Self::invalid_input().with_context("the record refers to one that does not exist");
-            }
+            DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
+            DatabaseError::InvalidValue(_) => return Self::invalid_input(),
             _ => {}
         }
 
@@ -118,13 +108,6 @@ impl From<DatabaseError> for ErrorResponse {
 impl From<JsonRejection> for ErrorResponse {
     fn from(_rejection: JsonRejection) -> Self {
         Self::invalid_input().with_context("the request body could not be read")
-    }
-}
-
-/// A query parameter that does not parse. The context never quotes it.
-impl From<QueryRejection> for ErrorResponse {
-    fn from(_rejection: QueryRejection) -> Self {
-        Self::invalid_input().with_context("the query parameters could not be read")
     }
 }
 

@@ -1,5 +1,8 @@
 use crate::{Decimal, Metric, Unit};
 
+/// A length of calendar time, stored in months.
+pub type Period = Metric<PeriodUnit>;
+
 /// A calendar period, over which recurring costs such as rent are paid.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PeriodUnit {
@@ -18,20 +21,17 @@ impl Unit for PeriodUnit {
         }
     }
 
-    fn symbol(self) -> &'static str {
-        match self {
-            Self::Month => "month",
-            Self::Year => "year",
-        }
+    fn symbol(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Month => "mo",
+            Self::Year => "yr",
+        })
     }
 
     fn largest() -> Self {
         Self::Year
     }
 }
-
-/// A length of calendar time, stored in months.
-pub type Period = Metric<PeriodUnit>;
 
 impl Period {
     pub fn from_months(value: impl Into<Decimal>) -> Self {

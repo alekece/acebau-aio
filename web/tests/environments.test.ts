@@ -7,7 +7,7 @@ const LIST = '/machines?tab=environments';
 const workshop = {
 	name: 'Atelier maison',
 	electricity_price: '0.18',
-	utilization: '0.5',
+	usage: '0.5',
 	fixed_costs: '0',
 	labour_rate: '15'
 };
@@ -77,7 +77,7 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 
 	await dialog.locator('#environment-name').fill('Local Lorient');
 	await dialog.locator('#environment-electricity').fill('0.2016');
-	await dialog.locator('#environment-utilization').fill('35');
+	await dialog.locator('#environment-usage').fill('35');
 	await dialog.locator('#environment-labour-rate').fill('20');
 	await dialog.locator('#environment-fixed-costs').fill('450');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
@@ -85,7 +85,7 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
 	await expect(page.getByRole('heading', { name: 'Local Lorient' })).toBeVisible();
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
-	expect(api.saved[0]).toMatchObject({ utilization: '0.35', fixed_costs: '5400' });
+	expect(api.saved[0]).toMatchObject({ usage: '0.35', fixed_costs: '5400' });
 
 	await page.locator('#environment-labour-rate').fill('22.5');
 	await page.locator('#environment-labour-rate').press('Tab');
@@ -100,7 +100,7 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 
 	await page.reload();
 	await expect(page.locator('#environment-labour-rate')).toHaveValue('22.5');
-	await expect(page.locator('#environment-utilization')).toHaveValue('35');
+	await expect(page.locator('#environment-usage')).toHaveValue('35');
 	await page.getByRole('button', { name: 'HT/mois' }).click();
 	await page.getByRole('menuitemradio', { name: 'HT/an' }).click();
 	await expect(fixedCosts).toHaveValue('5400');
@@ -142,7 +142,7 @@ test('saves cleared fixed costs as 0 on creation and on the page', async ({ page
 
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
 	expect(api.saved[0]).not.toHaveProperty('fixed_costs');
-	expect(api.environments[0].fixed_costs).toBe('0');
+	expect(api.environments[0].fixed_costs).toBeNull();
 
 	const fixedCosts = page.locator('#environment-fixed-costs');
 
@@ -152,8 +152,8 @@ test('saves cleared fixed costs as 0 on creation and on the page', async ({ page
 
 	await fixedCosts.fill('');
 	await fixedCosts.press('Tab');
-	await expect.poll(() => api.environments[0].fixed_costs).toBe('0');
-	expect(api.saved.at(-1)).toEqual({ fixed_costs: '0' });
+	await expect.poll(() => api.environments[0].fixed_costs).toBeNull();
+	expect(api.saved.at(-1)).toEqual({ fixed_costs: null });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 
@@ -261,7 +261,7 @@ test('duplicates an environment through the dialog, then opens the copy', async 
 	const dialog = page.getByRole('dialog');
 
 	await expect(dialog.locator('#environment-name')).toHaveValue('Atelier maison (copie)');
-	await expect(dialog.locator('#environment-utilization')).toHaveValue('50');
+	await expect(dialog.locator('#environment-usage')).toHaveValue('50');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/environments\/2$/);
