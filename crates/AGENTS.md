@@ -12,7 +12,15 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 
 ## Principles
 
-- Business rules live in domain types and their methods, never only in a route handler or a helper.
+- Business rules live in domain types and their methods, never only in a route handler or a helper. Each concept
+  lives with what it describes: the data model carries its tables, types, invariants and the calculations on it;
+  add a layer or a crate only for what is truly shared.
+- Route handlers hold no business logic: they read their inputs, call well-named operations, possibly several,
+  and shape the response. An entity that needs its own operations gets its own repository trait, extending the
+  generic one.
+- Make meaning explicit in types: a field value that breaks its rule cannot be built, rules spanning an entity are
+  checked before it is persisted, and an unknown value is absent (`None`, `NULL`), never a sentinel such as 0.
+  Stored data is read as it is, never silently normalized.
 - Persist only an entity whose whole rules have been checked; an update applies its changes to the stored entity
   and checks the result before writing it.
 - Model invariants in types and validate external input at its boundary. Money and quantities use `Decimal`.
@@ -20,8 +28,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
   numerator unit over the largest denominator unit (€/kg, €/h, €/kWh).
 - Run every multi-step change in one database transaction.
-- One responsibility per crate: the data model with its persistence; exact units; calculations independent of the
-  database; only the HTTP layer knows HTTP. Serialization and API descriptions stay optional features.
+- One responsibility per crate: the data model with its persistence; exact units; only the HTTP layer knows HTTP.
+  Serialization and API descriptions stay optional features.
 - A new table gets its own migration. A change to a table that no deployed release has yet edits the migration
   that created it; once a release is deployed, its migrations never change and a new one changes its tables.
 - Every failed API request answers with the shared error response and its stable code.
@@ -34,8 +42,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   `let` groups and before return expressions, except when the expression stands alone. A `let` whose value is a
   multi-line call chain or block stands alone, with a blank line before and after.
 - A module groups the types, traits and functions of one scope; split it into submodules only when it grows large.
-- Within a file: type aliases, constants, errors, types, traits, implementations, then handlers. Keep each type's impls under
-  it. Prefer a widely used crate over hand-written boilerplate.
+- Within a file: type aliases, constants, errors, types, traits, implementations, then handlers. Keep each type's
+  impls under it. Prefer a widely used crate over hand-written boilerplate.
 - A reusable value type offers the usual traits that make sense for it: comparison, ordering, hashing, display,
   and serialization both ways.
 - A module names its error variants after what happened in its own domain, and groups causes that are the same
