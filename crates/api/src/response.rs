@@ -4,7 +4,7 @@
 //! app translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
-use acebau_database::DatabaseError;
+use acebau_database::Error as DatabaseError;
 use axum::{
     extract::rejection::{JsonRejection, PathRejection},
     http::StatusCode,

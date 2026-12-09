@@ -21,7 +21,7 @@ use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    ApiConfig, ApiError,
+    ApiConfig, Error,
     json::Json,
     response::ErrorResponse,
     routes::{environments, health},
@@ -39,14 +39,14 @@ pub struct Api {
 
 impl Api {
     /// Prepares everything the API needs and starts listening.
-    pub async fn init(config: ApiConfig) -> Result<Self, ApiError> {
-        let database_url = Url::parse(&config.database_url).map_err(ApiError::DatabaseUrl)?;
-        let database = Database::connect(&database_url).await?;
+    pub async fn init(config: ApiConfig) -> Result<Self, Error> {
+        let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
+        let database = Database::connect_with(&database_url, config.database.into()).await?;
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
             .await
-            .map_err(|source| ApiError::Bind { address, source })?;
+            .map_err(|source| Error::Bind { address, source })?;
 
         let router = match config.web_dir {
             Some(web_dir) => Self::with_web_app(Self::router(database), &web_dir),
@@ -57,8 +57,8 @@ impl Api {
     }
 
     /// Serves requests until the process is asked to stop, then lets running requests finish.
-    pub async fn run(self) -> Result<(), ApiError> {
-        let mut terminate = signal(SignalKind::terminate()).map_err(ApiError::Signal)?;
+    pub async fn run(self) -> Result<(), Error> {
+        let mut terminate = signal(SignalKind::terminate()).map_err(Error::Signal)?;
 
         let shutdown = async move {
             tokio::select! {
@@ -74,7 +74,7 @@ impl Api {
         axum::serve(self.listener, self.router)
             .with_graceful_shutdown(shutdown)
             .await
-            .map_err(ApiError::Serve)
+            .map_err(Error::Serve)
     }
 
     /// The OpenAPI document describing every route.
@@ -131,7 +131,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::test::TestApp;
+    use crate::{DatabaseConfig, test::TestApp};
 
     #[tokio::test]
     async fn web_app_serves_its_index_for_unknown_pages_but_not_for_unknown_api_routes() {
@@ -182,6 +182,7 @@ mod tests {
             host: [127, 0, 0, 1].into(),
             port: 0,
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
+            database: DatabaseConfig::default(),
             web_dir: None,
         };
 

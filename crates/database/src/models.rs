@@ -5,4 +5,4 @@
 
 mod environment;
 
-pub use crate::models::environment::{Environment, EnvironmentId, EnvironmentPatch};
+pub use crate::models::environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch};

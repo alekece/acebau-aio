@@ -1,11 +1,11 @@
 use std::{io, net::SocketAddr};
 
-use acebau_database::DatabaseError;
-use thiserror::Error;
+use acebau_database::Error as DatabaseError;
+use thiserror::Error as ThisError;
 
 /// The API failed to start or stopped on an error.
-#[derive(Debug, Error)]
-pub enum ApiError {
+#[derive(Debug, ThisError)]
+pub enum Error {
     /// The message never shows the URL, which may hold a password.
     #[error("invalid database URL")]
     DatabaseUrl(#[source] url::ParseError),

@@ -3,11 +3,26 @@ use std::time::Duration;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use url::Url;
 
-use crate::{DatabaseError, MIGRATOR};
+use crate::{Error, MIGRATOR};
 
-/// How long an operation waits for a free connection before failing, so an unreachable database is reported
-/// quickly.
-const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How the connection pool behaves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DatabaseOptions {
+    /// The most connections open at once.
+    pub max_connections: u32,
+    /// How long an operation waits for a free connection before failing.
+    pub acquire_timeout: Duration,
+}
+
+/// At most 10 connections, waited for 5 seconds so an unreachable database is reported quickly.
+impl Default for DatabaseOptions {
+    fn default() -> Self {
+        Self {
+            max_connections: 10,
+            acquire_timeout: Duration::from_secs(5),
+        }
+    }
+}
 
 /// Shared handle to the database. Cloning it is cheap and reuses the same connections.
 // Not `Debug`: the connection options hold the password.
@@ -17,21 +32,27 @@ pub struct Database {
 }
 
 impl Database {
-    /// Connects to the database at `url` and applies the migrations it lacks.
-    pub async fn connect(url: &Url) -> Result<Self, DatabaseError> {
+    /// Connects to the database at `url` with the default options and applies the migrations it lacks.
+    pub async fn connect(url: &Url) -> Result<Self, Error> {
+        Self::connect_with(url, DatabaseOptions::default()).await
+    }
+
+    /// Connects to the database at `url` with `options` and applies the migrations it lacks.
+    pub async fn connect_with(url: &Url, options: DatabaseOptions) -> Result<Self, Error> {
         let pool = PgPoolOptions::new()
-            .acquire_timeout(ACQUIRE_TIMEOUT)
+            .max_connections(options.max_connections)
+            .acquire_timeout(options.acquire_timeout)
             .connect(url.as_str())
             .await
-            .map_err(DatabaseError::Connect)?;
+            .map_err(Error::Connect)?;
 
-        MIGRATOR.run(&pool).await.map_err(DatabaseError::Migrate)?;
+        MIGRATOR.run(&pool).await.map_err(Error::Migrate)?;
 
         Ok(Self { pool })
     }
 
     /// Checks that the database is reachable.
-    pub async fn ping(&self) -> Result<(), DatabaseError> {
+    pub async fn ping(&self) -> Result<(), Error> {
         sqlx::query("SELECT 1").execute(&self.pool).await?;
 
         Ok(())

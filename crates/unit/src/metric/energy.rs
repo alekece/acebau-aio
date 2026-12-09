@@ -1,5 +1,8 @@
 use crate::{Decimal, Metric, Unit};
 
+/// An amount of energy, stored in watt-hours.
+pub type Energy = Metric<EnergyUnit>;
+
 /// A unit of energy, such as the electricity a machine draws.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum EnergyUnit {
@@ -29,9 +32,6 @@ impl Unit for EnergyUnit {
         Self::KilowattHour
     }
 }
-
-/// An amount of energy, stored in watt-hours.
-pub type Energy = Metric<EnergyUnit>;
 
 impl Energy {
     pub fn from_watt_hours(value: impl Into<Decimal>) -> Self {

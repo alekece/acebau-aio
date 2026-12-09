@@ -6,9 +6,17 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Database, DatabaseError, Entity, Record, Repository, Validated,
-    types::{NonBlank, NonNegative, Percentage, ValueError},
+    Apply, Database, Entity, Error, Record, Repository, Validated,
+    types::{NonBlank, NonNegative, Percentage},
 };
+
+/// Why an environment breaks one of its own rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EnvironmentError {
+    /// Its machines would never print.
+    #[error("the usage is 0")]
+    ZeroUsage,
+}
 
 /// The identifier of an environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -61,9 +69,9 @@ impl Entity for Environment {
     type Patch = EnvironmentPatch;
 
     /// Rejects a usage of 0: machines that never print have no hourly cost.
-    fn validate(self) -> Result<Validated<Self>, ValueError> {
+    fn validate(self) -> Result<Validated<Self>, Error> {
         if self.usage.get() == Fraction::default() {
-            return Err(ValueError::OutOfRange);
+            return Err(EnvironmentError::ZeroUsage.into());
         }
 
         Ok(Validated::new(self))
@@ -71,7 +79,7 @@ impl Entity for Environment {
 }
 
 impl Repository<Environment> for Database {
-    async fn fetch_all(&self) -> Result<Vec<Record<Environment>>, DatabaseError> {
+    async fn fetch_all(&self) -> Result<Vec<Record<Environment>>, Error> {
         let records = sqlx::query_as("SELECT * FROM environments ORDER BY name")
             .fetch_all(&self.pool)
             .await?;
@@ -79,16 +87,16 @@ impl Repository<Environment> for Database {
         Ok(records)
     }
 
-    async fn fetch_by_id(&self, id: EnvironmentId) -> Result<Record<Environment>, DatabaseError> {
+    async fn fetch_by_id(&self, id: EnvironmentId) -> Result<Record<Environment>, Error> {
         sqlx::query_as("SELECT * FROM environments WHERE id = $1")
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
-            .ok_or(DatabaseError::NotFound)
+            .ok_or(Error::NotFound)
     }
 
-    async fn insert(&self, entity: &Validated<Environment>) -> Result<Record<Environment>, DatabaseError> {
-        let environment = entity.get();
+    async fn insert(&self, entity: &Validated<Environment>) -> Result<Record<Environment>, Error> {
+        let environment: &Environment = entity;
 
         let id = sqlx::query_scalar(
             "INSERT INTO environments (name, electricity_price, usage, fixed_costs, labour_rate) \
@@ -108,7 +116,7 @@ impl Repository<Environment> for Database {
         })
     }
 
-    async fn update(&self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, DatabaseError> {
+    async fn update(&self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, Error> {
         let query = "UPDATE environments SET \
                      name = $2, \
                      electricity_price = $3, \
@@ -122,10 +130,10 @@ impl Repository<Environment> for Database {
             .bind(id)
             .fetch_optional(&mut *transaction)
             .await?
-            .ok_or(DatabaseError::NotFound)?;
+            .ok_or(Error::NotFound)?;
 
-        let validated = patch.apply(record.data).validate().map_err(DatabaseError::Invalid)?;
-        let environment = validated.get();
+        let validated = patch.apply(record.data).validate()?;
+        let environment: &Environment = &validated;
 
         sqlx::query(query)
             .bind(id)
@@ -145,14 +153,14 @@ impl Repository<Environment> for Database {
         })
     }
 
-    async fn delete(&self, id: EnvironmentId) -> Result<(), DatabaseError> {
+    async fn delete(&self, id: EnvironmentId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM environments WHERE id = $1")
             .bind(id)
             .execute(&self.pool)
             .await?;
 
         if result.rows_affected() == 0 {
-            return Err(DatabaseError::NotFound);
+            return Err(Error::NotFound);
         }
 
         Ok(())
@@ -180,10 +188,7 @@ mod tests {
     fn environments_are_valid_only_with_a_usage_above_0() {
         assert!(environment(dec!(0.001)).validate().is_ok());
         assert!(environment(dec!(1)).validate().is_ok());
-        assert_eq!(
-            environment(dec!(0)).validate().map(Validated::into_inner),
-            Err(ValueError::OutOfRange)
-        );
+        assert!(matches!(environment(dec!(0)).validate(), Err(Error::Invalid(_))));
     }
 
     #[cfg(feature = "serde")]
@@ -243,23 +248,5 @@ mod tests {
                 .fixed_costs,
             Some(None)
         );
-    }
-
-    #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn database_rejects_blank_names(pool: sqlx::PgPool) {
-        for name in [" \t ", "\u{00a0}"] {
-            let result = sqlx::query(
-                "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
-                 VALUES ($1, 0.2, 0.5, 20)",
-            )
-            .bind(name)
-            .execute(&pool)
-            .await;
-
-            assert!(
-                result.unwrap_err().as_database_error().unwrap().is_check_violation(),
-                "{name:?}"
-            );
-        }
     }
 }

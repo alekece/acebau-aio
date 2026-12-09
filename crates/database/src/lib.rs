@@ -15,9 +15,9 @@ pub mod types;
 use sqlx::migrate::Migrator;
 
 pub use crate::{
-    database::Database,
+    database::{Database, DatabaseOptions},
     entity::{Apply, Entity, Validated},
-    error::DatabaseError,
+    error::Error,
     record::Record,
     repository::Repository,
 };

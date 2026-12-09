@@ -1,7 +1,13 @@
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
-use crate::types::ValueError;
+/// Why a quantity is not non-negative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum NonNegativeError {
+    #[error("the quantity is negative")]
+    Negative,
+}
 
 /// A quantity that is at least zero, such as a price.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -11,9 +17,9 @@ use crate::types::ValueError;
 pub struct NonNegative<T>(T);
 
 impl<T: PartialOrd + Default> NonNegative<T> {
-    pub fn new(quantity: T) -> Result<Self, ValueError> {
+    pub fn new(quantity: T) -> Result<Self, NonNegativeError> {
         if quantity < T::default() {
-            return Err(ValueError::OutOfRange);
+            return Err(NonNegativeError::Negative);
         }
 
         Ok(Self(quantity))
@@ -50,7 +56,7 @@ mod tests {
         );
         assert_eq!(
             NonNegative::new(PricePerTime::new(dec!(-0.01))),
-            Err(ValueError::OutOfRange)
+            Err(NonNegativeError::Negative)
         );
     }
 }

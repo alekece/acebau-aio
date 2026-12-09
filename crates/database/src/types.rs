@@ -6,20 +6,12 @@ mod string;
 
 #[cfg(feature = "serde")]
 use serde::Deserialize;
-use thiserror::Error;
 
-pub use crate::types::{non_negative::NonNegative, percentage::Percentage, string::NonBlank};
-
-/// Why a value was rejected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum ValueError {
-    #[error("the text is blank")]
-    Blank,
-    #[error("the text contains a NUL character")]
-    Nul,
-    #[error("the value is out of its range")]
-    OutOfRange,
-}
+pub use crate::types::{
+    non_negative::{NonNegative, NonNegativeError},
+    percentage::{Percentage, PercentageError},
+    string::{NonBlank, NonBlankError},
+};
 
 /// Deserializes a present field as its non-null value.
 #[cfg(feature = "serde")]

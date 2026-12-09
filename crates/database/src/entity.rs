@@ -1,6 +1,7 @@
+use derive_more::Deref;
 use struct_patch::Patch;
 
-use crate::types::ValueError;
+use crate::Error;
 
 /// A database entity and the patch that changes it.
 pub trait Entity: Patch<Self::Patch> {
@@ -10,7 +11,7 @@ pub trait Entity: Patch<Self::Patch> {
     type Patch;
 
     /// Checks the rules spanning several fields, then wraps this entity for persistence.
-    fn validate(self) -> Result<Validated<Self>, ValueError>
+    fn validate(self) -> Result<Validated<Self>, Error>
     where
         Self: Sized,
     {
@@ -36,24 +37,19 @@ where
 
 /// An entity whose whole invariants have been checked. Only [`Entity::validate`] builds one, including when
 /// deserializing it with the `serde` feature.
-#[derive(Debug)]
+#[derive(Debug, Deref)]
 pub struct Validated<E> {
-    entity: E,
+    inner: E,
 }
 
 impl<E> Validated<E> {
-    pub(crate) fn new(entity: E) -> Self {
-        Self { entity }
-    }
-
-    /// Borrows the checked entity.
-    pub fn get(&self) -> &E {
-        &self.entity
+    pub(crate) fn new(inner: E) -> Self {
+        Self { inner }
     }
 
     /// Takes the checked entity out of this persistence token.
     pub fn into_inner(self) -> E {
-        self.entity
+        self.inner
     }
 }
 

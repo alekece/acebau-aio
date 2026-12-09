@@ -10,4 +10,8 @@ mod routes;
 #[cfg(test)]
 mod test;
 
-pub use crate::{api::Api, config::ApiConfig, error::ApiError};
+pub use crate::{
+    api::Api,
+    config::{ApiConfig, DatabaseConfig},
+    error::Error,
+};

@@ -17,6 +17,7 @@ utoipa = ["dep:utoipa", "dep:serde_with", "acebau-unit/utoipa"]
 
 [dependencies]
 acebau-unit = { workspace = true, features = ["sqlx"] }
+derive_more.workspace = true
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_with = { workspace = true, optional = true }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "rust_decimal"] }

@@ -1,29 +1,36 @@
-use std::fmt;
-
+use derive_more::Display;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
+use thiserror::Error;
 
-use crate::types::ValueError;
+/// Why text is not non-blank.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum NonBlankError {
+    #[error("the text is blank")]
+    Blank,
+    #[error("the text contains a NUL character")]
+    Nul,
+}
 
 /// Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
 /// one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct NonBlank(String);
 
 impl NonBlank {
     /// Validates `text` once its surrounding whitespace is dropped.
-    pub fn new(text: &str) -> Result<Self, ValueError> {
+    pub fn new(text: &str) -> Result<Self, NonBlankError> {
         let text = text.trim();
 
         if text.is_empty() {
-            return Err(ValueError::Blank);
+            return Err(NonBlankError::Blank);
         }
 
         if text.contains('\0') {
-            return Err(ValueError::Nul);
+            return Err(NonBlankError::Nul);
         }
 
         Ok(Self(text.to_owned()))
@@ -33,13 +40,13 @@ impl NonBlank {
         &self.0
     }
 
-    fn from_stored(text: String) -> Result<Self, ValueError> {
+    fn from_stored(text: String) -> Result<Self, NonBlankError> {
         if text.is_empty() {
-            return Err(ValueError::Blank);
+            return Err(NonBlankError::Blank);
         }
 
         if text.contains('\0') {
-            return Err(ValueError::Nul);
+            return Err(NonBlankError::Nul);
         }
 
         Ok(Self(text))
@@ -47,16 +54,10 @@ impl NonBlank {
 }
 
 impl TryFrom<String> for NonBlank {
-    type Error = ValueError;
+    type Error = NonBlankError;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         Self::new(&text)
-    }
-}
-
-impl fmt::Display for NonBlank {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
     }
 }
 
@@ -98,8 +99,8 @@ mod tests {
     #[test]
     fn non_blank_text_is_trimmed_and_neither_blank_nor_holding_nul() {
         assert_eq!(NonBlank::new("  Local Lorient ").unwrap().as_str(), "Local Lorient");
-        assert_eq!(NonBlank::new(" \t "), Err(ValueError::Blank));
-        assert_eq!(NonBlank::new("Local\0Lorient"), Err(ValueError::Nul));
+        assert_eq!(NonBlank::new(" \t "), Err(NonBlankError::Blank));
+        assert_eq!(NonBlank::new("Local\0Lorient"), Err(NonBlankError::Nul));
     }
 
     #[test]
@@ -108,7 +109,10 @@ mod tests {
             assert_eq!(NonBlank::from_stored(text.to_owned()).unwrap().as_str(), text);
         }
 
-        assert_eq!(NonBlank::from_stored(String::new()), Err(ValueError::Blank));
-        assert_eq!(NonBlank::from_stored("Local\0Lorient".to_owned()), Err(ValueError::Nul));
+        assert_eq!(NonBlank::from_stored(String::new()), Err(NonBlankError::Blank));
+        assert_eq!(
+            NonBlank::from_stored("Local\0Lorient".to_owned()),
+            Err(NonBlankError::Nul)
+        );
     }
 }
