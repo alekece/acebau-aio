@@ -3,10 +3,7 @@
 //! Routes with filters, joined reads or calculated responses keep their own handlers and use
 //! [`Repository`] directly.
 
-use acebau_database::{
-    Database, Repository,
-    models::{Entity, Record, Validated},
-};
+use acebau_database::{Database, Entity, Record, Repository, Validated};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 

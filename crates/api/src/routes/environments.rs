@@ -1,8 +1,8 @@
 //! The environments machines run in.
 
 use acebau_database::{
-    Database,
-    models::{Environment, EnvironmentId, EnvironmentPatch, Record, Validated},
+    Database, Record, Validated,
+    models::{Environment, EnvironmentId, EnvironmentPatch},
 };
 use axum::{extract::State, http::StatusCode};
 

@@ -5,14 +5,22 @@
 //! documents.
 
 mod database;
+mod entity;
 mod error;
 pub mod models;
+mod record;
 mod repository;
 pub mod types;
 
 use sqlx::migrate::Migrator;
 
-pub use crate::{database::Database, error::DatabaseError, repository::Repository};
+pub use crate::{
+    database::Database,
+    entity::{Apply, Entity, Validated},
+    error::DatabaseError,
+    record::Record,
+    repository::Repository,
+};
 
 /// The migrations that bring a database to the current schema. They only add to it.
 pub static MIGRATOR: Migrator = sqlx::migrate!();

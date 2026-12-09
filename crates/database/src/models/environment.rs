@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Database, DatabaseError, Repository,
-    models::{Apply, Entity, Record, Validated},
+    Apply, Database, DatabaseError, Entity, Record, Repository, Validated,
     types::{NonBlank, NonNegative, Percentage, ValueError},
 };
 

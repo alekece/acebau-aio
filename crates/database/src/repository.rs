@@ -1,9 +1,6 @@
 use std::future::Future;
 
-use crate::{
-    DatabaseError,
-    models::{Entity, Record, Validated},
-};
+use crate::{DatabaseError, Entity, Record, Validated};
 
 /// The stored records of type `E`.
 pub trait Repository<E: Entity> {
