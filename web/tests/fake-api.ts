@@ -5,9 +5,9 @@ import type { components } from '../src/lib/api/schema.js';
 type Environment = components['schemas']['EnvironmentRecord'];
 type NewEnvironment = components['schemas']['Environment'];
 type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
-type Model = components['schemas']['Model'];
-type NewModel = components['schemas']['NewModel'];
-type ModelChangeset = components['schemas']['ModelChangeset'];
+type Model = components['schemas']['ModelRecord'];
+type NewModel = components['schemas']['Model'];
+type ModelPatch = components['schemas']['ModelPatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** The records of one API resource, such as `/api/models`, and how the API stores and orders them. */
@@ -70,9 +70,9 @@ export class FakeApi {
 		['name'],
 		(environment) => environment.name
 	);
-	readonly #models = new Resource<Model, NewModel, ModelChangeset>(
+	readonly #models = new Resource<Model, NewModel, ModelPatch>(
 		'/api/models',
-		{ maintenance: '0' },
+		{ maintenance: null },
 		['brand', 'name'],
 		(model) => `${model.brand}\u0000${model.name}`
 	);

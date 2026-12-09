@@ -24,7 +24,7 @@ use crate::{
     ApiConfig, Error,
     json::Json,
     response::ErrorResponse,
-    routes::{environments, health},
+    routes::{environments, health, models},
 };
 
 #[derive(OpenApi)]
@@ -94,6 +94,8 @@ impl Api {
                 environments::update_environment,
                 environments::delete_environment
             ))
+            .routes(routes!(models::list_models, models::create_model))
+            .routes(routes!(models::get_model, models::update_model, models::delete_model))
     }
 
     /// Every route of the API, its OpenAPI document included.

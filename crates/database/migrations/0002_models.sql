@@ -1,0 +1,11 @@
+-- Printer models machines are bought as. Quantities are exact, each in its type's unit: power in W, lifetime in
+-- printing hours and maintenance in €/year, excluding VAT.
+CREATE TABLE models (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    brand text NOT NULL,
+    name text NOT NULL,
+    power numeric NOT NULL CHECK (power > 0),
+    lifetime numeric NOT NULL CHECK (lifetime > 0),
+    maintenance numeric CHECK (maintenance >= 0),
+    UNIQUE (brand, name)
+);

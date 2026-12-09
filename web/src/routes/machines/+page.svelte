@@ -50,8 +50,8 @@
 	type Tab = 'machines' | 'models' | 'environments';
 	type Environment = components['schemas']['EnvironmentRecord'];
 	type NewEnvironment = components['schemas']['Environment'];
-	type Model = components['schemas']['Model'];
-	type NewModel = components['schemas']['NewModel'];
+	type Model = components['schemas']['ModelRecord'];
+	type NewModel = components['schemas']['Model'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });

@@ -36,12 +36,12 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type Model = components['schemas']['Model'];
-	type ModelChangeset = components['schemas']['ModelChangeset'];
+	type Model = components['schemas']['ModelRecord'];
+	type ModelPatch = components['schemas']['ModelPatch'];
 	type Environment = components['schemas']['EnvironmentRecord'];
 	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 
-	const MODEL_FIELDS: Array<keyof ModelChangeset> = [
+	const MODEL_FIELDS: Array<keyof ModelPatch> = [
 		'brand',
 		'name',
 		'power',
@@ -193,7 +193,7 @@
 
 		if (!saved) return;
 
-		const body = changes<ModelChangeset>(current, saved, MODEL_FIELDS, 'maintenance');
+		const body = changes<ModelPatch>(current, saved, MODEL_FIELDS, 'maintenance');
 
 		if (Object.keys(body).length === 0) return;
 
