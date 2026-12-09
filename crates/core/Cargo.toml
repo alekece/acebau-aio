@@ -15,7 +15,7 @@ serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde"]
 # Reads the domain types from PostgreSQL rows, validating them.
 sqlx = ["dep:sqlx", "acebau-unit/sqlx"]
 # Describes the domain types in OpenAPI documents.
-utoipa = ["dep:utoipa", "acebau-unit/utoipa"]
+utoipa = ["dep:utoipa", "dep:serde_with", "acebau-unit/utoipa"]
 
 [dependencies]
 acebau-unit.workspace = true

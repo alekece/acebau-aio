@@ -9,9 +9,11 @@ mod value;
 
 use struct_patch::Patch;
 
+#[cfg(feature = "serde")]
+pub use crate::value::deserialize_present;
 pub use crate::{
     environment::{Environment, EnvironmentId, EnvironmentPatch, Utilization},
-    value::{Name, NonNegative, ValueError, deserialize_present},
+    value::{Name, NonNegative, ValueError},
 };
 
 /// A database entity and the patch that changes it.

@@ -468,7 +468,7 @@
       },
       "Name": {
         "type": "string",
-        "description": "A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text\ncannot hold."
+        "description": "A record's name, never blank and without NUL characters. API input is trimmed when built; a stored name keeps\nits original bytes."
       },
       "NonNegative_PricePerEnergy": {
         "type": "string",

@@ -15,15 +15,15 @@ pub enum ValueError {
     OutOfRange,
 }
 
-/// A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text
-/// cannot hold.
+/// A record's name, never blank and without NUL characters. API input is trimmed when built; a stored name keeps
+/// its original bytes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Name(String);
 
 impl Name {
-    /// Validates `name` once its surrounding spaces are dropped.
+    /// Validates `name` once its surrounding whitespace is dropped.
     pub fn new(name: &str) -> Result<Self, ValueError> {
         let name = name.trim();
 

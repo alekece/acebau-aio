@@ -118,8 +118,8 @@ export interface components {
 		 */
 		Fraction: string;
 		/**
-		 * @description A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text
-		 *     cannot hold.
+		 * @description A record's name, never blank and without NUL characters. API input is trimmed when built; a stored name keeps
+		 *     its original bytes.
 		 */
 		Name: string;
 		/**
