@@ -4,7 +4,7 @@
 //! app translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
-use acebau_database::DatabaseError;
+use acebau_database::Error as DatabaseError;
 use axum::{
     extract::rejection::{JsonRejection, PathRejection},
     http::StatusCode,
@@ -93,7 +93,8 @@ impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
-            DatabaseError::NameTaken => return Self::name_taken(),
+            DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
+            DatabaseError::InvalidValue(_) => return Self::invalid_input(),
             _ => {}
         }
 

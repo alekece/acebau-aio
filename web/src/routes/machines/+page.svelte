@@ -48,8 +48,8 @@
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
-	type Environment = components['schemas']['Environment'];
-	type NewEnvironment = components['schemas']['NewEnvironment'];
+	type Environment = components['schemas']['EnvironmentRecord'];
+	type NewEnvironment = components['schemas']['Environment'];
 	type Model = components['schemas']['Model'];
 	type NewModel = components['schemas']['NewModel'];
 
@@ -110,15 +110,15 @@
 				key: (environment) => new Big(environment.electricity_price),
 				text: (environment) => [electricityText(environment), environment.electricity_price]
 			},
-			utilization: {
-				key: (environment) => new Big(environment.utilization),
+			usage: {
+				key: (environment) => new Big(environment.usage),
 				text: (environment) => [
-					utilizationText(environment),
-					new Big(environment.utilization).times(100).toString()
+					usageText(environment),
+					new Big(environment.usage).times(100).toString()
 				]
 			},
 			fixedCosts: {
-				key: (environment) => new Big(environment.fixed_costs),
+				key: (environment) => new Big(environment.fixed_costs ?? 0),
 				text: (environment) => [
 					fixedCostsText(environment),
 					monthlyFixedCosts(environment).toFixed(2)
@@ -162,7 +162,7 @@
 			environments: {
 				name: '',
 				electricity_price: '',
-				utilization: '0.5',
+				usage: '0.5',
 				fixed_costs: '0',
 				labour_rate: ''
 			} satisfies NewEnvironment
@@ -211,9 +211,9 @@
 
 			draft = { brand, name, power, lifetime, maintenance };
 		} else if (kind === 'environments') {
-			const { electricity_price, utilization, fixed_costs, labour_rate } = item as Environment;
+			const { electricity_price, usage, fixed_costs, labour_rate } = item as Environment;
 
-			draft = { name, electricity_price, utilization, fixed_costs, labour_rate };
+			draft = { name, electricity_price, usage, fixed_costs, labour_rate };
 		} else {
 			draft = { ...(item as Machine), name };
 		}
@@ -302,7 +302,7 @@
 
 	/** An environment's fixed costs per month, the period they are shown for. */
 	function monthlyFixedCosts(environment: Environment) {
-		return new Big(environment.fixed_costs).div(12);
+		return new Big(environment.fixed_costs ?? 0).div(12);
 	}
 
 	// Each value as its table shows it, rounded only for display; the search looks in these texts too.
@@ -322,8 +322,8 @@
 		return `${euro.format(Number(environment.electricity_price))}/kWh`;
 	}
 
-	function utilizationText(environment: Environment) {
-		return percent.format(Number(environment.utilization));
+	function usageText(environment: Environment) {
+		return percent.format(Number(environment.usage));
 	}
 
 	function fixedCostsText(environment: Environment) {
@@ -511,8 +511,8 @@
 							/>
 							<SortableHead
 								view={views.environments}
-								column="utilization"
-								label={m.environment_utilization()}
+								column="usage"
+								label={m.environment_usage()}
 								class="w-40"
 								end
 							/>
@@ -554,7 +554,7 @@
 									{electricityText(environment)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{utilizationText(environment)}
+									{usageText(environment)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{fixedCostsText(environment)}

@@ -38,8 +38,8 @@
 	type Kind = 'machines' | 'models' | 'environments';
 	type Model = components['schemas']['Model'];
 	type ModelChangeset = components['schemas']['ModelChangeset'];
-	type Environment = components['schemas']['Environment'];
-	type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
+	type Environment = components['schemas']['EnvironmentRecord'];
+	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 
 	const MODEL_FIELDS: Array<keyof ModelChangeset> = [
 		'brand',
@@ -48,10 +48,10 @@
 		'lifetime',
 		'maintenance'
 	];
-	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentChangeset> = [
+	const ENVIRONMENT_FIELDS: Array<keyof EnvironmentPatch> = [
 		'name',
 		'electricity_price',
-		'utilization',
+		'usage',
 		'fixed_costs',
 		'labour_rate'
 	];
@@ -80,8 +80,8 @@
 	let model = $state<Model>();
 	let environment = $state<Environment>();
 	// Each model's and environment's fields as last saved, by identifier, so a save sends only what changed since.
-	const savedModels = new SvelteMap<number, Required<ModelChangeset>>();
-	const savedEnvironments = new SvelteMap<number, Required<EnvironmentChangeset>>();
+	const savedModels = new SvelteMap<number, Model>();
+	const savedEnvironments = new SvelteMap<number, Environment>();
 	let loadError = $state<unknown>();
 	let loads = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
@@ -164,24 +164,24 @@
 	}
 
 	/**
-	 * The `fields` of `current` that differ from `saved`. A cleared `optional` field becomes 0, as the API sets it
-	 * when created without it; another cleared field is sent empty, for the API to reject.
+	 * The `fields` of `current` that differ from `saved`. The cleared `optional` field becomes null; another cleared
+	 * field is sent empty, for the API to reject.
 	 */
-	function changes<Field extends string>(
-		current: Partial<Record<Field, string>>,
-		saved: Record<Field, string>,
-		fields: Field[],
-		optional: Field
+	function changes<Patch>(
+		current: Partial<Record<keyof Patch, string | null>>,
+		saved: Partial<Record<keyof Patch, string | null>>,
+		fields: Array<keyof Patch>,
+		optional: keyof Patch
 	) {
-		const changeset: Partial<Record<Field, string>> = {};
+		const patch: Partial<Record<keyof Patch, string | null>> = {};
 
 		for (const field of fields) {
-			const value = current[field] ?? (field === optional ? '0' : '');
+			const value = current[field] ?? (field === optional ? null : '');
 
-			if (value !== saved[field]) changeset[field] = value;
+			if (value !== (saved[field] ?? null)) patch[field] = value;
 		}
 
-		return changeset;
+		return patch as Patch;
 	}
 
 	/**
@@ -193,7 +193,7 @@
 
 		if (!saved) return;
 
-		const body = changes(current, saved, MODEL_FIELDS, 'maintenance');
+		const body = changes<ModelChangeset>(current, saved, MODEL_FIELDS, 'maintenance');
 
 		if (Object.keys(body).length === 0) return;
 
@@ -212,7 +212,7 @@
 
 		if (!saved) return;
 
-		const body = changes(current, saved, ENVIRONMENT_FIELDS, 'fixed_costs');
+		const body = changes<EnvironmentPatch>(current, saved, ENVIRONMENT_FIELDS, 'fixed_costs');
 
 		if (Object.keys(body).length === 0) return;
 

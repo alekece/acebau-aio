@@ -1,5 +1,8 @@
 use crate::{Decimal, Metric, Unit};
 
+/// A power, stored in watts.
+pub type Power = Metric<PowerUnit>;
+
 /// A unit of power, such as the electricity a machine draws while it prints.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PowerUnit {
@@ -18,20 +21,17 @@ impl Unit for PowerUnit {
         }
     }
 
-    fn symbol(self) -> &'static str {
-        match self {
+    fn symbol(self) -> Option<&'static str> {
+        Some(match self {
             Self::Watt => "W",
             Self::Kilowatt => "kW",
-        }
+        })
     }
 
     fn largest() -> Self {
         Self::Kilowatt
     }
 }
-
-/// A power, stored in watts.
-pub type Power = Metric<PowerUnit>;
 
 impl Power {
     pub fn from_watts(value: impl Into<Decimal>) -> Self {

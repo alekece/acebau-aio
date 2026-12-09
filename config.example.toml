@@ -7,3 +7,7 @@ port = 8080
 database_url = "postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau"
 # Serve the built web app too, after `pnpm --dir web build`.
 # web_dir = "web/build"
+
+[command.serve.database]
+max_connections = 10
+acquire_timeout = "5s"

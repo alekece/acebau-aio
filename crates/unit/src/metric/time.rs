@@ -1,5 +1,8 @@
 use crate::{Decimal, Metric, Unit};
 
+/// An amount of working time, stored in hours.
+pub type Time = Metric<TimeUnit>;
+
 /// A unit of working time, such as the hours a person spends on a piece or a machine prints.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum TimeUnit {
@@ -14,17 +17,14 @@ impl Unit for TimeUnit {
         Decimal::ONE
     }
 
-    fn symbol(self) -> &'static str {
-        "h"
+    fn symbol(self) -> Option<&'static str> {
+        Some("h")
     }
 
     fn largest() -> Self {
         Self::Hour
     }
 }
-
-/// An amount of working time, stored in hours.
-pub type Time = Metric<TimeUnit>;
 
 impl Time {
     pub fn from_hours(value: impl Into<Decimal>) -> Self {
