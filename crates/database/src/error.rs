@@ -15,22 +15,24 @@ pub enum Error {
     /// No record has the requested identifier.
     #[error("the record does not exist")]
     NotFound,
-    /// Another record of the same kind already has this name.
-    #[error("the name is already taken")]
-    NameTaken,
-    /// A value or an entity breaks one of its rules.
+    /// A write would duplicate a value that `constraint` keeps unique, such as a name.
+    #[error("the unique constraint {constraint} is violated")]
+    UniqueViolation { constraint: String },
+    /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
-    Invalid(Box<dyn std::error::Error + Send + Sync>),
-    /// The query failed, or a stored record breaks a rule of its domain type.
+    InvalidValue(Box<dyn std::error::Error + Send + Sync>),
+    /// Any other failed query, or a stored value its type refuses.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),
 }
 
-/// A failed query, telling a name already taken apart: names are the only unique columns besides identifiers.
+/// A failed query, telling a unique violation apart.
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
         match error.as_database_error() {
-            Some(database_error) if database_error.is_unique_violation() => Self::NameTaken,
+            Some(database_error) if database_error.is_unique_violation() => Self::UniqueViolation {
+                constraint: database_error.constraint().unwrap_or_default().to_owned(),
+            },
             _ => Self::Query(error),
         }
     }
@@ -38,24 +40,24 @@ impl From<sqlx::Error> for Error {
 
 impl From<NonBlankError> for Error {
     fn from(error: NonBlankError) -> Self {
-        Self::Invalid(Box::new(error))
+        Self::InvalidValue(Box::new(error))
     }
 }
 
 impl From<NonNegativeError> for Error {
     fn from(error: NonNegativeError) -> Self {
-        Self::Invalid(Box::new(error))
+        Self::InvalidValue(Box::new(error))
     }
 }
 
 impl From<PercentageError> for Error {
     fn from(error: PercentageError) -> Self {
-        Self::Invalid(Box::new(error))
+        Self::InvalidValue(Box::new(error))
     }
 }
 
 impl From<EnvironmentError> for Error {
     fn from(error: EnvironmentError) -> Self {
-        Self::Invalid(Box::new(error))
+        Self::InvalidValue(Box::new(error))
     }
 }

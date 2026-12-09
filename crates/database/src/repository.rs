@@ -10,11 +10,11 @@ pub trait Repository<E: Entity> {
     /// The record `id`. Fails with [`Error::NotFound`] when it does not exist.
     fn fetch_by_id(&self, id: E::Id) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
-    /// Stores a new record. Fails with [`Error::NameTaken`] when another record has its name.
+    /// Stores a new record. Fails with [`Error::UniqueViolation`] when another record has its name.
     fn insert(&self, entity: &Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Patches `id` atomically and writes the resulting validated entity. Fails with [`Error::NotFound`]
-    /// when it does not exist and [`Error::NameTaken`] when another record has the new name.
+    /// when it does not exist and [`Error::UniqueViolation`] when another record has the new name.
     fn update(&self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.

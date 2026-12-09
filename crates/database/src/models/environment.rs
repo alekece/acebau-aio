@@ -188,7 +188,7 @@ mod tests {
     fn environments_are_valid_only_with_a_usage_above_0() {
         assert!(environment(dec!(0.001)).validate().is_ok());
         assert!(environment(dec!(1)).validate().is_ok());
-        assert!(matches!(environment(dec!(0)).validate(), Err(Error::Invalid(_))));
+        assert!(matches!(environment(dec!(0)).validate(), Err(Error::InvalidValue(_))));
     }
 
     #[cfg(feature = "serde")]

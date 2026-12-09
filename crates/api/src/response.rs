@@ -93,8 +93,8 @@ impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
-            DatabaseError::NameTaken => return Self::name_taken(),
-            DatabaseError::Invalid(_) => return Self::invalid_input(),
+            DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
+            DatabaseError::InvalidValue(_) => return Self::invalid_input(),
             _ => {}
         }
 
