@@ -69,32 +69,36 @@ export interface components {
 		Environment: {
 			/** @description What electricity costs there, at least 0. */
 			electricity_price: components['schemas']['NonNegative_PricePerEnergy'];
-			/** @description Costs of the place, such as rent, shared across its machines' printing hours, at least 0. */
-			fixed_costs: components['schemas']['NonNegative_PricePerPeriod'];
-			id: components['schemas']['EnvironmentId'];
+			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			/** @description What an hour of work costs for the people who work there, at least 0. */
 			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
 			name: components['schemas']['Name'];
 			utilization: components['schemas']['Utilization'];
 		};
-		/** @description The fields of an environment to change; those left out keep their value. Prices exclude VAT. */
-		EnvironmentChangeset: {
-			/** @description What electricity costs there, at least 0. */
+		EnvironmentPatch: {
 			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
-			/** @description Costs of the place, such as rent, shared across its machines' printing hours, at least 0. */
-			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'];
-			/** @description What an hour of work costs for the people who work there, at least 0. */
+			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			labour_rate?: components['schemas']['NonNegative_PricePerTime'];
-			/** @description Unique among environments. */
 			name?: components['schemas']['Name'];
 			utilization?: components['schemas']['Utilization'];
 		};
-		/**
-		 * Format: int64
-		 * @description The identifier of an environment.
-		 */
-		EnvironmentId: number;
+		EnvironmentRecord: {
+			/** @description What electricity costs there, at least 0. */
+			electricity_price: components['schemas']['NonNegative_PricePerEnergy'];
+			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
+			/** @description What an hour of work costs for the people who work there, at least 0. */
+			labour_rate: components['schemas']['NonNegative_PricePerTime'];
+			/** @description Unique among environments. */
+			name: components['schemas']['Name'];
+			utilization: components['schemas']['Utilization'];
+		} & {
+			/**
+			 * Format: int64
+			 * @description The identifier of an environment.
+			 */
+			id: number;
+		};
 		/**
 		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
 		 *     breaks every client that knows it.
@@ -118,21 +122,6 @@ export interface components {
 		 *     cannot hold.
 		 */
 		Name: string;
-		/** @description An environment to create. Prices exclude VAT. */
-		NewEnvironment: {
-			/** @description What electricity costs there, at least 0. */
-			electricity_price: components['schemas']['NonNegative_PricePerEnergy'];
-			/**
-			 * @description Costs of the place, such as rent, shared across its machines' printing hours, at least 0; 0 when omitted.
-			 * @default 0
-			 */
-			fixed_costs: components['schemas']['NonNegative_PricePerPeriod'];
-			/** @description What an hour of work costs for the people who work there, at least 0. */
-			labour_rate: components['schemas']['NonNegative_PricePerTime'];
-			/** @description Unique among environments. */
-			name: components['schemas']['Name'];
-			utilization: components['schemas']['Utilization'];
-		};
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/kWh.
@@ -177,7 +166,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'][];
+					'application/json': components['schemas']['EnvironmentRecord'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -200,7 +189,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['NewEnvironment'];
+				'application/json': components['schemas']['Environment'];
 			};
 		};
 		responses: {
@@ -210,7 +199,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'];
+					'application/json': components['schemas']['EnvironmentRecord'];
 				};
 			};
 			/** @description Another environment has this name */
@@ -260,7 +249,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'];
+					'application/json': components['schemas']['EnvironmentRecord'];
 				};
 			};
 			/** @description No environment has this identifier */
@@ -334,7 +323,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['EnvironmentChangeset'];
+				'application/json': components['schemas']['EnvironmentPatch'];
 			};
 		};
 		responses: {
@@ -344,7 +333,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Environment'];
+					'application/json': components['schemas']['EnvironmentRecord'];
 				};
 			};
 			/** @description No environment has this identifier */

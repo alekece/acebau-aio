@@ -48,8 +48,8 @@
 	import StateBadge from './StateBadge.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
-	type Environment = components['schemas']['Environment'];
-	type NewEnvironment = components['schemas']['NewEnvironment'];
+	type Environment = components['schemas']['EnvironmentRecord'];
+	type NewEnvironment = components['schemas']['Environment'];
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });

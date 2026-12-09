@@ -94,6 +94,7 @@ impl From<DatabaseError> for ErrorResponse {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
             DatabaseError::NameTaken => return Self::name_taken(),
+            DatabaseError::Invalid(_) => return Self::invalid_input(),
             _ => {}
         }
 

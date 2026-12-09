@@ -9,7 +9,7 @@ use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
 
-pub use crate::{models::Record, repository::Repository};
+pub use crate::repository::Repository;
 
 /// How long an operation waits for a free connection before failing, so an unreachable database is reported
 /// quickly.
@@ -31,6 +31,9 @@ pub enum DatabaseError {
     /// Another record of the same kind already has this name.
     #[error("the name is already taken")]
     NameTaken,
+    /// The complete entity breaks a domain rule.
+    #[error("the entity is invalid")]
+    Invalid(#[source] acebau_core::ValueError),
     /// The query failed, or a stored record breaks a rule of its domain type.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),

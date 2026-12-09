@@ -133,7 +133,7 @@ test('saves cleared fixed costs as 0 on creation and on the page', async ({ page
 
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
 	expect(api.saved[0]).not.toHaveProperty('fixed_costs');
-	expect(api.environments[0].fixed_costs).toBe('0');
+	expect(api.environments[0].fixed_costs).toBeNull();
 
 	const fixedCosts = page.locator('#environment-fixed-costs');
 
@@ -143,8 +143,8 @@ test('saves cleared fixed costs as 0 on creation and on the page', async ({ page
 
 	await fixedCosts.fill('');
 	await fixedCosts.press('Tab');
-	await expect.poll(() => api.environments[0].fixed_costs).toBe('0');
-	expect(api.saved.at(-1)).toEqual({ fixed_costs: '0' });
+	await expect.poll(() => api.environments[0].fixed_costs).toBeNull();
+	expect(api.saved.at(-1)).toEqual({ fixed_costs: null });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 

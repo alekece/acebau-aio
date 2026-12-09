@@ -57,6 +57,16 @@ impl fmt::Display for Name {
     }
 }
 
+/// Deserializes a present field as its non-null value.
+#[cfg(feature = "serde")]
+pub fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
 #[cfg(feature = "sqlx")]
 mod sqlx_impl {
     use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};

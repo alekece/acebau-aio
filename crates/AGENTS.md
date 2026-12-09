@@ -13,6 +13,7 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 ## Principles
 
 - Business rules live in domain types and their methods, never only in a route handler or a helper.
+- An entity owns its `Entity::Patch`; persistence accepts only `Validated<E>` built through whole-entity validation.
 - Model invariants in types and validate external input at its boundary. Money and quantities use `Decimal`.
 - A quantity carries its unit in its type, never in a name (`duration`, not `duration_ms`). Store it exactly, in
   the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest

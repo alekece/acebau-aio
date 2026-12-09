@@ -1,67 +1,107 @@
 //! PostgreSQL storage for environments.
 
-use acebau_core::{Environment, EnvironmentChangeset, EnvironmentId, NewEnvironment};
+use acebau_core::{Entity, Environment, EnvironmentId, EnvironmentPatch, Record, Validated};
+use sqlx::FromRow;
 
 use crate::{Database, DatabaseError, Repository};
 
-impl crate::Record for Environment {
-    type Changeset = EnvironmentChangeset;
-    type Id = EnvironmentId;
-    type New = NewEnvironment;
+#[derive(FromRow)]
+struct EnvironmentRow {
+    id: EnvironmentId,
+    #[sqlx(flatten)]
+    data: Environment,
+}
 
-    fn id(&self) -> EnvironmentId {
-        self.id
+impl EnvironmentRow {
+    fn into_record(mut self) -> Result<Record<Environment>, DatabaseError> {
+        if self
+            .data
+            .fixed_costs
+            .is_some_and(|cost| cost.get() == Default::default())
+        {
+            self.data.fixed_costs = None;
+        }
+
+        let data = self.data.validate().map_err(DatabaseError::Invalid)?.into_inner();
+
+        Ok(Record { id: self.id, data })
     }
 }
 
 impl Repository<Environment> for Database {
-    async fn fetch_all(&self) -> Result<Vec<Environment>, DatabaseError> {
-        Ok(sqlx::query_as("SELECT * FROM environments ORDER BY name")
+    async fn fetch_all(&self) -> Result<Vec<Record<Environment>>, DatabaseError> {
+        sqlx::query_as::<_, EnvironmentRow>("SELECT * FROM environments ORDER BY name")
             .fetch_all(&self.pool)
-            .await?)
+            .await?
+            .into_iter()
+            .map(EnvironmentRow::into_record)
+            .collect()
     }
 
-    async fn fetch_by_id(&self, id: EnvironmentId) -> Result<Environment, DatabaseError> {
-        sqlx::query_as("SELECT * FROM environments WHERE id = $1")
+    async fn fetch_by_id(&self, id: EnvironmentId) -> Result<Record<Environment>, DatabaseError> {
+        sqlx::query_as::<_, EnvironmentRow>("SELECT * FROM environments WHERE id = $1")
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
-            .ok_or(DatabaseError::NotFound)
+            .ok_or(DatabaseError::NotFound)?
+            .into_record()
     }
 
-    async fn insert(&self, new: &NewEnvironment) -> Result<Environment, DatabaseError> {
-        let query = "INSERT INTO environments (name, electricity_price, utilization, fixed_costs, labour_rate) \
-                     VALUES ($1, $2, $3, $4, $5) RETURNING *";
+    async fn insert(&self, entity: &Validated<Environment>) -> Result<Record<Environment>, DatabaseError> {
+        let environment = entity.get();
+        let id = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, utilization, fixed_costs, labour_rate) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(&environment.name)
+        .bind(environment.electricity_price)
+        .bind(environment.utilization)
+        .bind(environment.fixed_costs.unwrap_or_default())
+        .bind(environment.labour_rate)
+        .fetch_one(&self.pool)
+        .await?;
 
-        Ok(sqlx::query_as(query)
-            .bind(&new.name)
-            .bind(new.electricity_price)
-            .bind(new.utilization)
-            .bind(new.fixed_costs)
-            .bind(new.labour_rate)
-            .fetch_one(&self.pool)
-            .await?)
+        Ok(Record {
+            id,
+            data: environment.clone(),
+        })
     }
 
-    async fn update(&self, id: EnvironmentId, changeset: &EnvironmentChangeset) -> Result<Environment, DatabaseError> {
+    async fn update(&self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, DatabaseError> {
         let query = "UPDATE environments SET \
-                     name = COALESCE($2, name), \
-                     electricity_price = COALESCE($3, electricity_price), \
-                     utilization = COALESCE($4, utilization), \
-                     fixed_costs = COALESCE($5, fixed_costs), \
-                     labour_rate = COALESCE($6, labour_rate) \
-                     WHERE id = $1 RETURNING *";
+                     name = $2, \
+                     electricity_price = $3, \
+                     utilization = $4, \
+                     fixed_costs = $5, \
+                     labour_rate = $6 \
+                     WHERE id = $1";
+        let mut transaction = self.pool.begin().await?;
 
-        sqlx::query_as(query)
+        let record = sqlx::query_as::<_, EnvironmentRow>("SELECT * FROM environments WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .bind(&changeset.name)
-            .bind(changeset.electricity_price)
-            .bind(changeset.utilization)
-            .bind(changeset.fixed_costs)
-            .bind(changeset.labour_rate)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *transaction)
             .await?
-            .ok_or(DatabaseError::NotFound)
+            .ok_or(DatabaseError::NotFound)?
+            .into_record()?;
+        let validated = record.data.patch(patch).map_err(DatabaseError::Invalid)?;
+        let environment = validated.get();
+
+        sqlx::query(query)
+            .bind(id)
+            .bind(&environment.name)
+            .bind(environment.electricity_price)
+            .bind(environment.utilization)
+            .bind(environment.fixed_costs.unwrap_or_default())
+            .bind(environment.labour_rate)
+            .execute(&mut *transaction)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: validated.into_inner(),
+        })
     }
 
     async fn delete(&self, id: EnvironmentId) -> Result<(), DatabaseError> {

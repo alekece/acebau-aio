@@ -25,7 +25,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Environment"
+                    "$ref": "#/components/schemas/EnvironmentRecord"
                   }
                 }
               }
@@ -53,7 +53,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewEnvironment"
+                "$ref": "#/components/schemas/Environment"
               }
             }
           },
@@ -65,7 +65,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Environment"
+                  "$ref": "#/components/schemas/EnvironmentRecord"
                 }
               }
             }
@@ -128,7 +128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Environment"
+                  "$ref": "#/components/schemas/EnvironmentRecord"
                 }
               }
             }
@@ -221,7 +221,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnvironmentChangeset"
+                "$ref": "#/components/schemas/EnvironmentPatch"
               }
             }
           },
@@ -233,7 +233,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Environment"
+                  "$ref": "#/components/schemas/EnvironmentRecord"
                 }
               }
             }
@@ -312,11 +312,9 @@
         "type": "object",
         "description": "A place machines run in, such as the home workshop. Prices exclude VAT.",
         "required": [
-          "id",
           "name",
           "electricity_price",
           "utilization",
-          "fixed_costs",
           "labour_rate"
         ],
         "properties": {
@@ -325,11 +323,15 @@
             "description": "What electricity costs there, at least 0."
           },
           "fixed_costs": {
-            "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
-            "description": "Costs of the place, such as rent, shared across its machines' printing hours, at least 0."
-          },
-          "id": {
-            "$ref": "#/components/schemas/EnvironmentId"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
+                "description": "Costs of the place, such as rent, shared across its machines' printing hours, at least 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "labour_rate": {
             "$ref": "#/components/schemas/NonNegative_PricePerTime",
@@ -344,35 +346,87 @@
           }
         }
       },
-      "EnvironmentChangeset": {
+      "EnvironmentPatch": {
         "type": "object",
-        "description": "The fields of an environment to change; those left out keep their value. Prices exclude VAT.",
         "properties": {
           "electricity_price": {
-            "$ref": "#/components/schemas/NonNegative_PricePerEnergy",
-            "description": "What electricity costs there, at least 0."
+            "$ref": "#/components/schemas/NonNegative_PricePerEnergy"
           },
           "fixed_costs": {
-            "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
-            "description": "Costs of the place, such as rent, shared across its machines' printing hours, at least 0."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_PricePerPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "labour_rate": {
-            "$ref": "#/components/schemas/NonNegative_PricePerTime",
-            "description": "What an hour of work costs for the people who work there, at least 0."
+            "$ref": "#/components/schemas/NonNegative_PricePerTime"
           },
           "name": {
-            "$ref": "#/components/schemas/Name",
-            "description": "Unique among environments."
+            "$ref": "#/components/schemas/Name"
           },
           "utilization": {
             "$ref": "#/components/schemas/Utilization"
           }
         }
       },
-      "EnvironmentId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "The identifier of an environment."
+      "EnvironmentRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A place machines run in, such as the home workshop. Prices exclude VAT.",
+            "required": [
+              "name",
+              "electricity_price",
+              "utilization",
+              "labour_rate"
+            ],
+            "properties": {
+              "electricity_price": {
+                "$ref": "#/components/schemas/NonNegative_PricePerEnergy",
+                "description": "What electricity costs there, at least 0."
+              },
+              "fixed_costs": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
+                    "description": "Costs of the place, such as rent, shared across its machines' printing hours, at least 0."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "labour_rate": {
+                "$ref": "#/components/schemas/NonNegative_PricePerTime",
+                "description": "What an hour of work costs for the people who work there, at least 0."
+              },
+              "name": {
+                "$ref": "#/components/schemas/Name",
+                "description": "Unique among environments."
+              },
+              "utilization": {
+                "$ref": "#/components/schemas/Utilization"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The identifier of an environment."
+              }
+            }
+          }
+        ]
       },
       "ErrorCode": {
         "type": "string",
@@ -415,38 +469,6 @@
       "Name": {
         "type": "string",
         "description": "A record's name, without surrounding spaces. Not blank, and without NUL characters, which PostgreSQL text\ncannot hold."
-      },
-      "NewEnvironment": {
-        "type": "object",
-        "description": "An environment to create. Prices exclude VAT.",
-        "required": [
-          "name",
-          "electricity_price",
-          "utilization",
-          "labour_rate"
-        ],
-        "properties": {
-          "electricity_price": {
-            "$ref": "#/components/schemas/NonNegative_PricePerEnergy",
-            "description": "What electricity costs there, at least 0."
-          },
-          "fixed_costs": {
-            "$ref": "#/components/schemas/NonNegative_PricePerPeriod",
-            "description": "Costs of the place, such as rent, shared across its machines' printing hours, at least 0; 0 when omitted.",
-            "default": "0"
-          },
-          "labour_rate": {
-            "$ref": "#/components/schemas/NonNegative_PricePerTime",
-            "description": "What an hour of work costs for the people who work there, at least 0."
-          },
-          "name": {
-            "$ref": "#/components/schemas/Name",
-            "description": "Unique among environments."
-          },
-          "utilization": {
-            "$ref": "#/components/schemas/Utilization"
-          }
-        }
       },
       "NonNegative_PricePerEnergy": {
         "type": "string",

@@ -2,16 +2,16 @@ import type { Page, Route } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
 
-type Environment = components['schemas']['Environment'];
-type NewEnvironment = components['schemas']['NewEnvironment'];
-type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
+type Environment = components['schemas']['EnvironmentRecord'];
+type NewEnvironment = components['schemas']['Environment'];
+type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** An in-memory stand-in for the API's environment routes, answering as the real API does. */
 export class FakeApi {
 	readonly environments: Environment[] = [];
 	/** Every request body sent to create or change an environment, in order. */
-	readonly saved: Array<NewEnvironment | EnvironmentChangeset> = [];
+	readonly saved: Array<NewEnvironment | EnvironmentPatch> = [];
 
 	#nextId = 1;
 
@@ -51,15 +51,15 @@ export class FakeApi {
 		if (method === 'GET') return route.fulfill({ json: existing });
 
 		if (method === 'PATCH') {
-			const changeset = request.postDataJSON() as EnvironmentChangeset;
-			const name = changeset.name?.trim();
+			const patch = request.postDataJSON() as EnvironmentPatch;
+			const name = patch.name?.trim();
 
 			if (name !== undefined && this.#taken(name, id)) {
 				return FakeApi.#error(route, 409, 'name_taken');
 			}
 
-			this.saved.push(changeset);
-			Object.assign(existing, changeset, name === undefined ? {} : { name });
+			this.saved.push(patch);
+			Object.assign(existing, patch, name === undefined ? {} : { name });
 
 			return route.fulfill({ json: existing });
 		}
@@ -92,7 +92,7 @@ export class FakeApi {
 			name: input.name.trim(),
 			electricity_price: input.electricity_price,
 			utilization: input.utilization,
-			fixed_costs: input.fixed_costs ?? '0',
+			fixed_costs: input.fixed_costs ?? null,
 			labour_rate: input.labour_rate
 		};
 	}

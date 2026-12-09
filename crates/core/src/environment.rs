@@ -1,8 +1,9 @@
 use acebau_unit::{Decimal, Fraction, PricePerEnergy, PricePerPeriod, PricePerTime};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use struct_patch::Patch;
 
-use crate::{Name, NonNegative, ValueError};
+use crate::{Entity, Name, NonNegative, ValueError};
 
 /// The identifier of an environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -13,59 +14,40 @@ pub struct EnvironmentId(pub i64);
 
 /// A place machines run in, such as the home workshop. Prices exclude VAT.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "sqlx", derive(sqlx::FromRow))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(Patch)]
+#[patch(attribute(derive(Debug, Default, PartialEq)))]
+#[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
+#[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 pub struct Environment {
-    pub id: EnvironmentId,
     /// Unique among environments.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub name: Name,
     /// What electricity costs there, at least 0.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub electricity_price: NonNegative<PricePerEnergy>,
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub utilization: Utilization,
     /// Costs of the place, such as rent, shared across its machines' printing hours, at least 0.
-    pub fixed_costs: NonNegative<PricePerPeriod>,
-    /// What an hour of work costs for the people who work there, at least 0.
-    pub labour_rate: NonNegative<PricePerTime>,
-}
-
-/// An environment to create. Prices exclude VAT.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct NewEnvironment {
-    /// Unique among environments.
-    pub name: Name,
-    /// What electricity costs there, at least 0.
-    pub electricity_price: NonNegative<PricePerEnergy>,
-    pub utilization: Utilization,
-    /// Costs of the place, such as rent, shared across its machines' printing hours, at least 0; 0 when omitted.
     #[cfg_attr(feature = "serde", serde(default))]
-    #[cfg_attr(feature = "utoipa", schema(default = "0"))]
-    pub fixed_costs: NonNegative<PricePerPeriod>,
-    /// What an hour of work costs for the people who work there, at least 0.
-    pub labour_rate: NonNegative<PricePerTime>,
-}
-
-/// The fields of an environment to change; those left out keep their value. Prices exclude VAT.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct EnvironmentChangeset {
-    /// Unique among environments.
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub name: Option<Name>,
-    /// What electricity costs there, at least 0.
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub electricity_price: Option<NonNegative<PricePerEnergy>>,
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub utilization: Option<Utilization>,
-    /// Costs of the place, such as rent, shared across its machines' printing hours, at least 0.
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub fixed_costs: Option<NonNegative<PricePerPeriod>>,
     /// What an hour of work costs for the people who work there, at least 0.
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub labour_rate: Option<NonNegative<PricePerTime>>,
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, deserialize_with = "crate::deserialize_present"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
+    pub labour_rate: NonNegative<PricePerTime>,
+}
+
+impl Entity for Environment {
+    const RECORD_NAME: &'static str = "EnvironmentRecord";
+    type Id = EnvironmentId;
+    type Patch = EnvironmentPatch;
 }
 
 /// The share of time an environment's machines are expected to print, above 0 and at most 1: 0.35 for 35 %.
@@ -115,14 +97,14 @@ mod tests {
 
     #[cfg(feature = "serde")]
     #[test]
-    fn new_environments_deserialize_only_when_valid_with_fixed_costs_defaulting_to_0() {
-        let environment: NewEnvironment = serde_json::from_str(
+    fn new_environments_deserialize_only_when_valid_with_fixed_costs_defaulting_to_none() {
+        let environment: Environment = serde_json::from_str(
             r#"{"name": " Local ", "electricity_price": "0.2016", "utilization": "0.35", "labour_rate": "20"}"#,
         )
         .unwrap();
 
         assert_eq!(environment.name.as_str(), "Local");
-        assert_eq!(environment.fixed_costs.get(), PricePerPeriod::default());
+        assert_eq!(environment.fixed_costs, None);
         assert_eq!(environment.labour_rate.get(), PricePerTime::new(20));
 
         for invalid in [
@@ -131,26 +113,33 @@ mod tests {
             r#"{"name": "a", "electricity_price": "0", "utilization": "0", "labour_rate": "0"}"#,
             r#"{"name": "a", "electricity_price": "0", "utilization": "1", "labour_rate": "0", "fixed_costs": "-1"}"#,
         ] {
-            assert!(serde_json::from_str::<NewEnvironment>(invalid).is_err(), "{invalid}");
+            assert!(serde_json::from_str::<Environment>(invalid).is_err(), "{invalid}");
         }
     }
 
     #[cfg(feature = "serde")]
     #[test]
-    fn changesets_hold_only_the_fields_sent_each_validated() {
-        let changeset: EnvironmentChangeset = serde_json::from_str(r#"{"labour_rate": "25"}"#).unwrap();
+    fn patches_hold_only_the_fields_sent_each_validated() {
+        let patch: EnvironmentPatch = serde_json::from_str(r#"{"labour_rate": "25"}"#).unwrap();
 
         assert_eq!(
-            changeset,
-            EnvironmentChangeset {
+            patch,
+            EnvironmentPatch {
                 labour_rate: Some(NonNegative::new(PricePerTime::new(25)).unwrap()),
-                ..EnvironmentChangeset::default()
+                ..EnvironmentPatch::default()
             }
         );
         assert_eq!(
-            serde_json::from_str::<EnvironmentChangeset>("{}").unwrap(),
-            EnvironmentChangeset::default()
+            serde_json::from_str::<EnvironmentPatch>("{}").unwrap(),
+            EnvironmentPatch::default()
         );
-        assert!(serde_json::from_str::<EnvironmentChangeset>(r#"{"utilization": "2"}"#).is_err());
+        assert!(serde_json::from_str::<EnvironmentPatch>(r#"{"utilization": "2"}"#).is_err());
+        assert!(serde_json::from_str::<EnvironmentPatch>(r#"{"labour_rate": null}"#).is_err());
+        assert_eq!(
+            serde_json::from_str::<EnvironmentPatch>(r#"{"fixed_costs": null}"#)
+                .unwrap()
+                .fixed_costs,
+            Some(None)
+        );
     }
 }

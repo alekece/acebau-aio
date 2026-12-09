@@ -3,70 +3,72 @@
 //! Routes with filters, joined reads or calculated responses keep their own handlers and use
 //! [`Repository`] directly.
 
-use acebau_database::{Database, Record, Repository};
+use acebau_core::{Entity, Record};
+use acebau_database::{Database, Repository};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{json::Json, path::Path, response::ErrorResponse};
 
 /// Lists every record, in the repository's natural order.
-pub async fn list<T>(State(database): State<Database>) -> Result<Json<Vec<T>>, ErrorResponse>
+pub async fn list<E>(State(database): State<Database>) -> Result<Json<Vec<Record<E>>>, ErrorResponse>
 where
-    T: Record + Send + Serialize,
-    Database: Repository<T>,
+    E: Entity + Send + Serialize,
+    E::Id: Send,
+    Database: Repository<E>,
 {
-    Ok(Json(Repository::<T>::fetch_all(&database).await?))
+    Ok(Json(Repository::<E>::fetch_all(&database).await?))
 }
 
 /// Creates a record.
-pub async fn create<T>(
+pub async fn create<E>(
     State(database): State<Database>,
-    Json(new): Json<T::New>,
-) -> Result<(StatusCode, Json<T>), ErrorResponse>
+    Json(entity): Json<E>,
+) -> Result<(StatusCode, Json<Record<E>>), ErrorResponse>
 where
-    T: Record + Send + Serialize,
-    T::New: DeserializeOwned + Send,
-    Database: Repository<T>,
+    E: Entity + DeserializeOwned + Send + Serialize,
+    E::Id: Send,
+    Database: Repository<E>,
 {
-    Ok((
-        StatusCode::CREATED,
-        Json(Repository::<T>::insert(&database, &new).await?),
-    ))
+    let entity = entity.validate().map_err(|_| ErrorResponse::invalid_input())?;
+    let record = Repository::<E>::insert(&database, &entity).await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
 }
 
 /// Reads a record.
-pub async fn get<T>(State(database): State<Database>, Path(id): Path<T::Id>) -> Result<Json<T>, ErrorResponse>
+pub async fn get<E>(State(database): State<Database>, Path(id): Path<E::Id>) -> Result<Json<Record<E>>, ErrorResponse>
 where
-    T: Record + Send + Serialize,
-    T::Id: DeserializeOwned + Send,
-    Database: Repository<T>,
+    E: Entity + Send + Serialize,
+    E::Id: DeserializeOwned + Send,
+    Database: Repository<E>,
 {
-    Ok(Json(Repository::<T>::fetch_by_id(&database, id).await?))
+    Ok(Json(Repository::<E>::fetch_by_id(&database, id).await?))
 }
 
 /// Changes the fields the body holds and keeps the others.
-pub async fn update<T>(
+pub async fn update<E>(
     State(database): State<Database>,
-    Path(id): Path<T::Id>,
-    Json(changeset): Json<T::Changeset>,
-) -> Result<Json<T>, ErrorResponse>
+    Path(id): Path<E::Id>,
+    Json(patch): Json<E::Patch>,
+) -> Result<Json<Record<E>>, ErrorResponse>
 where
-    T: Record + Send + Serialize,
-    T::Id: DeserializeOwned + Send,
-    T::Changeset: DeserializeOwned + Send,
-    Database: Repository<T>,
+    E: Entity + Send + Serialize,
+    E::Id: DeserializeOwned + Send,
+    E::Patch: DeserializeOwned + Send,
+    Database: Repository<E>,
 {
-    Ok(Json(Repository::<T>::update(&database, id, &changeset).await?))
+    Ok(Json(Repository::<E>::update(&database, id, patch).await?))
 }
 
 /// Deletes a record for good.
-pub async fn delete<T>(State(database): State<Database>, Path(id): Path<T::Id>) -> Result<StatusCode, ErrorResponse>
+pub async fn delete<E>(State(database): State<Database>, Path(id): Path<E::Id>) -> Result<StatusCode, ErrorResponse>
 where
-    T: Record,
-    T::Id: DeserializeOwned + Send,
-    Database: Repository<T>,
+    E: Entity,
+    E::Id: DeserializeOwned + Send,
+    Database: Repository<E>,
 {
-    Repository::<T>::delete(&database, id).await?;
+    Repository::<E>::delete(&database, id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

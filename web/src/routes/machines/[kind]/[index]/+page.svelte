@@ -42,15 +42,14 @@
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type Environment = components['schemas']['Environment'];
-	type EnvironmentChangeset = components['schemas']['EnvironmentChangeset'];
-	type EnvironmentField = keyof EnvironmentChangeset;
+	type Environment = components['schemas']['EnvironmentRecord'];
+	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
+	type EnvironmentField = Exclude<keyof EnvironmentPatch, 'fixed_costs'>;
 
 	const ENVIRONMENT_FIELDS: EnvironmentField[] = [
 		'name',
 		'electricity_price',
 		'utilization',
-		'fixed_costs',
 		'labour_rate'
 	];
 
@@ -78,7 +77,7 @@
 	// An environment comes from the API, found by its identifier in the address.
 	let environment = $state<Environment>();
 	// Each environment's fields as last saved, by identifier, so a save sends only what changed since.
-	const savedEnvironments = new SvelteMap<number, Required<EnvironmentChangeset>>();
+	const savedEnvironments = new SvelteMap<number, Environment>();
 	let loadError = $state<unknown>();
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
@@ -128,19 +127,23 @@
 	}
 
 	/**
-	 * The fields of `current` that differ from `saved`. Cleared fixed costs become 0; another cleared field is sent
-	 * empty, for the API to reject.
+	 * The fields of `current` that differ from `saved`. Cleared fixed costs become null; another cleared field is
+	 * sent empty, for the API to reject.
 	 */
-	function environmentChanges(current: Environment, saved: Required<EnvironmentChangeset>) {
-		const changeset: EnvironmentChangeset = {};
+	function environmentChanges(current: Environment, saved: Environment) {
+		const patch: EnvironmentPatch = {};
 
 		for (const field of ENVIRONMENT_FIELDS) {
-			const value = current[field] ?? (field === 'fixed_costs' ? '0' : '');
+			const value = current[field] ?? '';
 
-			if (value !== saved[field]) changeset[field] = value;
+			if (value !== saved[field]) patch[field] = value;
 		}
 
-		return changeset;
+		const fixedCosts = current.fixed_costs ?? null;
+
+		if (fixedCosts !== saved.fixed_costs) patch.fixed_costs = fixedCosts;
+
+		return patch;
 	}
 
 	/**

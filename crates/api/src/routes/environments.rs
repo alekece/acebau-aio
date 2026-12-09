@@ -1,10 +1,12 @@
 //! The environments machines run in.
 
-use acebau_core::{Environment, EnvironmentChangeset, EnvironmentId, NewEnvironment};
+use acebau_core::{Environment, EnvironmentId, EnvironmentPatch, Record};
 use acebau_database::Database;
 use axum::{extract::State, http::StatusCode};
 
 use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+
+type EnvironmentRecord = Record<Environment>;
 
 /// Lists every environment, ordered by name.
 #[utoipa::path(
@@ -12,11 +14,11 @@ use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
     path = "/api/environments",
     tag = "environments",
     responses(
-        (status = OK, description = "Every environment, ordered by name", body = Vec<Environment>),
+        (status = OK, description = "Every environment, ordered by name", body = Vec<EnvironmentRecord>),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<Environment>>, ErrorResponse> {
+pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<EnvironmentRecord>>, ErrorResponse> {
     crud::list::<Environment>(database).await
 }
 
@@ -25,9 +27,9 @@ pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<Env
     post,
     path = "/api/environments",
     tag = "environments",
-    request_body = NewEnvironment,
+    request_body = Environment,
     responses(
-        (status = CREATED, description = "The created environment", body = Environment),
+        (status = CREATED, description = "The created environment", body = EnvironmentRecord),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another environment has this name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -35,9 +37,9 @@ pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<Env
 )]
 pub async fn create_environment(
     database: State<Database>,
-    new: Json<NewEnvironment>,
-) -> Result<(StatusCode, Json<Environment>), ErrorResponse> {
-    crud::create::<Environment>(database, new).await
+    entity: Json<Environment>,
+) -> Result<(StatusCode, Json<EnvironmentRecord>), ErrorResponse> {
+    crud::create::<Environment>(database, entity).await
 }
 
 /// Reads an environment.
@@ -47,7 +49,7 @@ pub async fn create_environment(
     tag = "environments",
     params(("id" = i64, Path, description = "The environment's identifier")),
     responses(
-        (status = OK, description = "The environment", body = Environment),
+        (status = OK, description = "The environment", body = EnvironmentRecord),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -55,7 +57,7 @@ pub async fn create_environment(
 pub async fn get_environment(
     database: State<Database>,
     id: Path<EnvironmentId>,
-) -> Result<Json<Environment>, ErrorResponse> {
+) -> Result<Json<EnvironmentRecord>, ErrorResponse> {
     crud::get::<Environment>(database, id).await
 }
 
@@ -66,9 +68,9 @@ pub async fn get_environment(
     path = "/api/environments/{id}",
     tag = "environments",
     params(("id" = i64, Path, description = "The environment's identifier")),
-    request_body = EnvironmentChangeset,
+    request_body = EnvironmentPatch,
     responses(
-        (status = OK, description = "The environment as saved", body = Environment),
+        (status = OK, description = "The environment as saved", body = EnvironmentRecord),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another environment has this name", body = ErrorResponse),
@@ -78,9 +80,9 @@ pub async fn get_environment(
 pub async fn update_environment(
     database: State<Database>,
     id: Path<EnvironmentId>,
-    changeset: Json<EnvironmentChangeset>,
-) -> Result<Json<Environment>, ErrorResponse> {
-    crud::update::<Environment>(database, id, changeset).await
+    patch: Json<EnvironmentPatch>,
+) -> Result<Json<EnvironmentRecord>, ErrorResponse> {
+    crud::update::<Environment>(database, id, patch).await
 }
 
 /// Deletes an environment for good.

@@ -21,7 +21,7 @@
 		id: string;
 		required?: boolean;
 		/** The exact decimal quantity in its own unit, whichever unit it is shown in. */
-		value?: string;
+		value?: string | null;
 		/** The units the quantity can be shown in; with a single one, the unit cannot change. */
 		units: readonly Unit[];
 		/** Names the field when no visible label does, such as in a table under its column's header. */
@@ -57,9 +57,9 @@
 
 	// Rewrites the field only when it no longer matches the quantity, so typing, even unfinished, is never reformatted.
 	$effect(() => {
-		if (!field || parse(text) === value) return;
+		if (!field || parse(text) === (value ?? undefined)) return;
 
-		text = value === undefined || value === '' ? '' : show(value);
+		text = value == null || value === '' ? '' : show(value);
 		field.value = text;
 	});
 </script>

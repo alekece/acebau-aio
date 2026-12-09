@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(created["name"], "Local Lorient");
         assert_eq!(created["electricity_price"], "0.2016");
         assert_eq!(created["utilization"], "0.35");
-        assert_eq!(created["fixed_costs"], "0");
+        assert_eq!(created["fixed_costs"], Value::Null);
         assert_eq!(created["labour_rate"], "20");
 
         let atelier = environment("Atelier maison");
@@ -277,12 +277,24 @@ mod tests {
         let (status, unchanged) = Api::json(router.clone(), "PATCH", &uri, &json!({})).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(unchanged, updated, "an empty changeset changes nothing");
+        assert_eq!(unchanged, updated, "an absent field changes nothing");
+
+        let (status, cleared) = Api::json(router.clone(), "PATCH", &uri, &json!({ "fixed_costs": null })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cleared["fixed_costs"], Value::Null);
+        assert_eq!(cleared["labour_rate"], "22.50");
+
+        let rejected = json!({ "name": "Renamed", "labour_rate": null });
+        let (status, error) = Api::json(router.clone(), "PATCH", &uri, &rejected).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
 
         let (status, read) = Api::get(router.clone(), &uri).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(read, updated);
+        assert_eq!(read, cleared, "a rejected patch changes no field");
 
         let (status, body) = Api::delete(router.clone(), &uri).await;
 
