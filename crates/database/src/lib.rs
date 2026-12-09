@@ -1,7 +1,12 @@
-//! Access to the PostgreSQL database that stores every business record.
+//! The data model of the Acebau back office and its PostgreSQL storage: the records, the types that keep their
+//! fields valid, the migrations and the queries.
+//!
+//! The `serde` feature reads and writes the model types, and the `utoipa` feature describes them in OpenAPI
+//! documents.
 
-mod models;
+pub mod models;
 mod repository;
+pub mod types;
 
 use std::time::Duration;
 
@@ -33,7 +38,7 @@ pub enum DatabaseError {
     NameTaken,
     /// The complete entity breaks a domain rule.
     #[error("the entity is invalid")]
-    Invalid(#[source] acebau_core::ValueError),
+    Invalid(#[source] types::ValueError),
     /// The query failed, or a stored record breaks a rule of its domain type.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),

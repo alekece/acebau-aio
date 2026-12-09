@@ -7,64 +7,63 @@ use thiserror::Error;
 /// Why a value was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ValueError {
-    #[error("the name is blank")]
-    BlankName,
-    #[error("the name contains a NUL character")]
-    NulInName,
+    #[error("the text is blank")]
+    Blank,
+    #[error("the text contains a NUL character")]
+    Nul,
     #[error("the value is out of its range")]
     OutOfRange,
 }
 
-/// A record's name, never blank and without NUL characters. API input is trimmed when built; a stored name keeps
-/// its original bytes.
+/// Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
+/// one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct Name(String);
+pub struct NonBlank(String);
 
-impl Name {
-    /// Validates `name` once its surrounding whitespace is dropped.
-    pub fn new(name: &str) -> Result<Self, ValueError> {
-        let name = name.trim();
+impl NonBlank {
+    /// Validates `text` once its surrounding whitespace is dropped.
+    pub fn new(text: &str) -> Result<Self, ValueError> {
+        let text = text.trim();
 
-        if name.is_empty() {
-            return Err(ValueError::BlankName);
+        if text.is_empty() {
+            return Err(ValueError::Blank);
         }
 
-        if name.contains('\0') {
-            return Err(ValueError::NulInName);
+        if text.contains('\0') {
+            return Err(ValueError::Nul);
         }
 
-        Ok(Self(name.to_owned()))
+        Ok(Self(text.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    #[cfg(feature = "sqlx")]
-    fn from_stored(name: String) -> Result<Self, ValueError> {
-        if name.is_empty() {
-            return Err(ValueError::BlankName);
+    fn from_stored(text: String) -> Result<Self, ValueError> {
+        if text.is_empty() {
+            return Err(ValueError::Blank);
         }
 
-        if name.contains('\0') {
-            return Err(ValueError::NulInName);
+        if text.contains('\0') {
+            return Err(ValueError::Nul);
         }
 
-        Ok(Self(name))
+        Ok(Self(text))
     }
 }
 
-impl TryFrom<String> for Name {
+impl TryFrom<String> for NonBlank {
     type Error = ValueError;
 
-    fn try_from(name: String) -> Result<Self, Self::Error> {
-        Self::new(&name)
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::new(&text)
     }
 }
 
-impl fmt::Display for Name {
+impl fmt::Display for NonBlank {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
@@ -80,13 +79,12 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
-#[cfg(feature = "sqlx")]
 mod sqlx_impl {
     use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 
-    use super::Name;
+    use super::NonBlank;
 
-    impl<DB: Database> Type<DB> for Name
+    impl<DB: Database> Type<DB> for NonBlank
     where
         String: Type<DB>,
     {
@@ -99,7 +97,7 @@ mod sqlx_impl {
         }
     }
 
-    impl<'q, DB: Database> Encode<'q, DB> for Name
+    impl<'q, DB: Database> Encode<'q, DB> for NonBlank
     where
         String: Encode<'q, DB>,
     {
@@ -108,20 +106,20 @@ mod sqlx_impl {
         }
     }
 
-    impl<'r, DB: Database> Decode<'r, DB> for Name
+    impl<'r, DB: Database> Decode<'r, DB> for NonBlank
     where
         String: Decode<'r, DB>,
     {
         fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-            Name::from_stored(String::decode(value)?).map_err(Into::into)
+            NonBlank::from_stored(String::decode(value)?).map_err(Into::into)
         }
     }
 }
 
 /// A quantity that is at least zero, such as a price.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent, no_pg_array)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
-#[cfg_attr(feature = "sqlx", derive(sqlx::Type), sqlx(transparent, no_pg_array))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct NonNegative<T>(T);
 
@@ -158,24 +156,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_are_trimmed_and_neither_blank_nor_holding_nul() {
-        assert_eq!(Name::new("  Local Lorient ").unwrap().as_str(), "Local Lorient");
-        assert_eq!(Name::new(" \t "), Err(ValueError::BlankName));
-        assert_eq!(Name::new("Local\0Lorient"), Err(ValueError::NulInName));
+    fn non_blank_text_is_trimmed_and_neither_blank_nor_holding_nul() {
+        assert_eq!(NonBlank::new("  Local Lorient ").unwrap().as_str(), "Local Lorient");
+        assert_eq!(NonBlank::new(" \t "), Err(ValueError::Blank));
+        assert_eq!(NonBlank::new("Local\0Lorient"), Err(ValueError::Nul));
     }
 
-    #[cfg(feature = "sqlx")]
     #[test]
-    fn stored_names_are_kept_exactly() {
-        for name in [" Local", "Local ", "\u{00a0}Local"] {
-            assert_eq!(Name::from_stored(name.to_owned()).unwrap().as_str(), name);
+    fn stored_non_blank_text_is_kept_exactly() {
+        for text in [" Local", "Local ", "\u{00a0}Local"] {
+            assert_eq!(NonBlank::from_stored(text.to_owned()).unwrap().as_str(), text);
         }
 
-        assert_eq!(Name::from_stored(String::new()), Err(ValueError::BlankName));
-        assert_eq!(
-            Name::from_stored("Local\0Lorient".to_owned()),
-            Err(ValueError::NulInName)
-        );
+        assert_eq!(NonBlank::from_stored(String::new()), Err(ValueError::Blank));
+        assert_eq!(NonBlank::from_stored("Local\0Lorient".to_owned()), Err(ValueError::Nul));
     }
 
     #[test]

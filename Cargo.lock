@@ -6,7 +6,6 @@ version = 4
 name = "acebau-api"
 version = "0.1.0"
 dependencies = [
- "acebau-core",
  "acebau-database",
  "axum",
  "clap",
@@ -29,7 +28,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "acebau-core"
+name = "acebau-database"
 version = "0.1.0"
 dependencies = [
  "acebau-unit",
@@ -40,17 +39,8 @@ dependencies = [
  "sqlx",
  "struct-patch",
  "thiserror",
- "utoipa",
-]
-
-[[package]]
-name = "acebau-database"
-version = "0.1.0"
-dependencies = [
- "acebau-core",
- "sqlx",
- "thiserror",
  "url",
+ "utoipa",
 ]
 
 [[package]]

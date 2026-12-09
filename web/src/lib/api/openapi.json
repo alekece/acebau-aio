@@ -338,7 +338,7 @@
             "description": "What an hour of work costs for the people who work there, at least 0."
           },
           "name": {
-            "$ref": "#/components/schemas/Name",
+            "$ref": "#/components/schemas/NonBlank",
             "description": "Unique among environments."
           },
           "utilization": {
@@ -366,7 +366,7 @@
             "$ref": "#/components/schemas/NonNegative_PricePerTime"
           },
           "name": {
-            "$ref": "#/components/schemas/Name"
+            "$ref": "#/components/schemas/NonBlank"
           },
           "utilization": {
             "$ref": "#/components/schemas/Utilization"
@@ -405,7 +405,7 @@
                 "description": "What an hour of work costs for the people who work there, at least 0."
               },
               "name": {
-                "$ref": "#/components/schemas/Name",
+                "$ref": "#/components/schemas/NonBlank",
                 "description": "Unique among environments."
               },
               "utilization": {
@@ -466,9 +466,9 @@
           "0.5"
         ]
       },
-      "Name": {
+      "NonBlank": {
         "type": "string",
-        "description": "A record's name, never blank and without NUL characters. API input is trimmed when built; a stored name keeps\nits original bytes."
+        "description": "Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing\none trims its surrounding whitespace; one read from the database keeps the stored text exactly."
       },
       "NonNegative_PricePerEnergy": {
         "type": "string",

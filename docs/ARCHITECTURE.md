@@ -14,20 +14,22 @@ AI assistant ── MCP ────┘
 
 All Rust code lives under `crates/` in one Cargo workspace. A crate is added when a screen needs it, not ahead.
 
-- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description, configuration and the serving of the
-  built web app. It is the only crate that knows HTTP.
-- `acebau-database`: the connection pool, migrations and queries. A `Repository<E>` trait, implemented by hand for
-  each entity, fetches, inserts, atomically patches and deletes `Record<E>` values. The database only accepts a
-  `Validated<E>`, which is constructed after the entity's whole invariants have been checked.
+- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and the views wrapping `Record<E>`,
+  configuration and the serving of the built web app. It is the only crate that knows HTTP.
+- `acebau-database`: the data model and its persistence. Its `models` hold each `Entity`, such as `Environment`,
+  with a typed identifier so identifiers of different tables never mix, a generated patch type and one `Record<E>`
+  wrapper holding the identifier beside flattened data, read straight from queries. Its `types` hold the field
+  types that carry an invariant, such as `NonBlank` and `NonNegative`; fields enforce their own invariants,
+  `Entity::validate` checks any cross-field rules and returns a `Validated<E>` that only this crate can build. A
+  patch is chained as `patch.apply(entity).validate()`. It also holds the connection pool, the migrations and a
+  `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, atomically patches and
+  deletes records; inserts and updates only accept a `Validated<E>`. Its `serde` and `utoipa` features read,
+  write and describe its types.
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
   implementing `Unit`, and is stored in its canonical units.
-- `acebau-core`: the business rules, environments for now. Each `Entity`, such as `Environment`, has a generated
-  patch type and one `Record<E>` storage wrapper holding its identifier beside flattened data. Fields enforce
-  their own invariants; `Entity::validate` checks any cross-field rules and returns a private-token `Validated<E>`.
-  A patch is chained as `patch.apply(entity).validate()` before persistence. Without HTTP; its `serde`, `sqlx`
-  and `utoipa` features read, store and describe its types.
 
-Planned: an MCP server exposing the same operations as the REST API.
+Planned: `acebau-core` for calculations that span the model without touching the database, such as an hourly
+cost computed from `acebau-unit` values, and an MCP server exposing the same operations as the REST API.
 
 ## API
 

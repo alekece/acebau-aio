@@ -73,14 +73,14 @@ export interface components {
 			/** @description What an hour of work costs for the people who work there, at least 0. */
 			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
-			name: components['schemas']['Name'];
+			name: components['schemas']['NonBlank'];
 			utilization: components['schemas']['Utilization'];
 		};
 		EnvironmentPatch: {
 			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
 			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			labour_rate?: components['schemas']['NonNegative_PricePerTime'];
-			name?: components['schemas']['Name'];
+			name?: components['schemas']['NonBlank'];
 			utilization?: components['schemas']['Utilization'];
 		};
 		EnvironmentRecord: {
@@ -90,7 +90,7 @@ export interface components {
 			/** @description What an hour of work costs for the people who work there, at least 0. */
 			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
-			name: components['schemas']['Name'];
+			name: components['schemas']['NonBlank'];
 			utilization: components['schemas']['Utilization'];
 		} & {
 			/**
@@ -118,10 +118,10 @@ export interface components {
 		 */
 		Fraction: string;
 		/**
-		 * @description A record's name, never blank and without NUL characters. API input is trimmed when built; a stored name keeps
-		 *     its original bytes.
+		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
+		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
-		Name: string;
+		NonBlank: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/kWh.

@@ -1,7 +1,9 @@
 //! The environments machines run in.
 
-use acebau_core::{Environment, EnvironmentId, EnvironmentPatch, Record};
-use acebau_database::Database;
+use acebau_database::{
+    Database,
+    models::{Environment, EnvironmentId, EnvironmentPatch, Record},
+};
 use axum::{extract::State, http::StatusCode};
 
 use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};

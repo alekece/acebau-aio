@@ -1,8 +1,9 @@
 use std::future::Future;
 
-use acebau_core::{Entity, Record, Validated};
-
-use crate::DatabaseError;
+use crate::{
+    DatabaseError,
+    models::{Entity, Record, Validated},
+};
 
 /// The stored records of type `E`.
 pub trait Repository<E: Entity> {

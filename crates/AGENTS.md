@@ -19,9 +19,10 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - A quantity carries its unit in its type, never in a name (`duration`, not `duration_ms`). Store it exactly, in
   the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
   numerator unit over the largest denominator unit (€/kg, €/h, €/kWh).
-- Run every multi-step change in one database transaction. `acebau-core` and `acebau-unit` support SQLx, serde and
-  OpenAPI only behind their `sqlx`, `serde` and `utoipa` features; queries and migrations stay in
-  `acebau-database`, and only `acebau-api` knows HTTP.
+- Run every multi-step change in one database transaction. `acebau-database` holds the data model (tables,
+  migrations, entities and the types of their invariants) and its queries, with serde and OpenAPI support behind
+  its `serde` and `utoipa` features; `acebau-unit` adds SQLx behind `sqlx`. Calculations that need no database
+  go to a future `acebau-core`, and only `acebau-api` knows HTTP.
 - A new table gets its own migration. A change to a table that no deployed release has yet edits the migration
   that created it; once a release is deployed, its migrations never change and a new one changes its tables.
 - Every failed API request answers with the shared error response and its stable code.
