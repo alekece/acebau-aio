@@ -108,7 +108,10 @@ pub async fn delete_machine_model(
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
@@ -242,9 +245,21 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");
 
+        let request = Request::patch(&uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"power_consumption":"0","power_consumption":"500"}"#))
+            .unwrap();
+        let (status, _, error) = app.send(request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+
         let (_, read) = app.get(&uri).await;
 
-        assert_eq!(read, created, "a rejected patch or array body changes nothing");
+        assert_eq!(
+            read, created,
+            "a rejected patch, array or duplicate field changes nothing"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

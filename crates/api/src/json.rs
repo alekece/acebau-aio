@@ -1,11 +1,12 @@
 //! JSON bodies, read from requests and written to responses.
 
 use axum::{
+    body::Bytes,
     extract::{FromRequest, Request},
+    http::header,
     response::{IntoResponse, Response},
 };
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::Value;
 
 use crate::response::ErrorResponse;
 
@@ -21,13 +22,25 @@ where
     type Rejection = ErrorResponse;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let axum::Json(value) = axum::Json::<Value>::from_request(request, state).await?;
+        let content_type = request
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.split(';').next().unwrap_or_default().trim());
 
-        if !value.is_object() {
+        if !content_type.is_some_and(|value| value == "application/json" || value.ends_with("+json")) {
             return Err(ErrorResponse::invalid_input());
         }
 
-        let value = serde_json::from_value(value)
+        let bytes = Bytes::from_request(request, state)
+            .await
+            .map_err(|_| ErrorResponse::invalid_input().with_context("the request body could not be read"))?;
+
+        if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+            return Err(ErrorResponse::invalid_input());
+        }
+
+        let value = serde_json::from_slice(&bytes)
             .map_err(|_| ErrorResponse::invalid_input().with_context("the request body could not be read"))?;
 
         Ok(Self(value))
