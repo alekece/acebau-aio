@@ -9,6 +9,7 @@ mod response;
 mod routes;
 #[cfg(test)]
 mod test;
+mod time;
 
 pub use crate::{
     api::Api,

@@ -41,7 +41,7 @@ impl NonBlank {
     }
 
     fn from_stored(text: String) -> Result<Self, NonBlankError> {
-        if text.is_empty() {
+        if text.trim().is_empty() {
             return Err(NonBlankError::Blank);
         }
 
@@ -110,6 +110,10 @@ mod tests {
         }
 
         assert_eq!(NonBlank::from_stored(String::new()), Err(NonBlankError::Blank));
+        assert_eq!(
+            NonBlank::from_stored("\u{00a0} \t".to_owned()),
+            Err(NonBlankError::Blank)
+        );
         assert_eq!(
             NonBlank::from_stored("Local\0Lorient".to_owned()),
             Err(NonBlankError::Nul)

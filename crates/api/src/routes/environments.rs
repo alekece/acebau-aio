@@ -267,6 +267,28 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_stored_blank_name_is_rejected_without_normalizing_it(pool: PgPool) {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             VALUES ($1, 0.2, 0.5, 20) RETURNING id",
+        )
+        .bind("\u{00a0} \t")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let app = TestApp::new(pool);
+        let uri = format!("/api/environments/{id}");
+
+        for (status, error) in [
+            app.get(&uri).await,
+            app.json("PATCH", &uri, &json!({ "labour_rate": "25" })).await,
+        ] {
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(error["code"], "unavailable");
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_environments_are_rejected_as_invalid_input(pool: PgPool) {
         let app = TestApp::new(pool);
         let invalid_values = [
