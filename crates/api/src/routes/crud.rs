@@ -5,7 +5,7 @@
 
 use acebau_database::{
     Database, Repository,
-    models::{Entity, Record},
+    models::{Entity, Record, Validated},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
@@ -25,14 +25,13 @@ where
 /// Creates a record.
 pub async fn create<E>(
     State(database): State<Database>,
-    Json(entity): Json<E>,
+    Json(entity): Json<Validated<E>>,
 ) -> Result<(StatusCode, Json<Record<E>>), ErrorResponse>
 where
-    E: Entity + DeserializeOwned + Send + Serialize,
+    E: Entity + Send + Serialize,
     E::Id: Send,
     Database: Repository<E>,
 {
-    let entity = entity.validate().map_err(|_| ErrorResponse::invalid_input())?;
     let record = Repository::<E>::insert(&database, &entity).await?;
 
     Ok((StatusCode::CREATED, Json(record)))

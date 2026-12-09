@@ -1,0 +1,24 @@
+use std::{io, net::SocketAddr};
+
+use acebau_database::DatabaseError;
+use thiserror::Error;
+
+/// The API failed to start or stopped on an error.
+#[derive(Debug, Error)]
+pub enum ApiError {
+    /// The message never shows the URL, which may hold a password.
+    #[error("invalid database URL")]
+    DatabaseUrl(#[source] url::ParseError),
+    #[error("database error")]
+    Database(#[from] DatabaseError),
+    #[error("cannot listen on {address}")]
+    Bind {
+        address: SocketAddr,
+        #[source]
+        source: io::Error,
+    },
+    #[error("cannot install the stop signal handler")]
+    Signal(#[source] io::Error),
+    #[error("server stopped on an error")]
+    Serve(#[source] io::Error),
+}

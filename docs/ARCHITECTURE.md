@@ -19,12 +19,14 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
 - `acebau-database`: the data model and its persistence. Its `models` hold each `Entity`, such as `Environment`,
   with a typed identifier so identifiers of different tables never mix, a generated patch type and one `Record<E>`
   wrapper holding the identifier beside flattened data, read straight from queries. Its `types` hold the field
-  types that carry an invariant, such as `NonBlank` and `NonNegative`; fields enforce their own invariants,
-  `Entity::validate` checks any cross-field rules and returns a `Validated<E>` that only this crate can build. A
-  patch is chained as `patch.apply(entity).validate()`. It also holds the connection pool, the migrations and a
-  `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, atomically patches and
-  deletes records; inserts and updates only accept a `Validated<E>`. Its `serde` and `utoipa` features read,
-  write and describe its types.
+  types that carry an invariant, such as `NonBlank`, `NonNegative` and `Percentage`; fields enforce their own
+  invariants, `Entity::validate` checks the entity's own rules, such as an environment's usage above 0, and
+  returns a `Validated<E>` that only this crate can build. Deserializing a `Validated<E>` validates the entity, so
+  the API rejects an invalid body when extracting it. It also holds the connection pool, the migrations and a
+  `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, patches and deletes records.
+  An insert takes a `Validated<E>`; an update takes a patch, locks the row in a transaction, then applies the
+  patch and validates the merged entity there before writing it. Its `serde` and `utoipa` features read, write
+  and describe its types.
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
   implementing `Unit`, and is stored in its canonical units.
 

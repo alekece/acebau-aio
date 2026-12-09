@@ -91,7 +91,7 @@ export class FakeApi {
 		return {
 			name: input.name.trim(),
 			electricity_price: input.electricity_price,
-			utilization: input.utilization,
+			usage: input.usage,
 			fixed_costs: input.fixed_costs ?? null,
 			labour_rate: input.labour_rate
 		};

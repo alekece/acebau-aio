@@ -314,7 +314,7 @@
         "required": [
           "name",
           "electricity_price",
-          "utilization",
+          "usage",
           "labour_rate"
         ],
         "properties": {
@@ -341,8 +341,9 @@
             "$ref": "#/components/schemas/NonBlank",
             "description": "Unique among environments."
           },
-          "utilization": {
-            "$ref": "#/components/schemas/Utilization"
+          "usage": {
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The share of time its machines are expected to print, above 0."
           }
         }
       },
@@ -368,8 +369,8 @@
           "name": {
             "$ref": "#/components/schemas/NonBlank"
           },
-          "utilization": {
-            "$ref": "#/components/schemas/Utilization"
+          "usage": {
+            "$ref": "#/components/schemas/Percentage"
           }
         }
       },
@@ -381,7 +382,7 @@
             "required": [
               "name",
               "electricity_price",
-              "utilization",
+              "usage",
               "labour_rate"
             ],
             "properties": {
@@ -408,8 +409,9 @@
                 "$ref": "#/components/schemas/NonBlank",
                 "description": "Unique among environments."
               },
-              "utilization": {
-                "$ref": "#/components/schemas/Utilization"
+              "usage": {
+                "$ref": "#/components/schemas/Percentage",
+                "description": "The share of time its machines are expected to print, above 0."
               }
             }
           },
@@ -494,9 +496,9 @@
           "0.5"
         ]
       },
-      "Utilization": {
+      "Percentage": {
         "$ref": "#/components/schemas/Fraction",
-        "description": "The share of time an environment's machines are expected to print, above 0 and at most 1: 0.35 for 35 %."
+        "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
       }
     }
   }

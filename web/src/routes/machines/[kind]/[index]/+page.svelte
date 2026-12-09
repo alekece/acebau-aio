@@ -49,7 +49,7 @@
 	const ENVIRONMENT_FIELDS: EnvironmentField[] = [
 		'name',
 		'electricity_price',
-		'utilization',
+		'usage',
 		'labour_rate'
 	];
 

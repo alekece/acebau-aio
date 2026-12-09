@@ -35,15 +35,15 @@
 	</Field.Field>
 	<Field.Field>
 		<HintedLabel
-			for="environment-utilization"
+			for="environment-usage"
 			required
-			label={m.environment_utilization()}
-			hint={m.environment_utilization_hint()}
+			label={m.environment_usage()}
+			hint={m.environment_usage_hint()}
 		/>
 		<QuantityInput
-			id="environment-utilization"
+			id="environment-usage"
 			required
-			bind:value={environment.utilization}
+			bind:value={environment.usage}
 			units={[{ label: m.unit_percent(), factor: 0.01 }]}
 		/>
 	</Field.Field>

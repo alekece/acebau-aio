@@ -1,6 +1,6 @@
 //! Environments and their PostgreSQL storage.
 
-use acebau_unit::{Decimal, Fraction, PricePerEnergy, PricePerPeriod, PricePerTime};
+use acebau_unit::{Fraction, PricePerEnergy, PricePerPeriod, PricePerTime};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
@@ -8,7 +8,7 @@ use struct_patch::Patch;
 use crate::{
     Database, DatabaseError, Repository,
     models::{Apply, Entity, Record, Validated},
-    types::{NonBlank, NonNegative, ValueError},
+    types::{NonBlank, NonNegative, Percentage, ValueError},
 };
 
 /// The identifier of an environment.
@@ -28,7 +28,7 @@ pub struct EnvironmentId(pub i64);
         Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
         Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
         Option<NonNegative<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<Utilization> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<Percentage> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
     )
 )))]
 #[patch(attribute(cfg_attr(
@@ -37,7 +37,7 @@ pub struct EnvironmentId(pub i64);
         Option<Option<_>> => #[schema(nullable = true)],
         Option<NonBlank> => #[schema(nullable = false)],
         Option<NonNegative<_>> => #[schema(nullable = false)],
-        Option<Utilization> => #[schema(nullable = false)],
+        Option<Percentage> => #[schema(nullable = false)],
     )
 )))]
 #[patch(attribute(derive(Debug, Default, PartialEq)))]
@@ -48,7 +48,8 @@ pub struct Environment {
     pub name: NonBlank,
     /// What electricity costs there, at least 0.
     pub electricity_price: NonNegative<PricePerEnergy>,
-    pub utilization: Utilization,
+    /// The share of time its machines are expected to print, above 0.
+    pub usage: Percentage,
     /// Costs of the place, such as rent, shared across its machines' printing hours, at least 0.
     #[cfg_attr(feature = "serde", serde(default))]
     pub fixed_costs: Option<NonNegative<PricePerPeriod>>,
@@ -59,34 +60,14 @@ pub struct Environment {
 impl Entity for Environment {
     type Id = EnvironmentId;
     type Patch = EnvironmentPatch;
-}
 
-/// The share of time an environment's machines are expected to print, above 0 and at most 1: 0.35 for 35 %.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
-#[sqlx(transparent, no_pg_array)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "Fraction"))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct Utilization(Fraction);
-
-impl Utilization {
-    pub fn new(share: Fraction) -> Result<Self, ValueError> {
-        if share <= Fraction::default() || share > Fraction::new(Decimal::ONE) {
+    /// Rejects a usage of 0: machines that never print have no hourly cost.
+    fn validate(self) -> Result<Validated<Self>, ValueError> {
+        if self.usage.get() == Fraction::default() {
             return Err(ValueError::OutOfRange);
         }
 
-        Ok(Self(share))
-    }
-
-    pub fn get(self) -> Fraction {
-        self.0
-    }
-}
-
-impl TryFrom<Fraction> for Utilization {
-    type Error = ValueError;
-
-    fn try_from(share: Fraction) -> Result<Self, Self::Error> {
-        Self::new(share)
+        Ok(Validated::new(self))
     }
 }
 
@@ -111,12 +92,12 @@ impl Repository<Environment> for Database {
         let environment = entity.get();
 
         let id = sqlx::query_scalar(
-            "INSERT INTO environments (name, electricity_price, utilization, fixed_costs, labour_rate) \
+            "INSERT INTO environments (name, electricity_price, usage, fixed_costs, labour_rate) \
              VALUES ($1, $2, $3, $4, $5) RETURNING id",
         )
         .bind(&environment.name)
         .bind(environment.electricity_price)
-        .bind(environment.utilization)
+        .bind(environment.usage)
         .bind(environment.fixed_costs)
         .bind(environment.labour_rate)
         .fetch_one(&self.pool)
@@ -132,7 +113,7 @@ impl Repository<Environment> for Database {
         let query = "UPDATE environments SET \
                      name = $2, \
                      electricity_price = $3, \
-                     utilization = $4, \
+                     usage = $4, \
                      fixed_costs = $5, \
                      labour_rate = $6 \
                      WHERE id = $1";
@@ -151,7 +132,7 @@ impl Repository<Environment> for Database {
             .bind(id)
             .bind(&environment.name)
             .bind(environment.electricity_price)
-            .bind(environment.utilization)
+            .bind(environment.usage)
             .bind(environment.fixed_costs)
             .bind(environment.labour_rate)
             .execute(&mut *transaction)
@@ -181,25 +162,36 @@ impl Repository<Environment> for Database {
 
 #[cfg(test)]
 mod tests {
+    use acebau_unit::Decimal;
     use rust_decimal::dec;
 
     use super::*;
 
-    #[test]
-    fn utilization_is_above_0_and_at_most_1() {
-        assert_eq!(Utilization::new(Fraction::new(1)).unwrap().get(), Fraction::new(1));
-        assert!(Utilization::new(Fraction::new(dec!(0.001))).is_ok());
-
-        for share in [dec!(0), dec!(-0.5), dec!(1.01)] {
-            assert_eq!(Utilization::new(Fraction::new(share)), Err(ValueError::OutOfRange));
+    fn environment(usage: Decimal) -> Environment {
+        Environment {
+            name: NonBlank::new("Local").unwrap(),
+            electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2016))).unwrap(),
+            usage: Percentage::new(Fraction::new(usage)).unwrap(),
+            fixed_costs: None,
+            labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
         }
+    }
+
+    #[test]
+    fn environments_are_valid_only_with_a_usage_above_0() {
+        assert!(environment(dec!(0.001)).validate().is_ok());
+        assert!(environment(dec!(1)).validate().is_ok());
+        assert_eq!(
+            environment(dec!(0)).validate().map(Validated::into_inner),
+            Err(ValueError::OutOfRange)
+        );
     }
 
     #[cfg(feature = "serde")]
     #[test]
     fn new_environments_deserialize_only_when_valid_with_fixed_costs_defaulting_to_none() {
         let environment: Environment = serde_json::from_str(
-            r#"{"name": " Local ", "electricity_price": "0.2016", "utilization": "0.35", "labour_rate": "20"}"#,
+            r#"{"name": " Local ", "electricity_price": "0.2016", "usage": "0.35", "labour_rate": "20"}"#,
         )
         .unwrap();
 
@@ -208,13 +200,24 @@ mod tests {
         assert_eq!(environment.labour_rate.get(), PricePerTime::new(20));
 
         for invalid in [
-            r#"{"name": " ", "electricity_price": "0", "utilization": "1", "labour_rate": "0"}"#,
-            r#"{"name": "a", "electricity_price": "-1", "utilization": "1", "labour_rate": "0"}"#,
-            r#"{"name": "a", "electricity_price": "0", "utilization": "0", "labour_rate": "0"}"#,
-            r#"{"name": "a", "electricity_price": "0", "utilization": "1", "labour_rate": "0", "fixed_costs": "-1"}"#,
+            r#"{"name": " ", "electricity_price": "0", "usage": "1", "labour_rate": "0"}"#,
+            r#"{"name": "a", "electricity_price": "-1", "usage": "1", "labour_rate": "0"}"#,
+            r#"{"name": "a", "electricity_price": "0", "usage": "1.01", "labour_rate": "0"}"#,
+            r#"{"name": "a", "electricity_price": "0", "usage": "1", "labour_rate": "0", "fixed_costs": "-1"}"#,
         ] {
             assert!(serde_json::from_str::<Environment>(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn validated_environments_deserialize_only_when_their_whole_rules_hold() {
+        let valid = r#"{"name": "Local", "electricity_price": "0", "usage": "0.35", "labour_rate": "0"}"#;
+        let unused = r#"{"name": "Local", "electricity_price": "0", "usage": "0", "labour_rate": "0"}"#;
+
+        assert!(serde_json::from_str::<Validated<Environment>>(valid).is_ok());
+        assert!(serde_json::from_str::<Environment>(unused).is_ok());
+        assert!(serde_json::from_str::<Validated<Environment>>(unused).is_err());
     }
 
     #[cfg(feature = "serde")]
@@ -233,7 +236,7 @@ mod tests {
             serde_json::from_str::<EnvironmentPatch>("{}").unwrap(),
             EnvironmentPatch::default()
         );
-        assert!(serde_json::from_str::<EnvironmentPatch>(r#"{"utilization": "2"}"#).is_err());
+        assert!(serde_json::from_str::<EnvironmentPatch>(r#"{"usage": "2"}"#).is_err());
         assert!(serde_json::from_str::<EnvironmentPatch>(r#"{"labour_rate": null}"#).is_err());
         assert_eq!(
             serde_json::from_str::<EnvironmentPatch>(r#"{"fixed_costs": null}"#)
@@ -241,5 +244,23 @@ mod tests {
                 .fixed_costs,
             Some(None)
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn database_rejects_blank_names(pool: sqlx::PgPool) {
+        for name in [" \t ", "\u{00a0}"] {
+            let result = sqlx::query(
+                "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+                 VALUES ($1, 0.2, 0.5, 20)",
+            )
+            .bind(name)
+            .execute(&pool)
+            .await;
+
+            assert!(
+                result.unwrap_err().as_database_error().unwrap().is_check_violation(),
+                "{name:?}"
+            );
+        }
     }
 }

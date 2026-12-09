@@ -309,4 +309,17 @@ mod tests {
         assert_eq!(Energy::new(1).checked_div(dec!(3)), Err(InexactError));
         assert_eq!(Energy::new(1).checked_div(Decimal::ZERO), Err(InexactError));
     }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn metrics_serialize_as_exact_decimal_strings_in_their_storage_units() {
+        assert_eq!(
+            serde_json::to_string(&Energy::from_kilowatt_hours(2)).unwrap(),
+            r#""2000""#
+        );
+        assert_eq!(
+            serde_json::to_string(&crate::Fraction::new(dec!(0.35))).unwrap(),
+            r#""0.35""#
+        );
+    }
 }

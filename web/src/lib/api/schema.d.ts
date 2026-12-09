@@ -74,14 +74,15 @@ export interface components {
 			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
 			name: components['schemas']['NonBlank'];
-			utilization: components['schemas']['Utilization'];
+			/** @description The share of time its machines are expected to print, above 0. */
+			usage: components['schemas']['Percentage'];
 		};
 		EnvironmentPatch: {
 			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
 			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			labour_rate?: components['schemas']['NonNegative_PricePerTime'];
 			name?: components['schemas']['NonBlank'];
-			utilization?: components['schemas']['Utilization'];
+			usage?: components['schemas']['Percentage'];
 		};
 		EnvironmentRecord: {
 			/** @description What electricity costs there, at least 0. */
@@ -91,7 +92,8 @@ export interface components {
 			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
 			name: components['schemas']['NonBlank'];
-			utilization: components['schemas']['Utilization'];
+			/** @description The share of time its machines are expected to print, above 0. */
+			usage: components['schemas']['Percentage'];
 		} & {
 			/**
 			 * Format: int64
@@ -140,8 +142,8 @@ export interface components {
 		 * @example 0.5
 		 */
 		NonNegative_PricePerTime: string;
-		/** @description The share of time an environment's machines are expected to print, above 0 and at most 1: 0.35 for 35 %. */
-		Utilization: components['schemas']['Fraction'];
+		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
+		Percentage: components['schemas']['Fraction'];
 	};
 	responses: never;
 	parameters: never;

@@ -97,7 +97,7 @@
 		environments: new TableView(() => environments, {
 			name: (environment) => environment.name,
 			electricity: (environment) => Number(environment.electricity_price),
-			utilization: (environment) => Number(environment.utilization),
+			usage: (environment) => Number(environment.usage),
 			fixedCosts: (environment) => Number(environment.fixed_costs),
 			labourRate: (environment) => Number(environment.labour_rate),
 			machines: () => 0
@@ -128,7 +128,7 @@
 			environments: {
 				name: '',
 				electricity_price: '',
-				utilization: '0.5',
+				usage: '0.5',
 				fixed_costs: '0',
 				labour_rate: ''
 			} satisfies NewEnvironment
@@ -183,7 +183,7 @@
 				? {
 						name,
 						electricity_price: item.electricity_price,
-						utilization: item.utilization,
+						usage: item.usage,
 						fixed_costs: item.fixed_costs,
 						labour_rate: item.labour_rate
 					}
@@ -425,8 +425,8 @@
 							/>
 							<SortableHead
 								view={views.environments}
-								column="utilization"
-								label={m.environment_utilization()}
+								column="usage"
+								label={m.environment_usage()}
 								class="w-40"
 								end
 							/>
@@ -468,7 +468,7 @@
 									{euro.format(Number(environment.electricity_price))}/kWh
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{percent.format(Number(environment.utilization))}
+									{percent.format(Number(environment.usage))}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(Number(environment.fixed_costs) / 12)}{m.per_month()}

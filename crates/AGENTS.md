@@ -34,6 +34,7 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - Name variables for the values they hold. Group related statements; use blank lines around control flow, after
   `let` groups and before return expressions, except when the expression stands alone. A `let` whose value is a
   multi-line call chain or block stands alone, with a blank line before and after.
+- One type per file, named after it; small closely related wrappers may share one, such as `types/string.rs`.
 - Within a file: constants, errors, types, traits, implementations, then handlers. Keep each type's impls under
   it. Prefer a widely used crate over hand-written boilerplate.
 - Doc comments state what an item does and its contract, not how it is implemented.

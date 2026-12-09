@@ -2,7 +2,7 @@
 
 use acebau_database::{
     Database,
-    models::{Environment, EnvironmentId, EnvironmentPatch, Record},
+    models::{Environment, EnvironmentId, EnvironmentPatch, Record, Validated},
 };
 use axum::{extract::State, http::StatusCode};
 
@@ -39,7 +39,7 @@ pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<Env
 )]
 pub async fn create_environment(
     database: State<Database>,
-    entity: Json<Environment>,
+    entity: Json<Validated<Environment>>,
 ) -> Result<(StatusCode, Json<EnvironmentRecord>), ErrorResponse> {
     crud::create::<Environment>(database, entity).await
 }
@@ -104,4 +104,292 @@ pub async fn delete_environment(
     id: Path<EnvironmentId>,
 ) -> Result<StatusCode, ErrorResponse> {
     crud::delete::<Environment>(database, id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+
+    use crate::test::TestApp;
+
+    /// A valid environment body named `name`, without its optional fixed costs.
+    fn environment(name: &str) -> Value {
+        json!({
+            "name": name,
+            "electricity_price": "0.2016",
+            "usage": "0.35",
+            "labour_rate": "20",
+        })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn environments_are_created_listed_read_updated_and_deleted(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let lorient = environment(" Local Lorient ");
+
+        let (status, created) = app.json("POST", "/api/environments", &lorient).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["name"], "Local Lorient");
+        assert_eq!(created["electricity_price"], "0.2016");
+        assert_eq!(created["usage"], "0.35");
+        assert_eq!(created["fixed_costs"], Value::Null);
+        assert_eq!(created["labour_rate"], "20");
+
+        let atelier = environment("Atelier maison");
+        let (status, _) = app.json("POST", "/api/environments", &atelier).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, list) = app.get("/api/environments").await;
+        let names: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].clone())
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names, ["Atelier maison", "Local Lorient"]);
+
+        let uri = format!("/api/environments/{}", created["id"]);
+        let changeset = json!({ "fixed_costs": "5400", "labour_rate": "22.50" });
+
+        let (status, updated) = app.json("PATCH", &uri, &changeset).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["fixed_costs"], "5400");
+        assert_eq!(updated["labour_rate"], "22.50");
+        assert_eq!(updated["name"], "Local Lorient", "fields left out keep their value");
+        assert_eq!(updated["electricity_price"], "0.2016");
+
+        let (status, unchanged) = app.json("PATCH", &uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged, updated, "an absent field changes nothing");
+
+        let (status, cleared) = app.json("PATCH", &uri, &json!({ "fixed_costs": null })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cleared["fixed_costs"], Value::Null);
+        assert_eq!(cleared["labour_rate"], "22.50");
+
+        let rejected = json!({ "name": "Renamed", "labour_rate": null });
+        let (status, error) = app.json("PATCH", &uri, &rejected).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+
+        let (status, read) = app.get(&uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read, cleared, "a rejected patch changes no field");
+
+        let (status, body) = app.delete(&uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, Value::Null);
+
+        let (status, body) = app.get(&uri).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn fixed_costs_round_trip_zero_and_null(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for (fixed_costs, expected, changed, changed_expected) in [
+            (json!("0"), json!("0"), Value::Null, Value::Null),
+            (Value::Null, Value::Null, json!("0"), json!("0")),
+        ] {
+            let mut input = environment(&format!("Environment {fixed_costs}"));
+
+            input["fixed_costs"] = fixed_costs;
+            let (_, created) = app.json("POST", "/api/environments", &input).await;
+
+            assert_eq!(created["fixed_costs"], expected);
+
+            let uri = format!("/api/environments/{}", created["id"]);
+
+            for patch in [
+                json!({}),
+                json!({ "fixed_costs": expected.clone() }),
+                json!({ "fixed_costs": changed.clone() }),
+            ] {
+                let (_, written) = app.json("PATCH", &uri, &patch).await;
+                let (_, read) = app.get(&uri).await;
+                let wanted =
+                    if patch.as_object().unwrap().contains_key("fixed_costs") && patch["fixed_costs"] == changed {
+                        changed_expected.clone()
+                    } else {
+                        expected.clone()
+                    };
+
+                assert_eq!(written["fixed_costs"], wanted);
+                assert_eq!(read["fixed_costs"], wanted);
+            }
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_patch_preserves_a_stored_name_byte_for_byte(pool: PgPool) {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             VALUES ($1, 0.2, 0.5, 20), ('Local Lorient', 0.2, 0.5, 20) RETURNING id",
+        )
+        .bind("\u{00a0}Local Lorient")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let app = TestApp::new(pool.clone());
+        let id = ids.first().copied().unwrap();
+        let uri = format!("/api/environments/{id}");
+        let (status, updated) = app.json("PATCH", &uri, &json!({ "labour_rate": "25" })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["name"], "\u{00a0}Local Lorient");
+        assert_eq!(updated["labour_rate"], "25");
+
+        let stored: String = sqlx::query_scalar("SELECT name FROM environments WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(stored, "\u{00a0}Local Lorient");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invalid_environments_are_rejected_as_invalid_input(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let invalid_values = [
+            ("name", json!("  ")),
+            ("name", json!("Local\u{0}Lorient")),
+            ("electricity_price", json!("-0.01")),
+            ("electricity_price", json!(0.18)),
+            ("electricity_price", json!("cheap")),
+            ("usage", json!("0")),
+            ("usage", json!("1.01")),
+            ("usage", json!("1.00000000000000000000000000001")),
+            ("fixed_costs", json!("-1")),
+        ];
+        let mut invalid = Vec::new();
+
+        for (field, value) in invalid_values.iter().cloned().chain([("labour_rate", json!(null))]) {
+            let mut body = environment("Local Lorient");
+
+            body[field] = value;
+            invalid.push(body);
+        }
+
+        for body in &invalid {
+            let (status, error) = app.json("POST", "/api/environments", body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let request = Request::post("/api/environments")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{"))
+            .unwrap();
+        let (status, _, error) = app.send(request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+
+        let (_, list) = app.get("/api/environments").await;
+
+        assert_eq!(list, json!([]));
+
+        let atelier = environment("Atelier maison");
+        let (_, created) = app.json("POST", "/api/environments", &atelier).await;
+        let uri = format!("/api/environments/{}", created["id"]);
+
+        for (field, value) in invalid_values {
+            let changeset = json!({ field: value });
+            let (status, error) = app.json("PATCH", &uri, &changeset).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{changeset}");
+            assert_eq!(error["code"], "invalid_input", "{changeset}");
+        }
+
+        let (_, read) = app.get(&uri).await;
+
+        assert_eq!(read, created, "a rejected changeset changes nothing");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn rejected_input_is_not_reflected_in_error_context(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut invalid_body = environment("Local Lorient");
+        let rejected_body = "do-not-echo-this-decimal";
+        let rejected_path = "do-not-echo-this-identifier";
+
+        invalid_body["electricity_price"] = json!(rejected_body);
+        let (status, error) = app.json("POST", "/api/environments", &invalid_body).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+        assert!(!error.to_string().contains(rejected_body));
+
+        let (status, error) = app.get(&format!("/api/environments/{rejected_path}")).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error["code"], "not_found");
+        assert!(!error.to_string().contains(rejected_path));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn environment_names_are_unique(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let lorient = environment("Local Lorient");
+        let spaced_lorient = environment(" Local Lorient ");
+        let atelier = environment("Atelier maison");
+        let (_, created) = app.json("POST", "/api/environments", &lorient).await;
+        let (_, other) = app.json("POST", "/api/environments", &atelier).await;
+        let (status, error) = app.json("POST", "/api/environments", &spaced_lorient).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let rename = json!({ "name": "Local Lorient" });
+        let uri = format!("/api/environments/{}", other["id"]);
+        let (status, error) = app.json("PATCH", &uri, &rename).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let uri = format!("/api/environments/{}", created["id"]);
+        let (status, _) = app.json("PATCH", &uri, &rename).await;
+
+        assert_eq!(status, StatusCode::OK, "an environment keeps its own name");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn unknown_environments_are_not_found(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for uri in ["/api/environments/1", "/api/environments/unknown"] {
+            let (get_status, get_error) = app.get(uri).await;
+            let (patch_status, patch_error) = app.json("PATCH", uri, &json!({})).await;
+            let (delete_status, delete_error) = app.delete(uri).await;
+
+            for (status, error) in [
+                (get_status, get_error),
+                (patch_status, patch_error),
+                (delete_status, delete_error),
+            ] {
+                assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+                assert_eq!(error["code"], "not_found", "{uri}");
+            }
+        }
+    }
 }

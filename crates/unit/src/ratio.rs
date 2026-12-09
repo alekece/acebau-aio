@@ -312,4 +312,32 @@ mod tests {
         );
         assert_eq!(price.checked_add(PricePerEnergy::new(1)), Err(InexactError));
     }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn ratios_serialize_as_exact_decimal_strings_in_their_storage_units() {
+        let monthly = PricePerPeriod::with_units(dec!(450.50), PriceUnit::Euro, PeriodUnit::Month);
+
+        assert_eq!(serde_json::to_string(&monthly).unwrap(), r#""5406""#);
+        assert!(
+            serde_json::to_string(&PricePerPeriod::with_units(
+                dec!(7.0000000000000000000000000001),
+                PriceUnit::Euro,
+                PeriodUnit::Month
+            ))
+            .is_err()
+        );
+        assert_eq!(
+            serde_json::from_str::<PricePerEnergy>(r#""0.1""#).unwrap(),
+            PricePerEnergy::new(dec!(0.1))
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn ratios_only_deserialize_from_exact_decimal_strings() {
+        for json in ["0.1", r#""cheap""#, r#""1.00000000000000000000000000001""#] {
+            assert!(serde_json::from_str::<PricePerEnergy>(json).is_err(), "{json}");
+        }
+    }
 }
