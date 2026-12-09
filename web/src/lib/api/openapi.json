@@ -343,7 +343,7 @@
           },
           "usage": {
             "$ref": "#/components/schemas/Percentage",
-            "description": "The share of time its machines are expected to print, above 0."
+            "description": "The share of time its machines are expected to print, above 0 and at most 1."
           }
         }
       },
@@ -370,7 +370,8 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "usage": {
-            "$ref": "#/components/schemas/Percentage"
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The share of time its machines are expected to print, above 0 and at most 1."
           }
         }
       },
@@ -411,7 +412,7 @@
               },
               "usage": {
                 "$ref": "#/components/schemas/Percentage",
-                "description": "The share of time its machines are expected to print, above 0."
+                "description": "The share of time its machines are expected to print, above 0 and at most 1."
               }
             }
           },

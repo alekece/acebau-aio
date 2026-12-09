@@ -37,7 +37,7 @@ pub struct EnvironmentId(pub i64);
         Option<Option<_>> => #[schema(nullable = true)],
         Option<NonBlank> => #[schema(nullable = false)],
         Option<NonNegative<_>> => #[schema(nullable = false)],
-        Option<Percentage> => #[schema(nullable = false)],
+        Option<Percentage> => #[schema(nullable = false)] #[doc = "The share of time its machines are expected to print, above 0 and at most 1."],
     )
 )))]
 #[patch(attribute(derive(Debug, Default, PartialEq)))]
@@ -48,7 +48,7 @@ pub struct Environment {
     pub name: NonBlank,
     /// What electricity costs there, at least 0.
     pub electricity_price: NonNegative<PricePerEnergy>,
-    /// The share of time its machines are expected to print, above 0.
+    /// The share of time its machines are expected to print, above 0 and at most 1.
     pub usage: Percentage,
     /// Costs of the place, such as rent, shared across its machines' printing hours, at least 0.
     #[cfg_attr(feature = "serde", serde(default))]

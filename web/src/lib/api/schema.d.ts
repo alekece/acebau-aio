@@ -74,7 +74,7 @@ export interface components {
 			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
 			name: components['schemas']['NonBlank'];
-			/** @description The share of time its machines are expected to print, above 0. */
+			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
 			usage: components['schemas']['Percentage'];
 		};
 		EnvironmentPatch: {
@@ -82,6 +82,7 @@ export interface components {
 			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			labour_rate?: components['schemas']['NonNegative_PricePerTime'];
 			name?: components['schemas']['NonBlank'];
+			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
 			usage?: components['schemas']['Percentage'];
 		};
 		EnvironmentRecord: {
@@ -92,7 +93,7 @@ export interface components {
 			labour_rate: components['schemas']['NonNegative_PricePerTime'];
 			/** @description Unique among environments. */
 			name: components['schemas']['NonBlank'];
-			/** @description The share of time its machines are expected to print, above 0. */
+			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
 			usage: components['schemas']['Percentage'];
 		} & {
 			/**
