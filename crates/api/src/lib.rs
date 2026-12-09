@@ -317,58 +317,44 @@ mod tests {
         ] {
             let mut input = environment(&format!("Environment {fixed_costs}"));
 
-            input["fixed_costs"] = fixed_costs.clone();
+            input["fixed_costs"] = fixed_costs;
             let (_, created) = Api::json(router.clone(), "POST", "/api/environments", &input).await;
 
             assert_eq!(created["fixed_costs"], expected);
 
             let uri = format!("/api/environments/{}", created["id"]);
-            let (_, read) = Api::get(router.clone(), &uri).await;
 
-            assert_eq!(read["fixed_costs"], expected);
+            for patch in [
+                json!({}),
+                json!({ "fixed_costs": expected.clone() }),
+                json!({ "fixed_costs": changed.clone() }),
+            ] {
+                let (_, written) = Api::json(router.clone(), "PATCH", &uri, &patch).await;
+                let (_, read) = Api::get(router.clone(), &uri).await;
+                let wanted =
+                    if patch.as_object().unwrap().contains_key("fixed_costs") && patch["fixed_costs"] == changed {
+                        changed_expected.clone()
+                    } else {
+                        expected.clone()
+                    };
 
-            let (_, unchanged) = Api::json(router.clone(), "PATCH", &uri, &json!({})).await;
-
-            assert_eq!(unchanged["fixed_costs"], expected);
-
-            let (_, updated) = Api::json(router.clone(), "PATCH", &uri, &json!({ "fixed_costs": changed })).await;
-            assert_eq!(updated["fixed_costs"], changed_expected);
-
-            let (_, read) = Api::get(router.clone(), &uri).await;
-
-            assert_eq!(read["fixed_costs"], changed_expected);
+                assert_eq!(written["fixed_costs"], wanted);
+                assert_eq!(read["fixed_costs"], wanted);
+            }
         }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn patch_preserves_omitted_noncanonical_database_values(pool: PgPool) {
-        sqlx::query(
-            "INSERT INTO environments (name, electricity_price, utilization, fixed_costs, labour_rate) \
-             VALUES (' Local Lorient ', 0.2, 0.5, NULL, 20), ('Local Lorient', 0.2, 0.5, NULL, 20)",
+    async fn database_rejects_noncanonical_names(pool: PgPool) {
+        let result = sqlx::query(
+            "INSERT INTO environments (name, electricity_price, utilization, labour_rate) \
+             VALUES ($1, 0.2, 0.5, 20)",
         )
+        .bind(" Local Lorient ")
         .execute(&pool)
-        .await
-        .unwrap();
-        let id: i64 = sqlx::query_scalar("SELECT id FROM environments WHERE name = ' Local Lorient '")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let router = Api::router(Database::from(pool.clone()));
-        let uri = format!("/api/environments/{id}");
+        .await;
 
-        let (status, updated) = Api::json(router.clone(), "PATCH", &uri, &json!({ "labour_rate": "25" })).await;
-
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(updated["name"], "Local Lorient");
-        assert_eq!(updated["labour_rate"], "25");
-
-        let router_database_name: Option<String> = sqlx::query_scalar("SELECT name FROM environments WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&pool)
-            .await
-            .unwrap();
-
-        assert_eq!(router_database_name.as_deref(), Some(" Local Lorient "));
+        assert!(result.unwrap_err().as_database_error().unwrap().is_check_violation());
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -429,26 +415,6 @@ mod tests {
         let (_, read) = Api::get(router, &uri).await;
 
         assert_eq!(read, created, "a rejected changeset changes nothing");
-    }
-
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn names_are_validated_when_read_from_the_database(pool: PgPool) {
-        let id: i64 = sqlx::query_scalar(
-            "INSERT INTO environments (name, electricity_price, utilization, labour_rate) \
-             VALUES ($1, 0, 1, 0) RETURNING id",
-        )
-        .bind("\t")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        let router = Api::router(Database::from(pool));
-
-        for uri in ["/api/environments".to_owned(), format!("/api/environments/{id}")] {
-            let (status, error) = Api::get(router.clone(), &uri).await;
-
-            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
-            assert_eq!(error["code"], "unavailable", "{uri}");
-        }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

@@ -61,11 +61,11 @@ impl Repository<Environment> for Database {
 
     async fn update(&self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, DatabaseError> {
         let query = "UPDATE environments SET \
-                     name = CASE WHEN $2 THEN $3 ELSE name END, \
-                     electricity_price = CASE WHEN $4 THEN $5 ELSE electricity_price END, \
-                     utilization = CASE WHEN $6 THEN $7 ELSE utilization END, \
-                     fixed_costs = CASE WHEN $8 THEN $9 ELSE fixed_costs END, \
-                     labour_rate = CASE WHEN $10 THEN $11 ELSE labour_rate END \
+                     name = $2, \
+                     electricity_price = $3, \
+                     utilization = $4, \
+                     fixed_costs = $5, \
+                     labour_rate = $6 \
                      WHERE id = $1";
         let mut transaction = self.pool.begin().await?;
 
@@ -75,25 +75,15 @@ impl Repository<Environment> for Database {
             .await?
             .ok_or(DatabaseError::NotFound)?
             .into_record()?;
-        let changes_name = patch.name.is_some();
-        let changes_electricity_price = patch.electricity_price.is_some();
-        let changes_utilization = patch.utilization.is_some();
-        let changes_fixed_costs = patch.fixed_costs.is_some();
-        let changes_labour_rate = patch.labour_rate.is_some();
         let validated = patch.apply(record.data).validate().map_err(DatabaseError::Invalid)?;
         let environment = validated.get();
 
         sqlx::query(query)
             .bind(id)
-            .bind(changes_name)
             .bind(&environment.name)
-            .bind(changes_electricity_price)
             .bind(environment.electricity_price)
-            .bind(changes_utilization)
             .bind(environment.utilization)
-            .bind(changes_fixed_costs)
             .bind(environment.fixed_costs)
-            .bind(changes_labour_rate)
             .bind(environment.labour_rate)
             .execute(&mut *transaction)
             .await?;
