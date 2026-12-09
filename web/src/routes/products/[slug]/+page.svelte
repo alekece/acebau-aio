@@ -927,14 +927,16 @@
 
 <Dialog.Root bind:open={previewing}>
 	<Dialog.Content class="sm:max-w-3xl">
+		<!-- The prototype has no stored file yet: every model shows the sample of its format. -->
+		{@const format = version?.model && modelFormat(version.model.file)}
 		<Dialog.Header>
 			<Dialog.Title>
 				{product && version ? `${productName(product)} · v${version.number}` : ''}
 			</Dialog.Title>
-			<Dialog.Description>{m.piece_preview_description()}</Dialog.Description>
+			<Dialog.Description>
+				{format ? m.piece_preview_description() : m.model_no_preview()}
+			</Dialog.Description>
 		</Dialog.Header>
-		<!-- The prototype has no stored file yet: every model shows the sample of its format. -->
-		{@const format = version?.model && modelFormat(version.model.file)}
 		{#if format}
 			<ModelViewer
 				url={asset(`samples/sample.${format}`)}

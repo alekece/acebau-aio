@@ -40,55 +40,55 @@
 		let cleanup = () => {};
 
 		void (async () => {
-			const [THREE, { OrbitControls }, { ThreeMFLoader }, { STLLoader }] = await Promise.all([
-				import('three'),
-				import('three/addons/controls/OrbitControls.js'),
-				import('three/addons/loaders/3MFLoader.js'),
-				import('three/addons/loaders/STLLoader.js')
-			]);
-			if (destroyed) return;
-
-			const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-			renderer.setPixelRatio(window.devicePixelRatio);
-			const scene = new THREE.Scene();
-			const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1000);
-			// The light follows the camera, so the side in view is always lit.
-			camera.add(new THREE.DirectionalLight(undefined, 2));
-			scene.add(camera, new THREE.AmbientLight(undefined, 1));
-
-			const controls = new OrbitControls(camera, canvas);
-			const render = () => renderer.render(scene, camera);
-			controls.addEventListener('change', render);
-
-			const resize = () => {
-				const { clientWidth: width, clientHeight: height } = container;
-				if (!width || !height) return;
-				renderer.setSize(width, height, false);
-				camera.aspect = width / height;
-				camera.updateProjectionMatrix();
-				render();
-			};
-			const observer = new ResizeObserver(resize);
-			observer.observe(container);
-
-			const material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
-			material.color.setRGB(...tokenColor('--model'), THREE.SRGBColorSpace);
-			const model = new THREE.Group();
-			// Both formats are Z-up; three.js is Y-up.
-			model.rotation.x = -Math.PI / 2;
-			scene.add(model);
-
-			cleanup = () => {
-				observer.disconnect();
-				controls.dispose();
-				model.traverse((object) => {
-					if (object instanceof THREE.Mesh) (object.geometry as BufferGeometry).dispose();
-				});
-				material.dispose();
-				renderer.dispose();
-			};
-
 			try {
+				const [THREE, { OrbitControls }, { ThreeMFLoader }, { STLLoader }] = await Promise.all([
+					import('three'),
+					import('three/addons/controls/OrbitControls.js'),
+					import('three/addons/loaders/3MFLoader.js'),
+					import('three/addons/loaders/STLLoader.js')
+				]);
+				if (destroyed) return;
+
+				const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+				renderer.setPixelRatio(window.devicePixelRatio);
+				const scene = new THREE.Scene();
+				const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1000);
+				// The light follows the camera, so the side in view is always lit.
+				camera.add(new THREE.DirectionalLight(undefined, 2));
+				scene.add(camera, new THREE.AmbientLight(undefined, 1));
+
+				const controls = new OrbitControls(camera, canvas);
+				const render = () => renderer.render(scene, camera);
+				controls.addEventListener('change', render);
+
+				const resize = () => {
+					const { clientWidth: width, clientHeight: height } = container;
+					if (!width || !height) return;
+					renderer.setSize(width, height, false);
+					camera.aspect = width / height;
+					camera.updateProjectionMatrix();
+					render();
+				};
+				const observer = new ResizeObserver(resize);
+				observer.observe(container);
+
+				const material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+				material.color.setRGB(...tokenColor('--model'), THREE.SRGBColorSpace);
+				const model = new THREE.Group();
+				// Both formats are Z-up; three.js is Y-up.
+				model.rotation.x = -Math.PI / 2;
+				scene.add(model);
+
+				cleanup = () => {
+					observer.disconnect();
+					controls.dispose();
+					model.traverse((object) => {
+						if (object instanceof THREE.Mesh) (object.geometry as BufferGeometry).dispose();
+					});
+					material.dispose();
+					renderer.dispose();
+				};
+
 				if (format === 'stl') {
 					model.add(new THREE.Mesh(await new STLLoader().loadAsync(url), material));
 				} else {
@@ -98,24 +98,24 @@
 					});
 					model.add(group);
 				}
-			} catch {
-				if (!destroyed) status = 'failed';
-				return;
-			}
-			if (destroyed) return;
+				if (destroyed) return;
 
-			// Frame the whole model from above and in front, centred on the orbit's pivot.
-			const box = new THREE.Box3().setFromObject(model);
-			model.position.sub(box.getCenter(new THREE.Vector3()));
-			const radius = box.getBoundingSphere(new THREE.Sphere()).radius || 1;
-			const distance = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.1;
-			camera.position.set(1, 0.8, 1.4).setLength(distance);
-			camera.near = distance / 100;
-			camera.far = distance * 10;
-			controls.maxDistance = distance * 4;
-			controls.update();
-			resize();
-			status = 'ready';
+				// Frame the whole model from above and in front, centred on the orbit's pivot.
+				const box = new THREE.Box3().setFromObject(model);
+				model.position.sub(box.getCenter(new THREE.Vector3()));
+				const radius = box.getBoundingSphere(new THREE.Sphere()).radius || 1;
+				const distance = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.1;
+				camera.position.set(1, 0.8, 1.4).setLength(distance);
+				camera.near = distance / 100;
+				camera.far = distance * 10;
+				controls.maxDistance = distance * 4;
+				controls.update();
+				resize();
+				status = 'ready';
+			} catch {
+				cleanup();
+				if (!destroyed) status = 'failed';
+			}
 		})();
 
 		return () => {

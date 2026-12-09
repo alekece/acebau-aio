@@ -59,3 +59,25 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 	);
 	await expect(viewer).toHaveCount(0);
 });
+
+test('shows a failure message when WebGL is unavailable', async ({ page }) => {
+	await page.addInitScript(() => {
+		const getContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext')!
+			.value as typeof HTMLCanvasElement.prototype.getContext;
+		HTMLCanvasElement.prototype.getContext = function (
+			this: HTMLCanvasElement,
+			type: string,
+			...args: unknown[]
+		) {
+			if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
+			return getContext.call(this, type, ...args);
+		} as typeof HTMLCanvasElement.prototype.getContext;
+	});
+
+	await page.goto('/components/pieces/0');
+	const { viewer } = await openPreview(page);
+
+	await expect(viewer).toHaveAttribute('data-status', 'failed');
+	await expect(viewer).toContainText("Le modèle n'a pas pu s'afficher.");
+	await expect(viewer).not.toContainText('Chargement du modèle…');
+});
