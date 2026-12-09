@@ -2,11 +2,16 @@
 
 use acebau_database::{
     Database, Record, Validated,
-    models::{Model, ModelId, ModelPatch},
+    models::{MachineOwner, Model, ModelId, ModelPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    response::ErrorResponse,
+    routes::{crud, machines::ConfirmedMachines},
+};
 
 type ModelRecord = Record<Model>;
 
@@ -84,20 +89,34 @@ pub async fn update_model(
     crud::update::<Model>(database, id, patch).await
 }
 
-/// Deletes a model for good.
+/// Deletes a model for good, with its machines.
+///
+/// The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,
+/// nothing is deleted.
 #[utoipa::path(
     delete,
     path = "/api/models/{id}",
     tag = "models",
     params(("id" = i64, Path, description = "The model's identifier")),
+    request_body = ConfirmedMachines,
     responses(
-        (status = NO_CONTENT, description = "The model is deleted"),
+        (status = NO_CONTENT, description = "The model and its machines are deleted"),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed", body = ErrorResponse),
+        (status = CONFLICT, description = "Its machines are no longer those the deletion was confirmed with; nothing is deleted", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_model(database: State<Database>, id: Path<ModelId>) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Model>(database, id).await
+pub async fn delete_model(
+    State(database): State<Database>,
+    Path(id): Path<ModelId>,
+    Json(confirmed): Json<ConfirmedMachines>,
+) -> Result<StatusCode, ErrorResponse> {
+    database
+        .delete_with_machines(MachineOwner::Model(id), &confirmed.machines)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -179,7 +198,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(read, cleared);
 
-        let (status, body) = app.delete(&uri).await;
+        let (status, body) = app.json("DELETE", &uri, &json!({ "machines": [] })).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(body, Value::Null);
@@ -272,7 +291,7 @@ mod tests {
         for uri in ["/api/models/1", "/api/models/unknown"] {
             let (get_status, get_error) = app.get(uri).await;
             let (patch_status, patch_error) = app.json("PATCH", uri, &json!({})).await;
-            let (delete_status, delete_error) = app.delete(uri).await;
+            let (delete_status, delete_error) = app.json("DELETE", uri, &json!({ "machines": [] })).await;
 
             for (status, error) in [
                 (get_status, get_error),

@@ -2,11 +2,16 @@
 
 use acebau_database::{
     Database, Record, Validated,
-    models::{Environment, EnvironmentId, EnvironmentPatch},
+    models::{Environment, EnvironmentId, EnvironmentPatch, MachineOwner},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    response::ErrorResponse,
+    routes::{crud, machines::ConfirmedMachines},
+};
 
 type EnvironmentRecord = Record<Environment>;
 
@@ -87,23 +92,34 @@ pub async fn update_environment(
     crud::update::<Environment>(database, id, patch).await
 }
 
-/// Deletes an environment for good.
+/// Deletes an environment for good, with its machines.
+///
+/// The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,
+/// nothing is deleted.
 #[utoipa::path(
     delete,
     path = "/api/environments/{id}",
     tag = "environments",
     params(("id" = i64, Path, description = "The environment's identifier")),
+    request_body = ConfirmedMachines,
     responses(
-        (status = NO_CONTENT, description = "The environment is deleted"),
+        (status = NO_CONTENT, description = "The environment and its machines are deleted"),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed", body = ErrorResponse),
+        (status = CONFLICT, description = "Its machines are no longer those the deletion was confirmed with; nothing is deleted", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_environment(
-    database: State<Database>,
-    id: Path<EnvironmentId>,
+    State(database): State<Database>,
+    Path(id): Path<EnvironmentId>,
+    Json(confirmed): Json<ConfirmedMachines>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Environment>(database, id).await
+    database
+        .delete_with_machines(MachineOwner::Environment(id), &confirmed.machines)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -190,7 +206,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(read, cleared, "a rejected patch changes no field");
 
-        let (status, body) = app.delete(&uri).await;
+        let (status, body) = app.json("DELETE", &uri, &json!({ "machines": [] })).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(body, Value::Null);
@@ -402,7 +418,7 @@ mod tests {
         for uri in ["/api/environments/1", "/api/environments/unknown"] {
             let (get_status, get_error) = app.get(uri).await;
             let (patch_status, patch_error) = app.json("PATCH", uri, &json!({})).await;
-            let (delete_status, delete_error) = app.delete(uri).await;
+            let (delete_status, delete_error) = app.json("DELETE", uri, &json!({ "machines": [] })).await;
 
             for (status, error) in [
                 (get_status, get_error),

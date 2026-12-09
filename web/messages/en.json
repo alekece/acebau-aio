@@ -263,6 +263,7 @@
 	"autosave_failed_hint": "The last change was not saved; check the connection to the API, then change the field again.",
 	"error_invalid_input": "A value is missing or invalid; correct it, then try again.",
 	"error_name_taken": "This name is already used; choose another one.",
+	"error_unknown_reference": "The chosen model or environment no longer exists; reload the page and try again.",
 	"error_not_found": "This item no longer exists.",
 	"error_method_not_allowed": "The app no longer matches the API; reload the page.",
 	"error_unavailable": "The API cannot answer for now; try again later.",

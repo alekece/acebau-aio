@@ -9,6 +9,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+acebau-core = { path = "crates/core" }
 acebau-database = { path = "crates/database" }
 acebau-unit = { path = "crates/unit" }
 derive_more = { version = "2.1.1", features = ["deref", "display"] }

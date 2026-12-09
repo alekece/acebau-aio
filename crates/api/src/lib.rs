@@ -5,6 +5,7 @@ mod config;
 mod error;
 mod json;
 mod path;
+mod query;
 mod response;
 mod routes;
 #[cfg(test)]
@@ -13,6 +14,6 @@ mod time;
 
 pub use crate::{
     api::Api,
-    config::{ApiConfig, DatabaseConfig},
+    config::{ApiConfig, DatabaseConfig, MachineSettings},
     error::Error,
 };

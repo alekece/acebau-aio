@@ -18,6 +18,13 @@ pub enum Error {
     /// A write would duplicate a value that `constraint` keeps unique, such as a name.
     #[error("the unique constraint {constraint} is violated")]
     UniqueViolation { constraint: String },
+    /// A write would refer to a record that does not exist, through the foreign key `constraint`, such as a
+    /// machine to its model.
+    #[error("the foreign key constraint {constraint} is violated")]
+    ForeignKeyViolation { constraint: String },
+    /// The machines of a record being deleted differ from those its deletion was confirmed with.
+    #[error("the machines of the record changed")]
+    MachinesChanged,
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),
@@ -26,11 +33,14 @@ pub enum Error {
     Query(#[source] sqlx::Error),
 }
 
-/// A failed query, telling a unique violation apart.
+/// A failed query, telling unique and foreign key violations apart.
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
         match error.as_database_error() {
             Some(database_error) if database_error.is_unique_violation() => Self::UniqueViolation {
+                constraint: database_error.constraint().unwrap_or_default().to_owned(),
+            },
+            Some(database_error) if database_error.is_foreign_key_violation() => Self::ForeignKeyViolation {
                 constraint: database_error.constraint().unwrap_or_default().to_owned(),
             },
             _ => Self::Query(error),

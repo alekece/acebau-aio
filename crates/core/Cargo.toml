@@ -1,6 +1,6 @@
 [package]
 name = "acebau-core"
-description = "The business rules of the Acebau back office: environments, models and machines"
+description = "Calculations of the Acebau back office that span its data model without touching the database"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,22 +10,18 @@ publish.workspace = true
 workspace = true
 
 [features]
-# Reads and writes the domain types, validating them when read.
-serde = ["dep:serde", "acebau-unit/serde", "time/serde-human-readable"]
-# Reads the domain types from PostgreSQL rows, validating them.
-sqlx = ["dep:sqlx", "acebau-unit/sqlx", "sqlx/time"]
-# Describes the domain types in OpenAPI documents.
-utoipa = ["dep:utoipa", "acebau-unit/utoipa", "utoipa/time"]
+# Reads and writes the calculation types.
+serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde"]
+# Describes the calculation types in OpenAPI documents.
+utoipa = ["dep:utoipa", "acebau-unit/utoipa"]
 
 [dependencies]
 acebau-unit.workspace = true
+derive_more.workspace = true
 serde = { version = "1.0.229", features = ["derive"], optional = true }
-sqlx = { version = "0.9.1", default-features = false, features = ["derive", "postgres"], optional = true }
+serde_with = { workspace = true, optional = true }
 thiserror = "2.0.21"
-# Calendar dates, such as a purchase date; maintained, and supported by serde, SQLx and utoipa.
-time = { version = "0.3.47", default-features = false }
 utoipa = { version = "6.0.0", optional = true }
 
 [dev-dependencies]
 rust_decimal = { version = "1.42.1", features = ["macros"] }
-serde_json = "1.0.157"

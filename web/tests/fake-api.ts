@@ -15,7 +15,7 @@ type MachineState = components['schemas']['MachineState'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
-export type MachineSeed = NewMachine &
+export type MachineSeed = Omit<NewMachine, 'state'> &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
 
 /** The records of one API resource, such as `/api/models`, and how the API stores and orders them. */
@@ -85,11 +85,11 @@ export class FakeApi {
 		(model) => `${model.brand}\u0000${model.name}`
 	);
 
-	readonly #machines = new Resource<Machine, MachineSeed, MachineChangeset>(
+	readonly #machines = new Resource<Machine, MachineSeed, MachinePatch>(
 		'/api/machines',
 		// The figures are fixed rather than calculated: the web app only shows what the API calculates.
 		{
-			additional_parts: '0',
+			additional_parts: null,
 			purchase_date: null,
 			state: 'available',
 			hourly_cost: '0.9692367841',
@@ -202,8 +202,10 @@ export class FakeApi {
 
 			if (!machine) return FakeApi.#error(route, 404, 'not_found');
 
-			machine.state = request.postDataJSON() as MachineState;
-			this.savedStates.push({ id: machine.id, state: machine.state });
+			const changed = request.postDataJSON() as MachineState;
+
+			Object.assign(machine, { state: changed });
+			this.savedStates.push({ id: machine.id, state: changed });
 
 			return route.fulfill({ json: machine });
 		}
@@ -225,16 +227,22 @@ export class FakeApi {
 
 		if (['POST', 'PATCH'].includes(request.method())) {
 			const body = request.postDataJSON() as MachinePatch;
+			const references = [
+				[body.model_id, this.#models.items],
+				[body.environment_id, this.#environments.items]
+			] as const;
+
 			// A new machine needs both; a change may leave either out.
-			const optional = request.method() === 'PATCH';
-			const known = (id: number | undefined, records: { id: number }[]) =>
-				id === undefined ? optional : records.some((record) => record.id === id);
+			if (request.method() === 'POST' && references.some(([id]) => id === undefined)) {
+				return FakeApi.#error(route, 422, 'invalid_input');
+			}
 
 			if (
-				!known(body.model_id, this.#models.items) ||
-				!known(body.environment_id, this.#environments.items)
+				references.some(
+					([id, records]) => id !== undefined && !records.some((record) => record.id === id)
+				)
 			) {
-				return FakeApi.#error(route, 422, 'invalid_input');
+				return FakeApi.#error(route, 422, 'unknown_reference');
 			}
 		}
 

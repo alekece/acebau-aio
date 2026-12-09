@@ -45,7 +45,7 @@
 		states,
 		type Environment,
 		type Machine,
-		type MachineChangeset,
+		type MachinePatch,
 		type MachineState,
 		type Model
 	} from '../../machines.js';
@@ -214,7 +214,7 @@
 				fresh([`machines/${id}`], () => readMachine(id), figuresOf),
 				(loaded) => {
 					figuresRead = savesEnded([`machines/${id}`, ...figuresOf(loaded)]);
-					savedMachines.set(id, fieldsOf(loaded, MACHINE_FIELDS));
+					savedMachines.set(id, fieldsOf<MachinePatch>(loaded, MACHINE_FIELDS));
 					machine = loaded;
 					title = loaded.nickname;
 				}
@@ -223,7 +223,7 @@
 			const read = () => ApiError.unwrap(api.GET('/api/models/{id}', { params: { path: { id } } }));
 
 			show(fresh([`models/${id}`], read), (loaded) => {
-				savedModels.set(id, fieldsOf(loaded, MODEL_FIELDS));
+				savedModels.set(id, fieldsOf<ModelPatch>(loaded, MODEL_FIELDS));
 				model = loaded;
 				title = modelName(loaded);
 			});
@@ -232,7 +232,7 @@
 				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
 			show(fresh([`environments/${id}`], read), (loaded) => {
-				savedEnvironments.set(id, fieldsOf(loaded, ENVIRONMENT_FIELDS));
+				savedEnvironments.set(id, fieldsOf<EnvironmentPatch>(loaded, ENVIRONMENT_FIELDS));
 				environment = loaded;
 				title = loaded.name;
 			});
@@ -254,11 +254,13 @@
 	}
 
 	/** The `fields` of a record as read, which a change may hold. */
-	function fieldsOf<Changeset extends object>(
-		record: Required<Changeset>,
-		fields: ReadonlyArray<keyof Changeset>
+	function fieldsOf<Patch extends object>(
+		record: Partial<Record<keyof Patch, unknown>>,
+		fields: ReadonlyArray<keyof Patch>
 	) {
-		return Object.fromEntries(fields.map((field) => [field, record[field]])) as Required<Changeset>;
+		return Object.fromEntries(
+			fields.map((field) => [field, record[field] ?? null])
+		) as Required<Patch>;
 	}
 
 	/**
@@ -332,7 +334,7 @@
 
 		if (!saved) return;
 
-		const body = changes(current, saved, MACHINE_FIELDS, { additional_parts: '0' });
+		const body = changes(current, saved, MACHINE_FIELDS, ['additional_parts', 'purchase_date']);
 
 		if (Object.keys(body).length === 0) return;
 
@@ -350,11 +352,11 @@
 	function showFigures(saved: Machine) {
 		if (machine?.id !== saved.id) return;
 
+		const { state, hourly_cost, lifetime_used, lifetime } = saved;
+
 		title = saved.nickname;
-		machine.state = saved.state;
-		machine.hourly_cost = saved.hourly_cost;
-		machine.lifetime_used = saved.lifetime_used;
-		machine.lifetime = saved.lifetime;
+		// The state is read-only for requests, not for the page that shows it.
+		Object.assign(machine, { state, hourly_cost, lifetime_used, lifetime });
 	}
 
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */

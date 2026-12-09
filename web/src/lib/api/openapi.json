@@ -159,7 +159,8 @@
         "tags": [
           "environments"
         ],
-        "summary": "Deletes an environment for good.",
+        "summary": "Deletes an environment for good, with its machines.",
+        "description": "The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,\nnothing is deleted.",
         "operationId": "delete_environment",
         "parameters": [
           {
@@ -173,12 +174,42 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedMachines"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
-            "description": "The environment is deleted"
+            "description": "The environment and its machines are deleted"
           },
           "404": {
             "description": "No environment has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its machines are no longer those the deletion was confirmed with; nothing is deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -294,6 +325,382 @@
           },
           "503": {
             "description": "The API cannot serve requests for now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/machines": {
+      "get": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Lists the machines, ordered by nickname: every one, or only those of a model, in an environment, or both.",
+        "operationId": "list_machines",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "query",
+            "description": "Only the machines of the model with this identifier.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "description": "Only the machines in the environment with this identifier.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The machines, ordered by nickname",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MachineView"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Creates a machine, available.",
+        "operationId": "create_machine",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Machine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created machine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another machine has this nickname",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the model or the environment does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/machines/{id}": {
+      "get": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Reads a machine.",
+        "operationId": "get_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The machine's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The machine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No machine has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Deletes a machine for good.",
+        "operationId": "delete_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The machine's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The machine is deleted"
+          },
+          "404": {
+            "description": "No machine has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; its state changes only through its own route. An empty\nbody changes nothing and answers the machine as it is.",
+        "operationId": "update_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The machine's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachinePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The machine as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No machine has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another machine has this nickname",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the model or the environment does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/machines/{id}/state": {
+      "put": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Changes only the state of a machine.",
+        "operationId": "change_machine_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The machine's identifier",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The machine as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No machine has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not a state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -454,7 +861,8 @@
         "tags": [
           "models"
         ],
-        "summary": "Deletes a model for good.",
+        "summary": "Deletes a model for good, with its machines.",
+        "description": "The body lists the machines the deletion was confirmed with; when they are no longer exactly its machines,\nnothing is deleted.",
         "operationId": "delete_model",
         "parameters": [
           {
@@ -468,12 +876,42 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedMachines"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
-            "description": "The model is deleted"
+            "description": "The model and its machines are deleted"
           },
           "404": {
             "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its machines are no longer those the deletion was confirmed with; nothing is deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -579,6 +1017,23 @@
   },
   "components": {
     "schemas": {
+      "ConfirmedMachines": {
+        "type": "object",
+        "description": "The machines a deletion of their model or environment was confirmed with.",
+        "required": [
+          "machines"
+        ],
+        "properties": {
+          "machines": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The identifiers of every machine shown as deleted with it; empty when none was."
+          }
+        }
+      },
       "Environment": {
         "type": "object",
         "description": "A place machines run in, such as the home workshop. Prices exclude VAT.",
@@ -617,6 +1072,11 @@
             "description": "The share of time its machines are expected to print, above 0 and at most 1."
           }
         }
+      },
+      "EnvironmentId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an environment."
       },
       "EnvironmentPatch": {
         "type": "object",
@@ -710,7 +1170,9 @@
           "method_not_allowed",
           "unavailable",
           "invalid_input",
-          "name_taken"
+          "unknown_reference",
+          "name_taken",
+          "attachments_changed"
         ]
       },
       "ErrorResponse": {
@@ -739,6 +1201,250 @@
         "examples": [
           "0.5"
         ]
+      },
+      "LifetimeStatus": {
+        "type": "string",
+        "description": "How far a machine is into its model's lifetime.",
+        "enum": [
+          "sound",
+          "ageing",
+          "worn_out"
+        ]
+      },
+      "Machine": {
+        "type": "object",
+        "description": "A physical printer of a model, running in an environment. Prices exclude VAT.",
+        "required": [
+          "nickname",
+          "model_id",
+          "environment_id",
+          "purchase_price",
+          "nozzle_diameter",
+          "printed_time",
+          "state"
+        ],
+        "properties": {
+          "additional_parts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "What the parts it needed to start, such as a build plate, cost, at least 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId",
+            "description": "The environment it runs in."
+          },
+          "model_id": {
+            "$ref": "#/components/schemas/ModelId",
+            "description": "The model it is."
+          },
+          "nickname": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among machines."
+          },
+          "nozzle_diameter": {
+            "$ref": "#/components/schemas/Positive_Length",
+            "description": "The diameter of its nozzle, above 0."
+          },
+          "printed_time": {
+            "$ref": "#/components/schemas/NonNegative_Time",
+            "description": "The time it has printed, read from the printer, at least 0."
+          },
+          "purchase_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "When it was bought."
+          },
+          "purchase_price": {
+            "$ref": "#/components/schemas/NonNegative_Price",
+            "description": "What it was bought for, at least 0."
+          },
+          "state": {
+            "$ref": "#/components/schemas/MachineState",
+            "description": "Whether it can print. Only its own route changes it: a state sent with the other fields is ignored.",
+            "readOnly": true
+          }
+        }
+      },
+      "MachinePatch": {
+        "type": "object",
+        "properties": {
+          "additional_parts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "model_id": {
+            "$ref": "#/components/schemas/ModelId"
+          },
+          "nickname": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "nozzle_diameter": {
+            "$ref": "#/components/schemas/Positive_Length"
+          },
+          "printed_time": {
+            "$ref": "#/components/schemas/NonNegative_Time"
+          },
+          "purchase_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "purchase_price": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          }
+        }
+      },
+      "MachineRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A physical printer of a model, running in an environment. Prices exclude VAT.",
+            "required": [
+              "nickname",
+              "model_id",
+              "environment_id",
+              "purchase_price",
+              "nozzle_diameter",
+              "printed_time",
+              "state"
+            ],
+            "properties": {
+              "additional_parts": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonNegative_Price",
+                    "description": "What the parts it needed to start, such as a build plate, cost, at least 0."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "environment_id": {
+                "$ref": "#/components/schemas/EnvironmentId",
+                "description": "The environment it runs in."
+              },
+              "model_id": {
+                "$ref": "#/components/schemas/ModelId",
+                "description": "The model it is."
+              },
+              "nickname": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Unique among machines."
+              },
+              "nozzle_diameter": {
+                "$ref": "#/components/schemas/Positive_Length",
+                "description": "The diameter of its nozzle, above 0."
+              },
+              "printed_time": {
+                "$ref": "#/components/schemas/NonNegative_Time",
+                "description": "The time it has printed, read from the printer, at least 0."
+              },
+              "purchase_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "When it was bought."
+              },
+              "purchase_price": {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "What it was bought for, at least 0."
+              },
+              "state": {
+                "$ref": "#/components/schemas/MachineState",
+                "description": "Whether it can print. Only its own route changes it: a state sent with the other fields is ignored.",
+                "readOnly": true
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The identifier of a machine."
+              }
+            }
+          }
+        ]
+      },
+      "MachineState": {
+        "type": "string",
+        "description": "Whether a machine can print: only an available one is used for production, but every machine shares its\nenvironment's fixed costs. A new machine is available.",
+        "enum": [
+          "available",
+          "maintenance",
+          "broken"
+        ]
+      },
+      "MachineView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MachineRecord"
+          },
+          {
+            "type": "object",
+            "required": [
+              "hourly_cost",
+              "lifetime_used",
+              "lifetime"
+            ],
+            "properties": {
+              "hourly_cost": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PricePerTime",
+                    "description": "What an hour of printing on it costs, excluding VAT; null when too large to be calculated."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lifetime": {
+                "$ref": "#/components/schemas/LifetimeStatus"
+              },
+              "lifetime_used": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Fraction",
+                    "description": "The share of its model's lifetime it has printed, which passes 1 once the lifetime is over; null when too\nlarge to be calculated."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A machine as it is shown: its record and its figures, calculated each time it is read, never entered."
       },
       "Model": {
         "type": "object",
@@ -778,6 +1484,11 @@
             "description": "The average power a machine of this model draws while printing, above 0."
           }
         }
+      },
+      "ModelId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a model."
       },
       "ModelPatch": {
         "type": "object",
@@ -866,6 +1577,14 @@
         "type": "string",
         "description": "Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing\none trims its surrounding whitespace; one read from the database keeps the stored text exactly."
       },
+      "NonNegative_Price": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €.",
+        "examples": [
+          "0.5"
+        ]
+      },
       "NonNegative_PricePerEnergy": {
         "type": "string",
         "format": "decimal",
@@ -890,9 +1609,25 @@
           "0.5"
         ]
       },
+      "NonNegative_Time": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in h.",
+        "examples": [
+          "0.5"
+        ]
+      },
       "Percentage": {
         "$ref": "#/components/schemas/Fraction",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
+      },
+      "Positive_Length": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in µm.",
+        "examples": [
+          "0.5"
+        ]
       },
       "Positive_Power": {
         "type": "string",
@@ -906,6 +1641,14 @@
         "type": "string",
         "format": "decimal",
         "description": "An exact decimal number, in h.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "PricePerTime": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/h.",
         "examples": [
           "0.5"
         ]

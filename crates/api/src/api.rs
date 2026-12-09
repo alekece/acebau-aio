@@ -3,6 +3,7 @@ use std::{net::SocketAddr, path::Path};
 use acebau_database::Database;
 use axum::{
     Router,
+    extract::FromRef,
     routing::{any, get},
 };
 use tokio::{
@@ -21,15 +22,22 @@ use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    ApiConfig, Error,
+    ApiConfig, Error, MachineSettings,
     json::Json,
     response::ErrorResponse,
-    routes::{environments, health, models},
+    routes::{environments, health, machines, models},
 };
 
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 struct ApiDoc;
+
+/// What the routes share: the database and the settings of the machines' figures.
+#[derive(Clone, FromRef)]
+pub(crate) struct AppState {
+    database: Database,
+    settings: MachineSettings,
+}
 
 /// An API ready to serve requests.
 pub struct Api {
@@ -42,6 +50,7 @@ impl Api {
     pub async fn init(config: ApiConfig) -> Result<Self, Error> {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let database = Database::connect_with(&database_url, config.database.into()).await?;
+        let settings = MachineSettings::from(&config);
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -49,8 +58,8 @@ impl Api {
             .map_err(|source| Error::Bind { address, source })?;
 
         let router = match config.web_dir {
-            Some(web_dir) => Self::with_web_app(Self::router(database), &web_dir),
-            None => Self::router(database),
+            Some(web_dir) => Self::with_web_app(Self::router(database, settings), &web_dir),
+            None => Self::router(database, settings),
         };
 
         Ok(Self { listener, router })
@@ -82,7 +91,7 @@ impl Api {
         Self::routes().into_openapi()
     }
 
-    fn routes() -> OpenApiRouter<Database> {
+    fn routes() -> OpenApiRouter<AppState> {
         OpenApiRouter::with_openapi(ApiDoc::openapi())
             .routes(routes!(health::health))
             .routes(routes!(
@@ -96,10 +105,17 @@ impl Api {
             ))
             .routes(routes!(models::list_models, models::create_model))
             .routes(routes!(models::get_model, models::update_model, models::delete_model))
+            .routes(routes!(machines::list_machines, machines::create_machine))
+            .routes(routes!(
+                machines::get_machine,
+                machines::update_machine,
+                machines::delete_machine
+            ))
+            .routes(routes!(machines::change_machine_state))
     }
 
-    /// Every route of the API, its OpenAPI document included.
-    pub(crate) fn router(database: Database) -> Router {
+    /// Every route of the API, its OpenAPI document included, calculating the machines' figures with `settings`.
+    pub(crate) fn router(database: Database, settings: MachineSettings) -> Router {
         let (router, openapi) = Self::routes().split_for_parts();
 
         router
@@ -107,7 +123,7 @@ impl Api {
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
             .layer(TraceLayer::new_for_http())
-            .with_state(database)
+            .with_state(AppState { database, settings })
     }
 
     /// Serves the built web app next to the API: any page outside the API opens the app.
@@ -127,6 +143,7 @@ impl Api {
 mod tests {
     use std::{error::Error, fs, path::PathBuf};
 
+    use acebau_core::{LifetimeWarning, OverheadFactor};
     use axum::{
         body::Body,
         http::{Request, StatusCode, header},
@@ -186,6 +203,8 @@ mod tests {
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
             web_dir: None,
+            overhead_factor: OverheadFactor::default(),
+            lifetime_warning: LifetimeWarning::default(),
         };
 
         let Err(error) = Api::init(config).await else {

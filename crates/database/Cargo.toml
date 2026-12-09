@@ -11,9 +11,9 @@ workspace = true
 
 [features]
 # Reads and writes the model types, validating them when read.
-serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde"]
+serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde", "time/serde-human-readable"]
 # Describes the model types in OpenAPI documents.
-utoipa = ["dep:utoipa", "dep:serde_with", "acebau-unit/utoipa"]
+utoipa = ["dep:utoipa", "dep:serde_with", "acebau-unit/utoipa", "utoipa/time"]
 
 [dependencies]
 acebau-unit = { workspace = true, features = ["sqlx"] }
@@ -21,9 +21,11 @@ deranged.workspace = true
 derive_more.workspace = true
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_with = { workspace = true, optional = true }
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "rust_decimal"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "rust_decimal", "time"] }
 struct-patch.workspace = true
 thiserror = "2.0.21"
+# Calendar dates, such as a purchase date; supported by serde, SQLx and utoipa.
+time = { version = "0.3.47", default-features = false }
 url = "2.5.9"
 utoipa = { version = "6.0.0", optional = true }
 

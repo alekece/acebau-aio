@@ -7,12 +7,12 @@ import type { components } from '#lib/api/schema.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
-export type Machine = components['schemas']['MachineReport'];
-export type NewMachine = components['schemas']['NewMachine'];
-export type MachineChangeset = components['schemas']['MachineChangeset'];
+export type Machine = components['schemas']['MachineView'];
+export type NewMachine = components['schemas']['Machine'];
+export type MachinePatch = components['schemas']['MachinePatch'];
 export type MachineState = components['schemas']['MachineState'];
-export type Model = components['schemas']['Model'];
-export type Environment = components['schemas']['Environment'];
+export type Model = components['schemas']['ModelRecord'];
+export type Environment = components['schemas']['EnvironmentRecord'];
 
 /** Each state's name and the colour it shows with. */
 export const states = {
@@ -41,7 +41,7 @@ export const MACHINE_FIELDS = [
 	'nozzle_diameter',
 	'purchase_date',
 	'printed_time'
-] as const satisfies ReadonlyArray<keyof MachineChangeset>;
+] as const satisfies ReadonlyArray<keyof MachinePatch>;
 
 /**
  * What a save of a record changes, as reads name what they show: every record of its kind, such as `machines`, and
@@ -62,7 +62,7 @@ export function machineResource(id: number) {
 }
 
 /** The fields of a machine to create a copy of it, without its identifier, state and figures. */
-export function newMachine(machine: Machine): NewMachine {
+export function newMachine(machine: Machine): MachineDraft {
 	const {
 		nickname,
 		model_id,
@@ -113,6 +113,6 @@ export function nozzleText(machine: Pick<Machine, 'nozzle_diameter'>) {
 	return exactly(millimetre, nozzleMillimetres(machine));
 }
 
-/** A machine being created, whose model and environment may not be picked yet. */
-export type MachineDraft = Omit<NewMachine, 'model_id' | 'environment_id'> &
+/** A machine being created, whose model and environment may not be picked yet; the API makes it available. */
+export type MachineDraft = Omit<NewMachine, 'model_id' | 'environment_id' | 'state'> &
 	Partial<Pick<NewMachine, 'model_id' | 'environment_id'>>;

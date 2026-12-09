@@ -1,32 +1,31 @@
-use std::{fmt, str::FromStr};
+use std::str::FromStr;
 
 use acebau_unit::{Decimal, Fraction};
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use derive_more::Display;
+use thiserror::Error;
 
-use crate::ValueError;
-
-/// The settings the figures of every machine are calculated with, the same for all of them.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct MachineSettings {
-    pub overhead_factor: OverheadFactor,
-    pub lifetime_warning: LifetimeWarning,
+/// Why a setting cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SettingError {
+    #[error("the setting is not an exact decimal number")]
+    NotADecimal,
+    #[error("the setting is out of its range")]
+    OutOfRange,
 }
 
-/// What multiplies a machine's electricity and amortization for unexpected expenses: 1.3 for 30 % more. At least
-/// 1; 1.3 by default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// What multiplies a machine's electricity and amortization for unexpected expenses: 1.3 for 30 % more. At least 1;
+/// 1.3 by default. Read from and written as the exact decimal it holds, such as `1.3`.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "serde",
-    derive(Serialize, Deserialize),
-    serde(try_from = "String", into = "String")
+    derive(serde_with::DeserializeFromStr, serde_with::SerializeDisplay)
 )]
 pub struct OverheadFactor(Decimal);
 
 impl OverheadFactor {
-    pub fn new(factor: Decimal) -> Result<Self, ValueError> {
+    pub fn new(factor: Decimal) -> Result<Self, SettingError> {
         if factor < Decimal::ONE {
-            return Err(ValueError::OutOfRange);
+            return Err(SettingError::OutOfRange);
         }
 
         Ok(Self(factor))
@@ -43,20 +42,30 @@ impl Default for OverheadFactor {
     }
 }
 
+impl FromStr for OverheadFactor {
+    type Err = SettingError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let factor = Decimal::from_str_exact(text.trim()).map_err(|_| SettingError::NotADecimal)?;
+
+        Self::new(factor)
+    }
+}
+
 /// The share of its model's lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8 for 80 %, the
-/// default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// default. Read from and written as the exact decimal it holds, such as `0.8`.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[display("{}", _0.value())]
 #[cfg_attr(
     feature = "serde",
-    derive(Serialize, Deserialize),
-    serde(try_from = "String", into = "String")
+    derive(serde_with::DeserializeFromStr, serde_with::SerializeDisplay)
 )]
 pub struct LifetimeWarning(Fraction);
 
 impl LifetimeWarning {
-    pub fn new(share: Fraction) -> Result<Self, ValueError> {
+    pub fn new(share: Fraction) -> Result<Self, SettingError> {
         if share <= Fraction::default() || share > Fraction::new(Decimal::ONE) {
-            return Err(ValueError::OutOfRange);
+            return Err(SettingError::OutOfRange);
         }
 
         Ok(Self(share))
@@ -73,47 +82,14 @@ impl Default for LifetimeWarning {
     }
 }
 
-/// Reads and writes a setting as the exact decimal it holds, such as `1.3`, as a configuration file or a command line
-/// gives it.
-macro_rules! decimal_setting_impls {
-    ($($setting:ident: $wrap:expr, $value:expr;)+) => {
-        $(
-            impl FromStr for $setting {
-                type Err = ValueError;
+impl FromStr for LifetimeWarning {
+    type Err = SettingError;
 
-                fn from_str(text: &str) -> Result<Self, Self::Err> {
-                    let value = Decimal::from_str_exact(text.trim()).map_err(|_| ValueError::NotADecimal)?;
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let share = Decimal::from_str_exact(text.trim()).map_err(|_| SettingError::NotADecimal)?;
 
-                    Self::new($wrap(value))
-                }
-            }
-
-            impl TryFrom<String> for $setting {
-                type Error = ValueError;
-
-                fn try_from(text: String) -> Result<Self, Self::Error> {
-                    text.parse()
-                }
-            }
-
-            impl From<$setting> for String {
-                fn from(setting: $setting) -> Self {
-                    setting.to_string()
-                }
-            }
-
-            impl fmt::Display for $setting {
-                fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                    fmt::Display::fmt(&$value(self), formatter)
-                }
-            }
-        )+
-    };
-}
-
-decimal_setting_impls! {
-    OverheadFactor: |value| value, |setting: &OverheadFactor| setting.0;
-    LifetimeWarning: Fraction::new, |setting: &LifetimeWarning| setting.0.value();
+        Self::new(Fraction::new(share))
+    }
 }
 
 #[cfg(test)]
@@ -124,11 +100,8 @@ mod tests {
 
     #[test]
     fn settings_default_to_an_overhead_of_1_3_and_a_warning_from_80_percent() {
-        assert_eq!(MachineSettings::default().overhead_factor.get(), dec!(1.3));
-        assert_eq!(
-            MachineSettings::default().lifetime_warning.get(),
-            Fraction::new(dec!(0.8))
-        );
+        assert_eq!(OverheadFactor::default().get(), dec!(1.3));
+        assert_eq!(LifetimeWarning::default().get(), Fraction::new(dec!(0.8)));
         assert_eq!(OverheadFactor::default().to_string(), "1.3");
         assert_eq!(LifetimeWarning::default().to_string(), "0.8");
     }
@@ -137,14 +110,14 @@ mod tests {
     fn settings_parse_only_exact_decimals_within_their_bounds() {
         assert_eq!("1".parse::<OverheadFactor>().unwrap().get(), dec!(1));
         assert_eq!("1".parse::<LifetimeWarning>().unwrap().get(), Fraction::new(1));
-        assert_eq!("0.99".parse::<OverheadFactor>(), Err(ValueError::OutOfRange));
-        assert_eq!("0".parse::<LifetimeWarning>(), Err(ValueError::OutOfRange));
-        assert_eq!("1.01".parse::<LifetimeWarning>(), Err(ValueError::OutOfRange));
+        assert_eq!("0.99".parse::<OverheadFactor>(), Err(SettingError::OutOfRange));
+        assert_eq!("0".parse::<LifetimeWarning>(), Err(SettingError::OutOfRange));
+        assert_eq!("1.01".parse::<LifetimeWarning>(), Err(SettingError::OutOfRange));
 
         for invalid in ["", "high", "1.00000000000000000000000000001"] {
             assert_eq!(
                 invalid.parse::<OverheadFactor>(),
-                Err(ValueError::NotADecimal),
+                Err(SettingError::NotADecimal),
                 "{invalid}"
             );
         }

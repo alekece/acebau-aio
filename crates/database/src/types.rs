@@ -24,3 +24,15 @@ where
 {
     T::deserialize(deserializer).map(Some)
 }
+
+/// Deserializes any value as the type's default, so a client cannot set the field.
+#[cfg(feature = "serde")]
+pub fn deserialize_ignored<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default,
+{
+    serde::de::IgnoredAny::deserialize(deserializer)?;
+
+    Ok(T::default())
+}

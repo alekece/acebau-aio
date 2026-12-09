@@ -7,7 +7,7 @@ const LIST = '/machines?tab=machines';
 const environment = {
 	name: 'Local Lorient',
 	electricity_price: '0.21',
-	utilization: '0.35',
+	usage: '0.35',
 	fixed_costs: '5400',
 	labour_rate: '20'
 };
@@ -572,6 +572,23 @@ test('a save ending never discards a field still being typed', async ({ page }) 
 	await expect.poll(() => api.machines[0].additional_parts).toBe('99');
 	expect(api.savedMachines).toEqual([{ nickname: 'Bambino' }, { additional_parts: '99' }]);
 	expect(api.machines[0].nickname).toBe('Bambino');
+});
+
+test('saves cleared additional parts and purchase date as null', async ({ page }) => {
+	const api = fakeApi([machine('Bambi', { purchase_date: '2025-03-14' })]);
+
+	await open(page, api, '/machines/machines/1');
+	await expect(page.locator('#machine-date')).toHaveValue('2025-03-14');
+
+	await page.locator('#machine-parts').fill('');
+	await page.locator('#machine-parts').press('Tab');
+	await expect.poll(() => api.machines[0].additional_parts).toBeNull();
+
+	await page.locator('#machine-date').fill('');
+	await page.locator('#machine-date').press('Tab');
+	await expect.poll(() => api.machines[0].purchase_date).toBeNull();
+	expect(api.savedMachines).toEqual([{ additional_parts: null }, { purchase_date: null }]);
+	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 
 test('a held machine save never blocks another machine, and counts stay unknown until listed', async ({
