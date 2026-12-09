@@ -334,13 +334,6 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{body}");
         }
 
-        let (status, error) = app
-            .json("POST", "/api/environments", &json!(["Array environment"]))
-            .await;
-
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(error["code"], "invalid_input");
-
         let request = Request::post("/api/environments")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from("{"))

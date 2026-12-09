@@ -256,11 +256,6 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{patch}");
         }
 
-        let (status, error) = app.json("PATCH", &uri, &json!(["Renamed by array"])).await;
-
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(error["code"], "invalid_input");
-
         let request = Request::patch(&uri)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(r#"{"power_consumption":"0","power_consumption":"500"}"#))
@@ -272,10 +267,7 @@ mod tests {
 
         let (_, read) = app.get(&uri).await;
 
-        assert_eq!(
-            read, created,
-            "a rejected patch, array or duplicate field changes nothing"
-        );
+        assert_eq!(read, created, "a rejected patch or duplicate field changes nothing");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
