@@ -1,6 +1,6 @@
 //! PostgreSQL storage for environments.
 
-use acebau_core::{Entity, Environment, EnvironmentId, EnvironmentPatch, Record, Validated};
+use acebau_core::{Apply, Entity, Environment, EnvironmentId, EnvironmentPatch, Record, Validated};
 use sqlx::FromRow;
 
 use crate::{Database, DatabaseError, Repository};
@@ -83,7 +83,7 @@ impl Repository<Environment> for Database {
             .await?
             .ok_or(DatabaseError::NotFound)?
             .into_record()?;
-        let validated = record.data.patch(patch).map_err(DatabaseError::Invalid)?;
+        let validated = patch.apply(record.data).validate().map_err(DatabaseError::Invalid)?;
         let environment = validated.get();
 
         sqlx::query(query)

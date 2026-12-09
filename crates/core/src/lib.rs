@@ -28,24 +28,23 @@ pub trait Entity: Patch<Self::Patch> {
     where
         Self: Sized,
     {
-        self.check()?;
-
-        Ok(Validated { entity: self })
+        Ok(Validated::new(self))
     }
+}
 
-    /// Applies `patch`, validates the whole entity and wraps it for persistence.
-    fn patch(mut self, patch: Self::Patch) -> Result<Validated<Self>, ValueError>
-    where
-        Self: Sized,
-    {
-        Patch::apply(&mut self, patch);
+/// Applies a patch to an entity by value.
+pub trait Apply<E> {
+    fn apply(self, entity: E) -> E;
+}
 
-        self.validate()
-    }
+impl<E, P> Apply<E> for P
+where
+    E: Patch<P>,
+{
+    fn apply(self, mut entity: E) -> E {
+        Patch::apply(&mut entity, self);
 
-    /// Validates invariants involving the whole entity.
-    fn check(&self) -> Result<(), ValueError> {
-        Ok(())
+        entity
     }
 }
 
@@ -55,6 +54,10 @@ pub struct Validated<E> {
 }
 
 impl<E> Validated<E> {
+    pub(crate) fn new(entity: E) -> Self {
+        Self { entity }
+    }
+
     /// Borrows the checked entity.
     pub fn get(&self) -> &E {
         &self.entity

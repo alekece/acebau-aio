@@ -23,8 +23,9 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
   implementing `Unit`, and is stored in its canonical units.
 - `acebau-core`: the business rules, environments for now. Each `Entity`, such as `Environment`, has a generated
   patch type and one `Record<E>` storage wrapper holding its identifier beside flattened data. Fields enforce
-  their own invariants and `Entity::check` checks any cross-field rules. Without HTTP; its `serde`, `sqlx` and
-  `utoipa` features read, store and describe its types.
+  their own invariants; `Entity::validate` checks any cross-field rules and returns a private-token `Validated<E>`.
+  A patch is chained as `patch.apply(entity).validate()` before persistence. Without HTTP; its `serde`, `sqlx`
+  and `utoipa` features read, store and describe its types.
 
 Planned: an MCP server exposing the same operations as the REST API.
 
