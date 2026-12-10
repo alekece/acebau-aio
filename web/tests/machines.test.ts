@@ -117,6 +117,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await dialog.locator('#machine-environment').click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 	await dialog.locator('#machine-nozzle').fill('0.6');
+	await dialog.locator('#machine-printed-hours').fill('1.5');
 	await dialog.locator('#machine-price').fill('549');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
@@ -127,7 +128,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 		environment_id: 2,
 		nozzle_diameter: '600',
 		purchase_price: '549',
-		printed_time: '0'
+		printed_time: '5400'
 	});
 	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
 	await expect(page.getByText('Disponible')).toBeVisible();
@@ -148,6 +149,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await page.reload();
 	await expect(page.locator('#machine-parts')).toHaveValue('45');
 	await expect(page.locator('#machine-nozzle')).toHaveValue('0.6');
+	await expect(page.locator('#machine-printed-hours')).toHaveValue('1.5');
 	await expect(page.locator('#machine-environment')).toHaveText('Atelier maison');
 });
 
