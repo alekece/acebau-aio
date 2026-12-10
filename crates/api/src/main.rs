@@ -1,6 +1,6 @@
 use std::{io, path::PathBuf};
 
-use acebau_api::{Api, ApiConfig};
+use acebau_api::{Api, ApiConfig, Routes};
 use clap::{Parser, Subcommand};
 use clap_config_fallback::{ConfigParser, ConfigSubcommand};
 use tracing_subscriber::EnvFilter;
@@ -38,7 +38,7 @@ async fn main() -> eyre::Result<()> {
     match Cli::parse_with_config().command {
         // `Display` describes one layer only; eyre prints the `source()` chain once, here.
         Command::Serve(config) => Api::init(config).await?.run().await?,
-        Command::Openapi => println!("{}", Api::openapi().to_pretty_json()?),
+        Command::Openapi => println!("{}", Routes::default().openapi().to_pretty_json()?),
     }
 
     Ok(())
