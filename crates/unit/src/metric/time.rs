@@ -57,17 +57,21 @@ impl TryFrom<Time> for Duration {
     type Error = InexactError;
 
     fn try_from(time: Time) -> Result<Self, Self::Error> {
-        let nanoseconds = time
-            .convert_to(TimeUnit::Millisecond)?
-            .value()
-            .checked_mul(Decimal::from(1_000_000))
+        let seconds = time.convert_to(TimeUnit::Second)?.value();
+        let whole_seconds = seconds.trunc();
+        let nanoseconds = seconds
+            .checked_sub(whole_seconds)
+            .and_then(|remainder| remainder.checked_mul(Decimal::from(1_000_000_000)))
             .ok_or(InexactError)?;
 
         if !nanoseconds.fract().is_zero() {
             return Err(InexactError);
         }
 
-        nanoseconds.to_u64().map(Self::from_nanos).ok_or(InexactError)
+        let whole_seconds = whole_seconds.to_u64().ok_or(InexactError)?;
+        let nanoseconds = nanoseconds.to_u32().ok_or(InexactError)?;
+
+        Ok(Self::new(whole_seconds, nanoseconds))
     }
 }
 
@@ -92,6 +96,10 @@ mod tests {
         assert_eq!(
             Duration::try_from(Time::with_unit(dec!(0.0000001), TimeUnit::Millisecond)),
             Err(InexactError)
+        );
+        assert_eq!(
+            Duration::try_from(Time::from_hours(6_000_000)),
+            Ok(Duration::from_secs(21_600_000_000))
         );
         assert_eq!(Duration::try_from(Time::from_seconds(-1)), Err(InexactError));
         assert_eq!(Duration::try_from(Time::new(Decimal::MAX)), Err(InexactError));

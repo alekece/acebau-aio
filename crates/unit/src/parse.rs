@@ -30,9 +30,11 @@ impl<'a> QuantityText<'a> {
     /// Splits `text` into its number and its symbols, which may be separated by whitespace.
     pub(crate) fn parse(text: &'a str) -> Result<Self, ParseQuantityError> {
         let text = text.trim();
+
         let number_end = text
             .find(|character: char| !(character.is_ascii_digit() || matches!(character, '.' | '-' | '+')))
             .unwrap_or(text.len());
+
         let (number, symbols) = text.split_at(number_end);
 
         if number.is_empty() {
@@ -60,6 +62,7 @@ impl<'a> QuantityText<'a> {
         }
 
         let symbols: Vec<_> = U::UNITS.iter().filter_map(|unit| unit.symbol()).collect();
+
         let expected = match symbols.as_slice() {
             [] => "no unit".to_owned(),
             symbols => format!("one of {}", symbols.join(", ")),

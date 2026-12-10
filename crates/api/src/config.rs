@@ -65,7 +65,8 @@ pub struct DatabaseConfig {
     #[arg(long = "database-max-connections", env = "ACEBAU_DATABASE_MAX_CONNECTIONS")]
     pub max_connections: Option<RangedU32<1, 100>>,
 
-    /// How long a request waits for a free database connection before failing, such as `5s` or `500 ms`.
+    /// How long a request waits for a free database connection before failing, from 1 s to 1 h, such as `5s` or
+    /// `1500 ms`.
     #[arg(long = "database-acquire-timeout", env = "ACEBAU_DATABASE_ACQUIRE_TIMEOUT")]
     pub acquire_timeout: Option<RangedDuration<1, 3600>>,
 }

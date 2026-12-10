@@ -4,8 +4,8 @@ use acebau_unit::Time;
 use derive_more::{Deref, Display};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// A duration between `MIN` and `MAX` seconds inclusive, read as a time with its unit, such as `5s` or `1.5 s`, and
-/// written as it was read.
+/// A duration between `MIN` and `MAX` seconds inclusive, read as a time with its unit. The unit is kept and
+/// whitespace is normalized when written; the value must be a whole number of nanoseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deref, Display)]
 #[display("{time}")]
 pub struct RangedDuration<const MIN: u64, const MAX: u64> {
@@ -73,9 +73,14 @@ mod tests {
     }
 
     #[test]
-    fn ranged_durations_display_as_they_were_read() {
-        for text in ["5 s", "1.25 s", "1500 ms", "1 h"] {
-            assert_eq!(text.parse::<Timeout>().unwrap().to_string(), text);
+    fn ranged_durations_display_their_unit_with_normalized_whitespace() {
+        for (text, display) in [
+            ("5s", "5 s"),
+            ("1.25 s", "1.25 s"),
+            ("1500ms", "1500 ms"),
+            ("1 h", "1 h"),
+        ] {
+            assert_eq!(text.parse::<Timeout>().unwrap().to_string(), display);
         }
     }
 }
