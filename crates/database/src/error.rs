@@ -1,8 +1,8 @@
 use thiserror::Error as ThisError;
 
 use crate::{
-    models::EnvironmentError,
-    types::{NonBlankError, NonNegativeError, PercentageError, PositiveError},
+    models::{EnvironmentError, ListValueError},
+    types::{CodeError, NonBlankError, NonNegativeError, PercentageError, PositiveError},
 };
 
 /// A database operation that failed.
@@ -70,6 +70,18 @@ impl From<PositiveError> for Error {
 
 impl From<EnvironmentError> for Error {
     fn from(error: EnvironmentError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<CodeError> for Error {
+    fn from(error: CodeError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<ListValueError> for Error {
+    fn from(error: ListValueError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }
