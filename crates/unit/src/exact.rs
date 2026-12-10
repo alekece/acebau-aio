@@ -6,7 +6,7 @@ use num_traits::Zero;
 use crate::{
     Decimal, Energy, Fraction, Metric, Power, Ratio, Time, Unit,
     rational::{InexactError, ToDecimal, ToRational},
-    unit::StoredFactor,
+    unit::StoredUnitConversion,
 };
 
 /// A quantity of type `Q`, a [`Metric`] or a [`Ratio`], in the middle of a calculation.
@@ -76,7 +76,7 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
     /// The rate in the units ratios are stored in, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Ratio<N, D>, InexactError> {
-        (self.value * D::largest().stored_factor())
+        (self.value * D::largest().stored_units_per_unit())
             .carry()
             .to_decimal()
             .map(Ratio::new)

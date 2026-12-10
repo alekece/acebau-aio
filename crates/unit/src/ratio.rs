@@ -6,7 +6,7 @@ use crate::{
     Decimal, Metric, ParseQuantityError, Unit,
     parse::QuantityText,
     rational::{InexactError, ToDecimal, ToRational},
-    unit::StoredFactor,
+    unit::StoredUnitConversion,
 };
 
 /// An exact rate of one dimension per another, such as 0.18 €/kWh or 450 €/month, in one unit of each.
@@ -55,7 +55,8 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
             return Ok(self);
         }
 
-        let value = (self.exact() * denominator.stored_factor() / numerator.stored_factor()).to_decimal()?;
+        let value =
+            (self.exact() * denominator.stored_units_per_unit() / numerator.stored_units_per_unit()).to_decimal()?;
 
         Ok(Self::with_units(value, numerator, denominator))
     }
@@ -101,7 +102,9 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
 
     /// A rate in the units it is stored in from its exact value per the denominator's stored unit.
     fn from_exact(exact: BigRational) -> Result<Self, InexactError> {
-        (exact * D::largest().stored_factor()).to_decimal().map(Self::new)
+        (exact * D::largest().stored_units_per_unit())
+            .to_decimal()
+            .map(Self::new)
     }
 
     /// The symbol of `numerator` per `denominator`, such as `€/kWh`, where `1` stands for a numerator without
@@ -117,7 +120,7 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
 
     /// The exact rate in the numerator's stored unit per the denominator's stored unit.
     pub(crate) fn exact(self) -> BigRational {
-        self.value.to_rational() * self.numerator.stored_factor() / self.denominator.stored_factor()
+        self.value.to_rational() * self.numerator.stored_units_per_unit() / self.denominator.stored_units_per_unit()
     }
 }
 
@@ -145,13 +148,12 @@ impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let quantity = QuantityText::parse(text)?;
-        let (numerator, denominator) = quantity.symbols.split_once('/').unwrap_or((quantity.symbols, ""));
-        let numerator = if numerator == "1" { "" } else { numerator };
+        let (numerator_symbol, denominator_symbol) = quantity.ratio_symbols();
 
         Ok(Self::with_units(
             quantity.value,
-            quantity.unit(numerator)?,
-            quantity.unit(denominator)?,
+            quantity.unit(numerator_symbol)?,
+            quantity.unit(denominator_symbol)?,
         ))
     }
 }
@@ -266,8 +268,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, InexactError, ParseQuantityError, PeriodUnit, Price, PricePerEnergy,
-        PricePerPeriod, PricePerTime, PriceUnit, TimePerPeriod, TimeUnit,
+        Decimal, Energy, EnergyUnit, FractionUnit, InexactError, ParseQuantityError, PeriodUnit, Price, PricePerEnergy,
+        PricePerPeriod, PricePerTime, PriceUnit, Ratio, TimePerPeriod, TimeUnit,
     };
 
     #[test]
@@ -323,6 +325,10 @@ mod tests {
         assert_eq!(
             "730 h/mo".parse::<TimePerPeriod>().unwrap(),
             TimePerPeriod::with_units(8760, TimeUnit::Hour, PeriodUnit::Year)
+        );
+        assert_eq!(
+            "0.5 1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
         );
     }
 

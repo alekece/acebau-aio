@@ -23,7 +23,7 @@ pub enum ParseQuantityError {
 pub(crate) struct QuantityText<'a> {
     text: &'a str,
     pub(crate) value: Decimal,
-    pub(crate) symbols: &'a str,
+    symbols: &'a str,
 }
 
 impl<'a> QuantityText<'a> {
@@ -49,6 +49,18 @@ impl<'a> QuantityText<'a> {
             value,
             symbols: symbols.trim_start(),
         })
+    }
+
+    /// The symbol written in this text, for a metric.
+    pub(crate) fn symbol(&self) -> &str {
+        self.symbols
+    }
+
+    /// The numerator and denominator symbols written in this text, with `1` standing for no numerator symbol.
+    pub(crate) fn ratio_symbols(&self) -> (&str, &str) {
+        let (numerator, denominator) = self.symbols.split_once('/').unwrap_or((self.symbols, ""));
+
+        (if numerator == "1" { "" } else { numerator }, denominator)
     }
 
     /// The unit of `U` written `symbol`, part of this text.

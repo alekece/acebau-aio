@@ -23,7 +23,7 @@ use crate::{
     Decimal, ParseQuantityError, Unit,
     parse::QuantityText,
     rational::{InexactError, ToDecimal, ToRational},
-    unit::StoredFactor,
+    unit::StoredUnitConversion,
 };
 
 /// An exact quantity of a dimension, such as 450 € or 2 kWh, in one of its units.
@@ -66,7 +66,7 @@ impl<U: Unit> Metric<U> {
             return Ok(self);
         }
 
-        let value = (self.exact() / unit.stored_factor()).to_decimal()?;
+        let value = (self.exact() / unit.stored_units_per_unit()).to_decimal()?;
 
         Ok(Self::with_unit(value, unit))
     }
@@ -106,7 +106,7 @@ impl<U: Unit> Metric<U> {
 
     /// The exact quantity in the unit it is stored in.
     pub(crate) fn exact(self) -> BigRational {
-        self.value.to_rational() * self.unit.stored_factor()
+        self.value.to_rational() * self.unit.stored_units_per_unit()
     }
 }
 
@@ -147,7 +147,7 @@ impl<U: Unit> FromStr for Metric<U> {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let quantity = QuantityText::parse(text)?;
 
-        Ok(Self::with_unit(quantity.value, quantity.unit(quantity.symbols)?))
+        Ok(Self::with_unit(quantity.value, quantity.unit(quantity.symbol())?))
     }
 }
 

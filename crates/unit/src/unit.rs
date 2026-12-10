@@ -33,15 +33,18 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
     }
 }
 
-/// Exact conversions to the unit a dimension is stored in.
-pub(crate) trait StoredFactor: Unit {
-    /// How many of the dimension's default unit make one of this unit.
-    fn stored_factor(self) -> BigRational {
+/// The exact conversion from a unit to the unit a dimension is stored in.
+///
+/// Time, for example, counts factors in milliseconds but stores hours, so one second is `1/3600` stored units.
+/// The rational keeps this conversion exact even though a decimal cannot represent `1/3600 h`.
+pub(crate) trait StoredUnitConversion: Unit {
+    /// How many stored units make one of this unit.
+    fn stored_units_per_unit(self) -> BigRational {
         self.factor().to_rational() / Self::default().factor().to_rational()
     }
 }
 
-impl<U: Unit> StoredFactor for U {}
+impl<U: Unit> StoredUnitConversion for U {}
 
 #[cfg(test)]
 mod tests {
