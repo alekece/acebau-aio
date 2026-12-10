@@ -21,6 +21,5 @@ pub struct PageQuery<Id: ToSchema> {
     #[param(value_type = Option<u32>, minimum = 1, maximum = 100)]
     pub limit: Option<PageSize>,
     /// The `next` identifier of the previous page, to read the page after it; only with a limit.
-    #[param(value_type = Option<i64>)]
     pub after: Option<Id>,
 }

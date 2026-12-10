@@ -37,7 +37,8 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int64"
+              "format": "int64",
+              "description": "The identifier of an environment."
             }
           }
         ],
@@ -360,7 +361,8 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int64"
+              "format": "int64",
+              "description": "The identifier of a model."
             }
           }
         ],
