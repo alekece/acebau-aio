@@ -975,8 +975,7 @@
             "description": "The supplier's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/SupplierId"
             }
           }
         ],
@@ -1026,8 +1025,7 @@
             "description": "The supplier's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/SupplierId"
             }
           }
         ],
@@ -1070,8 +1068,7 @@
             "description": "The supplier's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/SupplierId"
             }
           }
         ],

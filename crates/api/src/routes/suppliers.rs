@@ -49,7 +49,7 @@ pub async fn create_supplier(
     get,
     path = "/api/suppliers/{id}",
     tag = "suppliers",
-    params(("id" = i64, Path, description = "The supplier's identifier")),
+    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
     responses(
         (status = OK, description = "The supplier", body = SupplierRecord),
         (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
@@ -69,7 +69,7 @@ pub async fn get_supplier(
     patch,
     path = "/api/suppliers/{id}",
     tag = "suppliers",
-    params(("id" = i64, Path, description = "The supplier's identifier")),
+    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
     request_body = SupplierPatch,
     responses(
         (status = OK, description = "The supplier as saved", body = SupplierRecord),
@@ -92,7 +92,7 @@ pub async fn update_supplier(
     delete,
     path = "/api/suppliers/{id}",
     tag = "suppliers",
-    params(("id" = i64, Path, description = "The supplier's identifier")),
+    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
     responses(
         (status = NO_CONTENT, description = "The supplier is deleted"),
         (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
