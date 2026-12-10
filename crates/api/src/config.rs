@@ -1,4 +1,4 @@
-use std::{net::IpAddr, path::PathBuf};
+use std::net::IpAddr;
 
 use acebau_database::{
     DatabaseOptions,
@@ -10,7 +10,7 @@ use deranged::RangedU32;
 
 use crate::time::RangedHumanDuration;
 
-/// How the API listens, where it finds its database and the built web app, and the settings of its calculations.
+/// How the API listens, where it finds its database, and the settings of its calculations.
 // Not `Debug`: the database URL may hold a password.
 #[derive(Args, ConfigArgs, Clone)]
 pub struct ApiConfig {
@@ -31,10 +31,6 @@ pub struct ApiConfig {
     #[command(flatten)]
     #[config(no_flatten)]
     pub database: DatabaseConfig,
-
-    /// Directory of the built web app. Without it, only the API is served.
-    #[arg(long, env = "ACEBAU_WEB_DIR")]
-    pub web_dir: Option<PathBuf>,
 
     /// What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
     #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR", default_value_t)]

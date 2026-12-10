@@ -1,7 +1,5 @@
 //! The harness route tests send requests through.
 
-use std::path::PathBuf;
-
 use acebau_database::Database;
 use axum::{
     Router,
@@ -13,7 +11,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::{Api, config::MachineSettings};
+use crate::{Api, api::AppState, config::MachineSettings};
 
 /// The API's router, answering requests in process.
 pub struct TestApp {
@@ -29,22 +27,16 @@ impl TestApp {
     /// The API over the database of `pool`, calculating the machines' figures with `settings`.
     pub fn with_settings(pool: PgPool, settings: MachineSettings) -> Self {
         Self {
-            router: Api::router(Database::from(pool), settings),
+            router: Api::router(AppState {
+                database: Database::from(pool),
+                settings,
+            }),
         }
     }
 
     /// The API over a database it never connects to, for requests that do not reach it.
     pub fn without_database() -> Self {
         Self::new(PgPool::connect_lazy("postgres://localhost/unused").unwrap())
-    }
-
-    /// This API serving the test web app beside it.
-    pub fn with_web_app(self) -> Self {
-        let web_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tests/web");
-
-        Self {
-            router: Api::with_web_app(self.router, &web_dir),
-        }
     }
 
     pub async fn get(&self, uri: &str) -> (StatusCode, Value) {
