@@ -22,11 +22,14 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
   types that carry an invariant, such as `NonBlank`, `NonNegative` and `Percentage`; fields enforce their own
   invariants, `Entity::validate` checks the entity's own rules, such as an environment's usage above 0, and
   returns a `Validated<E>` that only this crate can build. Deserializing a `Validated<E>` validates the entity, so
-  the API rejects an invalid body when extracting it. It also holds the connection pool, the migrations and a
-  `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, patches and deletes records.
-  An insert takes a `Validated<E>`; an update takes a patch, locks the row in a transaction, then applies the
-  patch and validates the merged entity there before writing it. Its `serde` and `utoipa` features read, write
-  and describe its types.
+  the API rejects an invalid body when extracting it. It also holds the migrations and a `Database` handle over
+  the connection pool or a transaction; repositories are implemented once for either, and a multi-step operation
+  begins a transaction on it, which becomes a savepoint inside a caller's transaction. A `ReadOnlyRepository<T>`
+  trait finds and fetches records or `Expanded<E, M>` values, a record with metadata read beside it, such as a
+  machine with its model and environment; the `Repository<E>` trait, implemented by hand for each entity, adds
+  inserts, patches and deletes. An insert takes a `Validated<E>`; an update takes a patch, locks the row in a
+  transaction, then applies the patch and validates the merged entity there before writing it. Its `serde` and
+  `utoipa` features read, write and describe its types.
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
   implementing `Unit`, and is stored in its canonical units. A calculation runs on `Exact` values, rounding only
   its result, to ten decimal places, when a decimal cannot hold it.

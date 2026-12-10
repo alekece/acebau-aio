@@ -7,6 +7,7 @@
 mod database;
 mod entity;
 mod error;
+mod expanded;
 pub mod models;
 mod record;
 mod repository;
@@ -15,11 +16,12 @@ pub mod types;
 use sqlx::migrate::Migrator;
 
 pub use crate::{
-    database::{Database, DatabaseOptions},
+    database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Validated},
     error::Error,
+    expanded::Expanded,
     record::Record,
-    repository::Repository,
+    repository::{ReadOnlyRepository, Repository},
 };
 
 /// The migrations that bring a database to the current schema. They only add to it.

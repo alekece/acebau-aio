@@ -14,12 +14,9 @@ use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 use time::Date;
 
-pub use self::{
-    repository::MachineRepository,
-    settings::{LifetimeWarning, OverheadFactor, SettingError},
-};
+pub use self::settings::{LifetimeWarning, OverheadFactor, SettingError};
 use crate::{
-    Entity, Record,
+    Entity, Expanded,
     models::{Environment, EnvironmentId, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Positive},
 };
@@ -73,15 +70,17 @@ pub enum LifetimeStatus {
     WornOut,
 }
 
-/// A machine with its machine model, its environment and how many machines run in that environment, itself included:
-/// all its figures need.
+/// What a machine's figures need beside it: its machine model, its environment and how many machines run in that
+/// environment, itself included.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExpandedMachine {
-    pub record: Record<Machine>,
+pub struct MachineMetadata {
     pub machine_model: MachineModel,
     pub environment: Environment,
     pub machines_in_environment: NonZeroU32,
 }
+
+/// A machine with all its figures need.
+pub type ExpandedMachine = Expanded<Machine, MachineMetadata>;
 
 impl ExpandedMachine {
     /// What an hour of printing on it costs: its electricity and amortization, multiplied by `overhead_factor`, plus
@@ -97,9 +96,12 @@ impl ExpandedMachine {
     pub fn hourly_cost(&self, overhead_factor: OverheadFactor) -> Result<PricePerTime, InexactError> {
         let Self {
             record,
-            machine_model,
-            environment,
-            machines_in_environment,
+            metadata:
+                MachineMetadata {
+                    machine_model,
+                    environment,
+                    machines_in_environment,
+                },
         } = self;
 
         let hour = Exact::from(Time::from_hours(1));
@@ -140,7 +142,7 @@ impl ExpandedMachine {
     /// places when a decimal cannot hold it; fails when it is too large for a decimal.
     pub fn lifetime_used(&self) -> Result<Fraction, InexactError> {
         Exact::from(self.record.data.printed_time.get())
-            .checked_fraction_of(Exact::from(self.machine_model.average_lifetime.get()))?
+            .checked_fraction_of(Exact::from(self.metadata.machine_model.average_lifetime.get()))?
             .carried()
     }
 
@@ -148,7 +150,7 @@ impl ExpandedMachine {
     /// the whole of it.
     pub fn lifetime_status(&self, warning: LifetimeWarning) -> LifetimeStatus {
         let printed = Exact::from(self.record.data.printed_time.get());
-        let lifetime = Exact::from(self.machine_model.average_lifetime.get());
+        let lifetime = Exact::from(self.metadata.machine_model.average_lifetime.get());
 
         if printed >= lifetime {
             LifetimeStatus::WornOut
@@ -160,7 +162,7 @@ impl ExpandedMachine {
     }
 }
 
-impl FromRow<'_, PgRow> for ExpandedMachine {
+impl FromRow<'_, PgRow> for MachineMetadata {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
         let machines_in_environment: i64 = row.try_get("machines_in_environment")?;
 
@@ -170,7 +172,6 @@ impl FromRow<'_, PgRow> for ExpandedMachine {
             .ok_or_else(|| sqlx::Error::Decode("the machine count is outside 1 to 2³² - 1".into()))?;
 
         Ok(Self {
-            record: Record::from_row(row)?,
             machine_model: MachineModel {
                 brand: row.try_get("brand")?,
                 name: row.try_get("machine_model_name")?,
@@ -257,7 +258,7 @@ mod tests {
     use rust_decimal::dec;
 
     use super::*;
-    use crate::types::Percentage;
+    use crate::{Record, types::Percentage};
 
     /// A machine bought `price` € with `parts` € of parts, having printed `printed` hours.
     fn machine(price: u32, parts: u32, printed: u32) -> Machine {
@@ -310,9 +311,11 @@ mod tests {
                 id: MachineId(1),
                 data: machine,
             },
-            machine_model,
-            environment,
-            machines_in_environment: NonZeroU32::new(count).unwrap(),
+            metadata: MachineMetadata {
+                machine_model,
+                environment,
+                machines_in_environment: NonZeroU32::new(count).unwrap(),
+            },
         }
     }
 

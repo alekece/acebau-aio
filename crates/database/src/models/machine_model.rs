@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Database, Entity, Error, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, ReadOnlyRepository, Record, Repository, Validated,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -59,26 +59,29 @@ impl Entity for MachineModel {
     type Patch = MachineModelPatch;
 }
 
-impl Repository<MachineModel> for Database {
+impl<D: Executor> ReadOnlyRepository<Record<MachineModel>> for D {
     type Filter = ();
+    type Id = MachineModelId;
 
-    async fn find(&self, (): ()) -> Result<Vec<Record<MachineModel>>, Error> {
+    async fn find(&mut self, (): ()) -> Result<Vec<Record<MachineModel>>, Error> {
         let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name")
-            .fetch_all(&self.pool)
+            .fetch_all(self.executor())
             .await?;
 
         Ok(records)
     }
 
-    async fn fetch_by_id(&self, id: MachineModelId) -> Result<Record<MachineModel>, Error> {
+    async fn fetch_by_id(&mut self, id: MachineModelId) -> Result<Record<MachineModel>, Error> {
         sqlx::query_as("SELECT * FROM machine_models WHERE id = $1")
             .bind(id)
-            .fetch_optional(&self.pool)
+            .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
+}
 
-    async fn insert(&self, entity: &Validated<MachineModel>) -> Result<Record<MachineModel>, Error> {
+impl<D: Executor> Repository<MachineModel> for D {
+    async fn insert(&mut self, entity: &Validated<MachineModel>) -> Result<Record<MachineModel>, Error> {
         let model: &MachineModel = entity;
 
         let id = sqlx::query_scalar(
@@ -90,7 +93,7 @@ impl Repository<MachineModel> for Database {
         .bind(model.power_consumption)
         .bind(model.average_lifetime)
         .bind(model.maintenance_cost)
-        .fetch_one(&self.pool)
+        .fetch_one(self.executor())
         .await?;
 
         Ok(Record {
@@ -99,7 +102,7 @@ impl Repository<MachineModel> for Database {
         })
     }
 
-    async fn update(&self, id: MachineModelId, patch: MachineModelPatch) -> Result<Record<MachineModel>, Error> {
+    async fn update(&mut self, id: MachineModelId, patch: MachineModelPatch) -> Result<Record<MachineModel>, Error> {
         let query = "UPDATE machine_models SET \
                      brand = $2, \
                      name = $3, \
@@ -107,11 +110,11 @@ impl Repository<MachineModel> for Database {
                      average_lifetime = $5, \
                      maintenance_cost = $6 \
                      WHERE id = $1";
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.begin().await?;
 
         let record: Record<MachineModel> = sqlx::query_as("SELECT * FROM machine_models WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(&mut *transaction)
+            .fetch_optional(transaction.executor())
             .await?
             .ok_or(Error::NotFound)?;
 
@@ -125,7 +128,7 @@ impl Repository<MachineModel> for Database {
             .bind(model.power_consumption)
             .bind(model.average_lifetime)
             .bind(model.maintenance_cost)
-            .execute(&mut *transaction)
+            .execute(transaction.executor())
             .await?;
 
         transaction.commit().await?;
@@ -136,10 +139,10 @@ impl Repository<MachineModel> for Database {
         })
     }
 
-    async fn delete(&self, id: MachineModelId) -> Result<(), Error> {
+    async fn delete(&mut self, id: MachineModelId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM machine_models WHERE id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(self.executor())
             .await?;
 
         if result.rows_affected() == 0 {

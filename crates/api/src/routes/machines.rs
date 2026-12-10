@@ -1,8 +1,8 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, Record, Validated,
-    models::{ExpandedMachine, LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, MachineRepository},
+    Database, ReadOnlyRepository, Record, Repository, Validated,
+    models::{ExpandedMachine, LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch},
 };
 use acebau_unit::{Fraction, PricePerTime};
 use axum::{extract::State, http::StatusCode};
@@ -53,11 +53,11 @@ impl MachineReport {
     ),
 )]
 pub async fn list_machines(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineReport>>, ErrorResponse> {
-    let machines = database.find_machines(filter).await?;
+    let machines = ReadOnlyRepository::<ExpandedMachine>::find(&mut database, filter).await?;
 
     Ok(Json(
         machines
@@ -81,11 +81,11 @@ pub async fn list_machines(
     ),
 )]
 pub async fn create_machine(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineReport>), ErrorResponse> {
-    let machine = database.create_machine(&entity).await?;
+    let machine = Repository::<Machine>::insert_then_fetch::<ExpandedMachine>(&mut database, &entity).await?;
 
     Ok((StatusCode::CREATED, Json(MachineReport::new(machine, &settings))))
 }
@@ -103,11 +103,11 @@ pub async fn create_machine(
     ),
 )]
 pub async fn get_machine(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    let machine = database.get_machine(id).await?;
+    let machine = ReadOnlyRepository::<ExpandedMachine>::fetch_by_id(&mut database, id).await?;
 
     Ok(Json(MachineReport::new(machine, &settings)))
 }
@@ -129,12 +129,12 @@ pub async fn get_machine(
     ),
 )]
 pub async fn update_machine(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    let machine = database.update_machine(id, patch).await?;
+    let machine = Repository::<Machine>::update_then_fetch::<ExpandedMachine>(&mut database, id, patch).await?;
 
     Ok(Json(MachineReport::new(machine, &settings)))
 }

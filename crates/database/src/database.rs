@@ -1,7 +1,7 @@
-use std::time::Duration;
+use std::{future::Future, time::Duration};
 
 use deranged::RangedU32;
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
 use crate::{Error, MIGRATOR};
@@ -25,11 +25,31 @@ impl Default for DatabaseOptions {
     }
 }
 
-/// Shared handle to the database. Cloning it is cheap and reuses the same connections.
+/// Handle to the database, over its connection pool or, as a [`Transaction`], over one of its transactions.
+/// Cloning the pool handle is cheap and reuses the same connections.
 // Not `Debug`: the connection options hold the password.
 #[derive(Clone)]
-pub struct Database {
-    pub(crate) pool: PgPool,
+pub struct Database<T = PgPool> {
+    inner: T,
+}
+
+/// Handle to a transaction: what runs through it is kept only once it commits, and undone when it is dropped
+/// uncommitted.
+pub type Transaction<'a> = Database<sqlx::Transaction<'a, Postgres>>;
+
+/// A handle that runs queries, on the pool or in a transaction.
+pub trait Executor: Send {
+    /// What runs one query.
+    type Executor<'e>: sqlx::PgExecutor<'e>
+    where
+        Self: 'e;
+
+    /// Lends what runs the next query.
+    fn executor(&mut self) -> Self::Executor<'_>;
+
+    /// Begins a transaction, or a savepoint inside the current transaction: committing it then keeps its changes
+    /// only once the enclosing transaction commits.
+    fn begin(&mut self) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
 }
 
 impl Database {
@@ -49,12 +69,12 @@ impl Database {
 
         MIGRATOR.run(&pool).await.map_err(Error::Migrate)?;
 
-        Ok(Self { pool })
+        Ok(Self { inner: pool })
     }
 
     /// Checks that the database is reachable.
     pub async fn ping(&self) -> Result<(), Error> {
-        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        sqlx::query("SELECT 1").execute(&self.inner).await?;
 
         Ok(())
     }
@@ -62,6 +82,104 @@ impl Database {
 
 impl From<PgPool> for Database {
     fn from(pool: PgPool) -> Self {
-        Self { pool }
+        Self { inner: pool }
+    }
+}
+
+impl Executor for Database {
+    type Executor<'e> = &'e PgPool;
+
+    fn executor(&mut self) -> &PgPool {
+        &self.inner
+    }
+
+    async fn begin(&mut self) -> Result<Transaction<'_>, Error> {
+        Ok(Database {
+            inner: self.inner.begin().await?,
+        })
+    }
+}
+
+impl Transaction<'_> {
+    /// Keeps what ran in the transaction.
+    pub async fn commit(self) -> Result<(), Error> {
+        Ok(self.inner.commit().await?)
+    }
+
+    /// Undoes what ran in the transaction.
+    pub async fn rollback(self) -> Result<(), Error> {
+        Ok(self.inner.rollback().await?)
+    }
+}
+
+impl Executor for Transaction<'_> {
+    type Executor<'e>
+        = &'e mut PgConnection
+    where
+        Self: 'e;
+
+    fn executor(&mut self) -> &mut PgConnection {
+        &mut self.inner
+    }
+
+    async fn begin(&mut self) -> Result<Transaction<'_>, Error> {
+        Ok(Database {
+            inner: self.inner.begin().await?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use acebau_unit::{Fraction, PricePerEnergy, PricePerTime};
+    use rust_decimal::dec;
+
+    use super::*;
+    use crate::{
+        Entity, ReadOnlyRepository, Record, Repository,
+        models::{Environment, EnvironmentPatch},
+        types::{NonBlank, NonNegative, Percentage},
+    };
+
+    /// A valid environment named `name`.
+    fn environment(name: &str) -> Environment {
+        Environment {
+            name: NonBlank::new(name).unwrap(),
+            electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2))).unwrap(),
+            usage: Percentage::new(Fraction::new(dec!(0.35))).unwrap(),
+            fixed_costs: None,
+            labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn writes_in_a_callers_transaction_are_undone_with_it(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut transaction = database.begin().await.unwrap();
+        let lorient = environment("Lorient").validate().unwrap();
+
+        let id = Repository::<Environment>::insert(&mut transaction, &lorient)
+            .await
+            .unwrap()
+            .id;
+
+        // The update begins its own transaction, which becomes a savepoint in the caller's.
+        let patch = EnvironmentPatch {
+            name: Some(NonBlank::new("Brest").unwrap()),
+            ..Default::default()
+        };
+        let updated = Repository::<Environment>::update(&mut transaction, id, patch)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.data.name, NonBlank::new("Brest").unwrap());
+
+        transaction.rollback().await.unwrap();
+
+        let environments = ReadOnlyRepository::<Record<Environment>>::fetch_all(&mut database)
+            .await
+            .unwrap();
+
+        assert!(environments.is_empty());
     }
 }
