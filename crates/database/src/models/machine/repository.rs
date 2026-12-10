@@ -5,9 +5,8 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use super::{ExpandedMachine, Machine, MachineFilter, MachineId, MachinePatch};
 use crate::{Apply, Entity, Error, Executor, ReadOnlyRepository, Record, Repository, Validated};
 
-impl<D: Executor> ReadOnlyRepository<Record<Machine>> for D {
+impl<D: Executor> ReadOnlyRepository<Machine> for D {
     type Filter = MachineFilter;
-    type Id = MachineId;
 
     async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<Machine>>, Error> {
         let records = sqlx::query_as(
@@ -34,13 +33,12 @@ impl<D: Executor> ReadOnlyRepository<Record<Machine>> for D {
 
 impl<D: Executor> ReadOnlyRepository<ExpandedMachine> for D {
     type Filter = MachineFilter;
-    type Id = MachineId;
 
-    async fn find(&mut self, filter: MachineFilter) -> Result<Vec<ExpandedMachine>, Error> {
+    async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<ExpandedMachine>>, Error> {
         Ok(ExpandedMachine::query(filter, None).fetch_all(self.executor()).await?)
     }
 
-    async fn fetch_by_id(&mut self, id: MachineId) -> Result<ExpandedMachine, Error> {
+    async fn fetch_by_id(&mut self, id: MachineId) -> Result<Record<ExpandedMachine>, Error> {
         ExpandedMachine::query(MachineFilter::default(), Some(id))
             .fetch_optional(self.executor())
             .await?
@@ -136,7 +134,7 @@ impl<D: Executor> Repository<Machine> for D {
 
 impl ExpandedMachine {
     /// The query reading the machines `filter` keeps, or only the machine `id` when set, expanded.
-    fn query(filter: MachineFilter, id: Option<MachineId>) -> QueryAs<'static, Postgres, Self, PgArguments> {
+    fn query(filter: MachineFilter, id: Option<MachineId>) -> QueryAs<'static, Postgres, Record<Self>, PgArguments> {
         // The count runs over every machine before the filter, so a filtered machine still counts its whole
         // environment.
         sqlx::query_as(

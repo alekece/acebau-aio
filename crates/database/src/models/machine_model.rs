@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Validated,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -54,14 +54,16 @@ pub struct MachineModel {
     pub maintenance_cost: Option<NonNegative<PricePerPeriod>>,
 }
 
-impl Entity for MachineModel {
+impl Identity for MachineModel {
     type Id = MachineModelId;
+}
+
+impl Entity for MachineModel {
     type Patch = MachineModelPatch;
 }
 
-impl<D: Executor> ReadOnlyRepository<Record<MachineModel>> for D {
+impl<D: Executor> ReadOnlyRepository<MachineModel> for D {
     type Filter = ();
-    type Id = MachineModelId;
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<MachineModel>>, Error> {
         let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name")

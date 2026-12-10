@@ -17,7 +17,7 @@ use sqlx::migrate::Migrator;
 
 pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
-    entity::{Apply, Entity, Validated},
+    entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expanded::Expanded,
     record::Record,

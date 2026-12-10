@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Validated,
     types::{NonBlank, NonNegative, Percentage},
 };
 
@@ -64,8 +64,11 @@ pub struct Environment {
     pub labour_rate: NonNegative<PricePerTime>,
 }
 
-impl Entity for Environment {
+impl Identity for Environment {
     type Id = EnvironmentId;
+}
+
+impl Entity for Environment {
     type Patch = EnvironmentPatch;
 
     /// Rejects a usage of 0: machines that never print have no hourly cost.
@@ -78,9 +81,8 @@ impl Entity for Environment {
     }
 }
 
-impl<D: Executor> ReadOnlyRepository<Record<Environment>> for D {
+impl<D: Executor> ReadOnlyRepository<Environment> for D {
     type Filter = ();
-    type Id = EnvironmentId;
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Environment>>, Error> {
         let records = sqlx::query_as("SELECT * FROM environments ORDER BY name")

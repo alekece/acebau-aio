@@ -136,7 +136,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Entity, ReadOnlyRepository, Record, Repository,
+        Entity, ReadOnlyRepository, Repository,
         models::{Environment, EnvironmentPatch},
         types::{NonBlank, NonNegative, Percentage},
     };
@@ -176,7 +176,7 @@ mod tests {
 
         transaction.rollback().await.unwrap();
 
-        let environments = ReadOnlyRepository::<Record<Environment>>::fetch_all(&mut database)
+        let environments = ReadOnlyRepository::<Environment>::fetch_all(&mut database)
             .await
             .unwrap();
 

@@ -30,12 +30,15 @@ pub struct MachineReport {
 
 impl MachineReport {
     /// The figures of `machine`, calculated with `settings`.
-    pub fn new(machine: ExpandedMachine, settings: &MachineSettings) -> Self {
+    pub fn new(machine: Record<ExpandedMachine>, settings: &MachineSettings) -> Self {
         Self {
             hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
             lifetime_used: machine.lifetime_used().ok(),
             lifetime: machine.lifetime_status(settings.lifetime_warning),
-            record: machine.record,
+            record: Record {
+                id: machine.id,
+                data: machine.data.entity,
+            },
         }
     }
 }

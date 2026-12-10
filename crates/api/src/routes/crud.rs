@@ -16,7 +16,7 @@ where
     E::Id: Send,
     Database: Repository<E>,
 {
-    Ok(Json(ReadOnlyRepository::<Record<E>>::fetch_all(&mut database).await?))
+    Ok(Json(ReadOnlyRepository::<E>::fetch_all(&mut database).await?))
 }
 
 /// Creates a record.
@@ -44,9 +44,7 @@ where
     E::Id: DeserializeOwned + Send,
     Database: Repository<E>,
 {
-    Ok(Json(
-        ReadOnlyRepository::<Record<E>>::fetch_by_id(&mut database, id).await?,
-    ))
+    Ok(Json(ReadOnlyRepository::<E>::fetch_by_id(&mut database, id).await?))
 }
 
 /// Changes the fields the body holds and keeps the others.

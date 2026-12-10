@@ -1,28 +1,26 @@
 use std::future::Future;
 
-use crate::{Entity, Error, Executor, Record, Transaction, Validated};
+use crate::{Entity, Error, Executor, Identity, Record, Transaction, Validated};
 
-/// The stored values of type `T`, read only: records, or records expanded with what is read beside them.
-pub trait ReadOnlyRepository<T> {
-    /// What identifies a value.
-    type Id;
+/// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
+pub trait ReadOnlyRepository<T: Identity> {
     /// What narrows down the values to find; its default keeps every value.
     type Filter: Default + Send;
 
     /// The values `filter` keeps, in the type's natural order.
-    fn find(&mut self, filter: Self::Filter) -> impl Future<Output = Result<Vec<T>, Error>> + Send;
+    fn find(&mut self, filter: Self::Filter) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
 
     /// Every value, in the type's natural order, such as by name.
-    fn fetch_all(&mut self) -> impl Future<Output = Result<Vec<T>, Error>> + Send {
+    fn fetch_all(&mut self) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send {
         self.find(Self::Filter::default())
     }
 
     /// The value `id`. Fails with [`Error::NotFound`] when it does not exist.
-    fn fetch_by_id(&mut self, id: Self::Id) -> impl Future<Output = Result<T, Error>> + Send;
+    fn fetch_by_id(&mut self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send;
 }
 
 /// The stored records of type `E`, read and written.
-pub trait Repository<E: Entity>: ReadOnlyRepository<Record<E>, Id = E::Id> {
+pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// Stores a new record. Fails with [`Error::UniqueViolation`] when another record has its name.
     fn insert(&mut self, entity: &Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
@@ -35,13 +33,13 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<Record<E>, Id = E::Id> {
 
     /// Stores a new record and reads it back as `T` in the same transaction, so it is stored only when it can be
     /// read. Fails as [`Repository::insert`] does.
-    fn insert_then_fetch<T>(&mut self, entity: &Validated<E>) -> impl Future<Output = Result<T, Error>> + Send
+    fn insert_then_fetch<T>(&mut self, entity: &Validated<E>) -> impl Future<Output = Result<Record<T>, Error>> + Send
     where
         Self: Executor,
-        T: Send,
+        T: Identity<Id = E::Id> + Send,
         E: Sync,
         E::Id: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<T, Id = E::Id>,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<T>,
     {
         async move {
             let mut transaction = self.begin().await?;
@@ -56,13 +54,17 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<Record<E>, Id = E::Id> {
 
     /// Patches `id` and reads it back as `T` in the same transaction, so it changes only when it can be read. Fails
     /// as [`Repository::update`] does.
-    fn update_then_fetch<T>(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<T, Error>> + Send
+    fn update_then_fetch<T>(
+        &mut self,
+        id: E::Id,
+        patch: E::Patch,
+    ) -> impl Future<Output = Result<Record<T>, Error>> + Send
     where
         Self: Executor,
-        T: Send,
+        T: Identity<Id = E::Id> + Send,
         E::Id: Clone + Send,
         E::Patch: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<T, Id = E::Id>,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<T>,
     {
         async move {
             let mut transaction = self.begin().await?;
