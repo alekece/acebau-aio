@@ -295,40 +295,14 @@ export interface components {
 			purchase_price?: components['schemas']['NonNegative_Price'];
 			state?: components['schemas']['MachineState'];
 		};
-		MachineRecord: {
-			additional_parts?: components['schemas']['NonNegative_Price'] | null;
-			/** @description The environment it runs in. */
-			environment_id: components['schemas']['EnvironmentId'];
-			/** @description The machine model it is. */
-			machine_model_id: components['schemas']['MachineModelId'];
-			/** @description Unique among machines. */
-			nickname: components['schemas']['NonBlank'];
-			/** @description The diameter of its nozzle, above 0. */
-			nozzle_diameter: components['schemas']['Positive_Length'];
-			/** @description The time it has printed, read from the printer, at least 0. */
-			printed_time: components['schemas']['NonNegative_Time'];
-			/**
-			 * Format: date
-			 * @description When it was bought.
-			 */
-			purchase_date?: string | null;
-			/** @description What it was bought for, at least 0. */
-			purchase_price: components['schemas']['NonNegative_Price'];
-			/**
-			 * @description Whether it can print; available when left out.
-			 * @default available
-			 */
-			state: components['schemas']['MachineState'];
-		} & {
+		/** @description A machine with its figures, calculated each time it is read, never entered. */
+		MachineReport: components['schemas']['Machine'] & {
+			hourly_cost: components['schemas']['PricePerTime'] | null;
 			/**
 			 * Format: int64
 			 * @description The identifier of a machine.
 			 */
 			id: number;
-		};
-		/** @description A machine with its figures, calculated each time it is read, never entered. */
-		MachineReport: components['schemas']['MachineRecord'] & {
-			hourly_cost: components['schemas']['PricePerTime'] | null;
 			lifetime: components['schemas']['LifetimeStatus'];
 			lifetime_used: components['schemas']['Fraction'] | null;
 		};

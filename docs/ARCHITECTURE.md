@@ -16,20 +16,15 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
 
 - `acebau-api`: the HTTP server. Axum routes and their OpenAPI description, configuration and the serving of the
   built web app. It is the only crate that knows HTTP.
-- `acebau-database`: the data model and its persistence. Its `models` hold each `Entity`, such as `Environment`,
-  with a typed identifier so identifiers of different tables never mix, a generated patch type and one `Record<E>`
-  wrapper holding the identifier beside flattened data, read straight from queries. Its `types` hold the field
-  types that carry an invariant, such as `NonBlank`, `NonNegative` and `Percentage`; fields enforce their own
-  invariants, `Entity::validate` checks the entity's own rules, such as an environment's usage above 0, and
-  returns a `Validated<E>` that only this crate can build. Deserializing a `Validated<E>` validates the entity, so
-  the API rejects an invalid body when extracting it. It also holds the migrations and a `Database` handle over
-  the connection pool or a transaction; repositories are implemented once for either, and a multi-step operation
-  begins a transaction on it, which becomes a savepoint inside a caller's transaction. A `ReadOnlyRepository<T>`
-  trait finds and fetches the records of an entity or of an `Expanded<E, M>`, an entity with metadata read beside
-  it, such as a machine with its model and environment; a `Record<T>` lends the methods of its value. The
-  `Repository<E>` trait, implemented by hand for each entity, adds inserts, patches and deletes. An insert takes
-  a `Validated<E>`; an update takes a patch, locks the row in a transaction, then applies the patch and validates
-  the merged entity there before writing it. Its `serde` and `utoipa` features read, write and describe its types.
+- `acebau-database`: the data model and its persistence. Each entity has a typed identifier, so identifiers of
+  different tables never mix, and a generated patch type; a stored value is read with its identifier beside its
+  flattened data. Field types enforce their own invariants, and an entity checks the rules spanning its fields
+  before it can be persisted, so the API rejects an invalid body when extracting it. It also holds the migrations.
+  Repositories are written once for both the connection pool and a transaction; an operation of several steps runs
+  in a transaction, which becomes a savepoint inside a caller's. Reads are separate from writes: an entity is read
+  alone or expanded with what is read beside it, such as a machine with its model and environment, while writes
+  apply to entities only. An update locks the row, applies the patch and checks the merged entity before writing
+  it. Its `serde` and `utoipa` features read, write and describe its types.
 - `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
   implementing `Unit`, and is stored in its canonical units. A calculation runs on `Exact` values, rounding only
   its result, to ten decimal places, when a decimal cannot hold it.

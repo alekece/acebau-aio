@@ -10,14 +10,14 @@ use serde::Serialize;
 
 use crate::{config::MachineSettings, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
-type MachineRecord = Record<Machine>;
-
 /// A machine with its figures, calculated each time it is read, never entered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct MachineReport {
+    /// The identifier of a machine.
+    #[schema(value_type = i64)]
+    pub id: MachineId,
     #[serde(flatten)]
-    #[schema(value_type = MachineRecord)]
-    pub record: Record<Machine>,
+    pub machine: Machine,
     /// What an hour of printing on it costs, excluding VAT; null when too large to be calculated.
     #[schema(required = true)]
     pub hourly_cost: Option<PricePerTime>,
@@ -35,10 +35,8 @@ impl MachineReport {
             hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
             lifetime_used: machine.lifetime_used().ok(),
             lifetime: machine.lifetime_status(settings.lifetime_warning),
-            record: Record {
-                id: machine.id,
-                data: machine.data.entity,
-            },
+            id: machine.id,
+            machine: machine.data.entity,
         }
     }
 }

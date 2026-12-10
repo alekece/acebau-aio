@@ -1290,93 +1290,15 @@
           }
         }
       },
-      "MachineRecord": {
-        "allOf": [
-          {
-            "type": "object",
-            "description": "A physical printer of a machine model, running in an environment. Prices exclude VAT.",
-            "required": [
-              "nickname",
-              "machine_model_id",
-              "environment_id",
-              "purchase_price",
-              "nozzle_diameter",
-              "printed_time"
-            ],
-            "properties": {
-              "additional_parts": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/NonNegative_Price",
-                    "description": "What the parts it needed to start, such as a build plate, cost, at least 0."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "environment_id": {
-                "$ref": "#/components/schemas/EnvironmentId",
-                "description": "The environment it runs in."
-              },
-              "machine_model_id": {
-                "$ref": "#/components/schemas/MachineModelId",
-                "description": "The machine model it is."
-              },
-              "nickname": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "Unique among machines."
-              },
-              "nozzle_diameter": {
-                "$ref": "#/components/schemas/Positive_Length",
-                "description": "The diameter of its nozzle, above 0."
-              },
-              "printed_time": {
-                "$ref": "#/components/schemas/NonNegative_Time",
-                "description": "The time it has printed, read from the printer, at least 0."
-              },
-              "purchase_date": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date",
-                "description": "When it was bought."
-              },
-              "purchase_price": {
-                "$ref": "#/components/schemas/NonNegative_Price",
-                "description": "What it was bought for, at least 0."
-              },
-              "state": {
-                "$ref": "#/components/schemas/MachineState",
-                "description": "Whether it can print; available when left out.",
-                "default": "available"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of a machine."
-              }
-            }
-          }
-        ]
-      },
       "MachineReport": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/MachineRecord"
+            "$ref": "#/components/schemas/Machine"
           },
           {
             "type": "object",
             "required": [
+              "id",
               "hourly_cost",
               "lifetime_used",
               "lifetime"
@@ -1392,6 +1314,11 @@
                     "type": "null"
                   }
                 ]
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The identifier of a machine."
               },
               "lifetime": {
                 "$ref": "#/components/schemas/LifetimeStatus"
