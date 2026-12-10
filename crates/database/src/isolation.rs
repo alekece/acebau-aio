@@ -1,8 +1,8 @@
 //! How much a transaction sees of what other transactions commit while it runs.
 
-/// How much a transaction sees of what other transactions commit while it runs, from the least to the most
-/// isolated. PostgreSQL begins a transaction at read committed unless asked otherwise.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+/// How much a transaction sees of what other transactions commit while it runs, ordered from the least to the most
+/// isolated. A transaction begins at read committed unless asked otherwise.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IsolationLevel {
     /// Each statement sees what was committed before it began.
     #[default]

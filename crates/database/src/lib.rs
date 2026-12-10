@@ -14,12 +14,11 @@ mod page;
 mod record;
 mod repository;
 mod sql;
-mod sql_compat;
 pub mod types;
 
 use sqlx::migrate::Migrator;
 
-pub(crate) use crate::sql_compat::SqlCompat;
+pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
