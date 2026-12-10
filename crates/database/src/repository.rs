@@ -25,9 +25,9 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// name, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
     fn insert(&mut self, entity: &Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
-    /// Changes the fields of the record `id` that `patch` holds and keeps the others. Fails with [`Error::NotFound`]
-    /// when it does not exist, [`Error::InvalidValue`] when the changed record breaks one of its rules, and as
-    /// [`Repository::insert`] does.
+    /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates
+    /// of other fields are kept. Fails with [`Error::NotFound`] when it does not exist, [`Error::InvalidValue`] when
+    /// the changed record breaks one of its rules, and as [`Repository::insert`] does.
     fn update(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
