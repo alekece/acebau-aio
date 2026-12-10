@@ -50,8 +50,8 @@ pub async fn list_list_values(
     Ok(Json(list_values.into_iter().map(ListValueReport::from).collect()))
 }
 
-/// Adds a value to a list. A collection or a product category left without a code gets the first three letters or
-/// digits of its name in capitals, followed by a number from 2 when another value of its list has them.
+/// Adds a value to a list. A collection or a product category left without a code gets the first three letters of
+/// its name in capitals, followed by a number from 2 when another value of its list has them.
 #[utoipa::path(
     post,
     path = "/api/list-values",

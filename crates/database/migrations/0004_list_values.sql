@@ -8,7 +8,7 @@ CREATE TABLE list_values (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     kind list_kind NOT NULL,
     name text NOT NULL,
-    code text CHECK (code <> '' AND code !~ '\s'),
+    code text CHECK (code <> '' AND code !~ U&'[\0009-\000D\0020\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'),
     UNIQUE (kind, name),
     UNIQUE (kind, code),
     CHECK ((code IS NOT NULL) = (kind IN ('collection', 'product_category')))

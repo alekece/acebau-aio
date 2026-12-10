@@ -360,7 +360,7 @@
         "tags": [
           "lists"
         ],
-        "summary": "Adds a value to a list. A collection or a product category left without a code gets the first three letters or\ndigits of its name in capitals, followed by a number from 2 when another value of its list has them.",
+        "summary": "Adds a value to a list. A collection or a product category left without a code gets the first three letters of\nits name in capitals, followed by a number from 2 when another value of its list has them.",
         "operationId": "create_list_value",
         "requestBody": {
           "content": {
@@ -1217,7 +1217,7 @@
     "schemas": {
       "Code": {
         "type": "string",
-        "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace."
+        "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
       },
       "Environment": {
         "type": "object",

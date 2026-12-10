@@ -72,8 +72,8 @@ export interface paths {
 		get: operations['list_list_values'];
 		put?: never;
 		/**
-		 * Adds a value to a list. A collection or a product category left without a code gets the first three letters or
-		 *     digits of its name in capitals, followed by a number from 2 when another value of its list has them.
+		 * Adds a value to a list. A collection or a product category left without a code gets the first three letters of
+		 *     its name in capitals, followed by a number from 2 when another value of its list has them.
 		 */
 		post: operations['create_list_value'];
 		delete?: never;
@@ -207,7 +207,7 @@ export interface components {
 	schemas: {
 		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
-		 *     or deserializing one trims its surrounding whitespace.
+		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Code: string;
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
