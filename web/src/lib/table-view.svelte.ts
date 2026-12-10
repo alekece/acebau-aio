@@ -10,7 +10,7 @@ type Key = string | number | Big;
 type Column<Row> =
 	((row: Row) => Key) | { key: (row: Row) => Key; text: (row: Row) => string | readonly string[] };
 
-/** How many rows a table shows at once; a display setting of the web app until a settings page exists. */
+/** How many rows a table shows at once; a display setting of the web app. */
 const PAGE_SIZE = 15;
 
 /** How many rows a table nested in a page shows at once, so the page stays short. */

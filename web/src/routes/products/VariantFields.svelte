@@ -17,11 +17,11 @@
 		variant: Variant;
 		/** The version whose options the variant combines. */
 		version: ProductVersion;
-		/** Shows the price and characteristics too; creation asks only for the options. */
+		/** Shows the price and characteristics too, not only the options. */
 		full: boolean;
 		/** Called when an option is picked; typed fields report their changes through the form. */
 		onchange: () => void;
-		/** Shows only the price, labour and options, or only the size and weight, for a page laid out in cards. */
+		/** Shows only the price, labour and options, or only the size and weight. */
 		part?: 'main' | 'characteristics';
 	} = $props();
 

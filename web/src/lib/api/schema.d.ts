@@ -188,8 +188,8 @@ export interface components {
 			id: number;
 		};
 		/**
-		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
-		 *     breaks every client that knows it.
+		 * @description What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks
+		 *     every client that knows it.
 		 * @enum {string}
 		 */
 		ErrorCode:

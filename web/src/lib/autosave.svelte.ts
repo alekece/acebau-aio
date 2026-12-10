@@ -24,7 +24,7 @@ export async function settled(resource: unknown) {
 
 /**
  * Reads with `read` again until no save, by any page, ends during a read, so what it answers never misses a save that
- * ended while it was in flight, such as one changing what its figures are calculated from.
+ * ended while it was in flight.
  */
 export async function fresh<Item>(read: () => Promise<Item>) {
 	for (;;) {

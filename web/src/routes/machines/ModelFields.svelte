@@ -12,9 +12,9 @@
 		part
 	}: {
 		model: components['schemas']['MachineModel'];
-		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
+		/** Puts three fields on a line on a large screen. */
 		wide?: boolean;
-		/** Shows only what names the model, or only its characteristics, for a page laid out in cards. */
+		/** Shows only what names the model, or only its characteristics. */
 		part?: 'identity' | 'characteristics';
 	} = $props();
 </script>

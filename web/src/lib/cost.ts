@@ -1,7 +1,7 @@
 /** A cost calculated on each machine able to make the item: the cheapest, the median and the dearest. */
 export type CostRange = { lowest: number; median: number; highest: number };
 
-/** The value of a cost the screens show; a display setting of the web app until a settings page exists. */
+/** The value of a cost the screens show; a display setting of the web app. */
 export const SHOWN_COST: keyof CostRange = 'median';
 
 /** The lowest and highest of the values, or the only one when they are all equal; empty without any. */

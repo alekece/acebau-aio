@@ -1,7 +1,7 @@
 //! Responses shared by every route.
 //!
-//! A failed request answers with [`ErrorResponse`], whose body is `{"code": code}`: a stable [`ErrorCode`] the web
-//! app translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
+//! A failed request answers with [`ErrorResponse`], whose body is `{"code": code}`: a stable [`ErrorCode`] a client
+//! translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
 use acebau_database::Error as DatabaseError;
@@ -15,8 +15,8 @@ use utoipa::ToSchema;
 
 use crate::json::Json;
 
-/// What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
-/// breaks every client that knows it.
+/// What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks
+/// every client that knows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {

@@ -28,13 +28,13 @@
 		models: readonly Model[];
 		/** The environments it can run in. */
 		environments: readonly Environment[];
-		/** Shows the optional fields too; creation asks only for the essential ones. */
+		/** Shows the optional fields too, not only the essential ones. */
 		full: boolean;
-		/** Puts three fields on a line on a large screen, for a page rather than a dialog. */
+		/** Puts three fields on a line on a large screen. */
 		wide?: boolean;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
-		/** Shows only who the machine is, how it is used or what it cost, for a page laid out in cards. */
+		/** Shows only who the machine is, how it is used or what it cost. */
 		part?: 'identity' | 'usage' | 'purchase';
 	} = $props();
 </script>

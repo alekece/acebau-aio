@@ -5,7 +5,7 @@
 		color,
 		class: className = ''
 	}: {
-		/** A colour stored with the data, such as a filament's shade; without it, a theme class colours the dot. */
+		/** A colour stored with the data; without it, a theme class colours the dot. */
 		color?: string;
 		class?: string;
 	} = $props();
