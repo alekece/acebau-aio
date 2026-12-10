@@ -146,7 +146,7 @@ impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let (numerator, denominator) = text.split_once('/').unwrap_or((text, ""));
-        let numerator = numerator.trim_end();
+        let numerator = numerator.trim();
 
         let numerator = match numerator.rsplit_once(char::is_whitespace) {
             Some((number, "1")) if N::parse("").is_ok() => number,
@@ -340,6 +340,10 @@ mod tests {
         assert_eq!(
             "0.5\t1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
             Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
+        );
+        assert_eq!(
+            "\t1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(1, FractionUnit, TimeUnit::Hour)
         );
     }
 
