@@ -100,13 +100,6 @@ pub struct ListValueUseFilter {
     pub list_value_id: Option<ListValueId>,
 }
 
-/// The values of the lists, with what items naming one need.
-pub trait ListValueRepository: Repository<ListValue> {
-    /// The identifier of the value `name` of the list `kind`, added to the list first when it has no such value, then
-    /// coded as [`Repository::insert`] codes it. Fails as [`Repository::insert`] does.
-    fn named(&mut self, kind: ListKind, name: &NonBlank) -> impl Future<Output = Result<ListValueId, Error>> + Send;
-}
-
 /// A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -139,6 +132,13 @@ pub struct ListValue {
     #[cfg_attr(feature = "serde", serde(default))]
     #[patch(skip_wrap)]
     pub code: Option<Code>,
+}
+
+/// The values of the lists, with what items naming one need.
+pub trait ListValueRepository: Repository<ListValue> {
+    /// The identifier of the value `name` of the list `kind`, added to the list first when it has no such value, then
+    /// coded as [`Repository::insert`] codes it. Fails as [`Repository::insert`] does.
+    fn named(&mut self, kind: ListKind, name: &NonBlank) -> impl Future<Output = Result<ListValueId, Error>> + Send;
 }
 
 impl ListValue {

@@ -164,17 +164,25 @@ impl<D: Executor> Repository<Material> for D {
         let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
         let mut transaction = self.begin().await?;
 
-        sqlx::query("SELECT FROM materials WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+        let stored_category_id: Option<ListValueId> =
+            sqlx::query_scalar("SELECT category_id FROM materials WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::NotFound)?;
 
         let record = Material::query(Some(&[id])).fetch_one(transaction.executor()).await?;
+        let changes_category = patch.category.is_some();
 
         let validated = patch.apply(record.data).validate()?;
         let material: &Material = &validated;
-        let category_id = material.category_id(&mut transaction).await?;
+
+        // A category left out keeps its value even when renamed meanwhile, which its name alone would not find.
+        let category_id = if changes_category {
+            material.category_id(&mut transaction).await?
+        } else {
+            stored_category_id
+        };
 
         sqlx::query(query)
             .bind(id)
