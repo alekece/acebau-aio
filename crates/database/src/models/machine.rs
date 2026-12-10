@@ -733,5 +733,6 @@ mod tests {
         assert_eq!(nicknames(&first.records), ["Alpha", "Bambi"]);
         assert_eq!(nicknames(&last.records), ["Zeta"]);
         assert_eq!((first.total, last.total), (3, 3));
+        assert_eq!((first.next, last.next), (Some(2), None));
     }
 }
