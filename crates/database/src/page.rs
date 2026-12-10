@@ -55,7 +55,7 @@ impl<T: Identity> Page<T> {
 impl<T> utoipa::PartialSchema for Page<T>
 where
     T: Identity + utoipa::ToSchema,
-    T::Id: utoipa::PartialSchema,
+    T::Id: utoipa::ToSchema,
 {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
         use utoipa::{
@@ -93,7 +93,7 @@ where
 impl<T> utoipa::ToSchema for Page<T>
 where
     T: Identity + utoipa::ToSchema,
-    T::Id: utoipa::PartialSchema,
+    T::Id: utoipa::ToSchema,
 {
     fn name() -> std::borrow::Cow<'static, str> {
         format!("{}Page", T::name()).into()

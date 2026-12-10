@@ -1,27 +1,33 @@
 //! The suppliers materials and filaments are bought from.
 
 use acebau_database::{
-    Database, Record, Validated,
+    Database, Page, PageQuery, Record, Validated,
     models::{Supplier, SupplierId, SupplierPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type SupplierRecord = Record<Supplier>;
+type SupplierPage = Page<Supplier>;
 
-/// Lists every supplier, ordered by name.
+/// Lists every supplier, or a page of them with how many there are, ordered by name.
 #[utoipa::path(
     get,
     path = "/api/suppliers",
     tag = "suppliers",
+    params(PageQuery),
     responses(
-        (status = OK, description = "Every supplier, ordered by name", body = Vec<SupplierRecord>),
+        (status = OK, description = "The suppliers or a page of them, ordered by name, with how many there are", body = SupplierPage),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_suppliers(database: State<Database>) -> Result<Json<Vec<SupplierRecord>>, ErrorResponse> {
-    crud::list::<Supplier>(database).await
+pub async fn list_suppliers(
+    database: State<Database>,
+    query: Query<PageQuery>,
+) -> Result<Json<SupplierPage>, ErrorResponse> {
+    crud::list::<Supplier>(database, query).await
 }
 
 /// Creates a supplier.
@@ -130,7 +136,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED);
 
         let (status, list) = app.get("/api/suppliers").await;
-        let names: Vec<_> = list
+        let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
             .iter()
@@ -209,7 +215,7 @@ mod tests {
 
         let (_, list) = app.get("/api/suppliers").await;
 
-        assert_eq!(list, json!([]));
+        assert_eq!(list, json!({ "records": [], "total": 0 }));
 
         let (_, created) = app
             .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))

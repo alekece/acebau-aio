@@ -211,7 +211,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every supplier, ordered by name. */
+		/** Lists every supplier, or a page of them with how many there are, ordered by name. */
 		get: operations['list_suppliers'];
 		put?: never;
 		/** Creates a supplier. */
@@ -562,6 +562,13 @@ export interface components {
 		 * @description The identifier of a supplier.
 		 */
 		SupplierId: number;
+		SupplierPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['SupplierRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		SupplierPatch: {
 			email?: components['schemas']['Email'] | null;
 			name?: components['schemas']['NonBlank'];
@@ -1604,20 +1611,34 @@ export interface operations {
 	};
 	list_suppliers: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Every supplier, ordered by name */
+			/** @description The suppliers or a page of them, ordered by name, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['SupplierRecord'][];
+					'application/json': components['schemas']['SupplierPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */
