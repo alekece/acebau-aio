@@ -7,6 +7,7 @@ name = "acebau-api"
 version = "0.1.0"
 dependencies = [
  "acebau-database",
+ "acebau-unit",
  "axum",
  "clap",
  "clap-config-fallback",

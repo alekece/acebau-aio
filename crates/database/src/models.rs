@@ -10,8 +10,8 @@ mod machine_model;
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     machine::{
-        LifetimeStatus, LifetimeWarning, Machine, MachineFilter, MachineId, MachinePatch, MachineReport,
-        MachineRepository, MachineSettings, MachineState, OverheadFactor, SettingError,
+        ExpandedMachine, LifetimeStatus, LifetimeWarning, Machine, MachineFilter, MachineId, MachinePatch,
+        MachineRepository, MachineState, OverheadFactor, SettingError,
     },
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
 };

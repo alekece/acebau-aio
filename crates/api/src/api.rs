@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::Path};
 
-use acebau_database::{Database, models::MachineSettings};
+use acebau_database::Database;
 use axum::{
     Router,
     extract::FromRef,
@@ -23,6 +23,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     ApiConfig, Error,
+    config::MachineSettings,
     json::Json,
     response::ErrorResponse,
     routes::{environments, health, machine_models, machines},

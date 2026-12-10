@@ -12,7 +12,7 @@
 //! A calculation chaining several operations runs on [`Exact`] values, which never round, and carries its result
 //! to ten decimal places only when a decimal cannot hold it exactly.
 
-mod calculation;
+mod exact;
 mod metric;
 mod ratio;
 mod rational;
@@ -21,7 +21,7 @@ mod unit;
 pub use rust_decimal::Decimal;
 
 pub use crate::{
-    calculation::Exact,
+    exact::Exact,
     metric::{
         Energy, EnergyUnit, Fraction, FractionUnit, Length, LengthUnit, Metric, Period, PeriodUnit, Power, PowerUnit,
         Price, PriceUnit, Time, TimeUnit,

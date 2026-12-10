@@ -1,12 +1,44 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, Validated,
-    models::{Machine, MachineFilter, MachineId, MachinePatch, MachineReport, MachineRepository, MachineSettings},
+    Database, Record, Validated,
+    models::{ExpandedMachine, LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, MachineRepository},
 };
+use acebau_unit::{Fraction, PricePerTime};
 use axum::{extract::State, http::StatusCode};
+use serde::Serialize;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{config::MachineSettings, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+
+type MachineRecord = Record<Machine>;
+
+/// A machine with its figures, calculated each time it is read, never entered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct MachineReport {
+    #[serde(flatten)]
+    #[schema(value_type = MachineRecord)]
+    pub record: Record<Machine>,
+    /// What an hour of printing on it costs, excluding VAT; null when too large to be calculated.
+    #[schema(required = true)]
+    pub hourly_cost: Option<PricePerTime>,
+    /// The share of its machine model's average lifetime it has printed, above 1 past it; null when too large to be
+    /// calculated.
+    #[schema(required = true)]
+    pub lifetime_used: Option<Fraction>,
+    pub lifetime: LifetimeStatus,
+}
+
+impl MachineReport {
+    /// The figures of `machine`, calculated with `settings`.
+    pub fn new(machine: ExpandedMachine, settings: &MachineSettings) -> Self {
+        Self {
+            hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
+            lifetime_used: machine.lifetime_used().ok(),
+            lifetime: machine.lifetime_status(settings.lifetime_warning),
+            record: machine.record,
+        }
+    }
+}
 
 /// Lists the machines, ordered by nickname: every one, or only those of a machine model, in an environment, or both.
 #[utoipa::path(
@@ -25,7 +57,14 @@ pub async fn list_machines(
     State(settings): State<MachineSettings>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineReport>>, ErrorResponse> {
-    Ok(Json(database.find_machines(filter, &settings).await?))
+    let machines = database.find_machines(filter).await?;
+
+    Ok(Json(
+        machines
+            .into_iter()
+            .map(|machine| MachineReport::new(machine, &settings))
+            .collect(),
+    ))
 }
 
 /// Creates a machine, available unless the body sets its state.
@@ -46,10 +85,9 @@ pub async fn create_machine(
     State(settings): State<MachineSettings>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineReport>), ErrorResponse> {
-    Ok((
-        StatusCode::CREATED,
-        Json(database.create_machine(&entity, &settings).await?),
-    ))
+    let machine = database.create_machine(&entity).await?;
+
+    Ok((StatusCode::CREATED, Json(MachineReport::new(machine, &settings))))
 }
 
 /// Reads a machine.
@@ -69,7 +107,9 @@ pub async fn get_machine(
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    Ok(Json(database.get_machine(id, &settings).await?))
+    let machine = database.get_machine(id).await?;
+
+    Ok(Json(MachineReport::new(machine, &settings)))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
@@ -94,7 +134,9 @@ pub async fn update_machine(
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    Ok(Json(database.update_machine(id, patch, &settings).await?))
+    let machine = database.update_machine(id, patch).await?;
+
+    Ok(Json(MachineReport::new(machine, &settings)))
 }
 
 /// Deletes a machine for good.
@@ -115,12 +157,11 @@ pub async fn delete_machine(database: State<Database>, id: Path<MachineId>) -> R
 
 #[cfg(test)]
 mod tests {
-    use acebau_database::models::MachineSettings;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::test::TestApp;
+    use crate::{config::MachineSettings, test::TestApp};
 
     /// A valid machine body nicknamed `nickname`, of the machine model `machine_model_id` in the environment `environment_id`,
     /// without its optional additional parts and purchase date.

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use acebau_database::{Database, models::MachineSettings};
+use acebau_database::Database;
 use axum::{
     Router,
     body::Body,
@@ -13,7 +13,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::Api;
+use crate::{Api, config::MachineSettings};
 
 /// The API's router, answering requests in process.
 pub struct TestApp {

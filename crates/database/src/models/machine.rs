@@ -1,4 +1,4 @@
-//! Machines, their PostgreSQL storage and what an hour of printing on each costs.
+//! Machines, their PostgreSQL storage and their figures, such as what an hour of printing on each costs.
 
 mod repository;
 mod settings;
@@ -16,7 +16,7 @@ use time::Date;
 
 pub use self::{
     repository::MachineRepository,
-    settings::{LifetimeWarning, MachineSettings, OverheadFactor, SettingError},
+    settings::{LifetimeWarning, OverheadFactor, SettingError},
 };
 use crate::{
     Entity, Record,
@@ -26,9 +26,6 @@ use crate::{
 
 /// The hours in a year of 365 days.
 const HOURS_PER_YEAR: u32 = 8760;
-
-#[cfg(feature = "utoipa")]
-type MachineRecord = Record<Machine>;
 
 /// The identifier of a machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -63,24 +60,6 @@ pub struct MachineFilter {
     pub environment: Option<EnvironmentId>,
 }
 
-/// A machine with its figures, calculated each time it is read, never entered.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct MachineReport {
-    #[cfg_attr(feature = "serde", serde(flatten))]
-    #[cfg_attr(feature = "utoipa", schema(value_type = MachineRecord))]
-    pub record: Record<Machine>,
-    /// What an hour of printing on it costs, excluding VAT; null when too large to be calculated.
-    #[cfg_attr(feature = "utoipa", schema(required = true))]
-    pub hourly_cost: Option<PricePerTime>,
-    /// The share of its machine model's average lifetime it has printed, above 1 past it; null when too large to be
-    /// calculated.
-    #[cfg_attr(feature = "utoipa", schema(required = true))]
-    pub lifetime_used: Option<Fraction>,
-    pub lifetime: LifetimeStatus,
-}
-
 /// How much of its average lifetime a machine has printed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
@@ -96,24 +75,15 @@ pub enum LifetimeStatus {
 
 /// A machine with its machine model, its environment and how many machines run in that environment, itself included:
 /// all its figures need.
-struct ExpandedMachine {
-    record: Record<Machine>,
-    machine_model: MachineModel,
-    environment: Environment,
-    machines_in_environment: NonZeroU32,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpandedMachine {
+    pub record: Record<Machine>,
+    pub machine_model: MachineModel,
+    pub environment: Environment,
+    pub machines_in_environment: NonZeroU32,
 }
 
 impl ExpandedMachine {
-    /// The machine with its figures calculated with `settings`.
-    fn report(self, settings: &MachineSettings) -> MachineReport {
-        MachineReport {
-            hourly_cost: self.hourly_cost(settings.overhead_factor).ok(),
-            lifetime_used: self.lifetime_used().ok(),
-            lifetime: self.lifetime_status(settings.lifetime_warning),
-            record: self.record,
-        }
-    }
-
     /// What an hour of printing on it costs: its electricity and amortization, multiplied by `overhead_factor`, plus
     /// its share of its environment's fixed costs over the expected printing hours of the machines running there,
     /// itself included.
@@ -124,7 +94,7 @@ impl ExpandedMachine {
     /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact,
     /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
     /// divisor is 0.
-    fn hourly_cost(&self, overhead_factor: OverheadFactor) -> Result<PricePerTime, InexactError> {
+    pub fn hourly_cost(&self, overhead_factor: OverheadFactor) -> Result<PricePerTime, InexactError> {
         let Self {
             record,
             machine_model,
@@ -168,7 +138,7 @@ impl ExpandedMachine {
 
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal
     /// places when a decimal cannot hold it; fails when it is too large for a decimal.
-    fn lifetime_used(&self) -> Result<Fraction, InexactError> {
+    pub fn lifetime_used(&self) -> Result<Fraction, InexactError> {
         Exact::from(self.record.data.printed_time.get())
             .checked_fraction_of(Exact::from(self.machine_model.average_lifetime.get()))?
             .carried()
@@ -176,7 +146,7 @@ impl ExpandedMachine {
 
     /// How much of its machine model's average lifetime it has printed: ageing from the `warning` share, worn out from
     /// the whole of it.
-    fn lifetime_status(&self, warning: LifetimeWarning) -> LifetimeStatus {
+    pub fn lifetime_status(&self, warning: LifetimeWarning) -> LifetimeStatus {
         let printed = Exact::from(self.record.data.printed_time.get());
         let lifetime = Exact::from(self.machine_model.average_lifetime.get());
 

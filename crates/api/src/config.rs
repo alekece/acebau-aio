@@ -2,7 +2,7 @@ use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::{
     DatabaseOptions,
-    models::{LifetimeWarning, MachineSettings, OverheadFactor},
+    models::{LifetimeWarning, OverheadFactor},
 };
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
@@ -53,6 +53,13 @@ impl ApiConfig {
             lifetime_warning: self.lifetime_warning,
         }
     }
+}
+
+/// The settings every machine's figures are calculated with.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct MachineSettings {
+    pub overhead_factor: OverheadFactor,
+    pub lifetime_warning: LifetimeWarning,
 }
 
 /// How the API uses its database connections; an unset value keeps the database's default.

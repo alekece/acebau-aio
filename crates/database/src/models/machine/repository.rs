@@ -4,68 +4,65 @@ use std::future::Future;
 
 use sqlx::{PgConnection, Postgres, postgres::PgArguments};
 
-use super::{ExpandedMachine, Machine, MachineFilter, MachineId, MachinePatch, MachineReport, MachineSettings};
+use super::{ExpandedMachine, Machine, MachineFilter, MachineId, MachinePatch};
 use crate::{Apply, Database, Entity, Error, Record, Repository, Validated};
 
-/// The machine operations beyond the generic ones, each answering machines with their figures.
+/// The machine operations beyond the generic ones, each answering machines expanded with what their figures need.
 pub trait MachineRepository: Repository<Machine> {
-    /// The machines `filter` keeps, ordered by nickname, with their figures calculated with `settings`.
-    fn find_machines(
-        &self,
-        filter: MachineFilter,
-        settings: &MachineSettings,
-    ) -> impl Future<Output = Result<Vec<MachineReport>, Error>> + Send;
+    /// The machines `filter` keeps, ordered by nickname.
+    fn find_machines(&self, filter: MachineFilter) -> impl Future<Output = Result<Vec<ExpandedMachine>, Error>> + Send;
 
-    /// The machine `id` with its figures. Fails with [`Error::NotFound`] when it does not exist.
-    fn get_machine(
-        &self,
-        id: MachineId,
-        settings: &MachineSettings,
-    ) -> impl Future<Output = Result<MachineReport, Error>> + Send;
+    /// The machine `id`. Fails with [`Error::NotFound`] when it does not exist.
+    fn get_machine(&self, id: MachineId) -> impl Future<Output = Result<ExpandedMachine, Error>> + Send;
 
-    /// Stores a new machine and answers it with its figures, read in the same transaction: it is stored only when
-    /// its answer can be read. Fails as [`Repository::insert`] does.
+    /// Stores a new machine and answers it, read in the same transaction: it is stored only when its answer can be
+    /// read. Fails as [`Repository::insert`] does.
     fn create_machine(
         &self,
         entity: &Validated<Machine>,
-        settings: &MachineSettings,
-    ) -> impl Future<Output = Result<MachineReport, Error>> + Send;
+    ) -> impl Future<Output = Result<ExpandedMachine, Error>> + Send;
 
-    /// Patches the machine `id` and answers it with its figures, read in the same transaction: it changes only when
-    /// its answer can be read. Fails as [`Repository::update`] does.
+    /// Patches the machine `id` and answers it, read in the same transaction: it changes only when its answer can be
+    /// read. Fails as [`Repository::update`] does.
     fn update_machine(
         &self,
         id: MachineId,
         patch: MachinePatch,
-        settings: &MachineSettings,
-    ) -> impl Future<Output = Result<MachineReport, Error>> + Send;
+    ) -> impl Future<Output = Result<ExpandedMachine, Error>> + Send;
+
+    /// The query reading the machines `filter` keeps, or only the machine `id` when set, expanded.
+    fn expanded_machines(
+        filter: MachineFilter,
+        id: Option<MachineId>,
+    ) -> sqlx::query::QueryAs<'static, Postgres, ExpandedMachine, PgArguments>;
+
+    /// Stores a new machine on `connection`, so a caller can read it in the same transaction.
+    fn insert_machine_in(
+        connection: &mut PgConnection,
+        entity: &Validated<Machine>,
+    ) -> impl Future<Output = Result<Record<Machine>, Error>> + Send;
+
+    /// Patches the machine `id` on `connection`, so a caller can read it in the same transaction.
+    fn update_machine_in(
+        connection: &mut PgConnection,
+        id: MachineId,
+        patch: MachinePatch,
+    ) -> impl Future<Output = Result<Record<Machine>, Error>> + Send;
 }
 
 impl MachineRepository for Database {
-    async fn find_machines(
-        &self,
-        filter: MachineFilter,
-        settings: &MachineSettings,
-    ) -> Result<Vec<MachineReport>, Error> {
-        let machines = Self::expanded_machines(filter, None).fetch_all(&self.pool).await?;
-
-        Ok(machines.into_iter().map(|machine| machine.report(settings)).collect())
+    async fn find_machines(&self, filter: MachineFilter) -> Result<Vec<ExpandedMachine>, Error> {
+        Ok(Self::expanded_machines(filter, None).fetch_all(&self.pool).await?)
     }
 
-    async fn get_machine(&self, id: MachineId, settings: &MachineSettings) -> Result<MachineReport, Error> {
-        let machine = Self::expanded_machines(MachineFilter::default(), Some(id))
+    async fn get_machine(&self, id: MachineId) -> Result<ExpandedMachine, Error> {
+        Self::expanded_machines(MachineFilter::default(), Some(id))
             .fetch_optional(&self.pool)
             .await?
-            .ok_or(Error::NotFound)?;
-
-        Ok(machine.report(settings))
+            .ok_or(Error::NotFound)
     }
 
-    async fn create_machine(
-        &self,
-        entity: &Validated<Machine>,
-        settings: &MachineSettings,
-    ) -> Result<MachineReport, Error> {
+    async fn create_machine(&self, entity: &Validated<Machine>) -> Result<ExpandedMachine, Error> {
         let mut transaction = self.pool.begin().await?;
         let record = Self::insert_machine_in(&mut transaction, entity).await?;
 
@@ -75,15 +72,10 @@ impl MachineRepository for Database {
 
         transaction.commit().await?;
 
-        Ok(machine.report(settings))
+        Ok(machine)
     }
 
-    async fn update_machine(
-        &self,
-        id: MachineId,
-        patch: MachinePatch,
-        settings: &MachineSettings,
-    ) -> Result<MachineReport, Error> {
+    async fn update_machine(&self, id: MachineId, patch: MachinePatch) -> Result<ExpandedMachine, Error> {
         let mut transaction = self.pool.begin().await?;
 
         Self::update_machine_in(&mut transaction, id, patch).await?;
@@ -94,12 +86,9 @@ impl MachineRepository for Database {
 
         transaction.commit().await?;
 
-        Ok(machine.report(settings))
+        Ok(machine)
     }
-}
 
-impl Database {
-    /// The query reading the machines `filter` keeps, or only the machine `id` when set, with their machine model and environment.
     fn expanded_machines(
         filter: MachineFilter,
         id: Option<MachineId>,
