@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 use thiserror::Error;
 
-use crate::types::TryFromSql;
+use crate::TryFromSql;
 
 /// Why text is not non-blank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

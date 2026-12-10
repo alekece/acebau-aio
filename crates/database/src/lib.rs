@@ -11,6 +11,7 @@ mod expand;
 pub mod models;
 mod record;
 mod repository;
+mod sql;
 pub mod types;
 
 use sqlx::migrate::Migrator;
@@ -22,6 +23,7 @@ pub use crate::{
     expand::{Expandable, Expanded},
     record::Record,
     repository::{ReadOnlyRepository, Repository, View},
+    sql::TryFromSql,
 };
 
 /// The migrations that bring a database to the current schema. They only add to it.

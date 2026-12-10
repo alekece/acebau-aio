@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 use thiserror::Error;
 
-use crate::types::{NonBlank, TryFromSql};
+use crate::{TryFromSql, types::NonBlank};
 
 /// Why text is not a code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

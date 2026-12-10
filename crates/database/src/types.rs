@@ -4,7 +4,6 @@ mod code;
 mod non_negative;
 mod percentage;
 mod positive;
-mod sql;
 mod string;
 
 #[cfg(feature = "serde")]
@@ -15,7 +14,6 @@ pub use crate::types::{
     non_negative::{NonNegative, NonNegativeError},
     percentage::{Percentage, PercentageError},
     positive::{Positive, PositiveError},
-    sql::TryFromSql,
     string::{NonBlank, NonBlankError},
 };
 
