@@ -13,8 +13,10 @@ use crate::types::{NonBlank, TryFromSql};
 pub enum CodeError {
     #[error("the code is empty")]
     Empty,
-    #[error("the code contains whitespace or a NUL character")]
-    Separator,
+    #[error("the code contains whitespace")]
+    Whitespace,
+    #[error("the code contains a NUL character")]
+    Nul,
     /// A name with no letter cannot be abbreviated.
     #[error("the name has no letter to make a code from")]
     Unabbreviable,
@@ -107,11 +109,12 @@ impl TryFromSql for Code {
             return Err(CodeError::Empty);
         }
 
-        if text
-            .chars()
-            .any(|character| character.is_whitespace() || character == '\0')
-        {
-            return Err(CodeError::Separator);
+        if text.chars().any(char::is_whitespace) {
+            return Err(CodeError::Whitespace);
+        }
+
+        if text.contains('\0') {
+            return Err(CodeError::Nul);
         }
 
         Ok(Self(text))
@@ -144,9 +147,9 @@ mod tests {
     fn codes_are_trimmed_and_hold_no_whitespace_or_nul() {
         assert_eq!(code(" LUM ").to_string(), "LUM");
         assert_eq!(Code::new(" "), Err(CodeError::Empty));
-        assert_eq!(Code::new("LU M"), Err(CodeError::Separator));
-        assert_eq!(Code::new("LU\u{00a0}M"), Err(CodeError::Separator));
-        assert_eq!(Code::new("LU\0M"), Err(CodeError::Separator));
+        assert_eq!(Code::new("LU M"), Err(CodeError::Whitespace));
+        assert_eq!(Code::new("LU\u{00a0}M"), Err(CodeError::Whitespace));
+        assert_eq!(Code::new("LU\0M"), Err(CodeError::Nul));
     }
 
     #[sqlx::test]
