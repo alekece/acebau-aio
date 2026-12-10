@@ -181,14 +181,13 @@ impl Entity for ListValue {
 
 impl Expanded<ListValue> {
     /// The query reading the list values `filter` keeps, or only the value `id` when set, with their uses.
-    // Each table pointing to list values adds its count to `uses`.
     fn query(
         filter: ListValueFilter,
         id: Option<ListValueId>,
     ) -> QueryAs<'static, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT list_values.*, \
-             (SELECT count(*) FROM materials WHERE materials.category_id = list_values.id) AS uses \
+             (SELECT count(*) FROM list_value_uses WHERE list_value_id = list_values.id) AS uses \
              FROM list_values \
              WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint IS NULL OR id = $2) \
              ORDER BY kind, name",
@@ -317,19 +316,18 @@ impl<D: Executor> ListValueRepository for D {
             .fetch_optional(transaction.executor())
             .await?;
 
-        let id = match id {
-            Some(id) => id,
-            None => {
-                let list_value = ListValue {
-                    kind,
-                    name: name.clone(),
-                    code: None,
-                }
-                .validate()?;
+        if let Some(id) = id {
+            return Ok(id);
+        }
 
-                Repository::<ListValue>::insert(&mut transaction, &list_value).await?.id
-            }
-        };
+        let list_value = ListValue {
+            kind,
+            name: name.clone(),
+            code: None,
+        }
+        .validate()?;
+
+        let id = Repository::<ListValue>::insert(&mut transaction, &list_value).await?.id;
 
         transaction.commit().await?;
 
@@ -340,11 +338,10 @@ impl<D: Executor> ListValueRepository for D {
 impl<D: Executor> View<ListValueUse> for D {
     type Filter = ListValueUseFilter;
 
-    // Each table pointing to list values adds its items here.
     async fn find(&mut self, filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
         let uses = sqlx::query_as(
-            "SELECT 'material' AS item, id AS item_id, name FROM materials \
-             WHERE category_id IS NOT NULL AND ($1::bigint IS NULL OR category_id = $1) \
+            "SELECT item, item_id, name FROM list_value_uses \
+             WHERE $1::bigint IS NULL OR list_value_id = $1 \
              ORDER BY item, name",
         )
         .bind(filter.list_value_id)

@@ -16,3 +16,9 @@ CREATE TABLE materials (
 );
 
 CREATE INDEX materials_category_id ON materials (category_id);
+
+-- The items using each list value; each table pointing to list values adds its items with CREATE OR REPLACE VIEW.
+CREATE VIEW list_value_uses AS
+SELECT category_id AS list_value_id, 'material' AS item, id AS item_id, name
+FROM materials
+WHERE category_id IS NOT NULL;

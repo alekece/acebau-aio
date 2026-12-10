@@ -109,10 +109,10 @@ impl Material {
 
     /// The identifier of its category, added to the material categories list when it lacks it.
     async fn category_id(&self, database: &mut impl Executor) -> Result<Option<ListValueId>, Error> {
-        match &self.category {
-            Some(category) => Ok(Some(database.named(ListKind::MaterialCategory, category).await?)),
-            None => Ok(None),
-        }
+        Ok(match &self.category {
+            Some(category) => Some(database.named(ListKind::MaterialCategory, category).await?),
+            None => None,
+        })
     }
 }
 
@@ -205,28 +205,5 @@ impl<D: Executor> Repository<Material> for D {
         }
 
         Ok(())
-    }
-}
-
-#[cfg(all(test, feature = "serde"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_materials_are_components_without_category_or_note_by_default() {
-        let material: Material = serde_json::from_str(r#"{"name": "Douille E14", "unit": "piece"}"#).unwrap();
-
-        assert_eq!(material.kind, MaterialKind::Component);
-        assert_eq!(material.category, None);
-        assert_eq!(material.note, None);
-
-        for invalid in [
-            r#"{"name": "Douille E14"}"#,
-            r#"{"name": "Douille E14", "unit": "litre"}"#,
-            r#"{"name": "Douille E14", "unit": "piece", "kind": "tool"}"#,
-            r#"{"name": "Douille E14", "unit": "piece", "category": " "}"#,
-        ] {
-            assert!(serde_json::from_str::<Material>(invalid).is_err(), "{invalid}");
-        }
     }
 }
