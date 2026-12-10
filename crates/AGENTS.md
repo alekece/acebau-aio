@@ -48,5 +48,4 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   and serialization both ways.
 - A module names its error variants after what happened in its own domain, and groups causes that are the same
   event.
-- Doc comments state what an item does and its contract, not how it is implemented.
 - Once no build or test is running, run `cargo clean` in your own worktree only.
