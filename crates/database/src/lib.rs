@@ -1,5 +1,5 @@
 //! The data model of the Acebau back office and its PostgreSQL storage: the records, the types that keep their
-//! fields valid, the migrations and the queries.
+//! fields valid, the migrations, the queries and the calculations on the records.
 //!
 //! The `serde` feature reads and writes the model types, and the `utoipa` feature describes them in OpenAPI
 //! documents.

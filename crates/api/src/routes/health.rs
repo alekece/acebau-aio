@@ -25,7 +25,7 @@ mod tests {
     use serde_json::Value;
     use sqlx::PgPool;
 
-    use crate::test::TestApp;
+    use crate::testing::TestApp;
 
     #[sqlx::test]
     async fn health_is_ok_when_the_database_answers(pool: PgPool) {

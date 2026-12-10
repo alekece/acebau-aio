@@ -24,7 +24,7 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EnergyUnit, FractionUnit, PeriodUnit, PowerUnit, PriceUnit, TimeUnit};
+    use crate::{EnergyUnit, FractionUnit, LengthUnit, PeriodUnit, PowerUnit, PriceUnit, TimeUnit};
 
     /// Checks that `units`, all of a dimension's, have the smallest as default and the largest as `largest()`.
     fn assert_scale<U: Unit>(units: &[U]) {
@@ -40,6 +40,7 @@ mod tests {
         assert_scale(&[PriceUnit::Euro]);
         assert_scale(&[EnergyUnit::WattHour, EnergyUnit::KilowattHour]);
         assert_scale(&[PowerUnit::Watt, PowerUnit::Kilowatt]);
+        assert_scale(&[LengthUnit::Micrometre, LengthUnit::Millimetre]);
         assert_scale(&[TimeUnit::Hour]);
         assert_scale(&[PeriodUnit::Month, PeriodUnit::Year]);
         assert_scale(&[FractionUnit]);

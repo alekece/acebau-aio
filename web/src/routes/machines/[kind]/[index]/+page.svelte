@@ -7,10 +7,11 @@
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { api } from '#lib/api/client.js';
+	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
-	import { euros } from '#lib/format.js';
-	import { Autosave, settled } from '#lib/autosave.svelte.js';
+	import { euros, exactly } from '#lib/format.js';
+	import { Autosave, fresh, savesEnded, settled } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -30,15 +31,27 @@
 	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
-	import { lifetimeTone, machines, states, type Machine } from '../../example.svelte.js';
 	import MachineFields from '../../MachineFields.svelte';
+	import {
+		MACHINE_FIELDS,
+		lifetimeTones,
+		machineResource,
+		modelName,
+		nozzleMillimetres,
+		nozzleText,
+		patchMachine,
+		states,
+		type Environment,
+		type Machine,
+		type MachinePatch,
+		type MachineState,
+		type Model
+	} from '../../machines.js';
 	import ModelFields from '../../ModelFields.svelte';
 	import StateBadge from '../../StateBadge.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
-	type Model = components['schemas']['MachineModelRecord'];
 	type ModelPatch = components['schemas']['MachineModelPatch'];
-	type Environment = components['schemas']['EnvironmentRecord'];
 	type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 
 	const MODEL_FIELDS: Array<keyof ModelPatch> = [
@@ -58,11 +71,6 @@
 
 	const euro = euros();
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
-	const millimetre = new Intl.NumberFormat(getLocale(), {
-		style: 'unit',
-		unit: 'millimeter',
-		minimumFractionDigits: 1
-	});
 
 	const tabs: Record<Kind, () => string> = {
 		machines: m.machines_tab_machines,
@@ -70,118 +78,188 @@
 		environments: m.machines_tab_environments
 	};
 
-	// Each change is sent as soon as it is made; for machines, the example stands in for the API.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	// Each change is sent as soon as it is made, after the saves of the same item still in flight.
+	const autosave = new Autosave(() => Promise.resolve());
 
 	const kind = $derived(page.params.kind as Kind);
 	const index = $derived(Number(page.params.index));
-	const machine = $derived(kind === 'machines' ? machines[index] : undefined);
-	// A model or an environment comes from the API, found by its identifier in the address.
+	// The item comes from the API, found by its identifier in the address; its fields are edited in place.
+	let machine = $state<Machine>();
 	let model = $state<Model>();
 	let environment = $state<Environment>();
-	// Each model's and environment's fields as last saved, by identifier, so a save sends only what changed since.
-	const savedModels = new SvelteMap<number, Model>();
-	const savedEnvironments = new SvelteMap<number, Environment>();
+	// Each record's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedMachines = new SvelteMap<number, Required<MachinePatch>>();
+	const savedModels = new SvelteMap<number, Required<ModelPatch>>();
+	const savedEnvironments = new SvelteMap<number, Required<EnvironmentPatch>>();
 	let loadError = $state<unknown>();
 	let loads = 0;
+	// How many times the machine's figures have been read, so an older read never shows after a newer one.
+	let figureReads = 0;
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 
-	// No machine is stored in the API yet, so none is attached to a model or an environment.
-	const attached: Machine[] = [];
+	// The models and environments a machine can be of and run in, and the names its tables show.
+	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')));
+	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
+	const modelNames = $derived(new Map(models.items.map((item) => [item.id, modelName(item)])));
+	const environmentNames = $derived(
+		new Map(environments.items.map((item) => [item.id, item.name]))
+	);
+
+	// The machines of the model or in the environment the page shows.
+	const attached = new ApiList(() => {
+		const id = index;
+		const query = kind === 'models' ? { machine_model: id } : { environment: id };
+
+		return ApiError.unwrap(api.GET('/api/machines', { params: { query } }));
+	});
+	/** What the attached machines show besides their nickname: their environment on a model, their model elsewhere. */
+	const otherColumn = $derived(kind === 'models' ? 'environment' : 'model');
 	const attachedView = new TableView(
-		() => attached,
+		() => attached.items,
 		{
-			name: (item) => item.name,
-			environment: (item) => item.environment,
+			name: (item) => item.nickname,
+			other: (item) => otherName(item),
 			nozzle: {
-				key: (item) => new Big(item.nozzle || 0),
-				text: (item) => [millimetre.format(Number(item.nozzle)), item.nozzle]
+				key: (item) => new Big(item.nozzle_diameter),
+				text: (item) => [nozzleText(item), nozzleMillimetres(item).toString()]
 			},
 			state: (item) => states[item.state].label()
 		},
 		NESTED_PAGE_SIZE
 	);
 
-	// A new page, even of another kind with the same index, starts from its saved name.
-	$effect.pre(() => {
-		void [kind, index];
-		title = untrack(() => machine?.name ?? '');
+	// Once a save ends, by this page or one left since, lists again in the background what the page shows without
+	// editing it: the names, the attached machines and the machine's figures, which its model and environment change.
+	$effect(() => {
+		void savesEnded();
+		untrack(() => {
+			void models.load().catch(() => {});
+			void environments.load().catch(() => {});
+
+			if (kind !== 'machines') void attached.load().catch(() => {});
+			if (kind === 'machines' && machine) readFigures(machine.id);
+		});
 	});
 
+	// Opening another item, and only that, starts the page again from what the API has.
 	$effect(() => {
 		const id = index;
+		const shown = kind;
+
+		untrack(() => open(shown, id));
+	});
+
+	/** Shows the item `id` of `shown`, once no save of it is in flight, by this page or one left since. */
+	function open(shown: Kind, id: number) {
 		const load = ++loads;
 
+		machine = undefined;
 		model = undefined;
 		environment = undefined;
 		loadError = undefined;
+		title = '';
+		attached.items = [];
+		attached.loaded = false;
 
-		/**
-		 * Shows the item once its saves still in flight, even from a page left since, have ended, unless another page
-		 * opened meanwhile.
-		 */
-		function show<Item>(resource: string, read: () => Promise<Item>, loaded: (item: Item) => void) {
-			settled(resource)
-				.then(read)
-				.then(
-					(item) => {
-						if (load === loads) loaded(item);
-					},
-					(error: unknown) => {
-						if (load === loads) loadError = error;
-					}
-				);
+		/** Shows the item read, unless another page opened meanwhile. */
+		function show<Item>(read: Promise<Item>, loaded: (item: Item) => void) {
+			read.then(
+				(item) => {
+					if (load === loads) loaded(item);
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
 		}
 
-		if (kind === 'models') {
+		if (shown === 'machines') {
+			show(
+				settled(machineResource(id)).then(() => fresh(() => readMachine(id))),
+				(loaded) => {
+					savedMachines.set(id, fieldsOf<MachinePatch>(loaded, MACHINE_FIELDS));
+					machine = loaded;
+					title = loaded.nickname;
+				}
+			);
+		} else if (shown === 'models') {
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/machine-models/{id}', { params: { path: { id } } }));
 
-			show(resourceOf(kind, id), read, (loaded) => {
-				model = loaded;
-				savedModels.set(id, loaded);
-				title = modelName(loaded);
-			});
-		} else if (kind === 'environments') {
+			show(
+				settled(`/api/machine-models/${id}`).then(() => fresh(read)),
+				(loaded) => {
+					savedModels.set(id, fieldsOf<ModelPatch>(loaded, MODEL_FIELDS));
+					model = loaded;
+					title = modelName(loaded);
+				}
+			);
+		} else if (shown === 'environments') {
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
-			show(resourceOf(kind, id), read, (loaded) => {
-				environment = loaded;
-				savedEnvironments.set(id, loaded);
-				title = loaded.name;
-			});
+			show(
+				settled(`/api/environments/${id}`).then(() => fresh(read)),
+				(loaded) => {
+					savedEnvironments.set(id, fieldsOf<EnvironmentPatch>(loaded, ENVIRONMENT_FIELDS));
+					environment = loaded;
+					title = loaded.name;
+				}
+			);
 		}
-	});
 
-	/** The API address of a model or an environment, which names its saves and loads across pages. */
-	function resourceOf(kind: 'models' | 'environments', id: number) {
-		const resource = kind === 'models' ? 'machine-models' : kind;
-
-		return `/api/${resource}/${id}`;
+		if (shown !== 'machines') void attached.load().catch(() => {});
 	}
 
-	function modelName(saved: Model) {
-		return `${saved.brand} ${saved.name}`;
+	function readMachine(id: number) {
+		return ApiError.unwrap(api.GET('/api/machines/{id}', { params: { path: { id } } }));
+	}
+
+	/** Reads the figures of the machine `id` again, unless the page shows another one or reads them again meanwhile. */
+	function readFigures(id: number) {
+		const read = ++figureReads;
+
+		readMachine(id).then(
+			(saved) => read === figureReads && showFigures(saved),
+			() => {}
+		);
+	}
+
+	function otherName(item: Machine) {
+		return (
+			(otherColumn === 'environment'
+				? environmentNames.get(item.environment_id)
+				: modelNames.get(item.machine_model_id)) ?? ''
+		);
+	}
+
+	/** The `fields` of a record as read, which a change may hold. */
+	function fieldsOf<Patch extends object>(
+		record: Partial<Record<keyof Patch, unknown>>,
+		fields: ReadonlyArray<keyof Patch>
+	) {
+		return Object.fromEntries(
+			fields.map((field) => [field, record[field] ?? null])
+		) as Required<Patch>;
 	}
 
 	/**
-	 * The `fields` of `current` that differ from `saved`. The cleared `optional` field becomes null; another cleared
+	 * The `fields` of `current` that differ from `saved`. A cleared `optional` field becomes null; another cleared
 	 * field is sent empty, for the API to reject.
 	 */
-	function changes<Patch>(
-		current: Partial<Record<keyof Patch, string | null>>,
-		saved: Partial<Record<keyof Patch, string | null>>,
-		fields: Array<keyof Patch>,
-		optional: keyof Patch
+	function changes<Patch extends object>(
+		current: Partial<Record<keyof Patch, unknown>>,
+		saved: Required<Patch>,
+		fields: ReadonlyArray<keyof Patch>,
+		optional: ReadonlyArray<keyof Patch>
 	) {
-		const patch: Partial<Record<keyof Patch, string | null>> = {};
+		const patch: Partial<Patch> = {};
 
 		for (const field of fields) {
-			const value = current[field] ?? (field === optional ? null : '');
+			const value = current[field] ?? (optional.includes(field) ? null : '');
 
-			if (value !== (saved[field] ?? null)) patch[field] = value;
+			if (value !== (saved[field] ?? null)) patch[field] = value as Patch[typeof field];
 		}
 
 		return patch as Patch;
@@ -196,7 +274,7 @@
 
 		if (!saved) return;
 
-		const body = changes<ModelPatch>(current, saved, MODEL_FIELDS, 'maintenance_cost');
+		const body = changes(current, saved, MODEL_FIELDS, ['maintenance_cost']);
 
 		if (Object.keys(body).length === 0) return;
 
@@ -218,7 +296,7 @@
 
 		if (!saved) return;
 
-		const body = changes<EnvironmentPatch>(current, saved, ENVIRONMENT_FIELDS, 'fixed_costs');
+		const body = changes(current, saved, ENVIRONMENT_FIELDS, ['fixed_costs']);
 
 		if (Object.keys(body).length === 0) return;
 
@@ -231,6 +309,39 @@
 		savedEnvironments.set(current.id, { ...saved, ...body });
 	}
 
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows its nickname as saved, and the figures what the API calculated from them.
+	 */
+	async function saveMachine(current: Machine) {
+		const saved = savedMachines.get(current.id);
+
+		if (!saved) return;
+
+		const body = changes(current, saved, MACHINE_FIELDS, ['additional_parts', 'purchase_date']);
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/machines/{id}', { params: { path: { id: current.id } }, body });
+		const updated = await ApiError.unwrap(request);
+
+		savedMachines.set(current.id, { ...saved, ...body });
+		showFigures(updated);
+	}
+
+	/**
+	 * Shows the saved nickname and what the API calculated, unless the page shows another machine by now; the fields,
+	 * the state among them, keep what is being edited.
+	 */
+	function showFigures(saved: Machine) {
+		if (machine?.id !== saved.id) return;
+
+		title = saved.nickname;
+		machine.hourly_cost = saved.hourly_cost;
+		machine.lifetime_used = saved.lifetime_used;
+		machine.lifetime = saved.lifetime;
+	}
+
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
 	function save() {
 		let persist: (() => Promise<unknown>) | undefined;
@@ -240,24 +351,36 @@
 			const current = $state.snapshot(model);
 
 			persist = () => saveModel(current);
-			resource = resourceOf(kind, current.id);
+			resource = `/api/machine-models/${current.id}`;
 		} else if (kind === 'environments' && environment) {
 			const current = $state.snapshot(environment);
 
 			persist = () => saveEnvironment(current);
-			resource = resourceOf(kind, current.id);
-		} else if (machine) {
-			title = machine.name;
+			resource = `/api/environments/${current.id}`;
+		} else if (kind === 'machines' && machine) {
+			const current = $state.snapshot(machine);
+
+			persist = () => saveMachine(current);
+			resource = machineResource(current.id);
 		}
 
 		void autosave.save(persist, resource);
 	}
 
+	/** Shows the machine's new state at once, then saves it like its other fields. */
+	function changeState(shown: Machine, state: MachineState) {
+		shown.state = state;
+		save();
+	}
+
+	/** Shows the attached machine's new state at once, then saves it; the list then shows it as saved. */
+	function changeAttachedState(item: Machine, state: MachineState) {
+		attached.saved({ ...item, state });
+		void autosave.save(() => patchMachine(item.id, { state }), machineResource(item.id));
+	}
+
 	function machinePage(item: Machine) {
-		return resolve('/machines/[kind]/[index]', {
-			kind: 'machines',
-			index: String(machines.indexOf(item))
-		});
+		return resolve('/machines/[kind]/[index]', { kind: 'machines', index: String(item.id) });
 	}
 
 	function openMachine(item: Machine) {
@@ -310,17 +433,30 @@
 	{#if machine}
 		<section class="grid gap-3 sm:grid-cols-3">
 			<Figure label={m.machine_state()}>
-				<span><StateBadge bind:machine={machines[index]} onchange={save} /></span>
+				<span>
+					<StateBadge
+						state={machine.state}
+						onchange={(state: MachineState) => machine && changeState(machine, state)}
+					/>
+				</span>
 			</Figure>
-			<Figure label={m.machine_cost()} value={`${euro.format(machine.cost)}${m.per_hour()}`} />
+			<!-- Figures are rounded for display only; the API calculates them exactly. -->
+			<Figure
+				label={m.machine_cost()}
+				value={machine.hourly_cost === null
+					? ''
+					: `${exactly(euro, machine.hourly_cost)}${m.per_hour()}`}
+			/>
 			<Figure label={m.machine_lifetime()}>
 				<div class="flex items-center gap-3">
 					<Progress
-						value={Math.min(machine.lifetimeUsed, 1) * 100}
-						tone={lifetimeTone(machine.lifetimeUsed)}
+						value={Math.min(Number(machine.lifetime_used ?? 1), 1) * 100}
+						tone={lifetimeTones[machine.lifetime]}
 						aria-label={m.machine_lifetime()}
 					/>
-					<span class="font-medium tabular-nums">{percent.format(machine.lifetimeUsed)}</span>
+					<span class="font-medium tabular-nums">
+						{machine.lifetime_used === null ? '—' : exactly(percent, machine.lifetime_used)}
+					</span>
 				</div>
 			</Figure>
 		</section>
@@ -342,13 +478,34 @@
 			</Section>
 		{:else if kind === 'machines' && machine}
 			<Section title={m.section_information()} padded>
-				<MachineFields bind:machine={machines[index]} full part="identity" onchange={save} />
+				<MachineFields
+					bind:machine
+					models={models.items}
+					environments={environments.items}
+					full
+					part="identity"
+					onchange={save}
+				/>
 			</Section>
 			<Section title={m.section_purchase()} padded>
-				<MachineFields bind:machine={machines[index]} full part="purchase" onchange={save} />
+				<MachineFields
+					bind:machine
+					models={models.items}
+					environments={environments.items}
+					full
+					part="purchase"
+					onchange={save}
+				/>
 			</Section>
 			<Section title={m.section_usage()} padded>
-				<MachineFields bind:machine={machines[index]} full part="usage" onchange={save} />
+				<MachineFields
+					bind:machine
+					models={models.items}
+					environments={environments.items}
+					full
+					part="usage"
+					onchange={save}
+				/>
 			</Section>
 		{:else if kind === 'environments' && environment}
 			<div class="xl:col-span-2">
@@ -362,9 +519,11 @@
 	{#if kind !== 'machines'}
 		<Section title={m.environment_machines()}>
 			{#snippet actions()}
-				{#if attached.length}<SearchInput bind:value={attachedView.search} />{/if}
+				{#if attached.items.length}<SearchInput bind:value={attachedView.search} />{/if}
 			{/snippet}
-			{#if attached.length}
+			{#if !attached.loaded}
+				<EmptyState icon={PrinterIcon} label={m.attached_loading()} />
+			{:else if attached.items.length}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
@@ -376,8 +535,8 @@
 							/>
 							<SortableHead
 								view={attachedView}
-								column="environment"
-								label={m.machine_environment()}
+								column="other"
+								label={otherColumn === 'environment' ? m.machine_environment() : m.machine_model()}
 								class="w-1/3"
 							/>
 							<SortableHead
@@ -395,18 +554,21 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each attachedView.rows as item (item)}
+						{#each attachedView.rows as item (item.id)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openMachine(item)}
 							>
-								<Table.Cell><RowLink href={machinePage(item)}>{item.name}</RowLink></Table.Cell>
-								<Table.Cell>{item.environment}</Table.Cell>
-								<Table.Cell class="tabular-nums">
-									{millimetre.format(Number(item.nozzle))}
-								</Table.Cell>
 								<Table.Cell>
-									<StateBadge bind:machine={machines[machines.indexOf(item)]} />
+									<RowLink href={machinePage(item)}>{item.nickname}</RowLink>
+								</Table.Cell>
+								<Table.Cell>{otherName(item)}</Table.Cell>
+								<Table.Cell class="tabular-nums">{nozzleText(item)}</Table.Cell>
+								<Table.Cell>
+									<StateBadge
+										state={item.state}
+										onchange={(state: MachineState) => changeAttachedState(item, state)}
+									/>
 								</Table.Cell>
 							</Table.Row>
 						{:else}
@@ -419,9 +581,5 @@
 				<EmptyState icon={PrinterIcon} label={m.attached_none()} />
 			{/if}
 		</Section>
-	{/if}
-
-	{#if kind === 'machines'}
-		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	{/if}
 </main>

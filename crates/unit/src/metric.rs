@@ -1,5 +1,6 @@
 mod energy;
 mod fraction;
+mod length;
 mod period;
 mod power;
 mod price;
@@ -12,6 +13,7 @@ use num_rational::BigRational;
 pub use self::{
     energy::{Energy, EnergyUnit},
     fraction::{Fraction, FractionUnit},
+    length::{Length, LengthUnit},
     period::{Period, PeriodUnit},
     power::{Power, PowerUnit},
     price::{Price, PriceUnit},
@@ -19,7 +21,7 @@ pub use self::{
 };
 use crate::{
     Decimal, Unit,
-    exact::{Exact, InexactError, ToDecimal},
+    rational::{InexactError, ToDecimal, ToRational},
 };
 
 /// An exact quantity of a dimension, such as 450 € or 2 kWh, in one of its units.
