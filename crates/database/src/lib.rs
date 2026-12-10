@@ -15,13 +15,14 @@ pub mod types;
 
 use sqlx::migrate::Migrator;
 
+pub(crate) use crate::repository::BigintCount;
 pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expand::{Expandable, Expanded},
     record::Record,
-    repository::{Page, PageSize, ReadOnlyRepository, Repository},
+    repository::{Page, ReadOnlyRepository, Repository},
 };
 
 /// The migrations that bring a database to the current schema. They only add to it.

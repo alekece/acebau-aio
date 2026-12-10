@@ -15,36 +15,33 @@
         "tags": [
           "environments"
         ],
-        "summary": "Lists the environments a page at a time, in identifier order, or every one ordered by name without a limit.",
+        "summary": "Lists every environment, or a page of them with how many there are, ordered by name.",
         "operationId": "list_environments",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
-            "description": "The most records the page holds, from 1 to 100; every record when left out.",
+            "description": "The most records to read, at least 1; every record when left out.",
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int32",
-              "maximum": 100,
               "minimum": 1
             }
           },
           {
-            "name": "after",
+            "name": "offset",
             "in": "query",
-            "description": "The `next` identifier of the previous page, to read the page after it; only with a limit.",
+            "description": "How many records to skip before reading, 0 when left out; only with a limit.",
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int64",
-              "description": "The identifier of an environment."
+              "minimum": 0
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of environments, or every environment ordered by name",
+            "description": "The environments or a page of them, ordered by name, with how many there are",
             "content": {
               "application/json": {
                 "schema": {
@@ -54,7 +51,7 @@
             }
           },
           "422": {
-            "description": "A query parameter is malformed, or a cursor comes without a limit",
+            "description": "A query parameter is malformed, or an offset comes without a limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -339,36 +336,33 @@
         "tags": [
           "machine-models"
         ],
-        "summary": "Lists the models a page at a time, in identifier order, or every one ordered by brand then name without a limit.",
+        "summary": "Lists every model, or a page of them with how many there are, ordered by brand then name.",
         "operationId": "list_machine_models",
         "parameters": [
           {
             "name": "limit",
             "in": "query",
-            "description": "The most records the page holds, from 1 to 100; every record when left out.",
+            "description": "The most records to read, at least 1; every record when left out.",
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int32",
-              "maximum": 100,
               "minimum": 1
             }
           },
           {
-            "name": "after",
+            "name": "offset",
             "in": "query",
-            "description": "The `next` identifier of the previous page, to read the page after it; only with a limit.",
+            "description": "How many records to skip before reading, 0 when left out; only with a limit.",
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int64",
-              "description": "The identifier of a model."
+              "minimum": 0
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of models, or every model ordered by brand then name",
+            "description": "The models or a page of them, ordered by brand then name, with how many there are",
             "content": {
               "application/json": {
                 "schema": {
@@ -378,7 +372,7 @@
             }
           },
           "422": {
-            "description": "A query parameter is malformed, or a cursor comes without a limit",
+            "description": "A query parameter is malformed, or an offset comes without a limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -983,27 +977,19 @@
         "type": "object",
         "required": [
           "records",
-          "next"
+          "total"
         ],
         "properties": {
-          "next": {
-            "oneOf": [
-              {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of an environment."
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The identifier to read the next page after; null on the last page."
-          },
           "records": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EnvironmentRecord"
             }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
           }
         }
       },
@@ -1254,27 +1240,19 @@
         "type": "object",
         "required": [
           "records",
-          "next"
+          "total"
         ],
         "properties": {
-          "next": {
-            "oneOf": [
-              {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of a model."
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The identifier to read the next page after; null on the last page."
-          },
           "records": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MachineModelRecord"
             }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
           }
         }
       },

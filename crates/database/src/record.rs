@@ -1,8 +1,6 @@
-use std::collections::BTreeSet;
-
 use derive_more::Deref;
 
-use crate::{Error, entity::Identity};
+use crate::entity::Identity;
 
 /// A stored value, exposing its identifier beside the flattened data, whose methods it lends. Its OpenAPI schema is
 /// named after the value's, followed by `Record`.
@@ -14,21 +12,6 @@ pub struct Record<E: Identity> {
     #[sqlx(flatten)]
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub data: E,
-}
-
-impl<E: Identity> Record<E> {
-    /// `records` when they are the unique values named by `ids`, in identifier order. Fails with
-    /// [`Error::NotFound`] when one is missing.
-    pub(crate) fn every_of(records: Vec<Self>, ids: &[E::Id]) -> Result<Vec<Self>, Error>
-    where
-        E::Id: Ord,
-    {
-        if records.len() < ids.iter().collect::<BTreeSet<_>>().len() {
-            return Err(Error::NotFound);
-        }
-
-        Ok(records)
-    }
 }
 
 #[cfg(feature = "utoipa")]

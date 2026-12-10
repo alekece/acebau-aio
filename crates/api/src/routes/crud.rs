@@ -6,7 +6,6 @@
 use acebau_database::{Database, Entity, Page, ReadOnlyRepository, Record, Repository, Validated};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
-use utoipa::ToSchema;
 
 use crate::{
     json::Json,
@@ -15,21 +14,26 @@ use crate::{
     response::ErrorResponse,
 };
 
-/// Lists the records a page at a time, in identifier order, or every record as one last page, in the repository's
-/// natural order, without a limit. A cursor without a limit is invalid input.
+/// Lists every record, or a page of them with how many there are, in the repository's natural order.
 pub async fn list<E>(
     State(mut database): State<Database>,
-    Query(query): Query<PageQuery<E::Id>>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<Page<E>>, ErrorResponse>
 where
     E: Entity + Send + Serialize,
-    E::Id: Serialize + ToSchema + Send,
+    E::Id: Serialize + Send,
     Database: Repository<E>,
 {
-    let page = match (query.limit, query.after) {
-        (Some(size), after) => ReadOnlyRepository::<E>::fetch_scan(&mut database, after, size).await?,
-        (None, None) => Page::last(ReadOnlyRepository::<E>::fetch_all(&mut database).await?),
-        (None, Some(_)) => return Err(ErrorResponse::invalid_input().with_context("a cursor needs a limit")),
+    let page = match query {
+        PageQuery::All => {
+            let records = ReadOnlyRepository::<E>::fetch_all(&mut database).await?;
+
+            Page {
+                total: records.len(),
+                records,
+            }
+        }
+        PageQuery::Page { limit, offset } => ReadOnlyRepository::<E>::fetch_scan(&mut database, offset, limit).await?,
     };
 
     Ok(Json(page))

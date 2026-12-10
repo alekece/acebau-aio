@@ -2,53 +2,28 @@
 
 mod settings;
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use acebau_unit::{
     Decimal, Exact, Fraction, InexactError, Length, PeriodUnit, Price, PricePerTime, Time, TimePerPeriod, TimeUnit,
 };
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Row, postgres::PgRow};
+use sqlx::{
+    FromRow, Postgres, Row,
+    postgres::{PgArguments, PgRow},
+    query::QueryAs,
+};
 use struct_patch::Patch;
 use time::Date;
 
 pub use self::settings::{LifetimeWarning, OverheadFactor, SettingError};
 use crate::{
-    Apply, Entity, Error, Executor, Expandable, Expanded, Identity, Page, PageSize, ReadOnlyRepository, Record,
+    Apply, BigintCount, Entity, Error, Executor, Expandable, Expanded, Identity, Page, ReadOnlyRepository, Record,
     Repository, Validated,
     models::{Environment, EnvironmentId, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Positive},
 };
-
-/// The query reading the machines expanded with their machine model, their environment and how many machines run
-/// there. It selects with `$selection` and returns values in `$order`; the count includes every machine in each
-/// selected machine's environment.
-macro_rules! expanded_machines {
-    ($selection:literal, $order:literal) => {
-        concat!(
-            "WITH selected_machines AS (SELECT * FROM machines ",
-            $selection,
-            "), machine_counts AS ( \
-                 SELECT environment_id, count(*) AS machines_in_environment \
-                 FROM machines \
-                 WHERE environment_id IN (SELECT environment_id FROM selected_machines) \
-                 GROUP BY environment_id \
-             ) \
-             SELECT machines.*, machine_counts.machines_in_environment, \
-             machine_models.brand, machine_models.name AS machine_model_name, machine_models.power_consumption, \
-             machine_models.average_lifetime, machine_models.maintenance_cost, \
-             environments.name AS environment_name, environments.electricity_price, environments.usage, \
-             environments.fixed_costs, environments.labour_rate \
-             FROM selected_machines AS machines \
-             JOIN machine_counts ON machine_counts.environment_id = machines.environment_id \
-             JOIN machine_models ON machine_models.id = machines.machine_model_id \
-             JOIN environments ON environments.id = machines.environment_id \
-             ",
-            $order
-        )
-    };
-}
 
 /// The hours in a year of 365 days.
 const HOURS_PER_YEAR: u32 = 8760;
@@ -180,6 +155,47 @@ impl Expanded<Machine> {
             LifetimeStatus::Sound
         }
     }
+
+    /// The query reading, in nickname order, the machines `filter` keeps, only those of `ids` when set, and at most
+    /// `size` of them from the `offset`-th when set, expanded.
+    fn query<'q>(
+        filter: MachineFilter,
+        ids: Option<&'q [MachineId]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
+        // The count runs over every machine of the selected machines' environments, so a filtered machine still
+        // counts its whole environment.
+        sqlx::query_as(
+            "WITH selected_machines AS ( \
+                 SELECT * FROM machines \
+                 WHERE ($1::bigint IS NULL OR machine_model_id = $1) \
+                 AND ($2::bigint IS NULL OR environment_id = $2) \
+                 AND ($3::bigint[] IS NULL OR id = ANY($3)) \
+                 ORDER BY nickname LIMIT $4 OFFSET $5 \
+             ), machine_counts AS ( \
+                 SELECT environment_id, count(*) AS machines_in_environment \
+                 FROM machines \
+                 WHERE environment_id IN (SELECT environment_id FROM selected_machines) \
+                 GROUP BY environment_id \
+             ) \
+             SELECT machines.*, machine_counts.machines_in_environment, \
+             machine_models.brand, machine_models.name AS machine_model_name, machine_models.power_consumption, \
+             machine_models.average_lifetime, machine_models.maintenance_cost, \
+             environments.name AS environment_name, environments.electricity_price, environments.usage, \
+             environments.fixed_costs, environments.labour_rate \
+             FROM selected_machines AS machines \
+             JOIN machine_counts ON machine_counts.environment_id = machines.environment_id \
+             JOIN machine_models ON machine_models.id = machines.machine_model_id \
+             JOIN environments ON environments.id = machines.environment_id \
+             ORDER BY machines.nickname",
+        )
+        .bind(filter.machine_model)
+        .bind(filter.environment)
+        .bind(ids)
+        .bind(size.map(|size| size.get().to_bigint()))
+        .bind(offset.to_bigint())
+    }
 }
 
 impl FromRow<'_, PgRow> for MachineMetadata {
@@ -305,22 +321,28 @@ impl<D: Executor> ReadOnlyRepository<Machine> for D {
     }
 
     async fn fetch_many(&mut self, ids: &[MachineId]) -> Result<Vec<Record<Machine>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machines WHERE id = ANY($1) ORDER BY id")
+        let records = sqlx::query_as("SELECT * FROM machines WHERE id = ANY($1) ORDER BY nickname")
             .bind(ids)
             .fetch_all(self.executor())
             .await?;
 
-        Record::every_of(records, ids)
+        Ok(records)
     }
 
-    async fn fetch_scan(&mut self, after: Option<MachineId>, size: PageSize) -> Result<Page<Machine>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machines WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT $2")
-            .bind(after)
-            .bind(Page::<Machine>::limit(size))
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<Machine>, Error> {
+        let records = sqlx::query_as("SELECT * FROM machines ORDER BY nickname LIMIT $1 OFFSET $2")
+            .bind(size.get().to_bigint())
+            .bind(offset.to_bigint())
             .fetch_all(self.executor())
             .await?;
+        let total = sqlx::query_scalar("SELECT count(*) FROM machines")
+            .fetch_one(self.executor())
+            .await?;
 
-        Ok(Page::new(records, size))
+        Ok(Page {
+            records,
+            total: usize::from_bigint(total)?,
+        })
     }
 }
 
@@ -328,47 +350,36 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
     type Filter = MachineFilter;
 
     async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
-        let records = sqlx::query_as(expanded_machines!(
-            "WHERE ($1::bigint IS NULL OR machine_model_id = $1) \
-             AND ($2::bigint IS NULL OR environment_id = $2)",
-            "ORDER BY machines.nickname"
-        ))
-        .bind(filter.machine_model)
-        .bind(filter.environment)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(records)
+        Ok(Expanded::<Machine>::query(filter, None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
     }
 
     async fn fetch_by_id(&mut self, id: MachineId) -> Result<Record<Expanded<Machine>>, Error> {
-        sqlx::query_as(expanded_machines!("WHERE id = $1", ""))
-            .bind(id)
+        Expanded::<Machine>::query(MachineFilter::default(), Some(&[id]), 0, None)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
     async fn fetch_many(&mut self, ids: &[MachineId]) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
-        let records = sqlx::query_as(expanded_machines!("WHERE id = ANY($1)", "ORDER BY machines.id"))
-            .bind(ids)
+        Ok(Expanded::<Machine>::query(MachineFilter::default(), Some(ids), 0, None)
             .fetch_all(self.executor())
-            .await?;
-
-        Record::every_of(records, ids)
+            .await?)
     }
 
-    async fn fetch_scan(&mut self, after: Option<MachineId>, size: PageSize) -> Result<Page<Expanded<Machine>>, Error> {
-        let records = sqlx::query_as(expanded_machines!(
-            "WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT $2",
-            "ORDER BY machines.id"
-        ))
-        .bind(after)
-        .bind(Page::<Expanded<Machine>>::limit(size))
-        .fetch_all(self.executor())
-        .await?;
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<Expanded<Machine>>, Error> {
+        let records = Expanded::<Machine>::query(MachineFilter::default(), None, offset, Some(size))
+            .fetch_all(self.executor())
+            .await?;
+        let total = sqlx::query_scalar("SELECT count(*) FROM machines")
+            .fetch_one(self.executor())
+            .await?;
 
-        Ok(Page::new(records, size))
+        Ok(Page {
+            records,
+            total: usize::from_bigint(total)?,
+        })
     }
 }
 
@@ -696,42 +707,35 @@ mod tests {
         .unwrap();
 
         let mut database = Database::from(pool);
+        let page_size = NonZeroUsize::new(2).unwrap();
 
-        let many = ReadOnlyRepository::<Expanded<Machine>>::fetch_many(&mut database, &[ids[2], ids[0]])
+        let many = ReadOnlyRepository::<Expanded<Machine>>::fetch_many(&mut database, &[ids[2], ids[0], MachineId(0)])
             .await
             .unwrap();
 
-        let first =
-            ReadOnlyRepository::<Expanded<Machine>>::fetch_scan(&mut database, None, PageSize::new_static::<2>())
-                .await
-                .unwrap();
+        let first = ReadOnlyRepository::<Expanded<Machine>>::fetch_scan(&mut database, 0, page_size)
+            .await
+            .unwrap();
 
-        let last =
-            ReadOnlyRepository::<Expanded<Machine>>::fetch_scan(&mut database, first.next, PageSize::new_static::<2>())
-                .await
-                .unwrap();
+        let last = ReadOnlyRepository::<Expanded<Machine>>::fetch_scan(&mut database, 2, page_size)
+            .await
+            .unwrap();
 
-        let missing = ReadOnlyRepository::<Expanded<Machine>>::fetch_many(&mut database, &[ids[0], MachineId(0)]).await;
+        let nicknames = |records: &[Record<Expanded<Machine>>]| {
+            records
+                .iter()
+                .map(|record| record.entity.nickname.to_string())
+                .collect::<Vec<_>>()
+        };
 
-        assert_eq!(
-            many.iter().map(|record| record.id).collect::<Vec<_>>(),
-            [ids[0], ids[2]]
-        );
+        assert_eq!(nicknames(&many), ["Bambi", "Zeta"]);
         assert_eq!(
             many[0].metadata.machines_in_environment.get(),
             3,
-            "the count spans every machine"
+            "the count spans every machine of the environment"
         );
-        assert_eq!(
-            first.records.iter().map(|record| record.id).collect::<Vec<_>>(),
-            ids[..2]
-        );
-        assert_eq!(first.next, Some(ids[1]));
-        assert_eq!(
-            last.records.iter().map(|record| record.id).collect::<Vec<_>>(),
-            ids[2..]
-        );
-        assert_eq!(last.next, None);
-        assert!(matches!(missing, Err(Error::NotFound)));
+        assert_eq!(nicknames(&first.records), ["Alpha", "Bambi"]);
+        assert_eq!(nicknames(&last.records), ["Zeta"]);
+        assert_eq!((first.total, last.total), (3, 3));
     }
 }

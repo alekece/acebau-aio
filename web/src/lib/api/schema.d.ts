@@ -11,7 +11,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the environments a page at a time, in identifier order, or every one ordered by name without a limit. */
+		/** Lists every environment, or a page of them with how many there are, ordered by name. */
 		get: operations['list_environments'];
 		put?: never;
 		/** Creates an environment. */
@@ -68,7 +68,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the models a page at a time, in identifier order, or every one ordered by brand then name without a limit. */
+		/** Lists every model, or a page of them with how many there are, ordered by brand then name. */
 		get: operations['list_machine_models'];
 		put?: never;
 		/** Creates a model. */
@@ -163,9 +163,9 @@ export interface components {
 		 */
 		EnvironmentId: number;
 		EnvironmentPage: {
-			/** @description The identifier to read the next page after; null on the last page. */
-			next: number | null;
 			records: components['schemas']['EnvironmentRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		EnvironmentPatch: {
 			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
@@ -270,9 +270,9 @@ export interface components {
 		 */
 		MachineModelId: number;
 		MachineModelPage: {
-			/** @description The identifier to read the next page after; null on the last page. */
-			next: number | null;
 			records: components['schemas']['MachineModelRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		MachineModelPatch: {
 			average_lifetime?: components['schemas']['Positive_Time'];
@@ -396,10 +396,10 @@ export interface operations {
 	list_environments: {
 		parameters: {
 			query?: {
-				/** @description The most records the page holds, from 1 to 100; every record when left out. */
+				/** @description The most records to read, at least 1; every record when left out. */
 				limit?: number;
-				/** @description The `next` identifier of the previous page, to read the page after it; only with a limit. */
-				after?: number;
+				/** @description How many records to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
 			};
 			header?: never;
 			path?: never;
@@ -407,7 +407,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description A page of environments, or every environment ordered by name */
+			/** @description The environments or a page of them, ordered by name, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -416,7 +416,7 @@ export interface operations {
 					'application/json': components['schemas']['EnvironmentPage'];
 				};
 			};
-			/** @description A query parameter is malformed, or a cursor comes without a limit */
+			/** @description A query parameter is malformed, or an offset comes without a limit */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -660,10 +660,10 @@ export interface operations {
 	list_machine_models: {
 		parameters: {
 			query?: {
-				/** @description The most records the page holds, from 1 to 100; every record when left out. */
+				/** @description The most records to read, at least 1; every record when left out. */
 				limit?: number;
-				/** @description The `next` identifier of the previous page, to read the page after it; only with a limit. */
-				after?: number;
+				/** @description How many records to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
 			};
 			header?: never;
 			path?: never;
@@ -671,7 +671,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description A page of models, or every model ordered by brand then name */
+			/** @description The models or a page of them, ordered by brand then name, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -680,7 +680,7 @@ export interface operations {
 					'application/json': components['schemas']['MachineModelPage'];
 				};
 			};
-			/** @description A query parameter is malformed, or a cursor comes without a limit */
+			/** @description A query parameter is malformed, or an offset comes without a limit */
 			422: {
 				headers: {
 					[name: string]: unknown;

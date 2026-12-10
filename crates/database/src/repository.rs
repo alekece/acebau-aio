@@ -1,14 +1,8 @@
-use std::future::Future;
-
-use deranged::RangedU32;
+use std::{future::Future, num::NonZeroUsize};
 
 use crate::{Entity, Error, Executor, Expandable, Expanded, Identity, Record, Transaction, Validated};
 
-/// How many values a page holds at most.
-pub type PageSize = RangedU32<1, 100>;
-
-/// Values read a page at a time, and the cursor that reads the page after them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A page of values, in the type's natural order, and how many values the whole list holds.
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize),
@@ -16,39 +10,8 @@ pub type PageSize = RangedU32<1, 100>;
 )]
 pub struct Page<T: Identity> {
     pub records: Vec<Record<T>>,
-    /// The identifier to read the next page after; none on the last page.
-    pub next: Option<T::Id>,
-}
-
-impl<T: Identity> Page<T> {
-    /// The last page, holding `records`.
-    pub fn last(records: Vec<Record<T>>) -> Self {
-        Self { records, next: None }
-    }
-
-    /// The page of `size` values from `records`, read up to one beyond it: a value beyond the page means another
-    /// page follows.
-    pub(crate) fn new(mut records: Vec<Record<T>>, size: PageSize) -> Self
-    where
-        T::Id: Clone,
-    {
-        let size = size.get() as usize;
-
-        if records.len() <= size {
-            return Self::last(records);
-        }
-
-        records.truncate(size);
-
-        let next = records.last().map(|record| record.id.clone());
-
-        Self { records, next }
-    }
-
-    /// The bound a query reads one beyond a page of `size` with.
-    pub(crate) fn limit(size: PageSize) -> i64 {
-        i64::from(size.get()) + 1
-    }
+    /// How many values the whole list holds.
+    pub total: usize,
 }
 
 #[cfg(feature = "utoipa")]
@@ -62,16 +25,14 @@ where
             ToSchema,
             openapi::{
                 Ref,
-                schema::{ArrayBuilder, ObjectBuilder, OneOfBuilder, Type},
+                schema::{ArrayBuilder, ObjectBuilder, Type},
             },
         };
 
-        let next = OneOfBuilder::new()
-            .item(T::Id::schema())
-            .item(ObjectBuilder::new().schema_type(Type::Null))
-            .description(Some(
-                "The identifier to read the next page after; null on the last page.",
-            ));
+        let total = ObjectBuilder::new()
+            .schema_type(Type::Integer)
+            .minimum(Some(0))
+            .description(Some("How many values the whole list holds."));
 
         ObjectBuilder::new()
             .property(
@@ -79,8 +40,8 @@ where
                 ArrayBuilder::new().items(Ref::from_schema_name(Record::<T>::name())),
             )
             .required("records")
-            .property("next", next)
-            .required("next")
+            .property("total", total)
+            .required("total")
             .into()
     }
 }
@@ -103,6 +64,25 @@ where
     }
 }
 
+/// A count written to or read from a query as a `bigint`.
+pub(crate) trait BigintCount: Sized {
+    /// The count as a `bigint`, saturated at its largest value.
+    fn to_bigint(self) -> i64;
+
+    /// The count a query read. Fails with [`Error::Query`] when it is negative or too large.
+    fn from_bigint(count: i64) -> Result<Self, Error>;
+}
+
+impl BigintCount for usize {
+    fn to_bigint(self) -> i64 {
+        i64::try_from(self).unwrap_or(i64::MAX)
+    }
+
+    fn from_bigint(count: i64) -> Result<Self, Error> {
+        Self::try_from(count).map_err(|error| Error::Query(sqlx::Error::Decode(Box::new(error))))
+    }
+}
+
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
 pub trait ReadOnlyRepository<T: Identity> {
     /// What narrows down the values to find; its default keeps every value.
@@ -119,19 +99,11 @@ pub trait ReadOnlyRepository<T: Identity> {
     /// The value `id`. Fails with [`Error::NotFound`] when it does not exist.
     fn fetch_by_id(&mut self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send;
 
-    /// The values `ids` name, each once, in identifier order. Fails with [`Error::NotFound`] when one does not
-    /// exist.
+    /// The values `ids` name that exist, each once, in the type's natural order.
     fn fetch_many(&mut self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
 
-    /// The page of at most `size` values, in identifier order, after the value `after`, or from the first one when it
-    /// is none, with the cursor of the page after it. Values added above the cursor and values deleted between pages
-    /// do not make another value skipped or read twice. An in-flight insert below the cursor can be missed by an
-    /// ongoing scan.
-    fn fetch_scan(
-        &mut self,
-        after: Option<T::Id>,
-        size: PageSize,
-    ) -> impl Future<Output = Result<Page<T>, Error>> + Send;
+    /// At most `size` values from the `offset`-th, in the type's natural order, and how many values there are.
+    fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> impl Future<Output = Result<Page<T>, Error>> + Send;
 }
 
 /// The stored records of type `E`, read and written.

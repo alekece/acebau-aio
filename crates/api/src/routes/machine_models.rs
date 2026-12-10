@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode};
 use crate::{
     json::Json,
     path::Path,
-    query::{PageQuery, Query},
+    query::{PageParams, PageQuery, Query},
     response::ErrorResponse,
     routes::crud,
 };
@@ -17,21 +17,21 @@ use crate::{
 type ModelRecord = Record<MachineModel>;
 type ModelPage = Page<MachineModel>;
 
-/// Lists the models a page at a time, in identifier order, or every one ordered by brand then name without a limit.
+/// Lists every model, or a page of them with how many there are, ordered by brand then name.
 #[utoipa::path(
     get,
     path = "/api/machine-models",
     tag = "machine-models",
-    params(PageQuery<MachineModelId>),
+    params(PageParams),
     responses(
-        (status = OK, description = "A page of models, or every model ordered by brand then name", body = ModelPage),
-        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or a cursor comes without a limit", body = ErrorResponse),
+        (status = OK, description = "The models or a page of them, ordered by brand then name, with how many there are", body = ModelPage),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn list_machine_models(
     database: State<Database>,
-    query: Query<PageQuery<MachineModelId>>,
+    query: Query<PageQuery>,
 ) -> Result<Json<ModelPage>, ErrorResponse> {
     crud::list::<MachineModel>(database, query).await
 }
@@ -238,7 +238,7 @@ mod tests {
 
         let (_, list) = app.get("/api/machine-models").await;
 
-        assert_eq!(list, json!({ "records": [], "next": null }));
+        assert_eq!(list, json!({ "records": [], "total": 0 }));
 
         let h2d = model("Bambu Lab", "H2D");
         let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;

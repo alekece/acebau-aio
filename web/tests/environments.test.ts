@@ -218,7 +218,7 @@ test('does not restore an environment from an older list response after deletion
 		expect(stale).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
 		captureRefresh(route.request());
 		await firstRefreshFinished;
-		return route.fulfill({ json: { records: stale, next: null } });
+		return route.fulfill({ json: { records: stale, total: stale.length } });
 	});
 
 	const atelier = rows(page).filter({ hasText: 'Atelier maison' });

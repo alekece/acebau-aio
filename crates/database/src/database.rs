@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn many_records_are_read_by_their_ids_each_once_only_when_every_one_exists(pool: PgPool) {
+    async fn many_records_are_read_by_their_ids_each_once_skipping_missing_ones(pool: PgPool) {
         let mut database = Database::from(pool);
         let mut ids = Vec::new();
 
@@ -199,16 +199,15 @@ mod tests {
             );
         }
 
-        let read = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &[ids[2], ids[0], ids[2]])
+        let wanted = [ids[2], ids[0], ids[2], EnvironmentId(0)];
+        let read = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &wanted)
             .await
             .unwrap();
 
-        let missing = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &[ids[0], EnvironmentId(0)]).await;
-
         assert_eq!(
             read.iter().map(|record| record.id).collect::<Vec<_>>(),
-            [ids[0], ids[2]]
+            [ids[0], ids[2]],
+            "Lorient then Vannes, ordered by name"
         );
-        assert!(matches!(missing, Err(Error::NotFound)));
     }
 }

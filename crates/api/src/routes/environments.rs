@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode};
 use crate::{
     json::Json,
     path::Path,
-    query::{PageQuery, Query},
+    query::{PageParams, PageQuery, Query},
     response::ErrorResponse,
     routes::crud,
 };
@@ -17,21 +17,21 @@ use crate::{
 type EnvironmentRecord = Record<Environment>;
 type EnvironmentPage = Page<Environment>;
 
-/// Lists the environments a page at a time, in identifier order, or every one ordered by name without a limit.
+/// Lists every environment, or a page of them with how many there are, ordered by name.
 #[utoipa::path(
     get,
     path = "/api/environments",
     tag = "environments",
-    params(PageQuery<EnvironmentId>),
+    params(PageParams),
     responses(
-        (status = OK, description = "A page of environments, or every environment ordered by name", body = EnvironmentPage),
-        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or a cursor comes without a limit", body = ErrorResponse),
+        (status = OK, description = "The environments or a page of them, ordered by name, with how many there are", body = EnvironmentPage),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn list_environments(
     database: State<Database>,
-    query: Query<PageQuery<EnvironmentId>>,
+    query: Query<PageQuery>,
 ) -> Result<Json<EnvironmentPage>, ErrorResponse> {
     crud::list::<Environment>(database, query).await
 }
@@ -168,11 +168,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(names, ["Atelier maison", "Local Lorient"]);
-        assert_eq!(
-            list["next"],
-            Value::Null,
-            "without a limit, every environment is one last page"
-        );
+        assert_eq!(list["total"], 2);
 
         let uri = format!("/api/environments/{}", created["id"]);
         let changeset = json!({ "fixed_costs": "5400", "labour_rate": "22.50" });
@@ -346,7 +342,7 @@ mod tests {
 
         let (_, list) = app.get("/api/environments").await;
 
-        assert_eq!(list, json!({ "records": [], "next": null }));
+        assert_eq!(list, json!({ "records": [], "total": 0 }));
 
         let atelier = environment("Atelier maison");
         let (_, created) = app.json("POST", "/api/environments", &atelier).await;
@@ -436,7 +432,8 @@ mod tests {
     async fn environments_are_read_page_by_page_each_once(pool: PgPool) {
         let ids: Vec<i64> = sqlx::query_scalar(
             "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
-             SELECT 'Environment ' || n, 0.2, 0.5, 20 FROM generate_series(1, 40) AS n RETURNING id",
+             SELECT 'Environment ' || lpad(n::text, 2, '0'), 0.2, 0.5, 20 FROM generate_series(1, 40) AS n \
+             RETURNING id",
         )
         .fetch_all(&pool)
         .await
@@ -445,70 +442,33 @@ mod tests {
         let app = TestApp::new(pool);
         let mut read = Vec::new();
         let mut sizes = Vec::new();
-        let mut uri = "/api/environments?limit=15".to_owned();
 
-        loop {
+        for offset in [0, 15, 30] {
+            let uri = format!("/api/environments?limit=15&offset={offset}");
             let (status, page) = app.get(&uri).await;
+            let records = page["records"].as_array().unwrap();
 
             assert_eq!(status, StatusCode::OK, "{uri}");
-
-            let records = page["records"].as_array().unwrap();
+            assert_eq!(page["total"], 40, "{uri}");
 
             sizes.push(records.len());
             read.extend(records.iter().map(|record| record["id"].as_i64().unwrap()));
-
-            if page["next"].is_null() {
-                break;
-            }
-
-            uri = format!("/api/environments?limit=15&after={}", page["next"]);
         }
 
         assert_eq!(sizes, [15, 15, 10]);
-        assert_eq!(read, ids, "every environment is read once, in identifier order");
-    }
+        assert_eq!(read, ids, "every environment is read once, ordered by name");
 
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn committed_environment_changes_keep_the_remaining_scan_in_order(pool: PgPool) {
-        let app = TestApp::new(pool);
-        let mut ids = Vec::new();
-
-        for name in ["Lorient", "Brest", "Vannes", "Quimper"] {
-            let (_, created) = app.json("POST", "/api/environments", &environment(name)).await;
-
-            ids.push(created["id"].clone());
-        }
-
-        let (_, first) = app.get("/api/environments?limit=2").await;
-
-        assert_eq!(first["next"], ids[1]);
-
-        app.delete(&format!("/api/environments/{}", ids[1])).await;
-        app.delete(&format!("/api/environments/{}", ids[2])).await;
-
-        let (_, added) = app.json("POST", "/api/environments", &environment("Rennes")).await;
-
-        let (status, last) = app
-            .get(&format!("/api/environments?limit=2&after={}", first["next"]))
-            .await;
-
-        let read: Vec<_> = last["records"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|record| record["id"].clone())
-            .collect();
+        let (status, first) = app.get("/api/environments?limit=15").await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(read, [ids[3].clone(), added["id"].clone()]);
-        assert_eq!(last["next"], Value::Null);
+        assert_eq!(first["records"][0]["id"], ids[0], "the offset is 0 when left out");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_page_parameters_are_rejected_as_invalid_input(pool: PgPool) {
         let app = TestApp::new(pool);
 
-        for query in ["limit=15&after=unknown", "after=1", "limit=0", "limit=101", "limit=ten"] {
+        for query in ["offset=15", "limit=0", "limit=ten", "limit=15&offset=-1"] {
             let (status, error) = app.get(&format!("/api/environments?{query}")).await;
 
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");

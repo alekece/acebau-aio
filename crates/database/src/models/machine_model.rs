@@ -1,12 +1,14 @@
 //! Printer machine models and their PostgreSQL storage.
 
+use std::num::NonZeroUsize;
+
 use acebau_unit::{Power, PricePerPeriod, Time};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, Page, PageSize, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, BigintCount, Entity, Error, Executor, Identity, Page, ReadOnlyRepository, Record, Repository, Validated,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -82,23 +84,28 @@ impl<D: Executor> ReadOnlyRepository<MachineModel> for D {
     }
 
     async fn fetch_many(&mut self, ids: &[MachineModelId]) -> Result<Vec<Record<MachineModel>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machine_models WHERE id = ANY($1) ORDER BY id")
+        let records = sqlx::query_as("SELECT * FROM machine_models WHERE id = ANY($1) ORDER BY brand, name")
             .bind(ids)
             .fetch_all(self.executor())
             .await?;
 
-        Record::every_of(records, ids)
+        Ok(records)
     }
 
-    async fn fetch_scan(&mut self, after: Option<MachineModelId>, size: PageSize) -> Result<Page<MachineModel>, Error> {
-        let records =
-            sqlx::query_as("SELECT * FROM machine_models WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT $2")
-                .bind(after)
-                .bind(Page::<MachineModel>::limit(size))
-                .fetch_all(self.executor())
-                .await?;
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<MachineModel>, Error> {
+        let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name LIMIT $1 OFFSET $2")
+            .bind(size.get().to_bigint())
+            .bind(offset.to_bigint())
+            .fetch_all(self.executor())
+            .await?;
+        let total = sqlx::query_scalar("SELECT count(*) FROM machine_models")
+            .fetch_one(self.executor())
+            .await?;
 
-        Ok(Page::new(records, size))
+        Ok(Page {
+            records,
+            total: usize::from_bigint(total)?,
+        })
     }
 }
 
