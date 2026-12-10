@@ -6,7 +6,7 @@ mod power;
 mod price;
 mod time;
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, fmt, str::FromStr};
 
 use num_rational::BigRational;
 
@@ -20,7 +20,7 @@ pub use self::{
     time::{Time, TimeUnit},
 };
 use crate::{
-    Decimal, Unit,
+    Decimal, ParseError, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -125,6 +125,42 @@ impl<U: Unit> PartialOrd for Metric<U> {
 impl<U: Unit> Ord for Metric<U> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.exact().cmp(&other.exact())
+    }
+}
+
+/// The value followed by the unit's symbol, such as `2.5 h`.
+impl<U: Unit> fmt::Display for Metric<U> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.unit.symbol() {
+            Some(symbol) => write!(formatter, "{} {symbol}", self.value),
+            None => write!(formatter, "{}", self.value),
+        }
+    }
+}
+
+/// A number followed by the symbol of one of the dimension's units, such as `2.5 h` or `5s`, in that unit.
+impl<U: Unit> FromStr for Metric<U> {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let text = text.trim();
+
+        let number_end = text
+            .find(|character: char| !(character.is_ascii_digit() || matches!(character, '.' | '-' | '+')))
+            .unwrap_or(text.len());
+
+        let (number, symbol) = text.split_at(number_end);
+
+        if number.is_empty() {
+            return Err(ParseError::MissingNumber);
+        }
+
+        let value = Decimal::from_str_exact(number).map_err(|_| ParseError::InvalidNumber)?;
+        let metric = Self::with_unit(value, U::parse(symbol)?);
+
+        metric.canonicalize().map_err(|_| ParseError::Inexact)?;
+
+        Ok(metric)
     }
 }
 
@@ -241,7 +277,15 @@ pub(crate) mod utoipa {
 mod tests {
     use rust_decimal::dec;
 
-    use crate::{Decimal, Energy, EnergyUnit, InexactError, Period, PeriodUnit};
+    use crate::{
+        Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Metric, ParseError,
+        Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
+    };
+
+    /// Checks that `text` reads as a metric of `U` that displays as `text`.
+    fn assert_round_trip<U: Unit>(text: &str) {
+        assert_eq!(text.parse::<Metric<U>>().unwrap().to_string(), text);
+    }
 
     #[test]
     fn metrics_convert_exactly_and_compare_across_units() {
@@ -280,6 +324,48 @@ mod tests {
         );
         assert_ne!(Period::from_years(precise), Period::from_months(84));
         assert!(Period::from_years(precise) > Period::from_months(84));
+    }
+
+    #[test]
+    fn metrics_read_a_number_followed_by_a_unit_and_display_as_they_were_read() {
+        assert_eq!("5 s".parse::<Time>().unwrap(), Time::from_seconds(5));
+        assert_eq!(" 1.5h ".parse::<Time>().unwrap(), Time::new(5400));
+        assert_eq!("1.5 kWh".parse::<Energy>().unwrap(), Energy::new(1500));
+        assert_eq!("0.2 mm".parse::<Length>().unwrap(), Length::new(200));
+        assert_eq!("1 yr".parse::<Period>().unwrap(), Period::from_months(12));
+        assert_eq!("0.35".parse::<Fraction>().unwrap(), Fraction::new(dec!(0.35)));
+
+        assert_round_trip::<TimeUnit>("2.5 h");
+        assert_round_trip::<TimeUnit>("5 s");
+        assert_round_trip::<EnergyUnit>("1.50 kWh");
+        assert_round_trip::<PowerUnit>("110 W");
+        assert_round_trip::<LengthUnit>("400 µm");
+        assert_round_trip::<PriceUnit>("-12.40 €");
+        assert_round_trip::<PeriodUnit>("3 mo");
+        assert_round_trip::<FractionUnit>("0.35");
+    }
+
+    #[test]
+    fn metrics_reject_a_text_without_a_number_or_one_of_their_units() {
+        assert_eq!("s".parse::<Time>(), Err(ParseError::MissingNumber));
+        assert_eq!("1.2.3 s".parse::<Time>(), Err(ParseError::InvalidNumber));
+        assert_eq!(
+            "1.00000000000000000000000000001 s".parse::<Time>(),
+            Err(ParseError::InvalidNumber)
+        );
+        assert_eq!(
+            "1.0000000000000000000000000001 h".parse::<Time>(),
+            Err(ParseError::Inexact)
+        );
+        assert_eq!("5".parse::<Time>(), Err(ParseError::MissingUnit { dimension: "Time" }));
+        assert_eq!(
+            "5 min".parse::<Time>().unwrap_err().to_string(),
+            "`min` is not a unit of Time: expected one of s, h"
+        );
+        assert_eq!(
+            "35 %".parse::<Fraction>().unwrap_err().to_string(),
+            "`%` is not a unit of Fraction: expected no unit"
+        );
     }
 
     #[test]

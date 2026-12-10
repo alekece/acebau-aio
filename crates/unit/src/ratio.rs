@@ -1,9 +1,9 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, fmt, str::FromStr};
 
 use num_rational::BigRational;
 
 use crate::{
-    Decimal, Metric, Unit,
+    Decimal, Metric, ParseError, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -105,6 +105,17 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
             .map(Self::new)
     }
 
+    /// The symbol of `numerator` per `denominator`, such as `€/kWh`, where `1` stands for a numerator without
+    /// symbol; absent when neither has one.
+    fn symbol(numerator: N, denominator: D) -> Option<String> {
+        match (numerator.symbol(), denominator.symbol()) {
+            (Some(numerator), Some(denominator)) => Some(format!("{numerator}/{denominator}")),
+            (Some(numerator), None) => Some(numerator.to_owned()),
+            (None, Some(denominator)) => Some(format!("1/{denominator}")),
+            (None, None) => None,
+        }
+    }
+
     /// The exact rate in the numerator's smallest unit per the denominator's smallest unit.
     pub(crate) fn exact(self) -> BigRational {
         self.value.to_rational() * self.numerator.factor().to_rational() / self.denominator.factor().to_rational()
@@ -115,6 +126,40 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
 impl<N: Unit, D: Unit> Default for Ratio<N, D> {
     fn default() -> Self {
         Self::new(Decimal::ZERO)
+    }
+}
+
+/// The value followed by the units' symbols, such as `450 €/mo`.
+impl<N: Unit, D: Unit> fmt::Display for Ratio<N, D> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match Self::symbol(self.numerator, self.denominator) {
+            Some(symbol) => write!(formatter, "{} {symbol}", self.value),
+            None => write!(formatter, "{}", self.value),
+        }
+    }
+}
+
+/// A number followed by the symbols of a numerator unit and a denominator unit, such as `450 €/mo` or `0.25€/kWh`, in
+/// those units; a `1` before the `/` stands for a numerator without symbol, as in `0.5 1/h`.
+impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (numerator, denominator) = text.split_once('/').unwrap_or((text, ""));
+        let numerator = numerator.trim();
+
+        let numerator = match numerator.rsplit_once(char::is_whitespace) {
+            Some((number, "1")) if N::parse("").is_ok() => number,
+            _ => numerator,
+        };
+
+        let metric: Metric<N> = numerator.parse()?;
+        let denominator = D::parse(denominator)?;
+        let ratio = Self::with_units(metric.value(), metric.unit(), denominator);
+
+        ratio.canonicalize().map_err(|_| ParseError::Inexact)?;
+
+        Ok(ratio)
     }
 }
 
@@ -212,14 +257,7 @@ mod utoipa {
 
     impl<N: Unit, D: Unit> PartialSchema for Ratio<N, D> {
         fn schema() -> RefOr<Schema> {
-            let unit = match (N::default().symbol(), D::largest().symbol()) {
-                (Some(numerator), Some(denominator)) => Some(format!("{numerator}/{denominator}")),
-                (Some(numerator), None) => Some(numerator.to_owned()),
-                (None, Some(denominator)) => Some(format!("1/{denominator}")),
-                (None, None) => None,
-            };
-
-            decimal_schema(unit.as_deref())
+            decimal_schema(Self::symbol(N::default(), D::largest()).as_deref())
         }
     }
 
@@ -235,7 +273,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, InexactError, PeriodUnit, Price, PricePerEnergy, PricePerPeriod, PriceUnit,
+        Decimal, Energy, EnergyUnit, FractionUnit, InexactError, ParseError, PeriodUnit, Price, PricePerEnergy,
+        PricePerPeriod, PricePerTime, PriceUnit, Ratio, TimePerPeriod, TimeUnit,
     };
 
     #[test]
@@ -268,6 +307,73 @@ mod tests {
         assert_eq!(
             PricePerPeriod::new(1).convert_to(PriceUnit::Euro, PeriodUnit::Month),
             Err(InexactError)
+        );
+    }
+
+    #[test]
+    fn ratios_read_a_number_followed_by_their_units_and_display_as_they_were_read() {
+        let monthly: PricePerPeriod = "450 €/mo".parse().unwrap();
+        let yearly: PricePerPeriod = "5400 €/yr".parse().unwrap();
+
+        assert_eq!(monthly, yearly);
+        assert_eq!(monthly.to_string(), "450 €/mo");
+        assert_eq!(yearly.to_string(), "5400 €/yr");
+        assert_eq!(
+            "0.25€/kWh".parse::<PricePerEnergy>().unwrap(),
+            PricePerEnergy::new(dec!(0.25))
+        );
+        assert_eq!(
+            "0.0002 €/Wh".parse::<PricePerEnergy>().unwrap().to_string(),
+            "0.0002 €/Wh"
+        );
+        assert_eq!("20 €/h".parse::<PricePerTime>().unwrap(), PricePerTime::new(20));
+        assert_eq!(
+            "730 h/mo".parse::<TimePerPeriod>().unwrap(),
+            TimePerPeriod::with_units(8760, TimeUnit::Hour, PeriodUnit::Year)
+        );
+        assert_eq!(
+            "0.5 1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
+        );
+        assert_eq!(
+            "0.5\t1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
+        );
+        assert_eq!(
+            "\t1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(1, FractionUnit, TimeUnit::Hour)
+        );
+    }
+
+    #[test]
+    fn ratios_reject_a_text_without_a_number_or_their_units() {
+        assert_eq!("€/mo".parse::<PricePerPeriod>(), Err(ParseError::MissingNumber));
+        assert_eq!(
+            "450 €".parse::<PricePerPeriod>(),
+            Err(ParseError::MissingUnit { dimension: "Period" })
+        );
+        assert_eq!(
+            "450 $/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
+            "`$` is not a unit of Price: expected one of €"
+        );
+        assert_eq!(
+            "450 €/week".parse::<PricePerPeriod>().unwrap_err().to_string(),
+            "`week` is not a unit of Period: expected one of mo, yr"
+        );
+        assert_eq!(
+            "450 € 1/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
+            "`€ 1` is not a unit of Price: expected one of €"
+        );
+    }
+
+    #[test]
+    fn ratios_read_only_rates_their_storage_units_hold_exactly() {
+        let per_second: PricePerTime = "0.01 €/s".parse().unwrap();
+
+        assert_eq!(per_second.canonicalize().unwrap().value(), dec!(36));
+        assert_eq!(
+            "7.0000000000000000000000000001 €/mo".parse::<PricePerPeriod>(),
+            Err(ParseError::Inexact)
         );
     }
 

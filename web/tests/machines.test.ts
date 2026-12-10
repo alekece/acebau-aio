@@ -16,7 +16,7 @@ const model = {
 	brand: 'Bambu Lab',
 	name: 'P1S',
 	power_consumption: '110',
-	average_lifetime: '21900',
+	average_lifetime: '78840000',
 	maintenance_cost: '55'
 };
 
@@ -117,6 +117,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await dialog.locator('#machine-environment').click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 	await dialog.locator('#machine-nozzle').fill('0.6');
+	await dialog.locator('#machine-printed-hours').fill('1.5');
 	await dialog.locator('#machine-price').fill('549');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
@@ -127,7 +128,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 		environment_id: 2,
 		nozzle_diameter: '600',
 		purchase_price: '549',
-		printed_time: '0'
+		printed_time: '5400'
 	});
 	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
 	await expect(page.getByText('Disponible')).toBeVisible();
@@ -148,13 +149,14 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await page.reload();
 	await expect(page.locator('#machine-parts')).toHaveValue('45');
 	await expect(page.locator('#machine-nozzle')).toHaveValue('0.6');
+	await expect(page.locator('#machine-printed-hours')).toHaveValue('1.5');
 	await expect(page.locator('#machine-environment')).toHaveText('Atelier maison');
 });
 
 test('shows the lifetime used with the tone the API rates it', async ({ page }) => {
 	const api = fakeApi([
-		machine('Vieille', { printed_time: '18615', lifetime_used: '0.85', lifetime: 'ageing' }),
-		machine('Origine', { printed_time: '27375', lifetime_used: '1.25', lifetime: 'worn_out' })
+		machine('Vieille', { printed_time: '67014000', lifetime_used: '0.85', lifetime: 'ageing' }),
+		machine('Origine', { printed_time: '98550000', lifetime_used: '1.25', lifetime: 'worn_out' })
 	]);
 
 	await open(page, api, '/machines/machines/1');

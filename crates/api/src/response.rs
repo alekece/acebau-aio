@@ -32,6 +32,8 @@ pub enum ErrorCode {
     UnknownReference,
     /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
+    /// Another value of the same list already has this code.
+    CodeTaken,
 }
 
 /// A failed request, as the client receives it.
@@ -87,6 +89,10 @@ impl ErrorResponse {
     pub fn name_taken() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::NameTaken)
     }
+
+    pub fn code_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::CodeTaken)
+    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -99,6 +105,10 @@ impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
+            // PostgreSQL names a unique constraint on a `code` column after it.
+            DatabaseError::UniqueViolation { constraint } if constraint.ends_with("_code_key") => {
+                return Self::code_taken();
+            }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
             DatabaseError::ForeignKeyViolation { .. } => return Self::unknown_reference(),
             DatabaseError::InvalidValue(_) => return Self::invalid_input(),

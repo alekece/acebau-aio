@@ -3,6 +3,7 @@
 pub mod crud;
 pub mod environments;
 pub mod health;
+pub mod list_values;
 pub mod machine_models;
 pub mod machines;
 
@@ -34,6 +35,13 @@ impl Default for Routes {
                     environments::update_environment,
                     environments::delete_environment
                 ))
+                .routes(routes!(list_values::list_list_values, list_values::create_list_value))
+                .routes(routes!(
+                    list_values::get_list_value,
+                    list_values::update_list_value,
+                    list_values::delete_list_value
+                ))
+                .routes(routes!(list_values::list_list_value_uses))
                 .routes(routes!(
                     machine_models::list_machine_models,
                     machine_models::create_machine_model

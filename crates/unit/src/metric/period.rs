@@ -13,6 +13,7 @@ pub enum PeriodUnit {
 
 impl Unit for PeriodUnit {
     const NAME: &'static str = "Period";
+    const UNITS: &'static [Self] = &[Self::Month, Self::Year];
 
     fn factor(self) -> Decimal {
         match self {

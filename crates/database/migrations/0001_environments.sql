@@ -1,5 +1,4 @@
--- Places machines run in. Quantities are exact, each in its type's unit: electricity_price in €/kWh,
--- usage as a share of 1, fixed_costs in €/year and labour_rate in €/h, all excluding VAT.
+-- Places machines run in.
 CREATE TABLE environments (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name text NOT NULL UNIQUE,

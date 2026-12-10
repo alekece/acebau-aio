@@ -12,6 +12,7 @@ pub enum PriceUnit {
 
 impl Unit for PriceUnit {
     const NAME: &'static str = "Price";
+    const UNITS: &'static [Self] = &[Self::Euro];
 
     fn factor(self) -> Decimal {
         Decimal::ONE

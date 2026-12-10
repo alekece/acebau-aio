@@ -9,6 +9,7 @@
 	import {
 		MICROMETRES_PER_MILLIMETRE,
 		modelName,
+		SECONDS_PER_HOUR,
 		type Environment,
 		type MachineDraft,
 		type Model
@@ -114,7 +115,7 @@
 				id="machine-printed-hours"
 				required
 				bind:value={machine.printed_time}
-				units={[{ label: m.unit_hour(), factor: 1 }]}
+				units={[{ label: m.unit_hour(), factor: SECONDS_PER_HOUR }]}
 			/>
 		</Field.Field>
 	{/if}
