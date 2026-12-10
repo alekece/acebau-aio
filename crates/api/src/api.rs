@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use acebau_database::Database;
-use axum::{Router, routing::get};
+use axum::{Router, extract::FromRef, routing::get};
 use tokio::{
     net::TcpListener,
     signal::{
@@ -16,14 +16,22 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     ApiConfig, Error,
+    config::MachineSettings,
     json::Json,
     response::ErrorResponse,
-    routes::{environments, health, machine_models},
+    routes::{environments, health, machine_models, machines},
 };
 
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 struct ApiDoc;
+
+/// What the routes share: the database and the settings of the machines' figures.
+#[derive(Clone, FromRef)]
+pub(crate) struct AppState {
+    database: Database,
+    settings: MachineSettings,
+}
 
 /// An API ready to serve requests.
 pub struct Api {
@@ -36,6 +44,7 @@ impl Api {
     pub async fn init(config: ApiConfig) -> Result<Self, Error> {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let database = Database::connect_with(&database_url, config.database.into()).await?;
+        let settings = config.machine_settings();
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -44,7 +53,7 @@ impl Api {
 
         Ok(Self {
             listener,
-            router: Self::router(database),
+            router: Self::router(database, settings),
         })
     }
 
@@ -74,7 +83,7 @@ impl Api {
         Self::routes().into_openapi()
     }
 
-    fn routes() -> OpenApiRouter<Database> {
+    fn routes() -> OpenApiRouter<AppState> {
         OpenApiRouter::with_openapi(ApiDoc::openapi())
             .routes(routes!(health::health))
             .routes(routes!(
@@ -95,10 +104,16 @@ impl Api {
                 machine_models::update_machine_model,
                 machine_models::delete_machine_model
             ))
+            .routes(routes!(machines::list_machines, machines::create_machine))
+            .routes(routes!(
+                machines::get_machine,
+                machines::update_machine,
+                machines::delete_machine
+            ))
     }
 
-    /// Every route of the API, its OpenAPI document included.
-    pub(crate) fn router(database: Database) -> Router {
+    /// Every route of the API, its OpenAPI document included, calculating the machines' figures with `settings`.
+    pub(crate) fn router(database: Database, settings: MachineSettings) -> Router {
         let (router, openapi) = Self::routes().split_for_parts();
 
         router
@@ -106,7 +121,7 @@ impl Api {
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
             .layer(TraceLayer::new_for_http())
-            .with_state(database)
+            .with_state(AppState { database, settings })
     }
 }
 
@@ -114,13 +129,14 @@ impl Api {
 mod tests {
     use std::{error::Error, fs, path::PathBuf};
 
+    use acebau_database::models::{LifetimeWarning, OverheadFactor};
     use axum::{
         body::Body,
         http::{Request, StatusCode, header},
     };
 
     use super::*;
-    use crate::{DatabaseConfig, test::TestApp};
+    use crate::{DatabaseConfig, testing::TestApp};
 
     #[tokio::test]
     async fn routing_errors_use_the_shared_error_body() {
@@ -158,6 +174,8 @@ mod tests {
             port: 0,
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
+            overhead_factor: OverheadFactor::default(),
+            lifetime_warning: LifetimeWarning::default(),
         };
 
         let Err(error) = Api::init(config).await else {

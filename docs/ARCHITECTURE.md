@@ -1,8 +1,8 @@
 # Architecture
 
-A modular monolith: one Rust API process, one PostgreSQL database and one Svelte web app, shipped as one container
-image. This document records the decisions that shape the code; the [specification](SPECIFICATION.md) says what
-the application does.
+A modular monolith: one Rust API process, one PostgreSQL database and one Svelte web app served by Caddy, shipped as
+two container images. This document records the decisions that shape the code; the
+[specification](SPECIFICATION.md) says what the application does.
 
 ```text
 Browser ── Svelte app ──┐
@@ -14,37 +14,34 @@ AI assistant ── MCP ────┘
 
 All Rust code lives under `crates/` in one Cargo workspace. A crate is added when a screen needs it, not ahead.
 
-- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and the views wrapping `Record<E>`,
-  configuration and the serving of the built web app. It is the only crate that knows HTTP.
-- `acebau-database`: the data model and its persistence. Its `models` hold each `Entity`, such as `Environment`,
-  with a typed identifier so identifiers of different tables never mix, a generated patch type and one `Record<E>`
-  wrapper holding the identifier beside flattened data, read straight from queries. Its `types` hold the field
-  types that carry an invariant, such as `NonBlank`, `NonNegative` and `Percentage`; fields enforce their own
-  invariants, `Entity::validate` checks the entity's own rules, such as an environment's usage above 0, and
-  returns a `Validated<E>` that only this crate can build. Deserializing a `Validated<E>` validates the entity, so
-  the API rejects an invalid body when extracting it. It also holds the connection pool, the migrations and a
-  `Repository<E>` trait, implemented by hand for each entity, that fetches, inserts, patches and deletes records.
-  An insert takes a `Validated<E>`; an update takes a patch, locks the row in a transaction, then applies the
-  patch and validates the merged entity there before writing it. Its `serde` and `utoipa` features read, write
-  and describe its types.
-- `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
-  implementing `Unit`, and is stored in its canonical units.
+- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and configuration. It is the only crate
+  that knows HTTP.
+- `acebau-database`: the data model and its persistence. Each entity has a typed identifier, so identifiers of
+  different tables never mix, and a generated patch type; a stored value is read with its identifier beside its
+  flattened data. Field types enforce their own invariants, and an entity checks the rules spanning its fields
+  before it can be persisted, so the API rejects an invalid body when extracting it. It also holds the migrations.
+  Repositories are written once for both the connection pool and a transaction; an operation of several steps runs
+  in a transaction, which becomes a savepoint inside a caller's. Reads are separate from writes: an entity is read
+  alone or expanded with what is read beside it, such as a machine with its model and environment, while writes
+  apply to entities only. An update locks the row, applies the patch and checks the merged entity before writing
+  it. Its `serde` and `utoipa` features read, write and describe its types.
+- `acebau-unit`: exact quantities and money. A quantity or a ratio carries its units in its type and is stored in
+  its canonical units. A calculation runs on exact values, rounding only its result, to ten decimal places, when a
+  decimal cannot hold it.
 
-Planned: `acebau-core` for calculations that span the model without touching the database, such as an hourly
-cost computed from `acebau-unit` values, and an MCP server exposing the same operations as the REST API.
+Calculations on the data model, such as a machine's hourly cost, live with it in `acebau-database`. Planned: an
+MCP server exposing the same operations as the REST API.
 
 ## API
 
 - REST with JSON under `/api`. [utoipa](https://github.com/juhaku/utoipa) describes every route from the Rust code.
-- The API serves its OpenAPI document at `/api/openapi.json`, and a copy is committed as
-  `web/src/lib/api/openapi.json`. The web app's client types are generated from it with
-  [openapi-typescript](https://openapi-ts.dev/) and called through
-  [openapi-fetch](https://openapi-ts.dev/openapi-fetch/). `pnpm --dir web openapi` regenerates both; a test and CI
-  reject stale files, so the Rust code stays the single source of the API's shape.
+- The API serves its OpenAPI document at `/api/openapi.json`, and the web app commits a copy. The web app's client
+  types are generated from it with [openapi-typescript](https://openapi-ts.dev/) and called through
+  [openapi-fetch](https://openapi-ts.dev/openapi-fetch/); a test and CI reject stale files, so the Rust code stays
+  the single source of the API's shape.
 - `POST` creates a record and `PATCH` changes only the fields its body holds.
-- Standard CRUD handlers are generic over `Entity`, `Entity::Patch`, `Record<E>` and `Repository<E>`; resource
-  modules retain their OpenAPI contracts and can use custom handlers when they need filtered reads or separate
-  calculated view types.
+- Plain create, read, update and delete routes share generic handlers. Each resource keeps its own OpenAPI
+  contract, and its own handlers, holding no logic, when it needs operations of its own.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
 - Every failed request under `/api` answers with the same error body: a stable `code` that the web app
@@ -55,9 +52,9 @@ cost computed from `acebau-unit` values, and an MCP server exposing the same ope
 
 SvelteKit in single-page mode with `adapter-static`. In production [Caddy](https://caddyserver.com) serves the
 built files, falls back to `index.html` for every page and forwards `/api` to the API, which serves only the API;
-in development Vite serves the app and proxies `/api` to the API. Server-side
-rendering is not used: the app has one user and no public pages. Printed pieces are previewed in 3D with
-[three.js](https://threejs.org) and its 3MF loader.
+in development Vite serves the app and proxies `/api` to the API. Server-side rendering is not used: the app has
+one user and no public pages. Printed pieces are previewed in 3D with [three.js](https://threejs.org) and its 3MF
+loader.
 
 ## Data
 
@@ -77,9 +74,8 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
 ## Configuration and deployment
 
 - Settings come from a TOML file read through
-  [clap-config-fallback](https://crates.io/crates/clap-config-fallback); `config.example.toml` shows every one, under
-  a `[command.serve]` table for `acebau-api serve`. A flag overrides the file, and so does an environment
-  variable, which exists but is not the recommended way.
+  [clap-config-fallback](https://crates.io/crates/clap-config-fallback); `config.example.toml` shows every one. A
+  flag overrides the file, and so does an environment variable, which exists but is not the recommended way.
 - Every environment variable the application reads starts with `ACEBAU_`, so a variable set for another project
   can never change it. Only external tools keep their standard names: `DATABASE_URL` for sqlx's test harness and
   `RUST_LOG` for logging.

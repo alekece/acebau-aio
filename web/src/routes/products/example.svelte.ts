@@ -11,8 +11,10 @@ import {
 	pieces,
 	units
 } from '../components/example.svelte.js';
-import { environments } from '../machines/example.svelte.js';
 import { settings, type SkuPart } from '../settings/example.svelte.js';
+
+/** The labour rate, in €/h, of the environment the example variants are made in. */
+const EXAMPLE_LABOUR_RATE = 20;
 
 /** What a variant is made of, by section; the API calculates each line's cost. */
 export type RecipeLine =
@@ -530,7 +532,7 @@ export function costBreakdown(variant: Variant) {
 		printing: sum('piece'),
 		materials: sum('material'),
 		packaging: sum('packaging'),
-		labour: (Number(variant.labourMinutes) / 60) * Number(environments[0]?.labourRate ?? 0)
+		labour: (Number(variant.labourMinutes) / 60) * EXAMPLE_LABOUR_RATE
 	};
 }
 

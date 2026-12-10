@@ -140,7 +140,9 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	await page.locator('#model-name').press('Tab');
 	await renameStarted;
 	await page.getByRole('link', { name: 'Modèles' }).click();
-	await rows(page).first().getByRole('link').click();
+	await expect(page).toHaveURL(/tab=models$/);
+	// The list waits for the save too, so the model is reopened through the history.
+	await page.goBack();
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
 	finishRename();
 

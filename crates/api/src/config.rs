@@ -1,13 +1,16 @@
 use std::net::IpAddr;
 
-use acebau_database::DatabaseOptions;
+use acebau_database::{
+    DatabaseOptions,
+    models::{LifetimeWarning, OverheadFactor},
+};
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
 
 use crate::time::RangedHumanDuration;
 
-/// How the API listens and where it finds its database.
+/// How the API listens, where it finds its database, and the settings of its calculations.
 // Not `Debug`: the database URL may hold a password.
 #[derive(Args, ConfigArgs, Clone)]
 pub struct ApiConfig {
@@ -28,6 +31,31 @@ pub struct ApiConfig {
     #[command(flatten)]
     #[config(no_flatten)]
     pub database: DatabaseConfig,
+
+    /// What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
+    #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR", default_value_t)]
+    pub overhead_factor: OverheadFactor,
+
+    /// The share of its model's lifetime from which a machine shows as ageing, above 0 and at most 1.
+    #[arg(long, env = "ACEBAU_LIFETIME_WARNING", default_value_t)]
+    pub lifetime_warning: LifetimeWarning,
+}
+
+impl ApiConfig {
+    /// The settings every machine's figures are calculated with.
+    pub fn machine_settings(&self) -> MachineSettings {
+        MachineSettings {
+            overhead_factor: self.overhead_factor,
+            lifetime_warning: self.lifetime_warning,
+        }
+    }
+}
+
+/// The settings every machine's figures are calculated with.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct MachineSettings {
+    pub overhead_factor: OverheadFactor,
+    pub lifetime_warning: LifetimeWarning,
 }
 
 /// How the API uses its database connections; an unset value keeps the database's default.

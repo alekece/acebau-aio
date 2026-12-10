@@ -4,7 +4,7 @@ use num_rational::BigRational;
 
 use crate::{
     Decimal, Metric, Unit,
-    exact::{Exact, InexactError, ToDecimal},
+    rational::{InexactError, ToDecimal, ToRational},
 };
 
 /// An exact rate of one dimension per another, such as 0.18 €/kWh or 450 €/month, in one unit of each.
@@ -106,7 +106,7 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
     }
 
     /// The exact rate in the numerator's smallest unit per the denominator's smallest unit.
-    fn exact(self) -> BigRational {
+    pub(crate) fn exact(self) -> BigRational {
         self.value.to_rational() * self.numerator.factor().to_rational() / self.denominator.factor().to_rational()
     }
 }

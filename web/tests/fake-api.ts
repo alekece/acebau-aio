@@ -8,7 +8,14 @@ type EnvironmentPatch = components['schemas']['EnvironmentPatch'];
 type Model = components['schemas']['MachineModelRecord'];
 type NewModel = components['schemas']['MachineModel'];
 type ModelPatch = components['schemas']['MachineModelPatch'];
+type Machine = components['schemas']['MachineReport'];
+type NewMachine = components['schemas']['Machine'];
+type MachinePatch = components['schemas']['MachinePatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
+
+/** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
+export type MachineSeed = Omit<NewMachine, 'state'> &
+	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
 
 /** The records of one API resource, such as `/api/machine-models`, and how the API stores and orders them. */
 class Resource<Item extends { id: number }, New extends object, Patch extends object> {
@@ -62,7 +69,7 @@ class Resource<Item extends { id: number }, New extends object, Patch extends ob
 	}
 }
 
-/** An in-memory stand-in for the API's environment and model routes, answering as the real API does. */
+/** An in-memory stand-in for the API's environment, model and machine routes, answering as the real API does. */
 export class FakeApi {
 	readonly #environments = new Resource<Environment, NewEnvironment, EnvironmentPatch>(
 		'/api/environments',
@@ -77,9 +84,29 @@ export class FakeApi {
 		(model) => `${model.brand}\u0000${model.name}`
 	);
 
-	constructor(environments: NewEnvironment[] = [], models: NewModel[] = []) {
+	readonly #machines = new Resource<Machine, MachineSeed, MachinePatch>(
+		'/api/machines',
+		// The figures are fixed rather than calculated: the web app only shows what the API calculates.
+		{
+			additional_parts: null,
+			purchase_date: null,
+			state: 'available',
+			hourly_cost: '0.9692367841',
+			lifetime_used: '0',
+			lifetime: 'sound'
+		},
+		['nickname'],
+		(machine) => machine.nickname
+	);
+
+	constructor(
+		environments: NewEnvironment[] = [],
+		models: NewModel[] = [],
+		machines: MachineSeed[] = []
+	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
+		for (const body of machines) this.#machines.create(body);
 	}
 
 	get environments() {
@@ -100,6 +127,15 @@ export class FakeApi {
 		return this.#models.saved;
 	}
 
+	get machines() {
+		return this.#machines.items;
+	}
+
+	/** Every request body sent to create a machine or change its fields, in order. */
+	get savedMachines() {
+		return this.#machines.saved;
+	}
+
 	async install(page: Page) {
 		await page.route('**/api/**', (route) => this.#answer(route));
 	}
@@ -107,10 +143,68 @@ export class FakeApi {
 	#answer(route: Route) {
 		const path = new URL(route.request().url()).pathname;
 
+		if (route.request().method() === 'DELETE') this.#deleteMachinesOf(path);
+
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
+		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
 
 		return FakeApi.#error(route, 404, 'not_found');
+	}
+
+	/** Deletes the machines of the model or in the environment deleted at `path`, as the database cascades. */
+	#deleteMachinesOf(path: string) {
+		const [, kind, id] = /^\/api\/(machine-models|environments)\/(\d+)$/.exec(path) ?? [];
+
+		if (kind === undefined) return;
+
+		const field = kind === 'machine-models' ? 'machine_model_id' : 'environment_id';
+		const machines = this.#machines.items;
+
+		machines.splice(0, machines.length, ...machines.filter((item) => item[field] !== Number(id)));
+	}
+
+	/** The machine routes: a list filtered by model or environment, and the shared record routes. */
+	#answerForMachines(route: Route, path: string) {
+		const request = route.request();
+
+		if (path === this.#machines.path && request.method() === 'GET') {
+			const query = new URL(request.url()).searchParams;
+			const model = query.get('machine_model');
+			const environment = query.get('environment');
+			const listed = this.#machines
+				.sorted()
+				.filter(
+					(machine) =>
+						(model === null || machine.machine_model_id === Number(model)) &&
+						(environment === null || machine.environment_id === Number(environment))
+				);
+
+			return route.fulfill({ json: listed });
+		}
+
+		if (['POST', 'PATCH'].includes(request.method())) {
+			const body = request.postDataJSON() as MachinePatch;
+			const references = [
+				[body.machine_model_id, this.#models.items],
+				[body.environment_id, this.#environments.items]
+			] as const;
+
+			// A new machine needs both; a change may leave either out.
+			if (request.method() === 'POST' && references.some(([id]) => id === undefined)) {
+				return FakeApi.#error(route, 422, 'invalid_input');
+			}
+
+			if (
+				references.some(
+					([id, records]) => id !== undefined && !records.some((record) => record.id === id)
+				)
+			) {
+				return FakeApi.#error(route, 422, 'unknown_reference');
+			}
+		}
+
+		return FakeApi.#answerFor(route, path, this.#machines);
 	}
 
 	static #answerFor<Item extends { id: number }, New extends object, Patch extends object>(
