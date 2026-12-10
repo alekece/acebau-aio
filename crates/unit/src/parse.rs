@@ -56,11 +56,20 @@ impl<'a> QuantityText<'a> {
         self.symbols
     }
 
-    /// The numerator and denominator symbols written in this text, with `1` standing for no numerator symbol.
-    pub(crate) fn ratio_symbols(&self) -> (&str, &str) {
-        let (numerator, denominator) = self.symbols.split_once('/').unwrap_or((self.symbols, ""));
+    /// The numerator and denominator symbols of a ratio written in this text, with `1` standing for a numerator
+    /// without symbol; absent without a `/`.
+    pub(crate) fn ratio(&self) -> Option<(&str, &str)> {
+        let (numerator, denominator) = self.symbols.split_once('/')?;
 
-        (if numerator == "1" { "" } else { numerator }, denominator)
+        match numerator {
+            "1" => Some(("", denominator)),
+            numerator => Some((numerator, denominator)),
+        }
+    }
+
+    /// The error for a text missing its unit of `U`.
+    pub(crate) fn missing_unit<U: Unit>(&self) -> ParseQuantityError {
+        ParseQuantityError::MissingUnit(self.text.to_owned(), U::NAME)
     }
 
     /// The unit of `U` written `symbol`, part of this text.
@@ -70,7 +79,7 @@ impl<'a> QuantityText<'a> {
         }
 
         if symbol.is_empty() {
-            return Err(ParseQuantityError::MissingUnit(self.text.to_owned(), U::NAME));
+            return Err(self.missing_unit::<U>());
         }
 
         let symbols: Vec<_> = U::UNITS.iter().filter_map(|unit| unit.symbol()).collect();

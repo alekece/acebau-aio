@@ -59,7 +59,6 @@ mod tests {
         assert_eq!(*"1s".parse::<Timeout>().unwrap(), Duration::from_secs(1));
         assert_eq!(*"1 h".parse::<Timeout>().unwrap(), Duration::from_secs(3600));
         assert_eq!(*"1.25 s".parse::<Timeout>().unwrap(), Duration::from_millis(1250));
-        assert_eq!(*"1500ms".parse::<Timeout>().unwrap(), Duration::from_millis(1500));
         assert!("soon".parse::<Timeout>().is_err());
         assert!("5".parse::<Timeout>().is_err());
         assert!("1.0000000001 s".parse::<Timeout>().is_err());
@@ -67,19 +66,14 @@ mod tests {
 
     #[test]
     fn ranged_durations_reject_values_outside_their_inclusive_bounds() {
-        assert!("999 ms".parse::<Timeout>().is_err());
-        assert!("3600001 ms".parse::<Timeout>().is_err());
+        assert!("0.999 s".parse::<Timeout>().is_err());
+        assert!("3600.001 s".parse::<Timeout>().is_err());
         assert!("-5 s".parse::<Timeout>().is_err());
     }
 
     #[test]
     fn ranged_durations_display_their_unit_with_normalized_whitespace() {
-        for (text, display) in [
-            ("5s", "5 s"),
-            ("1.25 s", "1.25 s"),
-            ("1500ms", "1500 ms"),
-            ("1 h", "1 h"),
-        ] {
+        for (text, display) in [("5s", "5 s"), ("1.25 s", "1.25 s"), ("1 h", "1 h")] {
             assert_eq!(text.parse::<Timeout>().unwrap().to_string(), display);
         }
     }

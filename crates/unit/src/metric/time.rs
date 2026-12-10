@@ -4,34 +4,30 @@ use num_traits::ToPrimitive;
 
 use crate::{Decimal, InexactError, Metric, Unit};
 
-/// An amount of working time, stored in hours.
+/// An amount of working time, stored in seconds.
 pub type Time = Metric<TimeUnit>;
 
-/// A unit of working time, such as the hours a person spends on a piece. The second and the millisecond are only
-/// read, for durations such as a timeout: time is stored in hours.
+/// A unit of working time, such as the hours a person spends on a piece or the seconds of a timeout.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum TimeUnit {
-    Millisecond,
-    Second,
     #[default]
+    Second,
     Hour,
 }
 
 impl Unit for TimeUnit {
     const NAME: &'static str = "Time";
-    const UNITS: &'static [Self] = &[Self::Millisecond, Self::Second, Self::Hour];
+    const UNITS: &'static [Self] = &[Self::Second, Self::Hour];
 
     fn factor(self) -> Decimal {
-        Decimal::from(match self {
-            Self::Millisecond => 1,
-            Self::Second => 1_000,
-            Self::Hour => 3_600_000,
-        })
+        match self {
+            Self::Second => Decimal::ONE,
+            Self::Hour => Decimal::from(3600),
+        }
     }
 
     fn symbol(self) -> Option<&'static str> {
         Some(match self {
-            Self::Millisecond => "ms",
             Self::Second => "s",
             Self::Hour => "h",
         })
@@ -43,12 +39,12 @@ impl Unit for TimeUnit {
 }
 
 impl Time {
-    pub fn from_hours(value: impl Into<Decimal>) -> Self {
-        Self::with_unit(value, TimeUnit::Hour)
-    }
-
     pub fn from_seconds(value: impl Into<Decimal>) -> Self {
         Self::with_unit(value, TimeUnit::Second)
+    }
+
+    pub fn from_hours(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, TimeUnit::Hour)
     }
 }
 
@@ -57,7 +53,7 @@ impl TryFrom<Time> for Duration {
     type Error = InexactError;
 
     fn try_from(time: Time) -> Result<Self, Self::Error> {
-        let seconds = time.convert_to(TimeUnit::Second)?.value();
+        let seconds = time.canonicalize()?.value();
         let seconds = if seconds.is_zero() { Decimal::ZERO } else { seconds };
         let whole_seconds = seconds.trunc();
 
@@ -92,11 +88,11 @@ mod tests {
         );
         assert_eq!(Duration::try_from(Time::from_hours(2)), Ok(Duration::from_secs(7200)));
         assert_eq!(
-            Duration::try_from(Time::with_unit(dec!(0.000001), TimeUnit::Millisecond)),
+            Duration::try_from(Time::from_seconds(dec!(0.000000001))),
             Ok(Duration::from_nanos(1))
         );
         assert_eq!(
-            Duration::try_from(Time::with_unit(dec!(0.0000001), TimeUnit::Millisecond)),
+            Duration::try_from(Time::from_seconds(dec!(0.0000000001))),
             Err(InexactError)
         );
         assert_eq!(

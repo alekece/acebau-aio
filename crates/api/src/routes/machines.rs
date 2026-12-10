@@ -177,7 +177,7 @@ mod tests {
 
     /// A valid machine model body named `name`.
     fn machine_model(name: &str) -> Value {
-        json!({ "brand": "Brand", "name": name, "power_consumption": "200", "average_lifetime": "21900" })
+        json!({ "brand": "Brand", "name": name, "power_consumption": "200", "average_lifetime": "78840000" })
     }
 
     /// A valid environment body named `name`.

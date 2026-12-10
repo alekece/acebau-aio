@@ -6,9 +6,8 @@
 //! give the exact result or fail with an [`InexactError`], never rounding nor panicking.
 //!
 //! A quantity is stored in its dimension's smallest unit, and a ratio in its numerator's smallest unit per its
-//! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. Time is the
-//! exception: it is stored in hours, its seconds and milliseconds being only read. With the `serde` feature, a
-//! quantity is written as an exact decimal string in those units and only read from one.
+//! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
+//! `serde` feature, a quantity is written as an exact decimal string in those units and only read from one.
 //!
 //! As text, a quantity is a number followed by its unit's symbols, such as `5 s` or `450 €/mo`, and keeps the units
 //! it was read in.
@@ -41,7 +40,7 @@ pub use crate::{
 pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;
 /// A price of working time, stored in €/h.
 pub type PricePerTime = Ratio<PriceUnit, TimeUnit>;
-/// A working time per calendar period, stored in h/year.
+/// A working time per calendar period, stored in s/year.
 pub type TimePerPeriod = Ratio<TimeUnit, PeriodUnit>;
 /// A recurring price, stored in €/year.
 pub type PricePerPeriod = Ratio<PriceUnit, PeriodUnit>;

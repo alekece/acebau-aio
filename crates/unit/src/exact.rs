@@ -4,9 +4,8 @@ use num_rational::BigRational;
 use num_traits::Zero;
 
 use crate::{
-    Decimal, Energy, Fraction, Metric, Power, Ratio, Time, Unit,
+    Decimal, Energy, Fraction, Metric, Power, Ratio, Time, TimeUnit, Unit,
     rational::{InexactError, ToDecimal, ToRational},
-    unit::StoredUnitConversion,
 };
 
 /// A quantity of type `Q`, a [`Metric`] or a [`Ratio`], in the middle of a calculation.
@@ -16,7 +15,7 @@ use crate::{
 /// places.
 #[derive(Debug, Clone)]
 pub struct Exact<Q> {
-    /// The value in the unit each dimension is stored in.
+    /// The value in the smallest unit of each dimension.
     value: BigRational,
     quantity: PhantomData<Q>,
 }
@@ -55,7 +54,7 @@ impl<U: Unit> Exact<Metric<U>> {
         self.divided(whole.value).map(Exact::from_rational)
     }
 
-    /// The quantity in the unit it is stored in, carried to ten decimal places when a decimal cannot hold it
+    /// The quantity in the dimension's smallest unit, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Metric<U>, InexactError> {
         self.value.carry().to_decimal().map(Metric::new)
@@ -76,7 +75,7 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
     /// The rate in the units ratios are stored in, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Ratio<N, D>, InexactError> {
-        (self.value * D::largest().stored_units_per_unit())
+        (self.value * D::largest().factor().to_rational())
             .carry()
             .to_decimal()
             .map(Ratio::new)
@@ -86,8 +85,8 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
 impl Exact<Power> {
     /// The energy drawn at this power during `time`.
     pub fn during(self, time: Exact<Time>) -> Exact<Energy> {
-        // W × h = Wh, each the unit its dimension is stored in.
-        Exact::from_rational(self.value * time.value)
+        // W × s, the smallest units of power and time, makes 1/3600 Wh, the smallest unit of energy.
+        Exact::from_rational(self.value * time.value / TimeUnit::Hour.factor().to_rational())
     }
 }
 
@@ -163,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn calculations_combine_dimensions_through_their_stored_units() {
+    fn calculations_combine_dimensions_through_their_smallest_units() {
         let monthly = PricePerPeriod::with_units(450, PriceUnit::Euro, PeriodUnit::Month);
         let hours = Exact::from(TimePerPeriod::with_units(730, TimeUnit::Hour, PeriodUnit::Month));
 

@@ -1,13 +1,12 @@
 use std::fmt;
 
-use num_rational::BigRational;
-
-use crate::{Decimal, rational::ToRational};
+use crate::Decimal;
 
 /// A unit of measurement of one dimension, such as the kilowatt-hour for energy.
 ///
-/// The default unit is the one a [`Metric`](crate::Metric) is stored in, and a [`Ratio`](crate::Ratio) is stored
-/// over its denominator's [largest](Unit::largest) unit.
+/// The default unit is the dimension's smallest, with the factor 1, in which a [`Metric`](crate::Metric) is
+/// stored; a [`Ratio`](crate::Ratio) is stored over its denominator's [largest](Unit::largest) unit. Converting an
+/// input to either therefore only multiplies.
 pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
     /// The dimension's name, such as `Energy`.
     const NAME: &'static str;
@@ -32,19 +31,6 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
             .find(|unit| unit.symbol().unwrap_or_default() == symbol)
     }
 }
-
-/// The exact conversion from a unit to the unit a dimension is stored in.
-///
-/// Time, for example, counts factors in milliseconds but stores hours, so one second is `1/3600` stored units.
-/// The rational keeps this conversion exact even though a decimal cannot represent `1/3600 h`.
-pub(crate) trait StoredUnitConversion: Unit {
-    /// How many stored units make one of this unit.
-    fn stored_units_per_unit(self) -> BigRational {
-        self.factor().to_rational() / Self::default().factor().to_rational()
-    }
-}
-
-impl<U: Unit> StoredUnitConversion for U {}
 
 #[cfg(test)]
 mod tests {

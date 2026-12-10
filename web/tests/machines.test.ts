@@ -16,7 +16,7 @@ const model = {
 	brand: 'Bambu Lab',
 	name: 'P1S',
 	power_consumption: '110',
-	average_lifetime: '21900',
+	average_lifetime: '78840000',
 	maintenance_cost: '55'
 };
 
@@ -153,8 +153,8 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 
 test('shows the lifetime used with the tone the API rates it', async ({ page }) => {
 	const api = fakeApi([
-		machine('Vieille', { printed_time: '18615', lifetime_used: '0.85', lifetime: 'ageing' }),
-		machine('Origine', { printed_time: '27375', lifetime_used: '1.25', lifetime: 'worn_out' })
+		machine('Vieille', { printed_time: '67014000', lifetime_used: '0.85', lifetime: 'ageing' }),
+		machine('Origine', { printed_time: '98550000', lifetime_used: '1.25', lifetime: 'worn_out' })
 	]);
 
 	await open(page, api, '/machines/machines/1');

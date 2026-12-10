@@ -123,7 +123,7 @@ mod tests {
             "brand": brand,
             "name": name,
             "power_consumption": "200",
-            "average_lifetime": "21900",
+            "average_lifetime": "78840000",
         })
     }
 
@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(created["brand"], "Bambu Lab");
         assert_eq!(created["name"], "H2D");
         assert_eq!(created["power_consumption"], "200");
-        assert_eq!(created["average_lifetime"], "21900");
+        assert_eq!(created["average_lifetime"], "78840000");
         assert_eq!(created["maintenance_cost"], Value::Null);
 
         for body in [model("Prusa", "MK3S+"), model("Bambu Lab", "P1S")] {

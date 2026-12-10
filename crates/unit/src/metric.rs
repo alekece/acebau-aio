@@ -23,13 +23,12 @@ use crate::{
     Decimal, ParseQuantityError, Unit,
     parse::QuantityText,
     rational::{InexactError, ToDecimal, ToRational},
-    unit::StoredUnitConversion,
 };
 
 /// An exact quantity of a dimension, such as 450 € or 2 kWh, in one of its units.
 ///
 /// Two metrics compare by the quantity they hold, whatever their units: 1 kWh equals 1000 Wh. A metric is stored,
-/// serialized and described in the unit its dimension is stored in. Converting and computing either give the exact result
+/// serialized and described in its dimension's smallest unit. Converting and computing either give the exact result
 /// or fail with an [`InexactError`], never rounding.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Metric<U: Unit> {
@@ -38,7 +37,7 @@ pub struct Metric<U: Unit> {
 }
 
 impl<U: Unit> Metric<U> {
-    /// A quantity of `value` in the unit the dimension is stored in.
+    /// A quantity of `value` in the dimension's smallest unit, the one it is stored in.
     pub fn new(value: impl Into<Decimal>) -> Self {
         Self::with_unit(value, U::default())
     }
@@ -66,22 +65,22 @@ impl<U: Unit> Metric<U> {
             return Ok(self);
         }
 
-        let value = (self.exact() / unit.stored_units_per_unit()).to_decimal()?;
+        let value = (self.exact() / unit.factor().to_rational()).to_decimal()?;
 
         Ok(Self::with_unit(value, unit))
     }
 
-    /// The same quantity in the unit it is stored in, unless a decimal cannot hold it exactly.
+    /// The same quantity in the dimension's smallest unit, unless it is too large for a decimal.
     pub fn canonicalize(self) -> Result<Self, InexactError> {
         self.convert_to(U::default())
     }
 
-    /// The sum, in the unit quantities are stored in.
+    /// The sum, in the dimension's smallest unit.
     pub fn checked_add(self, other: Self) -> Result<Self, InexactError> {
         (self.exact() + other.exact()).to_decimal().map(Self::new)
     }
 
-    /// The difference, in the unit quantities are stored in.
+    /// The difference, in the dimension's smallest unit.
     pub fn checked_sub(self, other: Self) -> Result<Self, InexactError> {
         (self.exact() - other.exact()).to_decimal().map(Self::new)
     }
@@ -104,9 +103,9 @@ impl<U: Unit> Metric<U> {
         Ok(Self::with_unit(value, self.unit))
     }
 
-    /// The exact quantity in the unit it is stored in.
+    /// The exact quantity in the dimension's smallest unit.
     pub(crate) fn exact(self) -> BigRational {
-        self.value.to_rational() * self.unit.stored_units_per_unit()
+        self.value.to_rational() * self.unit.factor().to_rational()
     }
 }
 
@@ -316,7 +315,7 @@ mod tests {
     #[test]
     fn metrics_read_a_number_followed_by_a_unit_and_display_as_they_were_read() {
         assert_eq!("5 s".parse::<Time>().unwrap(), Time::from_seconds(5));
-        assert_eq!(" 250ms ".parse::<Time>().unwrap().to_string(), "250 ms");
+        assert_eq!(" 1.5h ".parse::<Time>().unwrap(), Time::new(5400));
         assert_eq!("1.5 kWh".parse::<Energy>().unwrap(), Energy::new(1500));
         assert_eq!("0.2 mm".parse::<Length>().unwrap(), Length::new(200));
         assert_eq!("1 yr".parse::<Period>().unwrap(), Period::from_months(12));
@@ -354,29 +353,11 @@ mod tests {
         );
         assert_eq!(
             "5 min".parse::<Time>().unwrap_err().to_string(),
-            "`min` is not a unit of Time: expected one of ms, s, h"
+            "`min` is not a unit of Time: expected one of s, h"
         );
         assert_eq!(
             "35 %".parse::<Fraction>().unwrap_err().to_string(),
             "`%` is not a unit of Fraction: expected no unit"
-        );
-    }
-
-    #[test]
-    fn read_seconds_convert_to_hours_only_when_exact() {
-        let seconds: Time = "5400 s".parse().unwrap();
-
-        assert_eq!(seconds.canonicalize().unwrap().value(), dec!(1.5));
-        assert_eq!(seconds.canonicalize().unwrap().unit(), TimeUnit::Hour);
-        assert_eq!("1 s".parse::<Time>().unwrap().canonicalize(), Err(InexactError));
-        assert_eq!(
-            "1 h"
-                .parse::<Time>()
-                .unwrap()
-                .convert_to(TimeUnit::Millisecond)
-                .unwrap()
-                .value(),
-            dec!(3600000)
         );
     }
 

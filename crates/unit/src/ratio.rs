@@ -6,13 +6,12 @@ use crate::{
     Decimal, Metric, ParseQuantityError, Unit,
     parse::QuantityText,
     rational::{InexactError, ToDecimal, ToRational},
-    unit::StoredUnitConversion,
 };
 
 /// An exact rate of one dimension per another, such as 0.18 €/kWh or 450 €/month, in one unit of each.
 ///
 /// Two ratios compare by the rate they hold, whatever their units: 450 €/month equals 5400 €/year. A ratio is
-/// stored, serialized and described in its numerator's stored unit per its denominator's largest unit.
+/// stored, serialized and described in its numerator's smallest unit per its denominator's largest unit.
 /// Converting and computing either give the exact result or fail with an [`InexactError`], never rounding.
 #[derive(Debug, Clone, Copy)]
 pub struct Ratio<N: Unit, D: Unit> {
@@ -22,7 +21,7 @@ pub struct Ratio<N: Unit, D: Unit> {
 }
 
 impl<N: Unit, D: Unit> Ratio<N, D> {
-    /// A rate of `value` in the units it is stored in: the numerator's stored unit per the denominator's largest.
+    /// A rate of `value` in the units it is stored in: the numerator's smallest per the denominator's largest.
     pub fn new(value: impl Into<Decimal>) -> Self {
         Self::with_units(value, N::default(), D::largest())
     }
@@ -56,7 +55,7 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
         }
 
         let value =
-            (self.exact() * denominator.stored_units_per_unit() / numerator.stored_units_per_unit()).to_decimal()?;
+            (self.exact() * denominator.factor().to_rational() / numerator.factor().to_rational()).to_decimal()?;
 
         Ok(Self::with_units(value, numerator, denominator))
     }
@@ -95,14 +94,14 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
     }
 
     /// The quantity of the numerator's dimension over `metric`, such as the price of some energy, in the
-    /// numerator's stored unit.
+    /// numerator's smallest unit.
     pub fn checked_mul_metric(self, metric: Metric<D>) -> Result<Metric<N>, InexactError> {
         (self.exact() * metric.exact()).to_decimal().map(Metric::new)
     }
 
-    /// A rate in the units it is stored in from its exact value per the denominator's stored unit.
+    /// A rate in the units it is stored in from its exact value per the denominator's smallest unit.
     fn from_exact(exact: BigRational) -> Result<Self, InexactError> {
-        (exact * D::largest().stored_units_per_unit())
+        (exact * D::largest().factor().to_rational())
             .to_decimal()
             .map(Self::new)
     }
@@ -118,9 +117,9 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
         }
     }
 
-    /// The exact rate in the numerator's stored unit per the denominator's stored unit.
+    /// The exact rate in the numerator's smallest unit per the denominator's smallest unit.
     pub(crate) fn exact(self) -> BigRational {
-        self.value.to_rational() * self.numerator.stored_units_per_unit() / self.denominator.stored_units_per_unit()
+        self.value.to_rational() * self.numerator.factor().to_rational() / self.denominator.factor().to_rational()
     }
 }
 
@@ -148,7 +147,7 @@ impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let quantity = QuantityText::parse(text)?;
-        let (numerator_symbol, denominator_symbol) = quantity.ratio_symbols();
+        let (numerator_symbol, denominator_symbol) = quantity.ratio().ok_or_else(|| quantity.missing_unit::<D>())?;
 
         Ok(Self::with_units(
             quantity.value,
