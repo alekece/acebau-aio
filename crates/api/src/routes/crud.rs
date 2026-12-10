@@ -1,7 +1,4 @@
 //! Generic handlers for plain-record CRUD routes.
-//!
-//! Routes with filters, joined reads or calculated responses keep their own handlers and use
-//! [`Repository`] directly.
 
 use acebau_database::{
     Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, Validated,

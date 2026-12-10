@@ -25,6 +25,8 @@ Style and naming are Nit at most.
   [Rust](crates/AGENTS.md#principles) or [web](web/AGENTS.md#conventions): rules on the server, units in types,
   exact storage, transactions.
 - A screen matches its section of the specification.
+- Documentation follows the [repository's rule](AGENTS.md#principles): a comment that describes its implementation,
+  its callers or the issue that produced it, instead of the caller's contract, is a Nit.
 
 ## Keep it quiet
 

@@ -3,7 +3,7 @@ use crate::{Decimal, Metric, Unit};
 /// A length of calendar time, stored in months.
 pub type Period = Metric<PeriodUnit>;
 
-/// A calendar period, over which recurring costs such as rent are paid.
+/// A unit of calendar time.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PeriodUnit {
     #[default]
