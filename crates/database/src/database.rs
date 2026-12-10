@@ -283,7 +283,7 @@ mod tests {
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_transaction_joins_work_only_up_to_its_own_isolation_level(pool: PgPool) {
-        let mut database = Database::from(pool.clone());
+        let mut database = Database::from(pool);
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
 
         let savepoint = transaction.begin_with(IsolationLevel::ReadCommitted).await.unwrap();
@@ -301,9 +301,12 @@ mod tests {
                 actual: IsolationLevel::RepeatableRead,
             })
         ));
+    }
 
-        let mut other_database = Database::from(pool);
-        let mut read_committed = other_database.begin().await.unwrap();
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_page_is_read_at_repeatable_read_so_a_read_committed_transaction_refuses_it(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut read_committed = database.begin().await.unwrap();
         let page = PageQuery::Page {
             limit: NonZeroUsize::new(10).unwrap(),
             offset: 0,
@@ -311,10 +314,13 @@ mod tests {
 
         let refused = ReadOnlyRepository::<Environment>::fetch_page(&mut read_committed, page).await;
 
-        assert!(
-            matches!(refused, Err(Error::IsolationLevel { .. })),
-            "a page needs repeatable read"
-        );
+        assert!(matches!(
+            refused,
+            Err(Error::IsolationLevel {
+                required: IsolationLevel::RepeatableRead,
+                actual: IsolationLevel::ReadCommitted,
+            })
+        ));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
