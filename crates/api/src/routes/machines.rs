@@ -1,8 +1,8 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, Record, Validated,
-    models::{ExpandedMachine, LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, MachineRepository},
+    Database, Expanded, ReadOnlyRepository, Record, Repository, Validated,
+    models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch},
 };
 use acebau_unit::{Fraction, PricePerTime};
 use axum::{extract::State, http::StatusCode};
@@ -10,14 +10,12 @@ use serde::Serialize;
 
 use crate::{config::MachineSettings, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
-type MachineRecord = Record<Machine>;
-
 /// A machine with its figures, calculated each time it is read, never entered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct MachineReport {
+    pub id: MachineId,
     #[serde(flatten)]
-    #[schema(value_type = MachineRecord)]
-    pub record: Record<Machine>,
+    pub machine: Machine,
     /// What an hour of printing on it costs, excluding VAT; null when too large to be calculated.
     #[schema(required = true)]
     pub hourly_cost: Option<PricePerTime>,
@@ -30,12 +28,13 @@ pub struct MachineReport {
 
 impl MachineReport {
     /// The figures of `machine`, calculated with `settings`.
-    pub fn new(machine: ExpandedMachine, settings: &MachineSettings) -> Self {
+    pub fn new(machine: Record<Expanded<Machine>>, settings: &MachineSettings) -> Self {
         Self {
             hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
             lifetime_used: machine.lifetime_used().ok(),
             lifetime: machine.lifetime_status(settings.lifetime_warning),
-            record: machine.record,
+            id: machine.id,
+            machine: machine.data.entity,
         }
     }
 }
@@ -53,11 +52,11 @@ impl MachineReport {
     ),
 )]
 pub async fn list_machines(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineReport>>, ErrorResponse> {
-    let machines = database.find_machines(filter).await?;
+    let machines = ReadOnlyRepository::<Expanded<Machine>>::find(&mut database, filter).await?;
 
     Ok(Json(
         machines
@@ -81,11 +80,11 @@ pub async fn list_machines(
     ),
 )]
 pub async fn create_machine(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineReport>), ErrorResponse> {
-    let machine = database.create_machine(&entity).await?;
+    let machine = Repository::<Machine>::insert_then_expand(&mut database, &entity).await?;
 
     Ok((StatusCode::CREATED, Json(MachineReport::new(machine, &settings))))
 }
@@ -103,11 +102,11 @@ pub async fn create_machine(
     ),
 )]
 pub async fn get_machine(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    let machine = database.get_machine(id).await?;
+    let machine = ReadOnlyRepository::<Expanded<Machine>>::fetch_by_id(&mut database, id).await?;
 
     Ok(Json(MachineReport::new(machine, &settings)))
 }
@@ -129,12 +128,12 @@ pub async fn get_machine(
     ),
 )]
 pub async fn update_machine(
-    State(database): State<Database>,
+    State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    let machine = database.update_machine(id, patch).await?;
+    let machine = Repository::<Machine>::update_then_expand(&mut database, id, patch).await?;
 
     Ok(Json(MachineReport::new(machine, &settings)))
 }

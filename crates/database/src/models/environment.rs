@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Database, Entity, Error, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Validated,
     types::{NonBlank, NonNegative, Percentage},
 };
 
@@ -64,8 +64,11 @@ pub struct Environment {
     pub labour_rate: NonNegative<PricePerTime>,
 }
 
-impl Entity for Environment {
+impl Identity for Environment {
     type Id = EnvironmentId;
+}
+
+impl Entity for Environment {
     type Patch = EnvironmentPatch;
 
     /// Rejects a usage of 0: machines that never print have no hourly cost.
@@ -78,26 +81,28 @@ impl Entity for Environment {
     }
 }
 
-impl Repository<Environment> for Database {
+impl<D: Executor> ReadOnlyRepository<Environment> for D {
     type Filter = ();
 
-    async fn find(&self, (): ()) -> Result<Vec<Record<Environment>>, Error> {
+    async fn find(&mut self, (): ()) -> Result<Vec<Record<Environment>>, Error> {
         let records = sqlx::query_as("SELECT * FROM environments ORDER BY name")
-            .fetch_all(&self.pool)
+            .fetch_all(self.executor())
             .await?;
 
         Ok(records)
     }
 
-    async fn fetch_by_id(&self, id: EnvironmentId) -> Result<Record<Environment>, Error> {
+    async fn fetch_by_id(&mut self, id: EnvironmentId) -> Result<Record<Environment>, Error> {
         sqlx::query_as("SELECT * FROM environments WHERE id = $1")
             .bind(id)
-            .fetch_optional(&self.pool)
+            .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
+}
 
-    async fn insert(&self, entity: &Validated<Environment>) -> Result<Record<Environment>, Error> {
+impl<D: Executor> Repository<Environment> for D {
+    async fn insert(&mut self, entity: &Validated<Environment>) -> Result<Record<Environment>, Error> {
         let environment: &Environment = entity;
 
         let id = sqlx::query_scalar(
@@ -109,7 +114,7 @@ impl Repository<Environment> for Database {
         .bind(environment.usage)
         .bind(environment.fixed_costs)
         .bind(environment.labour_rate)
-        .fetch_one(&self.pool)
+        .fetch_one(self.executor())
         .await?;
 
         Ok(Record {
@@ -118,7 +123,7 @@ impl Repository<Environment> for Database {
         })
     }
 
-    async fn update(&self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, Error> {
+    async fn update(&mut self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, Error> {
         let query = "UPDATE environments SET \
                      name = $2, \
                      electricity_price = $3, \
@@ -126,11 +131,11 @@ impl Repository<Environment> for Database {
                      fixed_costs = $5, \
                      labour_rate = $6 \
                      WHERE id = $1";
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.begin().await?;
 
         let record: Record<Environment> = sqlx::query_as("SELECT * FROM environments WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(&mut *transaction)
+            .fetch_optional(transaction.executor())
             .await?
             .ok_or(Error::NotFound)?;
 
@@ -144,7 +149,7 @@ impl Repository<Environment> for Database {
             .bind(environment.usage)
             .bind(environment.fixed_costs)
             .bind(environment.labour_rate)
-            .execute(&mut *transaction)
+            .execute(transaction.executor())
             .await?;
 
         transaction.commit().await?;
@@ -155,10 +160,10 @@ impl Repository<Environment> for Database {
         })
     }
 
-    async fn delete(&self, id: EnvironmentId) -> Result<(), Error> {
+    async fn delete(&mut self, id: EnvironmentId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM environments WHERE id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(self.executor())
             .await?;
 
         if result.rows_affected() == 0 {
