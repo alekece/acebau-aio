@@ -43,7 +43,9 @@ impl Email {
             !label.is_empty()
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && label
+                    .chars()
+                    .all(|character| character.is_alphanumeric() || character == '-')
         });
 
         if !has_valid_domain {
@@ -99,10 +101,12 @@ mod tests {
 
     #[test]
     fn emails_are_trimmed_and_need_a_local_part_and_a_top_level_domain() {
-        assert_eq!(
-            Email::new(" leroy@leroymerlin.fr ").unwrap().as_str(),
-            "leroy@leroymerlin.fr"
-        );
+        for (email, expected) in [
+            (" leroy@leroymerlin.fr ", "leroy@leroymerlin.fr"),
+            ("contact@café.fr", "contact@café.fr"),
+        ] {
+            assert_eq!(Email::new(email).unwrap().as_str(), expected);
+        }
 
         for invalid in [
             "leroy@",
