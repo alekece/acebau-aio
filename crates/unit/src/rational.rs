@@ -27,6 +27,14 @@ impl ToRational for Decimal {
 pub(crate) trait ToDecimal {
     /// The same number as a decimal, or an error when a decimal cannot hold it exactly.
     fn to_decimal(&self) -> Result<Decimal, InexactError>;
+
+    /// The same number, turned into a decimal rounded to ten decimal places when a decimal cannot hold it exactly.
+    fn carry(self) -> Carried<Self>
+    where
+        Self: Sized,
+    {
+        Carried(self)
+    }
 }
 
 impl ToDecimal for BigRational {
@@ -46,5 +54,26 @@ impl ToDecimal for BigRational {
         let mantissa = (self.numer() * (power / self.denom())).to_i128().ok_or(InexactError)?;
 
         Decimal::try_from_i128_with_scale(mantissa, scale).map_err(|_| InexactError)
+    }
+}
+
+/// A number turned into a decimal rounded half away from zero to ten decimal places, when a decimal cannot hold it
+/// exactly.
+pub(crate) struct Carried<T>(T);
+
+impl Carried<BigRational> {
+    /// How many decimal places a number that a decimal cannot hold exactly is rounded to.
+    const PLACES: u32 = 10;
+}
+
+impl ToDecimal for Carried<BigRational> {
+    fn to_decimal(&self) -> Result<Decimal, InexactError> {
+        let Self(value) = self;
+
+        value.to_decimal().or_else(|_| {
+            let scale = BigRational::from_integer(BigInt::from(10).pow(Self::PLACES));
+
+            ((value * &scale).round() / scale).to_decimal()
+        })
     }
 }

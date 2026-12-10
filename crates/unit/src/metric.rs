@@ -21,7 +21,7 @@ pub use self::{
 };
 use crate::{
     Decimal, Unit,
-    exact::{InexactError, ToDecimal, ToRational},
+    rational::{InexactError, ToDecimal, ToRational},
 };
 
 /// An exact quantity of a dimension, such as 450 € or 2 kWh, in one of its units.

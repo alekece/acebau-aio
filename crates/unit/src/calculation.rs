@@ -1,16 +1,12 @@
 use std::{cmp::Ordering, marker::PhantomData, ops::Add};
 
-use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::Zero;
 
 use crate::{
     Decimal, Energy, Fraction, Metric, Power, Ratio, Time, Unit,
-    exact::{InexactError, ToDecimal, ToRational},
+    rational::{InexactError, ToDecimal, ToRational},
 };
-
-/// How many decimal places a result that a decimal cannot hold exactly is carried to.
-const CARRIED_PLACES: u32 = 10;
 
 /// A quantity of type `Q`, a [`Metric`] or a [`Ratio`], in the middle of a calculation.
 ///
@@ -61,7 +57,7 @@ impl<U: Unit> Exact<Metric<U>> {
     /// The quantity in the dimension's smallest unit, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Metric<U>, InexactError> {
-        carry(&self.value).map(Metric::new)
+        self.value.carry().to_decimal().map(Metric::new)
     }
 }
 
@@ -79,7 +75,10 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
     /// The rate in the units ratios are stored in, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Ratio<N, D>, InexactError> {
-        carry(&(self.value * D::largest().factor().to_rational())).map(Ratio::new)
+        (self.value * D::largest().factor().to_rational())
+            .carry()
+            .to_decimal()
+            .map(Ratio::new)
     }
 }
 
@@ -129,15 +128,6 @@ impl<Q> Ord for Exact<Q> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.value.cmp(&other.value)
     }
-}
-
-/// `value` as a decimal, rounded half away from zero to [`CARRIED_PLACES`] when a decimal cannot hold it exactly.
-fn carry(value: &BigRational) -> Result<Decimal, InexactError> {
-    value.to_decimal().or_else(|_| {
-        let scale = BigRational::from_integer(BigInt::from(10).pow(CARRIED_PLACES));
-
-        ((value * &scale).round() / scale).to_decimal()
-    })
 }
 
 #[cfg(test)]

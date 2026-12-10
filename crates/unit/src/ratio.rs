@@ -4,7 +4,7 @@ use num_rational::BigRational;
 
 use crate::{
     Decimal, Metric, Unit,
-    exact::{InexactError, ToDecimal, ToRational},
+    rational::{InexactError, ToDecimal, ToRational},
 };
 
 /// An exact rate of one dimension per another, such as 0.18 €/kWh or 450 €/month, in one unit of each.
