@@ -4,6 +4,7 @@ use email_address::{EmailAddress, Options};
 use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 use thiserror::Error;
+use url::Host;
 
 use crate::TryFromSql;
 
@@ -12,9 +13,9 @@ use crate::TryFromSql;
 #[error("the email address is invalid")]
 pub struct EmailError;
 
-/// An email address, such as `contact@example.com`, whose hostname domain has a top-level domain, without a display
-/// name. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the
-/// stored text exactly.
+/// An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and
+/// is a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its
+/// surrounding whitespace; one read from the database keeps the stored text exactly.
 #[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -46,13 +47,16 @@ impl TryFromSql for Email {
         EmailAddress::parse_with_options(&text, Self::OPTIONS).map_err(|_| EmailError)?;
 
         let domain = text.rsplit_once('@').ok_or(EmailError)?.1;
-        let has_valid_domain = domain.split('.').all(|label| {
+
+        let Ok(Host::Domain(ascii_domain)) = Host::parse(domain) else {
+            return Err(EmailError);
+        };
+
+        let has_valid_domain = ascii_domain.split('.').all(|label| {
             !label.is_empty()
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label
-                    .chars()
-                    .all(|character| character.is_alphanumeric() || character == '-')
+                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         });
 
         if !has_valid_domain {
@@ -111,6 +115,7 @@ mod tests {
         for (email, expected) in [
             (" leroy@leroymerlin.fr ", "leroy@leroymerlin.fr"),
             ("contact@café.fr", "contact@café.fr"),
+            ("contact@q\u{301}atar.fr", "contact@q\u{301}atar.fr"),
         ] {
             assert_eq!(Email::new(email).unwrap().as_str(), expected);
         }
@@ -126,6 +131,7 @@ mod tests {
             "leroy@leroy/merlin.fr",
             "leroy@-leroymerlin.fr",
             "leroy@leroymerlin-.fr",
+            "contact@abc\u{5d0}.fr",
             "",
         ] {
             assert_eq!(Email::new(invalid), Err(EmailError), "{invalid}");

@@ -254,9 +254,9 @@ export interface components {
 		 */
 		Code: string;
 		/**
-		 * @description An email address, such as `contact@example.com`, whose hostname domain has a top-level domain, without a display
-		 *     name. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the
-		 *     stored text exactly.
+		 * @description An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and
+		 *     is a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its
+		 *     surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Email: string;
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
