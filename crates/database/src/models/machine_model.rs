@@ -98,6 +98,7 @@ impl<D: Executor> ReadOnlyRepository<MachineModel> for D {
             .bind(offset.to_bigint())
             .fetch_all(self.executor())
             .await?;
+
         let total = sqlx::query_scalar("SELECT count(*) FROM machine_models")
             .fetch_one(self.executor())
             .await?;

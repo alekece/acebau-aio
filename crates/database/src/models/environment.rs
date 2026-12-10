@@ -117,6 +117,7 @@ impl<D: Executor> ReadOnlyRepository<Environment> for D {
             .bind(offset.to_bigint())
             .fetch_all(self.executor())
             .await?;
+
         let total = sqlx::query_scalar("SELECT count(*) FROM environments")
             .fetch_one(self.executor())
             .await?;

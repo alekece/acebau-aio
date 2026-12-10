@@ -335,6 +335,7 @@ impl<D: Executor> ReadOnlyRepository<Machine> for D {
             .bind(offset.to_bigint())
             .fetch_all(self.executor())
             .await?;
+
         let total = sqlx::query_scalar("SELECT count(*) FROM machines")
             .fetch_one(self.executor())
             .await?;
@@ -372,6 +373,7 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
         let records = Expanded::<Machine>::query(MachineFilter::default(), None, offset, Some(size))
             .fetch_all(self.executor())
             .await?;
+
         let total = sqlx::query_scalar("SELECT count(*) FROM machines")
             .fetch_one(self.executor())
             .await?;

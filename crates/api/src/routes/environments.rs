@@ -430,14 +430,17 @@ mod tests {
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn environments_are_read_page_by_page_each_once(pool: PgPool) {
-        let ids: Vec<i64> = sqlx::query_scalar(
+        // Named in the reverse order of their identifiers, so reading them by name tells the two orders apart.
+        let mut ids: Vec<i64> = sqlx::query_scalar(
             "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
-             SELECT 'Environment ' || lpad(n::text, 2, '0'), 0.2, 0.5, 20 FROM generate_series(1, 40) AS n \
+             SELECT 'Environment ' || lpad(n::text, 2, '0'), 0.2, 0.5, 20 FROM generate_series(40, 1, -1) AS n \
              RETURNING id",
         )
         .fetch_all(&pool)
         .await
         .unwrap();
+
+        ids.reverse();
 
         let app = TestApp::new(pool);
         let mut read = Vec::new();
