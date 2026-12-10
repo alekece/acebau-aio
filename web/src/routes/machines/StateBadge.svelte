@@ -6,27 +6,21 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { states, type Machine, type State } from './example.svelte.js';
+	import { states, type MachineState } from './machines.js';
 
 	let {
-		machine = $bindable(),
+		state,
 		onchange
 	}: {
-		machine: Machine;
-		/** Reports the change, so a page that saves its fields saves it too. */
-		onchange?: () => void;
+		state: MachineState;
+		/** Called with each state picked, even the one shown, for the page showing it to save it. */
+		onchange: (state: MachineState) => void;
 	} = $props();
 
-	const state = $derived(states[machine.state]);
+	const shown = $derived(states[state]);
 
 	// The state reads like the other colours of the app: a dot of its colour, then its name.
 	const dots = { success: 'bg-success', warning: 'bg-warning', destructive: 'bg-destructive' };
-
-	function change(value: string) {
-		machine.state = value as State;
-
-		onchange?.();
-	}
 </script>
 
 <!-- The state is changed where it is shown, without opening the machine. -->
@@ -34,15 +28,15 @@
 	<DropdownMenu.Trigger aria-label={m.machine_state_change()}>
 		{#snippet child({ props })}
 			<Button {...props} variant="ghost" size="sm" class="-ml-2 gap-2 font-normal">
-				<SwatchDot class={dots[state.variant]} />
-				{state.label()}<ChevronDownIcon class="text-muted-foreground" />
+				<SwatchDot class={dots[shown.variant]} />
+				{shown.label()}<ChevronDownIcon class="text-muted-foreground" />
 			</Button>
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="start" class="w-auto">
-		<DropdownMenu.RadioGroup value={machine.state} onValueChange={change}>
+		<DropdownMenu.RadioGroup value={state}>
 			{#each Object.entries(states) as [key, option] (key)}
-				<DropdownMenu.RadioItem value={key}>
+				<DropdownMenu.RadioItem value={key} onSelect={() => onchange(key as MachineState)}>
 					<SwatchDot class={dots[option.variant]} />
 					{option.label()}
 				</DropdownMenu.RadioItem>

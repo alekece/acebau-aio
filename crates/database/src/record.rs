@@ -1,11 +1,14 @@
-use crate::entity::Entity;
+use derive_more::Deref;
 
-/// A stored entity, exposing its identifier beside the flattened data. Its OpenAPI schema is named after the
-/// entity's, followed by `Record`.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+use crate::entity::Identity;
+
+/// A stored value, exposing its identifier beside the flattened data, whose methods it lends. Its OpenAPI schema is
+/// named after the value's, followed by `Record`.
+#[derive(Debug, Clone, PartialEq, Eq, Deref, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct Record<E: Entity> {
+pub struct Record<E: Identity> {
     pub id: E::Id,
+    #[deref]
     #[sqlx(flatten)]
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub data: E,
@@ -14,7 +17,7 @@ pub struct Record<E: Entity> {
 #[cfg(feature = "utoipa")]
 impl<E> utoipa::PartialSchema for Record<E>
 where
-    E: Entity + utoipa::PartialSchema,
+    E: Identity + utoipa::PartialSchema,
     E::Id: utoipa::PartialSchema,
 {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
@@ -30,7 +33,7 @@ where
 #[cfg(feature = "utoipa")]
 impl<E> utoipa::ToSchema for Record<E>
 where
-    E: Entity + utoipa::ToSchema,
+    E: Identity + utoipa::ToSchema,
     E::Id: utoipa::PartialSchema,
 {
     fn name() -> std::borrow::Cow<'static, str> {

@@ -8,21 +8,26 @@
 //! A quantity is stored in its dimension's smallest unit, and a ratio in its numerator's smallest unit per its
 //! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
 //! `serde` feature, a quantity is written as an exact decimal string in those units and only read from one.
+//!
+//! A calculation chaining several operations runs on [`Exact`] values, which never round, and carries its result
+//! to ten decimal places only when a decimal cannot hold it exactly.
 
 mod exact;
 mod metric;
 mod ratio;
+mod rational;
 mod unit;
 
 pub use rust_decimal::Decimal;
 
 pub use crate::{
-    exact::InexactError,
+    exact::Exact,
     metric::{
-        Energy, EnergyUnit, Fraction, FractionUnit, Metric, Period, PeriodUnit, Power, PowerUnit, Price, PriceUnit,
-        Time, TimeUnit,
+        Energy, EnergyUnit, Fraction, FractionUnit, Length, LengthUnit, Metric, Period, PeriodUnit, Power, PowerUnit,
+        Price, PriceUnit, Time, TimeUnit,
     },
     ratio::Ratio,
+    rational::InexactError,
     unit::Unit,
 };
 
@@ -30,5 +35,7 @@ pub use crate::{
 pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;
 /// A price of working time, stored in €/h.
 pub type PricePerTime = Ratio<PriceUnit, TimeUnit>;
+/// A working time per calendar period, stored in h/year.
+pub type TimePerPeriod = Ratio<TimeUnit, PeriodUnit>;
 /// A recurring price, stored in €/year.
 pub type PricePerPeriod = Ratio<PriceUnit, PeriodUnit>;

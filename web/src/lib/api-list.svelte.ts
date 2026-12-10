@@ -1,8 +1,13 @@
 import { SvelteSet } from 'svelte/reactivity';
 
-/** Items listed by the API, which never shows again one deleted here, even from a list that answers late. */
+/**
+ * Items listed by the API, kept in step with it by listing them again, which never shows again one deleted here, even
+ * from a list that answers late.
+ */
 export class ApiList<Item extends { id: number }> {
 	items = $state<Item[]>([]);
+	/** Whether the items have been listed once; until then, what they would count is unknown. */
+	loaded = $state(false);
 
 	#loads = 0;
 	readonly #deleted = new SvelteSet<number>();
@@ -13,12 +18,30 @@ export class ApiList<Item extends { id: number }> {
 		this.#list = list;
 	}
 
-	/** Lists the items again; an older request answering after a newer one is ignored. */
+	/**
+	 * Lists the items again and applies only the differences, keeping each unchanged item as it is; an older request
+	 * answering after a newer one is ignored.
+	 */
 	async load() {
 		const load = ++this.#loads;
-		const loaded = await this.#list();
+		const listed = await this.#list();
 
-		if (load === this.#loads) this.items = loaded.filter((item) => !this.#deleted.has(item.id));
+		if (load !== this.#loads) return;
+
+		this.items = listed
+			.filter((item) => !this.#deleted.has(item.id))
+			.map((item) => {
+				const kept = this.items.find((current) => current.id === item.id);
+
+				return kept && JSON.stringify($state.snapshot(kept)) === JSON.stringify(item) ? kept : item;
+			});
+		this.loaded = true;
+	}
+
+	/** Shows an item as saved; a list requested before then is ignored, so it never brings back an older version. */
+	saved(item: Item) {
+		this.#loads++;
+		this.items = this.items.map((listed) => (listed.id === item.id ? item : listed));
 	}
 
 	/** Removes an item the API deleted. */

@@ -7,6 +7,7 @@ type ErrorCode = components['schemas']['ErrorCode'];
 /** What each error code tells the user; a new code fails the type check until it has a message. */
 const messages: Record<ErrorCode, () => string> = {
 	invalid_input: m.error_invalid_input,
+	unknown_reference: m.error_unknown_reference,
 	name_taken: m.error_name_taken,
 	not_found: m.error_not_found,
 	method_not_allowed: m.error_method_not_allowed,
