@@ -242,6 +242,11 @@ export interface components {
 			 */
 			state: components['schemas']['MachineState'];
 		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a machine.
+		 */
+		MachineId: number;
 		/** @description A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT. */
 		MachineModel: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
@@ -298,11 +303,7 @@ export interface components {
 		/** @description A machine with its figures, calculated each time it is read, never entered. */
 		MachineReport: components['schemas']['Machine'] & {
 			hourly_cost: components['schemas']['PricePerTime'] | null;
-			/**
-			 * Format: int64
-			 * @description The identifier of a machine.
-			 */
-			id: number;
+			id: components['schemas']['MachineId'];
 			lifetime: components['schemas']['LifetimeStatus'];
 			lifetime_used: components['schemas']['Fraction'] | null;
 		};

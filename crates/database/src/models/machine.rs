@@ -82,10 +82,7 @@ pub struct MachineMetadata {
     pub machines_in_environment: NonZeroU32,
 }
 
-/// A machine with all its figures need.
-pub type ExpandedMachine = Expanded<Machine, MachineMetadata>;
-
-impl ExpandedMachine {
+impl Expanded<Machine> {
     /// What an hour of printing on it costs: its electricity and amortization, multiplied by `overhead_factor`, plus
     /// its share of its environment's fixed costs over the expected printing hours of the machines running there,
     /// itself included.
@@ -308,15 +305,17 @@ impl<D: Executor> ReadOnlyRepository<Machine> for D {
     }
 }
 
-impl<D: Executor> ReadOnlyRepository<ExpandedMachine> for D {
+impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
     type Filter = MachineFilter;
 
-    async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<ExpandedMachine>>, Error> {
-        Ok(ExpandedMachine::query(filter, None).fetch_all(self.executor()).await?)
+    async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
+        Ok(Expanded::<Machine>::query(filter, None)
+            .fetch_all(self.executor())
+            .await?)
     }
 
-    async fn fetch_by_id(&mut self, id: MachineId) -> Result<Record<ExpandedMachine>, Error> {
-        ExpandedMachine::query(MachineFilter::default(), Some(id))
+    async fn fetch_by_id(&mut self, id: MachineId) -> Result<Record<Expanded<Machine>>, Error> {
+        Expanded::<Machine>::query(MachineFilter::default(), Some(id))
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
@@ -462,8 +461,8 @@ mod tests {
         machine_model: MachineModel,
         environment: Environment,
         count: u32,
-    ) -> ExpandedMachine {
-        ExpandedMachine {
+    ) -> Expanded<Machine> {
+        Expanded {
             entity: machine,
             metadata: MachineMetadata {
                 machine_model,

@@ -7,7 +7,7 @@
 mod database;
 mod entity;
 mod error;
-mod expanded;
+mod expand;
 pub mod models;
 mod record;
 mod repository;
@@ -19,7 +19,7 @@ pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
-    expanded::{Expandable, Expanded},
+    expand::{Expandable, Expanded},
     record::Record,
     repository::{ReadOnlyRepository, Repository},
 };

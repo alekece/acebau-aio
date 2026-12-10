@@ -1120,6 +1120,11 @@
           }
         }
       },
+      "MachineId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a machine."
+      },
       "MachineModel": {
         "type": "object",
         "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
@@ -1316,9 +1321,7 @@
                 ]
               },
               "id": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of a machine."
+                "$ref": "#/components/schemas/MachineId"
               },
               "lifetime": {
                 "$ref": "#/components/schemas/LifetimeStatus"

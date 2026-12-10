@@ -36,18 +36,18 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     fn insert_then_expand(
         &mut self,
         entity: &Validated<E>,
-    ) -> impl Future<Output = Result<Record<Expanded<E, E::Metadata>>, Error>> + Send
+    ) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
     where
         Self: Executor,
         E: Expandable + Send + Sync,
         E::Id: Send,
         E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E, E::Metadata>>,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     {
         async move {
             let mut transaction = self.begin().await?;
             let id = Repository::<E>::insert(&mut transaction, entity).await?.id;
-            let expanded = ReadOnlyRepository::<Expanded<E, E::Metadata>>::fetch_by_id(&mut transaction, id).await?;
+            let expanded = ReadOnlyRepository::<Expanded<E>>::fetch_by_id(&mut transaction, id).await?;
 
             transaction.commit().await?;
 
@@ -61,21 +61,21 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
         &mut self,
         id: E::Id,
         patch: E::Patch,
-    ) -> impl Future<Output = Result<Record<Expanded<E, E::Metadata>>, Error>> + Send
+    ) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
     where
         Self: Executor,
         E: Expandable + Send,
         E::Id: Clone + Send,
         E::Patch: Send,
         E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E, E::Metadata>>,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     {
         async move {
             let mut transaction = self.begin().await?;
 
             Repository::<E>::update(&mut transaction, id.clone(), patch).await?;
 
-            let expanded = ReadOnlyRepository::<Expanded<E, E::Metadata>>::fetch_by_id(&mut transaction, id).await?;
+            let expanded = ReadOnlyRepository::<Expanded<E>>::fetch_by_id(&mut transaction, id).await?;
 
             transaction.commit().await?;
 

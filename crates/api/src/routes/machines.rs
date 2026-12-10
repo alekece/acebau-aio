@@ -1,8 +1,8 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, ReadOnlyRepository, Record, Repository, Validated,
-    models::{ExpandedMachine, LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch},
+    Database, Expanded, ReadOnlyRepository, Record, Repository, Validated,
+    models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch},
 };
 use acebau_unit::{Fraction, PricePerTime};
 use axum::{extract::State, http::StatusCode};
@@ -13,8 +13,6 @@ use crate::{config::MachineSettings, json::Json, path::Path, query::Query, respo
 /// A machine with its figures, calculated each time it is read, never entered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct MachineReport {
-    /// The identifier of a machine.
-    #[schema(value_type = i64)]
     pub id: MachineId,
     #[serde(flatten)]
     pub machine: Machine,
@@ -30,7 +28,7 @@ pub struct MachineReport {
 
 impl MachineReport {
     /// The figures of `machine`, calculated with `settings`.
-    pub fn new(machine: Record<ExpandedMachine>, settings: &MachineSettings) -> Self {
+    pub fn new(machine: Record<Expanded<Machine>>, settings: &MachineSettings) -> Self {
         Self {
             hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
             lifetime_used: machine.lifetime_used().ok(),
@@ -58,7 +56,7 @@ pub async fn list_machines(
     State(settings): State<MachineSettings>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineReport>>, ErrorResponse> {
-    let machines = ReadOnlyRepository::<ExpandedMachine>::find(&mut database, filter).await?;
+    let machines = ReadOnlyRepository::<Expanded<Machine>>::find(&mut database, filter).await?;
 
     Ok(Json(
         machines
@@ -108,7 +106,7 @@ pub async fn get_machine(
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    let machine = ReadOnlyRepository::<ExpandedMachine>::fetch_by_id(&mut database, id).await?;
+    let machine = ReadOnlyRepository::<Expanded<Machine>>::fetch_by_id(&mut database, id).await?;
 
     Ok(Json(MachineReport::new(machine, &settings)))
 }

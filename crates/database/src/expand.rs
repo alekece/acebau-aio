@@ -8,26 +8,26 @@ pub trait Expandable: Entity {
     type Metadata;
 }
 
-/// An entity with metadata `M`, read beside it. It has the entity's identity.
+/// An entity with its metadata, read beside it. It has the entity's identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Expanded<E, M> {
+pub struct Expanded<E: Expandable> {
     pub entity: E,
-    pub metadata: M,
+    pub metadata: E::Metadata,
 }
 
-impl<E: Identity, M> Identity for Expanded<E, M> {
+impl<E: Expandable> Identity for Expanded<E> {
     type Id = E::Id;
 }
 
-impl<'r, E, M> FromRow<'r, PgRow> for Expanded<E, M>
+impl<'r, E> FromRow<'r, PgRow> for Expanded<E>
 where
-    E: FromRow<'r, PgRow>,
-    M: FromRow<'r, PgRow>,
+    E: Expandable + FromRow<'r, PgRow>,
+    E::Metadata: FromRow<'r, PgRow>,
 {
     fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
         Ok(Self {
             entity: E::from_row(row)?,
-            metadata: M::from_row(row)?,
+            metadata: E::Metadata::from_row(row)?,
         })
     }
 }
