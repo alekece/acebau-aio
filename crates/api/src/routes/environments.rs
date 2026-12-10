@@ -1,27 +1,33 @@
 //! The environments machines run in.
 
 use acebau_database::{
-    Database, Record, Validated,
+    Database, Page, PageQuery, Record, Validated,
     models::{Environment, EnvironmentId, EnvironmentPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type EnvironmentRecord = Record<Environment>;
+type EnvironmentPage = Page<Environment>;
 
-/// Lists every environment, ordered by name.
+/// Lists every environment, or a page of them with how many there are, ordered by name.
 #[utoipa::path(
     get,
     path = "/api/environments",
     tag = "environments",
+    params(PageQuery),
     responses(
-        (status = OK, description = "Every environment, ordered by name", body = Vec<EnvironmentRecord>),
+        (status = OK, description = "The environments or a page of them, ordered by name, with how many there are", body = EnvironmentPage),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<EnvironmentRecord>>, ErrorResponse> {
-    crud::list::<Environment>(database).await
+pub async fn list_environments(
+    database: State<Database>,
+    query: Query<PageQuery>,
+) -> Result<Json<EnvironmentPage>, ErrorResponse> {
+    crud::list::<Environment>(database, query).await
 }
 
 /// Creates an environment.
@@ -147,7 +153,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED);
 
         let (status, list) = app.get("/api/environments").await;
-        let names: Vec<_> = list
+        let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
             .iter()
@@ -156,6 +162,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(names, ["Atelier maison", "Local Lorient"]);
+        assert_eq!(list["total"], 2);
+        assert_eq!(list.get("next"), None, "every environment is the last page");
 
         let uri = format!("/api/environments/{}", created["id"]);
         let changeset = json!({ "fixed_costs": "5400", "labour_rate": "22.50" });
@@ -329,7 +337,7 @@ mod tests {
 
         let (_, list) = app.get("/api/environments").await;
 
-        assert_eq!(list, json!([]));
+        assert_eq!(list, json!({ "records": [], "total": 0 }));
 
         let atelier = environment("Atelier maison");
         let (_, created) = app.json("POST", "/api/environments", &atelier).await;
@@ -412,6 +420,70 @@ mod tests {
                 assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
                 assert_eq!(error["code"], "not_found", "{uri}");
             }
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn environments_are_read_page_by_page_each_once(pool: PgPool) {
+        // Named in the reverse order of their identifiers, so reading them by name tells the two orders apart.
+        let mut ids: Vec<i64> = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             SELECT 'Environment ' || lpad(n::text, 2, '0'), 0.2, 0.5, 20 FROM generate_series(40, 1, -1) AS n \
+             RETURNING id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        ids.reverse();
+
+        let app = TestApp::new(pool);
+        let mut read = Vec::new();
+        let mut sizes = Vec::new();
+        let mut offset = 0;
+
+        for expected_next in [Some(15), Some(30), None] {
+            let uri = format!("/api/environments?limit=15&offset={offset}");
+            let (status, page) = app.get(&uri).await;
+            let records = page["records"].as_array().unwrap();
+            let next = page.get("next").map(|next| next.as_u64().unwrap());
+
+            assert_eq!(status, StatusCode::OK, "{uri}");
+            assert_eq!(page["total"], 40, "{uri}");
+            assert_eq!(next, expected_next, "{uri}: the last page has no next offset");
+
+            sizes.push(records.len());
+            read.extend(records.iter().map(|record| record["id"].as_i64().unwrap()));
+            offset = next.unwrap_or_default();
+        }
+
+        assert_eq!(sizes, [15, 15, 10]);
+        assert_eq!(read, ids, "every environment is read once, ordered by name");
+
+        let (status, first) = app.get("/api/environments?limit=15").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(first["records"][0]["id"], ids[0], "the offset is 0 when left out");
+
+        let (status, beyond) = app.get("/api/environments?limit=15&offset=40").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            beyond,
+            json!({ "records": [], "total": 40 }),
+            "a page past the end still counts the list"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invalid_page_parameters_are_rejected_as_invalid_input(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for query in ["offset=15", "limit=0", "limit=ten", "limit=15&offset=-1"] {
+            let (status, error) = app.get(&format!("/api/environments?{query}")).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+            assert_eq!(error["code"], "invalid_input", "{query}");
         }
     }
 }

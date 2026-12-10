@@ -1,27 +1,33 @@
 //! The printer machine models machines are bought as.
 
 use acebau_database::{
-    Database, Record, Validated,
+    Database, Page, PageQuery, Record, Validated,
     models::{MachineModel, MachineModelId, MachineModelPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type ModelRecord = Record<MachineModel>;
+type ModelPage = Page<MachineModel>;
 
-/// Lists every model, ordered by brand then name.
+/// Lists every model, or a page of them with how many there are, ordered by brand then name.
 #[utoipa::path(
     get,
     path = "/api/machine-models",
     tag = "machine-models",
+    params(PageQuery),
     responses(
-        (status = OK, description = "Every model, ordered by brand then name", body = Vec<ModelRecord>),
+        (status = OK, description = "The models or a page of them, ordered by brand then name, with how many there are", body = ModelPage),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_machine_models(database: State<Database>) -> Result<Json<Vec<ModelRecord>>, ErrorResponse> {
-    crud::list::<MachineModel>(database).await
+pub async fn list_machine_models(
+    database: State<Database>,
+    query: Query<PageQuery>,
+) -> Result<Json<ModelPage>, ErrorResponse> {
+    crud::list::<MachineModel>(database, query).await
 }
 
 /// Creates a model.
@@ -148,7 +154,7 @@ mod tests {
         }
 
         let (status, list) = app.get("/api/machine-models").await;
-        let names: Vec<_> = list
+        let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
             .iter()
@@ -226,7 +232,7 @@ mod tests {
 
         let (_, list) = app.get("/api/machine-models").await;
 
-        assert_eq!(list, json!([]));
+        assert_eq!(list, json!({ "records": [], "total": 0 }));
 
         let h2d = model("Bambu Lab", "H2D");
         let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;

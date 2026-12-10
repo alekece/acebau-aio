@@ -1,6 +1,9 @@
-use std::future::Future;
+use std::{future::Future, num::NonZeroUsize};
 
-use crate::{Entity, Error, Executor, Expandable, Expanded, Identity, Record, Transaction, Validated};
+use crate::{
+    Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
+    Validated,
+};
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
 pub trait ReadOnlyRepository<T: Identity> {
@@ -17,6 +20,50 @@ pub trait ReadOnlyRepository<T: Identity> {
 
     /// The value `id`. Fails with [`Error::NotFound`] when it does not exist.
     fn fetch_by_id(&mut self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send;
+
+    /// The values `ids` name that exist, each once, in the type's natural order.
+    fn fetch_many(&mut self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
+
+    /// How many values there are.
+    fn count(&mut self) -> impl Future<Output = Result<usize, Error>> + Send;
+
+    /// At most `size` values from the `offset`-th, in the type's natural order.
+    fn fetch_scan(
+        &mut self,
+        offset: usize,
+        size: NonZeroUsize,
+    ) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
+
+    /// The values `query` asks for, in the type's natural order, with how many values there are: every value, as
+    /// the last page, or a page of them, which sees the same values as its count. Fails with
+    /// [`Error::IsolationLevel`] when it asks for a page inside a transaction weaker than repeatable read.
+    fn fetch_page(&mut self, query: PageQuery) -> impl Future<Output = Result<Page<T>, Error>> + Send
+    where
+        Self: Executor,
+        T: Send,
+        T::Id: Send,
+        for<'t> Transaction<'t>: ReadOnlyRepository<T>,
+    {
+        async move {
+            match query {
+                PageQuery::All => {
+                    let records = self.fetch_all().await?;
+                    let total = records.len();
+
+                    Ok(Page::new(records, 0, total))
+                }
+                PageQuery::Page { limit, offset } => {
+                    let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+                    let total = ReadOnlyRepository::<T>::count(&mut transaction).await?;
+                    let records = ReadOnlyRepository::<T>::fetch_scan(&mut transaction, offset, limit).await?;
+
+                    transaction.commit().await?;
+
+                    Ok(Page::new(records, offset, total))
+                }
+            }
+        }
+    }
 }
 
 /// The values of type `T` that have no identity of their own, read only.
