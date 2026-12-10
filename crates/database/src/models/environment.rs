@@ -33,9 +33,9 @@ pub struct EnvironmentId(pub i64);
     feature = "serde",
     serde_with::apply(
         Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
-        Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<NonNegative<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<Percentage> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<NonBlank> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<NonNegative<_>> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<Percentage> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
     )
 )))]
 #[patch(attribute(cfg_attr(

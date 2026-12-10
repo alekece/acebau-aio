@@ -217,12 +217,12 @@ impl FromRow<'_, PgRow> for MachineMetadata {
     feature = "serde",
     serde_with::apply(
         Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
-        Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<MachineModelId> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<EnvironmentId> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<NonNegative<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<Positive<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<MachineState> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<NonBlank> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<MachineModelId> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<EnvironmentId> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<NonNegative<_>> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<Positive<_>> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<MachineState> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
     )
 )))]
 #[patch(attribute(cfg_attr(
@@ -606,7 +606,7 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn patches_hold_only_the_fields_sent_each_validated() {
-        let kept: MachinePatch = serde_json::from_str(r#"{"printed_time": "12", "state": "broken"}"#).unwrap();
+        let kept: MachinePatch = serde_json::from_str(r#"{"printed_time": "43200", "state": "broken"}"#).unwrap();
         let cleared: MachinePatch = serde_json::from_str(r#"{"purchase_date": null}"#).unwrap();
 
         assert_eq!(

@@ -31,6 +31,9 @@ export const lifetimeTones = {
 /** How many micrometres, the unit the API counts nozzle diameters in, make a millimetre. */
 export const MICROMETRES_PER_MILLIMETRE = 1000;
 
+/** How many seconds, the unit the API counts times in, make an hour. */
+export const SECONDS_PER_HOUR = 3600;
+
 /** The fields of a machine a change may hold: all but its identifier and its figures. */
 export const MACHINE_FIELDS = [
 	'nickname',

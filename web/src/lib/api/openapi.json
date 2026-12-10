@@ -302,6 +302,350 @@
         }
       }
     },
+    "/api/list-values": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Lists the list values, ordered by list then name: every one, or only those of a list.",
+        "operationId": "list_list_values",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only the values of this list.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list values, ordered by list then name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListValueReport"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Adds a value to a list. A collection or a product category left without a code gets the first three letters of\nits name in capitals, followed by a number from 2 when another value of its list has them.",
+        "operationId": "create_list_value",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListValue"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created list value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListValueReport"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another value of the list has this name (`name_taken`) or code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, a list without codes is given one, or no code can be made from the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/list-values/{id}": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Reads a list value.",
+        "operationId": "get_list_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The list value's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListValueId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListValueReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No list value has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Deletes a list value for good; the items using it keep the field it filled, emptied.",
+        "operationId": "delete_list_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The list value's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListValueId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The list value is deleted"
+          },
+          "404": {
+            "description": "No list value has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Renames a list value wherever it is used or changes its code, keeping the fields the body leaves out. An empty\nJSON object changes nothing and answers the value as it is.",
+        "operationId": "update_list_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The list value's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListValueId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListValuePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The list value as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListValueReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No list value has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another value of the list has this name (`name_taken`) or code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or a list without codes is given one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/list-values/{id}/uses": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An\nunknown list value has none.",
+        "operationId": "list_list_value_uses",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The list value's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListValueId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The items using the list value, by kind of item and name; none for an unknown list value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListValueUse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The identifier is not a number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/machine-models": {
       "get": {
         "tags": [
@@ -1139,6 +1483,10 @@
   },
   "components": {
     "schemas": {
+      "Code": {
+        "type": "string",
+        "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
+      },
       "Email": {
         "type": "string",
         "description": "An email address, such as `contact@example.com`, whose hostname domain has a top-level domain, without a display\nname. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the\nstored text exactly."
@@ -1278,7 +1626,8 @@
           "unavailable",
           "invalid_input",
           "unknown_reference",
-          "name_taken"
+          "name_taken",
+          "code_taken"
         ]
       },
       "ErrorResponse": {
@@ -1316,6 +1665,111 @@
           "ageing",
           "worn_out"
         ]
+      },
+      "ListKind": {
+        "type": "string",
+        "description": "A list fields pick from; there is no other.",
+        "enum": [
+          "collection",
+          "product_category",
+          "material_category",
+          "file_type"
+        ]
+      },
+      "ListValue": {
+        "type": "object",
+        "description": "A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used.",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its list, given only by collections and product categories, which make one\nfrom its name when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListKind",
+            "description": "The list it belongs to, which never changes."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its list."
+          }
+        }
+      },
+      "ListValueId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a list value."
+      },
+      "ListValuePatch": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Code"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        }
+      },
+      "ListValueReport": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ListValue"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "uses"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ListValueId"
+              },
+              "uses": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many items use it.",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "A list value with how many items use it, counted each time it is read."
+      },
+      "ListValueUse": {
+        "type": "object",
+        "description": "An item using a list value, such as a material of a material category.",
+        "required": [
+          "item",
+          "item_id",
+          "name"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "The kind of item, such as `material`."
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The item's identifier among the items of its kind."
+          },
+          "name": {
+            "type": "string",
+            "description": "The item's name."
+          }
+        }
       },
       "Machine": {
         "type": "object",
@@ -1647,7 +2101,7 @@
       "NonNegative_Time": {
         "type": "string",
         "format": "decimal",
-        "description": "An exact decimal number, in h.",
+        "description": "An exact decimal number, in s.",
         "examples": [
           "0.5"
         ]
@@ -1679,7 +2133,7 @@
       "Positive_Time": {
         "type": "string",
         "format": "decimal",
-        "description": "An exact decimal number, in h.",
+        "description": "An exact decimal number, in s.",
         "examples": [
           "0.5"
         ]

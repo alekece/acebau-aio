@@ -25,8 +25,8 @@ pub struct MachineModelId(pub i64);
     feature = "serde",
     serde_with::apply(
         Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
-        Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<Positive<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<NonBlank> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<Positive<_>> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
     )
 )))]
 #[patch(attribute(cfg_attr(
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn models_deserialize_only_when_valid_with_maintenance_defaulting_to_none() {
         let model: MachineModel = serde_json::from_str(
-            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "21900"}"#,
+            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "78840000"}"#,
         )
         .unwrap();
 

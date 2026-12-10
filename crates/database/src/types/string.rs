@@ -4,13 +4,16 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 use thiserror::Error;
 
+use crate::TryFromSql;
+
 /// Why text is not non-blank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum NonBlankError {
     #[error("the text is blank")]
     Blank,
-    #[error("the text contains a NUL character")]
-    Nul,
+    /// A character text may not hold, such as NUL.
+    #[error("the text contains the character {0:?}")]
+    InvalidCharacter(char),
 }
 
 /// Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
@@ -29,8 +32,8 @@ impl NonBlank {
             return Err(NonBlankError::Blank);
         }
 
-        if text.contains('\0') {
-            return Err(NonBlankError::Nul);
+        if let Some(character) = text.chars().find(|&character| character == '\0') {
+            return Err(NonBlankError::InvalidCharacter(character));
         }
 
         Ok(Self(text.to_owned()))
@@ -39,14 +42,19 @@ impl NonBlank {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
 
-    fn from_stored(text: String) -> Result<Self, NonBlankError> {
+impl TryFromSql for NonBlank {
+    type Sql = String;
+    type Error = NonBlankError;
+
+    fn try_from_sql(text: String) -> Result<Self, NonBlankError> {
         if text.trim().is_empty() {
             return Err(NonBlankError::Blank);
         }
 
-        if text.contains('\0') {
-            return Err(NonBlankError::Nul);
+        if let Some(character) = text.chars().find(|&character| character == '\0') {
+            return Err(NonBlankError::InvalidCharacter(character));
         }
 
         Ok(Self(text))
@@ -88,7 +96,7 @@ where
     String: Decode<'r, DB>,
 {
     fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-        NonBlank::from_stored(String::decode(value)?).map_err(Into::into)
+        NonBlank::try_from_sql(String::decode(value)?).map_err(Into::into)
     }
 }
 
@@ -100,23 +108,26 @@ mod tests {
     fn non_blank_text_is_trimmed_and_neither_blank_nor_holding_nul() {
         assert_eq!(NonBlank::new("  Local Lorient ").unwrap().as_str(), "Local Lorient");
         assert_eq!(NonBlank::new(" \t "), Err(NonBlankError::Blank));
-        assert_eq!(NonBlank::new("Local\0Lorient"), Err(NonBlankError::Nul));
+        assert_eq!(
+            NonBlank::new("Local\0Lorient"),
+            Err(NonBlankError::InvalidCharacter('\0'))
+        );
     }
 
     #[test]
     fn stored_non_blank_text_is_kept_exactly() {
         for text in [" Local", "Local ", "\u{00a0}Local"] {
-            assert_eq!(NonBlank::from_stored(text.to_owned()).unwrap().as_str(), text);
+            assert_eq!(NonBlank::try_from_sql(text.to_owned()).unwrap().as_str(), text);
         }
 
-        assert_eq!(NonBlank::from_stored(String::new()), Err(NonBlankError::Blank));
+        assert_eq!(NonBlank::try_from_sql(String::new()), Err(NonBlankError::Blank));
         assert_eq!(
-            NonBlank::from_stored("\u{00a0} \t".to_owned()),
+            NonBlank::try_from_sql("\u{00a0} \t".to_owned()),
             Err(NonBlankError::Blank)
         );
         assert_eq!(
-            NonBlank::from_stored("Local\0Lorient".to_owned()),
-            Err(NonBlankError::Nul)
+            NonBlank::try_from_sql("Local\0Lorient".to_owned()),
+            Err(NonBlankError::InvalidCharacter('\0'))
         );
     }
 }

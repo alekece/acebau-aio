@@ -9,9 +9,13 @@
 //! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
 //! `serde` feature, a quantity is written as an exact decimal string in those units and only read from one.
 //!
+//! As text, a quantity is a number followed by its unit's symbols, such as `5 s` or `450 €/mo`, and keeps the units
+//! it was read in.
+//!
 //! A calculation chaining several operations runs on [`Exact`] values, which never round, and carries its result
 //! to ten decimal places only when a decimal cannot hold it exactly.
 
+mod error;
 mod exact;
 mod metric;
 mod ratio;
@@ -21,6 +25,7 @@ mod unit;
 pub use rust_decimal::Decimal;
 
 pub use crate::{
+    error::ParseError,
     exact::Exact,
     metric::{
         Energy, EnergyUnit, Fraction, FractionUnit, Length, LengthUnit, Metric, Period, PeriodUnit, Power, PowerUnit,
@@ -35,7 +40,7 @@ pub use crate::{
 pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;
 /// A price of working time, stored in €/h.
 pub type PricePerTime = Ratio<PriceUnit, TimeUnit>;
-/// A working time per calendar period, stored in h/year.
+/// A working time per calendar period, stored in s/year.
 pub type TimePerPeriod = Ratio<TimeUnit, PeriodUnit>;
 /// A recurring price, stored in €/year.
 pub type PricePerPeriod = Ratio<PriceUnit, PeriodUnit>;
