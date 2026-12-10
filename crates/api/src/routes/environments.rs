@@ -169,6 +169,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(names, ["Atelier maison", "Local Lorient"]);
         assert_eq!(list["total"], 2);
+        assert_eq!(list.get("next"), None, "every environment is the last page");
 
         let uri = format!("/api/environments/{}", created["id"]);
         let changeset = json!({ "fixed_costs": "5400", "labour_rate": "22.50" });
@@ -445,9 +446,11 @@ mod tests {
         let app = TestApp::new(pool);
         let mut read = Vec::new();
         let mut sizes = Vec::new();
+        let mut nexts = Vec::new();
+        let mut offset = Some(0);
 
-        for offset in [0, 15, 30] {
-            let uri = format!("/api/environments?limit=15&offset={offset}");
+        while let Some(start) = offset {
+            let uri = format!("/api/environments?limit=15&offset={start}");
             let (status, page) = app.get(&uri).await;
             let records = page["records"].as_array().unwrap();
 
@@ -456,9 +459,16 @@ mod tests {
 
             sizes.push(records.len());
             read.extend(records.iter().map(|record| record["id"].as_i64().unwrap()));
+            nexts.push(page.get("next").cloned());
+            offset = page.get("next").map(|next| next.as_u64().unwrap());
         }
 
         assert_eq!(sizes, [15, 15, 10]);
+        assert_eq!(
+            nexts,
+            [Some(json!(15)), Some(json!(30)), None],
+            "the last page has no next offset"
+        );
         assert_eq!(read, ids, "every environment is read once, ordered by name");
 
         let (status, first) = app.get("/api/environments?limit=15").await;

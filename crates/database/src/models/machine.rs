@@ -340,10 +340,7 @@ impl<D: Executor> ReadOnlyRepository<Machine> for D {
             .fetch_one(self.executor())
             .await?;
 
-        Ok(Page {
-            records,
-            total: usize::from_bigint(total)?,
-        })
+        Ok(Page::new(records, offset, usize::from_bigint(total)?))
     }
 }
 
@@ -378,10 +375,7 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
             .fetch_one(self.executor())
             .await?;
 
-        Ok(Page {
-            records,
-            total: usize::from_bigint(total)?,
-        })
+        Ok(Page::new(records, offset, usize::from_bigint(total)?))
     }
 }
 

@@ -1,8 +1,11 @@
 use std::{future::Future, num::NonZeroUsize};
 
+use derive_where::derive_where;
+
 use crate::{Entity, Error, Executor, Expandable, Expanded, Identity, Record, Transaction, Validated};
 
 /// A page of values, in the type's natural order, and how many values the whole list holds.
+#[derive_where(Debug, Clone, PartialEq, Eq; Record<T>)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize),
@@ -12,6 +15,20 @@ pub struct Page<T: Identity> {
     pub records: Vec<Record<T>>,
     /// How many values the whole list holds.
     pub total: usize,
+    /// The offset of the following page; none on the last page.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub next: Option<usize>,
+}
+
+impl<T: Identity> Page<T> {
+    /// The page of `records` read from the `offset`-th of `total` values. Another page follows while the values
+    /// read end before `total`.
+    pub fn new(records: Vec<Record<T>>, offset: usize, total: usize) -> Self {
+        let end = offset.saturating_add(records.len());
+        let next = (!records.is_empty() && end < total).then_some(end);
+
+        Self { records, total, next }
+    }
 }
 
 #[cfg(feature = "utoipa")]
@@ -33,6 +50,10 @@ where
             .schema_type(Type::Integer)
             .minimum(Some(0))
             .description(Some("How many values the whole list holds."));
+        let next = ObjectBuilder::new()
+            .schema_type(Type::Integer)
+            .minimum(Some(0))
+            .description(Some("The offset of the following page; absent on the last page."));
 
         ObjectBuilder::new()
             .property(
@@ -42,6 +63,7 @@ where
             .required("records")
             .property("total", total)
             .required("total")
+            .property("next", next)
             .into()
     }
 }

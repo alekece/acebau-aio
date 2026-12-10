@@ -163,6 +163,8 @@ export interface components {
 		 */
 		EnvironmentId: number;
 		EnvironmentPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
 			records: components['schemas']['EnvironmentRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;
@@ -270,6 +272,8 @@ export interface components {
 		 */
 		MachineModelId: number;
 		MachineModelPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
 			records: components['schemas']['MachineModelRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;

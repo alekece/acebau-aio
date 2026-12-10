@@ -980,6 +980,11 @@
           "total"
         ],
         "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
           "records": {
             "type": "array",
             "items": {
@@ -1243,6 +1248,11 @@
           "total"
         ],
         "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
           "records": {
             "type": "array",
             "items": {

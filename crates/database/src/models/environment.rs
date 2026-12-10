@@ -122,10 +122,7 @@ impl<D: Executor> ReadOnlyRepository<Environment> for D {
             .fetch_one(self.executor())
             .await?;
 
-        Ok(Page {
-            records,
-            total: usize::from_bigint(total)?,
-        })
+        Ok(Page::new(records, offset, usize::from_bigint(total)?))
     }
 }
 

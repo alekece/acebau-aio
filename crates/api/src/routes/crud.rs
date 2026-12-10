@@ -27,11 +27,9 @@ where
     let page = match query {
         PageQuery::All => {
             let records = ReadOnlyRepository::<E>::fetch_all(&mut database).await?;
+            let total = records.len();
 
-            Page {
-                total: records.len(),
-                records,
-            }
+            Page::new(records, 0, total)
         }
         PageQuery::Page { limit, offset } => ReadOnlyRepository::<E>::fetch_scan(&mut database, offset, limit).await?,
     };
