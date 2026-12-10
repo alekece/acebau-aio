@@ -1,7 +1,7 @@
 //! The printer machine models machines are bought as.
 
 use acebau_database::{
-    Database, Page, PageParams, PageQuery, Record, Validated,
+    Database, Page, PageQuery, Record, Validated,
     models::{MachineModel, MachineModelId, MachineModelPatch},
 };
 use axum::{extract::State, http::StatusCode};
@@ -16,7 +16,7 @@ type ModelPage = Page<MachineModel>;
     get,
     path = "/api/machine-models",
     tag = "machine-models",
-    params(PageParams),
+    params(PageQuery),
     responses(
         (status = OK, description = "The models or a page of them, ordered by brand then name, with how many there are", body = ModelPage),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),

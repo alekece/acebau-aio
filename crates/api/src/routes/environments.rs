@@ -1,7 +1,7 @@
 //! The environments machines run in.
 
 use acebau_database::{
-    Database, Page, PageParams, PageQuery, Record, Validated,
+    Database, Page, PageQuery, Record, Validated,
     models::{Environment, EnvironmentId, EnvironmentPatch},
 };
 use axum::{extract::State, http::StatusCode};
@@ -16,7 +16,7 @@ type EnvironmentPage = Page<Environment>;
     get,
     path = "/api/environments",
     tag = "environments",
-    params(PageParams),
+    params(PageQuery),
     responses(
         (status = OK, description = "The environments or a page of them, ordered by name, with how many there are", body = EnvironmentPage),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),

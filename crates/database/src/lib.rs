@@ -23,7 +23,7 @@ pub use crate::{
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expand::{Expandable, Expanded},
-    page::{OffsetWithoutLimit, Page, PageParams, PageQuery},
+    page::{OffsetWithoutLimit, Page, PageQuery},
     record::Record,
     repository::{ReadOnlyRepository, Repository, View},
     sql::TryFromSql,

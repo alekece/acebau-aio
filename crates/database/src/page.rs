@@ -107,6 +107,16 @@ pub enum PageQuery {
     Page { limit: NonZeroUsize, offset: usize },
 }
 
+/// Described by the query parameters it is read from.
+#[cfg(feature = "utoipa")]
+impl utoipa::IntoParams for PageQuery {
+    fn into_params(
+        parameter_in_provider: impl Fn() -> Option<utoipa::openapi::path::ParameterIn>,
+    ) -> Vec<utoipa::openapi::path::Parameter> {
+        PageParams::into_params(parameter_in_provider)
+    }
+}
+
 impl TryFrom<PageParams> for PageQuery {
     type Error = OffsetWithoutLimit;
 
@@ -131,16 +141,16 @@ impl TryFrom<PageParams> for PageQuery {
     }
 }
 
-/// The parameters of a [`PageQuery`], each optional.
+/// The query parameters a [`PageQuery`] is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
-pub struct PageParams {
+pub(crate) struct PageParams {
     /// The most values to read, at least 1; every value when left out.
     #[cfg_attr(feature = "utoipa", param(value_type = Option<usize>, minimum = 1))]
-    pub limit: Option<NonZeroUsize>,
+    pub(crate) limit: Option<NonZeroUsize>,
     /// How many values to skip before reading, 0 when left out; only with a limit.
-    pub offset: Option<usize>,
+    pub(crate) offset: Option<usize>,
 }
 
 /// A count written to or read from a query as a `bigint`.
