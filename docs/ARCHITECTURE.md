@@ -53,8 +53,8 @@ MCP server exposing the same operations as the REST API.
 SvelteKit in single-page mode with `adapter-static`. In production [Caddy](https://caddyserver.com) serves the
 built files, falls back to `index.html` for every page and forwards `/api` to the API, which serves only the API;
 in development Vite serves the app and proxies `/api` to the API. Server-side rendering is not used: the app has
-one user and no public pages. Printed pieces are previewed in 3D with [three.js](https://threejs.org) and its 3MF
-loader.
+one user and no public pages. 3MF and STL models are previewed in 3D with [three.js](https://threejs.org) and its
+3MF and STL loaders, loaded only when a preview opens; STEP files are not previewed.
 
 ## Data
 
