@@ -49,7 +49,7 @@ pub async fn create_environment(
     get,
     path = "/api/environments/{id}",
     tag = "environments",
-    params(("id" = i64, Path, description = "The environment's identifier")),
+    params(("id" = EnvironmentId, Path, description = "The environment's identifier")),
     responses(
         (status = OK, description = "The environment", body = EnvironmentRecord),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
@@ -69,7 +69,7 @@ pub async fn get_environment(
     patch,
     path = "/api/environments/{id}",
     tag = "environments",
-    params(("id" = i64, Path, description = "The environment's identifier")),
+    params(("id" = EnvironmentId, Path, description = "The environment's identifier")),
     request_body = EnvironmentPatch,
     responses(
         (status = OK, description = "The environment as saved", body = EnvironmentRecord),
@@ -92,7 +92,7 @@ pub async fn update_environment(
     delete,
     path = "/api/environments/{id}",
     tag = "environments",
-    params(("id" = i64, Path, description = "The environment's identifier")),
+    params(("id" = EnvironmentId, Path, description = "The environment's identifier")),
     responses(
         (status = NO_CONTENT, description = "The environment is deleted"),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
