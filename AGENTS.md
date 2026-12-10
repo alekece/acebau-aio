@@ -32,6 +32,9 @@ on docs.
   for unlikely situations, such as edits from two tabs at once, guard only what could corrupt stored data and
   accept a display that catches up later.
 - Name things precisely, after what they are in the domain (`machine_models`, `power_consumption`).
+- [The architecture](docs/ARCHITECTURE.md) records decisions, not code: change it only when a decision changes, and
+  describe the decision rather than the types or signatures that implement it, which doc comments carry. Otherwise
+  it changes with every refactor and trails the code.
 
 ## Pull requests
 

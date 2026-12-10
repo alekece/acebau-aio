@@ -25,9 +25,9 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
   alone or expanded with what is read beside it, such as a machine with its model and environment, while writes
   apply to entities only. An update locks the row, applies the patch and checks the merged entity before writing
   it. Its `serde` and `utoipa` features read, write and describe its types.
-- `acebau-unit`: exact quantities and money. A `Metric` or a `Ratio` carries its units in its type, enums
-  implementing `Unit`, and is stored in its canonical units. A calculation runs on `Exact` values, rounding only
-  its result, to ten decimal places, when a decimal cannot hold it.
+- `acebau-unit`: exact quantities and money. A quantity or a ratio carries its units in its type and is stored in
+  its canonical units. A calculation runs on exact values, rounding only its result, to ten decimal places, when a
+  decimal cannot hold it.
 
 Calculations on the data model, such as a machine's hourly cost, live with it in `acebau-database`. Planned: an
 MCP server exposing the same operations as the REST API.
@@ -35,15 +35,13 @@ MCP server exposing the same operations as the REST API.
 ## API
 
 - REST with JSON under `/api`. [utoipa](https://github.com/juhaku/utoipa) describes every route from the Rust code.
-- The API serves its OpenAPI document at `/api/openapi.json`, and a copy is committed as
-  `web/src/lib/api/openapi.json`. The web app's client types are generated from it with
-  [openapi-typescript](https://openapi-ts.dev/) and called through
-  [openapi-fetch](https://openapi-ts.dev/openapi-fetch/). `pnpm --dir web openapi` regenerates both; a test and CI
-  reject stale files, so the Rust code stays the single source of the API's shape.
+- The API serves its OpenAPI document at `/api/openapi.json`, and the web app commits a copy. The web app's client
+  types are generated from it with [openapi-typescript](https://openapi-ts.dev/) and called through
+  [openapi-fetch](https://openapi-ts.dev/openapi-fetch/); a test and CI reject stale files, so the Rust code stays
+  the single source of the API's shape.
 - `POST` creates a record and `PATCH` changes only the fields its body holds.
-- Standard CRUD handlers are generic over `Entity`, `Entity::Patch`, `Record<E>` and `Repository<E>`; resource
-  modules retain their OpenAPI contracts and can use their own handlers, holding no logic, when they call an
-  entity's own repository operations.
+- Plain create, read, update and delete routes share generic handlers. Each resource keeps its own OpenAPI
+  contract, and its own handlers, holding no logic, when it needs operations of its own.
 - Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
   will reuse.
 - Every failed request under `/api` answers with the same error body: a stable `code` that the web app
@@ -75,9 +73,8 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
 ## Configuration and deployment
 
 - Settings come from a TOML file read through
-  [clap-config-fallback](https://crates.io/crates/clap-config-fallback); `config.example.toml` shows every one, under
-  a `[command.serve]` table for `acebau-api serve`. A flag overrides the file, and so does an environment
-  variable, which exists but is not the recommended way.
+  [clap-config-fallback](https://crates.io/crates/clap-config-fallback); `config.example.toml` shows every one. A
+  flag overrides the file, and so does an environment variable, which exists but is not the recommended way.
 - Every environment variable the application reads starts with `ACEBAU_`, so a variable set for another project
   can never change it. Only external tools keep their standard names: `DATABASE_URL` for sqlx's test harness and
   `RUST_LOG` for logging.
