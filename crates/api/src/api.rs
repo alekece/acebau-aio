@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use acebau_database::Database;
-use axum::Router;
+use axum::{Router, extract::FromRef};
 use tokio::{
     net::TcpListener,
     signal::{
@@ -11,10 +11,14 @@ use tokio::{
 };
 use url::Url;
 
-use crate::{
-    ApiConfig, Error,
-    routes::{AppState, Routes},
-};
+use crate::{ApiConfig, Error, config::MachineSettings, routes::Routes};
+
+/// What the routes share: the database and the settings of the machines' figures.
+#[derive(Clone, FromRef)]
+pub(crate) struct ApiState {
+    pub(crate) database: Database,
+    pub(crate) settings: MachineSettings,
+}
 
 /// An API ready to serve requests.
 pub struct Api {
@@ -34,11 +38,11 @@ impl Api {
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        Ok(Self::new(listener, AppState { database, settings }))
+        Ok(Self::new(listener, ApiState { database, settings }))
     }
 
     /// An API serving `state` on `listener`.
-    fn new(listener: TcpListener, state: AppState) -> Self {
+    fn new(listener: TcpListener, state: ApiState) -> Self {
         Self {
             listener,
             router: Routes::default().into_router(state),

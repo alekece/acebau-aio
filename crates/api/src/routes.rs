@@ -6,27 +6,19 @@ pub mod health;
 pub mod machine_models;
 pub mod machines;
 
-use acebau_database::Database;
-use axum::{Router, extract::FromRef, routing::get};
+use axum::{Router, routing::get};
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use crate::{config::MachineSettings, json::Json, response::ErrorResponse};
+use crate::{api::ApiState, json::Json, response::ErrorResponse};
 
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 struct ApiDoc;
 
-/// What the routes share: the database and the settings of the machines' figures.
-#[derive(Clone, FromRef)]
-pub(crate) struct AppState {
-    pub(crate) database: Database,
-    pub(crate) settings: MachineSettings,
-}
-
 /// Every route of the API and its OpenAPI description.
-pub struct Routes(OpenApiRouter<AppState>);
+pub struct Routes(OpenApiRouter<ApiState>);
 
 impl Default for Routes {
     fn default() -> Self {
@@ -68,7 +60,7 @@ impl Routes {
     }
 
     /// The router serving every route over `state`, the OpenAPI document and the shared error answers included.
-    pub(crate) fn into_router(self, state: AppState) -> Router {
+    pub(crate) fn into_router(self, state: ApiState) -> Router {
         let (router, openapi) = self.0.split_for_parts();
 
         router
