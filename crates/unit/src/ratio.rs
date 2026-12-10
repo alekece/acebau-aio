@@ -3,8 +3,7 @@ use std::{cmp::Ordering, fmt, str::FromStr};
 use num_rational::BigRational;
 
 use crate::{
-    Decimal, Metric, ParseQuantityError, Unit,
-    parse::QuantityText,
+    Decimal, Metric, ParseError, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -141,21 +140,21 @@ impl<N: Unit, D: Unit> fmt::Display for Ratio<N, D> {
 }
 
 /// A number followed by the symbols of a numerator unit and a denominator unit, such as `450 €/mo` or `0.25€/kWh`, in
-/// those units.
+/// those units; a `1` before the `/` stands for a numerator without symbol, as in `0.5 1/h`.
 impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
-    type Err = ParseQuantityError;
+    type Err = ParseError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let quantity = QuantityText::parse(text)?;
-        let (numerator_symbol, denominator_symbol) = quantity.ratio().ok_or_else(|| quantity.missing_unit::<D>())?;
+        let (numerator, denominator) = text.split_once('/').unwrap_or((text, ""));
+        let numerator = numerator.trim_end();
+        let numerator = numerator.strip_suffix(" 1").unwrap_or(numerator);
+        let metric: Metric<N> = numerator.parse().map_err(|error: ParseError| error.in_text(text))?;
+        let denominator = D::parse(denominator).map_err(|error| error.in_text(text))?;
+        let ratio = Self::with_units(metric.value(), metric.unit(), denominator);
 
-        let ratio = Self::with_units(
-            quantity.value,
-            quantity.unit(numerator_symbol)?,
-            quantity.unit(denominator_symbol)?,
-        );
-
-        ratio.canonicalize().map_err(|_| quantity.inexact())?;
+        ratio
+            .canonicalize()
+            .map_err(|_| ParseError::Inexact(text.trim().to_owned()))?;
 
         Ok(ratio)
     }
@@ -271,7 +270,7 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, FractionUnit, InexactError, ParseQuantityError, PeriodUnit, Price, PricePerEnergy,
+        Decimal, Energy, EnergyUnit, FractionUnit, InexactError, ParseError, PeriodUnit, Price, PricePerEnergy,
         PricePerPeriod, PricePerTime, PriceUnit, Ratio, TimePerPeriod, TimeUnit,
     };
 
@@ -339,11 +338,14 @@ mod tests {
     fn ratios_reject_a_text_without_a_number_or_their_units() {
         assert_eq!(
             "€/mo".parse::<PricePerPeriod>(),
-            Err(ParseQuantityError::MissingNumber("€/mo".to_owned()))
+            Err(ParseError::MissingNumber("€/mo".to_owned()))
         );
         assert_eq!(
             "450 €".parse::<PricePerPeriod>(),
-            Err(ParseQuantityError::MissingUnit("450 €".to_owned(), "Period"))
+            Err(ParseError::MissingUnit {
+                text: "450 €".to_owned(),
+                dimension: "Period"
+            })
         );
         assert_eq!(
             "450 $/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
@@ -362,9 +364,7 @@ mod tests {
         assert_eq!(per_second.canonicalize().unwrap().value(), dec!(36));
         assert_eq!(
             "7.0000000000000000000000000001 €/mo".parse::<PricePerPeriod>(),
-            Err(ParseQuantityError::Inexact(
-                "7.0000000000000000000000000001 €/mo".to_owned()
-            ))
+            Err(ParseError::Inexact("7.0000000000000000000000000001 €/mo".to_owned()))
         );
     }
 

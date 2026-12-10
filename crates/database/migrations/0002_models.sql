@@ -1,5 +1,5 @@
 -- Printer machine models machines are bought as. Quantities are exact, each in its type's unit: power consumption in W, average lifetime in
--- printing hours and maintenance cost in €/year, excluding VAT.
+-- seconds of printing and maintenance cost in €/year, excluding VAT.
 CREATE TABLE machine_models (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     brand text NOT NULL,

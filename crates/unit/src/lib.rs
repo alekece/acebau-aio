@@ -30,7 +30,7 @@ pub use crate::{
         Energy, EnergyUnit, Fraction, FractionUnit, Length, LengthUnit, Metric, Period, PeriodUnit, Power, PowerUnit,
         Price, PriceUnit, Time, TimeUnit,
     },
-    parse::ParseQuantityError,
+    parse::ParseError,
     ratio::Ratio,
     rational::InexactError,
     unit::Unit,

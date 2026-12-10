@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::Decimal;
+use crate::{Decimal, ParseError};
 
 /// A unit of measurement of one dimension, such as the kilowatt-hour for energy.
 ///
@@ -24,11 +24,36 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
     fn largest() -> Self;
 
     /// The unit written `symbol`, the empty string standing for the unit without symbol.
-    fn from_symbol(symbol: &str) -> Option<Self> {
-        Self::UNITS
+    fn parse(symbol: &str) -> Result<Self, ParseError> {
+        let symbol = symbol.trim();
+
+        if let Some(unit) = Self::UNITS
             .iter()
             .copied()
             .find(|unit| unit.symbol().unwrap_or_default() == symbol)
+        {
+            return Ok(unit);
+        }
+
+        if symbol.is_empty() {
+            return Err(ParseError::MissingUnit {
+                text: symbol.to_owned(),
+                dimension: Self::NAME,
+            });
+        }
+
+        let symbols: Vec<_> = Self::UNITS.iter().filter_map(|unit| unit.symbol()).collect();
+
+        let expected = match symbols.as_slice() {
+            [] => "no unit".to_owned(),
+            symbols => format!("one of {}", symbols.join(", ")),
+        };
+
+        Err(ParseError::UnknownUnit {
+            symbol: symbol.to_owned(),
+            dimension: Self::NAME,
+            expected,
+        })
     }
 }
 

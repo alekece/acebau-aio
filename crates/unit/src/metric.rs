@@ -20,8 +20,7 @@ pub use self::{
     time::{Time, TimeUnit},
 };
 use crate::{
-    Decimal, ParseQuantityError, Unit,
-    parse::QuantityText,
+    Decimal, ParseError, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -141,13 +140,27 @@ impl<U: Unit> fmt::Display for Metric<U> {
 
 /// A number followed by the symbol of one of the dimension's units, such as `2.5 h` or `5s`, in that unit.
 impl<U: Unit> FromStr for Metric<U> {
-    type Err = ParseQuantityError;
+    type Err = ParseError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let quantity = QuantityText::parse(text)?;
-        let metric = Self::with_unit(quantity.value, quantity.unit(quantity.symbol())?);
+        let text = text.trim();
 
-        metric.canonicalize().map_err(|_| quantity.inexact())?;
+        let number_end = text
+            .find(|character: char| !(character.is_ascii_digit() || matches!(character, '.' | '-' | '+')))
+            .unwrap_or(text.len());
+
+        let (number, symbol) = text.split_at(number_end);
+
+        if number.is_empty() {
+            return Err(ParseError::MissingNumber(text.to_owned()));
+        }
+
+        let value = Decimal::from_str_exact(number).map_err(|_| ParseError::InvalidNumber(text.to_owned()))?;
+        let metric = Self::with_unit(value, U::parse(symbol).map_err(|error| error.in_text(text))?);
+
+        metric
+            .canonicalize()
+            .map_err(|_| ParseError::Inexact(text.to_owned()))?;
 
         Ok(metric)
     }
@@ -267,8 +280,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Metric,
-        ParseQuantityError, Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
+        Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Metric, ParseError,
+        Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
     };
 
     /// Checks that `text` reads as a metric of `U` that displays as `text`.
@@ -336,29 +349,27 @@ mod tests {
 
     #[test]
     fn metrics_reject_a_text_without_a_number_or_one_of_their_units() {
-        assert_eq!(
-            "s".parse::<Time>(),
-            Err(ParseQuantityError::MissingNumber("s".to_owned()))
-        );
+        assert_eq!("s".parse::<Time>(), Err(ParseError::MissingNumber("s".to_owned())));
         assert_eq!(
             "1.2.3 s".parse::<Time>(),
-            Err(ParseQuantityError::InvalidNumber("1.2.3".to_owned()))
+            Err(ParseError::InvalidNumber("1.2.3 s".to_owned()))
         );
         assert_eq!(
             "1.00000000000000000000000000001 s".parse::<Time>(),
-            Err(ParseQuantityError::InvalidNumber(
-                "1.00000000000000000000000000001".to_owned()
+            Err(ParseError::InvalidNumber(
+                "1.00000000000000000000000000001 s".to_owned()
             ))
         );
         assert_eq!(
             "1.0000000000000000000000000001 h".parse::<Time>(),
-            Err(ParseQuantityError::Inexact(
-                "1.0000000000000000000000000001 h".to_owned()
-            ))
+            Err(ParseError::Inexact("1.0000000000000000000000000001 h".to_owned()))
         );
         assert_eq!(
             "5".parse::<Time>(),
-            Err(ParseQuantityError::MissingUnit("5".to_owned(), "Time"))
+            Err(ParseError::MissingUnit {
+                text: "5".to_owned(),
+                dimension: "Time"
+            })
         );
         assert_eq!(
             "5 min".parse::<Time>().unwrap_err().to_string(),
