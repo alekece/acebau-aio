@@ -11,8 +11,9 @@ use crate::types::TryFromSql;
 pub enum NonBlankError {
     #[error("the text is blank")]
     Blank,
-    #[error("the text contains a NUL character")]
-    Nul,
+    /// A character text may not hold, such as NUL.
+    #[error("the text contains the character {0:?}")]
+    InvalidCharacter(char),
 }
 
 /// Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
@@ -31,8 +32,8 @@ impl NonBlank {
             return Err(NonBlankError::Blank);
         }
 
-        if text.contains('\0') {
-            return Err(NonBlankError::Nul);
+        if let Some(character) = text.chars().find(|&character| character == '\0') {
+            return Err(NonBlankError::InvalidCharacter(character));
         }
 
         Ok(Self(text.to_owned()))
@@ -52,8 +53,8 @@ impl TryFromSql for NonBlank {
             return Err(NonBlankError::Blank);
         }
 
-        if text.contains('\0') {
-            return Err(NonBlankError::Nul);
+        if let Some(character) = text.chars().find(|&character| character == '\0') {
+            return Err(NonBlankError::InvalidCharacter(character));
         }
 
         Ok(Self(text))
@@ -107,7 +108,10 @@ mod tests {
     fn non_blank_text_is_trimmed_and_neither_blank_nor_holding_nul() {
         assert_eq!(NonBlank::new("  Local Lorient ").unwrap().as_str(), "Local Lorient");
         assert_eq!(NonBlank::new(" \t "), Err(NonBlankError::Blank));
-        assert_eq!(NonBlank::new("Local\0Lorient"), Err(NonBlankError::Nul));
+        assert_eq!(
+            NonBlank::new("Local\0Lorient"),
+            Err(NonBlankError::InvalidCharacter('\0'))
+        );
     }
 
     #[test]
@@ -123,7 +127,7 @@ mod tests {
         );
         assert_eq!(
             NonBlank::try_from_sql("Local\0Lorient".to_owned()),
-            Err(NonBlankError::Nul)
+            Err(NonBlankError::InvalidCharacter('\0'))
         );
     }
 }
