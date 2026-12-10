@@ -36,10 +36,7 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
         }
 
         if symbol.is_empty() {
-            return Err(ParseError::MissingUnit {
-                text: symbol.to_owned(),
-                dimension: Self::NAME,
-            });
+            return Err(ParseError::MissingUnit { dimension: Self::NAME });
         }
 
         let symbols: Vec<_> = Self::UNITS.iter().filter_map(|unit| unit.symbol()).collect();
@@ -50,7 +47,6 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
         };
 
         Err(ParseError::UnknownUnit {
-            text: symbol.to_owned(),
             symbol: symbol.to_owned(),
             dimension: Self::NAME,
             expected,

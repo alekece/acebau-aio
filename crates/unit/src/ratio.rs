@@ -153,13 +153,11 @@ impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
             _ => numerator,
         };
 
-        let metric: Metric<N> = numerator.parse().map_err(|error: ParseError| error.in_text(text))?;
-        let denominator = D::parse(denominator).map_err(|error| error.in_text(text))?;
+        let metric: Metric<N> = numerator.parse()?;
+        let denominator = D::parse(denominator)?;
         let ratio = Self::with_units(metric.value(), metric.unit(), denominator);
 
-        ratio
-            .canonicalize()
-            .map_err(|_| ParseError::Inexact(text.trim().to_owned()))?;
+        ratio.canonicalize().map_err(|_| ParseError::Inexact)?;
 
         Ok(ratio)
     }
@@ -349,28 +347,22 @@ mod tests {
 
     #[test]
     fn ratios_reject_a_text_without_a_number_or_their_units() {
-        assert_eq!(
-            "€/mo".parse::<PricePerPeriod>(),
-            Err(ParseError::MissingNumber("€/mo".to_owned()))
-        );
+        assert_eq!("€/mo".parse::<PricePerPeriod>(), Err(ParseError::MissingNumber));
         assert_eq!(
             "450 €".parse::<PricePerPeriod>(),
-            Err(ParseError::MissingUnit {
-                text: "450 €".to_owned(),
-                dimension: "Period"
-            })
+            Err(ParseError::MissingUnit { dimension: "Period" })
         );
         assert_eq!(
             "450 $/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
-            "`$` is not a unit of Price in `450 $/mo`: expected one of €"
+            "`$` is not a unit of Price: expected one of €"
         );
         assert_eq!(
             "450 €/week".parse::<PricePerPeriod>().unwrap_err().to_string(),
-            "`week` is not a unit of Period in `450 €/week`: expected one of mo, yr"
+            "`week` is not a unit of Period: expected one of mo, yr"
         );
         assert_eq!(
             "450 € 1/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
-            "`€ 1` is not a unit of Price in `450 € 1/mo`: expected one of €"
+            "`€ 1` is not a unit of Price: expected one of €"
         );
     }
 
@@ -381,7 +373,7 @@ mod tests {
         assert_eq!(per_second.canonicalize().unwrap().value(), dec!(36));
         assert_eq!(
             "7.0000000000000000000000000001 €/mo".parse::<PricePerPeriod>(),
-            Err(ParseError::Inexact("7.0000000000000000000000000001 €/mo".to_owned()))
+            Err(ParseError::Inexact)
         );
     }
 

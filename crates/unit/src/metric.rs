@@ -152,15 +152,13 @@ impl<U: Unit> FromStr for Metric<U> {
         let (number, symbol) = text.split_at(number_end);
 
         if number.is_empty() {
-            return Err(ParseError::MissingNumber(text.to_owned()));
+            return Err(ParseError::MissingNumber);
         }
 
-        let value = Decimal::from_str_exact(number).map_err(|_| ParseError::InvalidNumber(text.to_owned()))?;
-        let metric = Self::with_unit(value, U::parse(symbol).map_err(|error| error.in_text(text))?);
+        let value = Decimal::from_str_exact(number).map_err(|_| ParseError::InvalidNumber)?;
+        let metric = Self::with_unit(value, U::parse(symbol)?);
 
-        metric
-            .canonicalize()
-            .map_err(|_| ParseError::Inexact(text.to_owned()))?;
+        metric.canonicalize().map_err(|_| ParseError::Inexact)?;
 
         Ok(metric)
     }
@@ -349,35 +347,24 @@ mod tests {
 
     #[test]
     fn metrics_reject_a_text_without_a_number_or_one_of_their_units() {
-        assert_eq!("s".parse::<Time>(), Err(ParseError::MissingNumber("s".to_owned())));
-        assert_eq!(
-            "1.2.3 s".parse::<Time>(),
-            Err(ParseError::InvalidNumber("1.2.3 s".to_owned()))
-        );
+        assert_eq!("s".parse::<Time>(), Err(ParseError::MissingNumber));
+        assert_eq!("1.2.3 s".parse::<Time>(), Err(ParseError::InvalidNumber));
         assert_eq!(
             "1.00000000000000000000000000001 s".parse::<Time>(),
-            Err(ParseError::InvalidNumber(
-                "1.00000000000000000000000000001 s".to_owned()
-            ))
+            Err(ParseError::InvalidNumber)
         );
         assert_eq!(
             "1.0000000000000000000000000001 h".parse::<Time>(),
-            Err(ParseError::Inexact("1.0000000000000000000000000001 h".to_owned()))
+            Err(ParseError::Inexact)
         );
-        assert_eq!(
-            "5".parse::<Time>(),
-            Err(ParseError::MissingUnit {
-                text: "5".to_owned(),
-                dimension: "Time"
-            })
-        );
+        assert_eq!("5".parse::<Time>(), Err(ParseError::MissingUnit { dimension: "Time" }));
         assert_eq!(
             "5 min".parse::<Time>().unwrap_err().to_string(),
-            "`min` is not a unit of Time in `5 min`: expected one of s, h"
+            "`min` is not a unit of Time: expected one of s, h"
         );
         assert_eq!(
             "35 %".parse::<Fraction>().unwrap_err().to_string(),
-            "`%` is not a unit of Fraction in `35 %`: expected no unit"
+            "`%` is not a unit of Fraction: expected no unit"
         );
     }
 
