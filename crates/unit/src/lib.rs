@@ -1,13 +1,12 @@
 //! Exact quantities and money, each carrying its unit in its type.
 //!
-//! A [`Metric`] is a quantity of one dimension and a [`Ratio`] a rate of one dimension per another, each in a unit
-//! of its dimensions. Units are enums implementing [`Unit`], and converting between them multiplies or
-//! divides a [`Decimal`] by whole factors, so no value goes through floating point. Conversions and arithmetic
-//! give the exact result or fail with an [`InexactError`], never rounding nor panicking.
+//! A [`Metric`] is a quantity of one dimension and a [`Ratio`] a rate of one dimension per another, each in a
+//! [`Unit`] of its dimensions. Conversions and arithmetic give the exact result or fail with an [`InexactError`],
+//! never rounding nor panicking.
 //!
 //! A quantity is stored in its dimension's smallest unit, and a ratio in its numerator's smallest unit per its
-//! denominator's largest unit (€/kWh, €/h, €/year), so converting an input to them only multiplies. With the
-//! `serde` feature, a quantity is written as an exact decimal string in those units and only read from one.
+//! denominator's largest unit (€/kWh, €/h, €/year). With the `serde` feature, a quantity is written as an exact
+//! decimal string in those units and only read from one.
 //!
 //! As text, a quantity is a number followed by its unit's symbols, such as `5 s` or `450 €/mo`, and keeps the units
 //! it was read in.

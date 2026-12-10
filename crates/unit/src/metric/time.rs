@@ -7,7 +7,7 @@ use crate::{Decimal, InexactError, Metric, Unit};
 /// An amount of working time, stored in seconds.
 pub type Time = Metric<TimeUnit>;
 
-/// A unit of working time, such as the hours a person spends on a piece or the seconds of a timeout.
+/// A unit of working time.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum TimeUnit {
     #[default]

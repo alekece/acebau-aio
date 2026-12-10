@@ -3,7 +3,7 @@ use crate::{Decimal, Metric, Unit};
 /// An amount of energy, stored in watt-hours.
 pub type Energy = Metric<EnergyUnit>;
 
-/// A unit of energy, such as the electricity a machine draws.
+/// A unit of energy.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum EnergyUnit {
     #[default]

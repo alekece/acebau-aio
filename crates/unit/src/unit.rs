@@ -5,8 +5,7 @@ use crate::{Decimal, ParseError};
 /// A unit of measurement of one dimension, such as the kilowatt-hour for energy.
 ///
 /// The default unit is the dimension's smallest, with the factor 1, in which a [`Metric`](crate::Metric) is
-/// stored; a [`Ratio`](crate::Ratio) is stored over its denominator's [largest](Unit::largest) unit. Converting an
-/// input to either therefore only multiplies.
+/// stored; a [`Ratio`](crate::Ratio) is stored over its denominator's [largest](Unit::largest) unit.
 pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
     /// The dimension's name, such as `Energy`.
     const NAME: &'static str;

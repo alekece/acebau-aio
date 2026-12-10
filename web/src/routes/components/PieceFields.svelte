@@ -14,12 +14,12 @@
 		creating = false,
 		fill = false
 	}: {
-		/** Puts the short fields side by side, on a page rather than a dialog. */
+		/** Puts the short fields side by side. */
 		wide?: boolean;
 		piece: Piece;
-		/** Asks for the 3MF file of the first version, which only a new piece needs. */
+		/** Asks for the 3MF file of the first version. */
 		creating?: boolean;
-		/** Lets the description grow to the height of its card, beside the 3D model. */
+		/** Lets the description grow to the height of its card. */
 		fill?: boolean;
 	} = $props();
 </script>

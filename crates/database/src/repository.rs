@@ -30,18 +30,20 @@ pub trait View<T> {
 
 /// The stored records of type `E`, read and written.
 pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
-    /// Stores a new record. Fails with [`Error::UniqueViolation`] when another record has its name.
+    /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would duplicate a unique value, such as a
+    /// name, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
     fn insert(&mut self, entity: &Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
-    /// Patches `id` atomically and writes the resulting validated entity. Fails with [`Error::NotFound`]
-    /// when it does not exist and [`Error::UniqueViolation`] when another record has the new name.
+    /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates
+    /// of other fields are kept. Fails with [`Error::NotFound`] when it does not exist, [`Error::InvalidValue`] when
+    /// the changed record breaks one of its rules, and as [`Repository::insert`] does.
     fn update(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
 
-    /// Stores a new record and reads it back expanded in the same transaction, so it is stored only when it can be
-    /// read. Fails as [`Repository::insert`] does.
+    /// Stores a new record and reads it back expanded; nothing is stored when it cannot be read. Fails as
+    /// [`Repository::insert`] does.
     fn insert_then_expand(
         &mut self,
         entity: &Validated<E>,
@@ -64,8 +66,8 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
         }
     }
 
-    /// Patches `id` and reads it back expanded in the same transaction, so it changes only when it can be read.
-    /// Fails as [`Repository::update`] does.
+    /// Changes the record `id` and reads it back expanded; nothing changes when it cannot be read. Fails as
+    /// [`Repository::update`] does.
     fn update_then_expand(
         &mut self,
         id: E::Id,

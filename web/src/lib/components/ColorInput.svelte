@@ -7,7 +7,7 @@
 		label,
 		class: className = ''
 	}: {
-		/** The colour as `rgb(r g b)`, as colours of materials and options are stored. */
+		/** The colour as `rgb(r g b)`. */
 		value: string;
 		id?: string;
 		label: string;

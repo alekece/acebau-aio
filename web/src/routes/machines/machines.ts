@@ -89,12 +89,12 @@ export function modelName(model: Pick<Model, 'brand' | 'name'>) {
 	return `${model.brand} ${model.name}`;
 }
 
-/** A nozzle's diameter in millimetres, the unit it is shown and searched in. */
+/** A nozzle's diameter in millimetres. */
 export function nozzleMillimetres(machine: Pick<Machine, 'nozzle_diameter'>) {
 	return new Big(machine.nozzle_diameter).div(MICROMETRES_PER_MILLIMETRE);
 }
 
-/** A nozzle's diameter as tables show it, such as « 0,4 mm ». */
+/** A nozzle's diameter for display, such as « 0,4 mm ». */
 export function nozzleText(machine: Pick<Machine, 'nozzle_diameter'>) {
 	const millimetre = new Intl.NumberFormat(getLocale(), {
 		style: 'unit',

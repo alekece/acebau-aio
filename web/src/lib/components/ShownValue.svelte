@@ -10,7 +10,7 @@
 		/** Lets a field label name it, as for an input. */
 		id: string;
 		value: string;
-		/** Marks the value as wrong, such as a SKU another variant has. */
+		/** Marks the value as wrong. */
 		invalid?: boolean;
 		class?: string;
 	} = $props();

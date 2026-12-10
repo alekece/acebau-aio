@@ -13,7 +13,7 @@
 		onchange
 	}: {
 		state: MachineState;
-		/** Called with each state picked, even the one shown, for the page showing it to save it. */
+		/** Called with each state picked, even the one shown. */
 		onchange: (state: MachineState) => void;
 	} = $props();
 

@@ -1,6 +1,6 @@
 use crate::{Decimal, Metric, Unit};
 
-/// An amount of money, excluding VAT, stored in euros.
+/// An amount of money, stored in euros.
 pub type Price = Metric<PriceUnit>;
 
 /// A unit of money.

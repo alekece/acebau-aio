@@ -32,9 +32,9 @@
 		version: ProductVersion;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
-		/** Lets the description grow to the height of its card, beside the 3D model. */
+		/** Lets the description grow to the height of its card. */
 		fill?: boolean;
-		/** Shows only the price, or only what names and describes the product, for a page laid out in cards. */
+		/** Shows only the price, or only what names and describes the product. */
 		part?: 'price' | 'identity';
 	} = $props();
 

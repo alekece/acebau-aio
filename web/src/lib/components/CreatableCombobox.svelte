@@ -29,7 +29,7 @@
 		oncreate?: (name: string) => void;
 		/** Writes choices like codes and references, in the monospaced font: all of them, or those it picks. */
 		mono?: boolean | ((option: string) => boolean);
-		/** Sorts the choices under headings, such as the kinds of a recipe's elements. */
+		/** Sorts the choices under headings. */
 		group?: (option: string) => string;
 		/** Names the field when no visible label does, such as in a table under its column's header. */
 		label?: string;

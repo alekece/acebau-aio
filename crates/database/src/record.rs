@@ -2,8 +2,8 @@ use derive_more::Deref;
 
 use crate::entity::Identity;
 
-/// A stored value, exposing its identifier beside the flattened data, whose methods it lends. Its OpenAPI schema is
-/// named after the value's, followed by `Record`, and refers to its identifier's schema.
+/// A stored value with its identifier. Its OpenAPI schema is named after the value's, followed by `Record`, and
+/// refers to its identifier's schema.
 #[derive(Debug, Clone, PartialEq, Eq, Deref, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Record<E: Identity> {

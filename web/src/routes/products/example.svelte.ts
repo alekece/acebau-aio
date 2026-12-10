@@ -343,7 +343,6 @@ export function currentVersion(product: Product) {
 	);
 }
 
-/** A product's name: its category and collection, then its own name if it has one. */
 /** Whether a deletion left the variant without one of its options' values. */
 export function variantIncomplete(version: ProductVersion, variant: Variant) {
 	return version.options.some((option) => !variant.options[option.name]);

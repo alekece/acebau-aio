@@ -35,6 +35,10 @@ on docs.
 - [The architecture](docs/ARCHITECTURE.md) records decisions, not code: change it only when a decision changes, and
   describe the decision rather than the types or signatures that implement it, which doc comments carry. Otherwise
   it changes with every refactor and trails the code.
+- Documentation describes the contract a caller relies on, in the domain's terms: what an item is or returns, and
+  each error with when it happens. It stays true while the implementation changes, so it leaves out how the item
+  works, what the code already says, where it is used and why it was written; the issue and the review belong in
+  the PR.
 
 ## Pull requests
 
