@@ -1,0 +1,147 @@
+//! Suppliers and their PostgreSQL storage.
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+use struct_patch::Patch;
+
+use crate::{
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Validated,
+    types::{Email, NonBlank, PhoneNumber},
+};
+
+/// The identifier of a supplier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct SupplierId(pub i64);
+
+/// A shop or brand materials and filaments are bought from, such as Leroy Merlin.
+#[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[patch(attribute(cfg_attr(
+    feature = "serde",
+    serde_with::apply(
+        Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
+        Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+    )
+)))]
+#[patch(attribute(cfg_attr(
+    feature = "utoipa",
+    serde_with::apply(
+        Option<Option<_>> => #[schema(nullable = true)],
+        Option<NonBlank> => #[schema(nullable = false)],
+    )
+)))]
+#[patch(attribute(derive(Debug, Default, PartialEq)))]
+#[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
+#[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
+pub struct Supplier {
+    /// Unique among suppliers.
+    pub name: NonBlank,
+    /// The address of its website.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub website: Option<NonBlank>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub email: Option<Email>,
+    /// Read as French without a country prefix, and answered in its international E.164 form.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub phone: Option<PhoneNumber>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub note: Option<NonBlank>,
+}
+
+impl Identity for Supplier {
+    type Id = SupplierId;
+}
+
+impl Entity for Supplier {
+    type Patch = SupplierPatch;
+}
+
+impl<D: Executor> ReadOnlyRepository<Supplier> for D {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<Record<Supplier>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM suppliers ORDER BY name")
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
+    }
+
+    async fn fetch_by_id(&mut self, id: SupplierId) -> Result<Record<Supplier>, Error> {
+        sqlx::query_as("SELECT * FROM suppliers WHERE id = $1")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+}
+
+impl<D: Executor> Repository<Supplier> for D {
+    async fn insert(&mut self, entity: &Validated<Supplier>) -> Result<Record<Supplier>, Error> {
+        let supplier: &Supplier = entity;
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO suppliers (name, website, email, phone, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(&supplier.name)
+        .bind(&supplier.website)
+        .bind(&supplier.email)
+        .bind(&supplier.phone)
+        .bind(&supplier.note)
+        .fetch_one(self.executor())
+        .await?;
+
+        Ok(Record {
+            id,
+            data: supplier.clone(),
+        })
+    }
+
+    async fn update(&mut self, id: SupplierId, patch: SupplierPatch) -> Result<Record<Supplier>, Error> {
+        let query = "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1";
+        let mut transaction = self.begin().await?;
+
+        let record: Record<Supplier> = sqlx::query_as("SELECT * FROM suppliers WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let validated = patch.apply(record.data).validate()?;
+        let supplier: &Supplier = &validated;
+
+        sqlx::query(query)
+            .bind(id)
+            .bind(&supplier.name)
+            .bind(&supplier.website)
+            .bind(&supplier.email)
+            .bind(&supplier.phone)
+            .bind(&supplier.note)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: validated.into_inner(),
+        })
+    }
+
+    async fn delete(&mut self, id: SupplierId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM suppliers WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}

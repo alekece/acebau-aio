@@ -5,6 +5,7 @@ pub mod environments;
 pub mod health;
 pub mod machine_models;
 pub mod machines;
+pub mod suppliers;
 
 use axum::{Router, routing::get};
 use tower_http::trace::TraceLayer;
@@ -48,6 +49,12 @@ impl Default for Routes {
                     machines::get_machine,
                     machines::update_machine,
                     machines::delete_machine
+                ))
+                .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
+                .routes(routes!(
+                    suppliers::get_supplier,
+                    suppliers::update_supplier,
+                    suppliers::delete_supplier
                 )),
         )
     }

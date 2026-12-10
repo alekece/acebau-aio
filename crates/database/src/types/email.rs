@@ -1,0 +1,117 @@
+use derive_more::Display;
+use email_address::{EmailAddress, Options};
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
+use thiserror::Error;
+
+/// Why text is not an email address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("the email address is invalid")]
+pub struct EmailError;
+
+/// An email address, such as `contact@example.com`, whose domain has a top-level domain, without a display name.
+/// Building or deserializing one trims its surrounding whitespace; one read from the database keeps the stored
+/// text exactly.
+#[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Email(String);
+
+impl Email {
+    const OPTIONS: Options = Options {
+        minimum_sub_domains: 2,
+        allow_domain_literal: false,
+        allow_display_text: false,
+        allow_long_local_parts: false,
+    };
+
+    /// Validates `text` once its surrounding whitespace is dropped.
+    pub fn new(text: &str) -> Result<Self, EmailError> {
+        Self::from_stored(text.trim().to_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn from_stored(text: String) -> Result<Self, EmailError> {
+        EmailAddress::parse_with_options(&text, Self::OPTIONS).map_err(|_| EmailError)?;
+
+        Ok(Self(text))
+    }
+}
+
+impl TryFrom<String> for Email {
+    type Error = EmailError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::new(&text)
+    }
+}
+
+impl<DB: Database> Type<DB> for Email
+where
+    String: Type<DB>,
+{
+    fn type_info() -> DB::TypeInfo {
+        String::type_info()
+    }
+
+    fn compatible(type_info: &DB::TypeInfo) -> bool {
+        String::compatible(type_info)
+    }
+}
+
+impl<'q, DB: Database> Encode<'q, DB> for Email
+where
+    String: Encode<'q, DB>,
+{
+    fn encode_by_ref(&self, buffer: &mut DB::ArgumentBuffer) -> Result<IsNull, BoxDynError> {
+        self.0.encode_by_ref(buffer)
+    }
+}
+
+impl<'r, DB: Database> Decode<'r, DB> for Email
+where
+    String: Decode<'r, DB>,
+{
+    fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
+        Email::from_stored(String::decode(value)?).map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emails_are_trimmed_and_need_a_local_part_and_a_top_level_domain() {
+        assert_eq!(
+            Email::new(" leroy@leroymerlin.fr ").unwrap().as_str(),
+            "leroy@leroymerlin.fr"
+        );
+
+        for invalid in [
+            "leroy@",
+            "@leroymerlin.fr",
+            "leroy",
+            "leroy@leroymerlin",
+            "leroy@[127.0.0.1]",
+            "Leroy <leroy@leroymerlin.fr>",
+            "leroy merlin@leroymerlin.fr",
+            "",
+        ] {
+            assert_eq!(Email::new(invalid), Err(EmailError), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn stored_emails_are_kept_exactly() {
+        assert_eq!(
+            Email::from_stored("Leroy@LeroyMerlin.fr".to_owned()).unwrap().as_str(),
+            "Leroy@LeroyMerlin.fr"
+        );
+        assert_eq!(Email::from_stored(" leroy@leroymerlin.fr".to_owned()), Err(EmailError));
+    }
+}

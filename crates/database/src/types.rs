@@ -1,7 +1,9 @@
 //! The field types that hold only valid values.
 
+mod email;
 mod non_negative;
 mod percentage;
+mod phone_number;
 mod positive;
 mod string;
 
@@ -9,8 +11,10 @@ mod string;
 use serde::Deserialize;
 
 pub use crate::types::{
+    email::{Email, EmailError},
     non_negative::{NonNegative, NonNegativeError},
     percentage::{Percentage, PercentageError},
+    phone_number::{PhoneNumber, PhoneNumberError},
     positive::{Positive, PositiveError},
     string::{NonBlank, NonBlankError},
 };
