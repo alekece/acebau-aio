@@ -50,6 +50,7 @@ where
             .schema_type(Type::Integer)
             .minimum(Some(0))
             .description(Some("How many values the whole list holds."));
+
         let next = ObjectBuilder::new()
             .schema_type(Type::Integer)
             .minimum(Some(0))

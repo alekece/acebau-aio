@@ -446,29 +446,24 @@ mod tests {
         let app = TestApp::new(pool);
         let mut read = Vec::new();
         let mut sizes = Vec::new();
-        let mut nexts = Vec::new();
-        let mut offset = Some(0);
+        let mut offset = 0;
 
-        while let Some(start) = offset {
-            let uri = format!("/api/environments?limit=15&offset={start}");
+        for expected_next in [Some(15), Some(30), None] {
+            let uri = format!("/api/environments?limit=15&offset={offset}");
             let (status, page) = app.get(&uri).await;
             let records = page["records"].as_array().unwrap();
+            let next = page.get("next").map(|next| next.as_u64().unwrap());
 
             assert_eq!(status, StatusCode::OK, "{uri}");
             assert_eq!(page["total"], 40, "{uri}");
+            assert_eq!(next, expected_next, "{uri}: the last page has no next offset");
 
             sizes.push(records.len());
             read.extend(records.iter().map(|record| record["id"].as_i64().unwrap()));
-            nexts.push(page.get("next").cloned());
-            offset = page.get("next").map(|next| next.as_u64().unwrap());
+            offset = next.unwrap_or_default();
         }
 
         assert_eq!(sizes, [15, 15, 10]);
-        assert_eq!(
-            nexts,
-            [Some(json!(15)), Some(json!(30)), None],
-            "the last page has no next offset"
-        );
         assert_eq!(read, ids, "every environment is read once, ordered by name");
 
         let (status, first) = app.get("/api/environments?limit=15").await;
