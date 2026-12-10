@@ -53,10 +53,8 @@ pub enum MachineState {
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct MachineFilter {
     /// Only the machines of the machine model with this identifier.
-    #[cfg_attr(feature = "utoipa", param(value_type = Option<i64>))]
     pub machine_model: Option<MachineModelId>,
     /// Only the machines in the environment with this identifier.
-    #[cfg_attr(feature = "utoipa", param(value_type = Option<i64>))]
     pub environment: Option<EnvironmentId>,
 }
 

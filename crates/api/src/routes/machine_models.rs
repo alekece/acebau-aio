@@ -49,7 +49,7 @@ pub async fn create_machine_model(
     get,
     path = "/api/machine-models/{id}",
     tag = "machine-models",
-    params(("id" = i64, Path, description = "The model's identifier")),
+    params(("id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
         (status = OK, description = "The model", body = ModelRecord),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
@@ -69,7 +69,7 @@ pub async fn get_machine_model(
     patch,
     path = "/api/machine-models/{id}",
     tag = "machine-models",
-    params(("id" = i64, Path, description = "The model's identifier")),
+    params(("id" = MachineModelId, Path, description = "The model's identifier")),
     request_body = MachineModelPatch,
     responses(
         (status = OK, description = "The model as saved", body = ModelRecord),
@@ -92,7 +92,7 @@ pub async fn update_machine_model(
     delete,
     path = "/api/machine-models/{id}",
     tag = "machine-models",
-    params(("id" = i64, Path, description = "The model's identifier")),
+    params(("id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
         (status = NO_CONTENT, description = "The model is deleted"),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
