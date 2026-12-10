@@ -9,6 +9,7 @@ mod entity;
 mod error;
 mod expand;
 pub mod models;
+mod page;
 mod record;
 mod repository;
 mod sql;
@@ -16,14 +17,15 @@ pub mod types;
 
 use sqlx::migrate::Migrator;
 
-pub(crate) use crate::repository::BigintCount;
+pub(crate) use crate::page::BigintCount;
 pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expand::{Expandable, Expanded},
+    page::{OffsetWithoutLimit, Page, PageParams, PageQuery},
     record::Record,
-    repository::{Page, ReadOnlyRepository, Repository, View},
+    repository::{ReadOnlyRepository, Repository, View},
     sql::TryFromSql,
 };
 

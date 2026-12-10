@@ -3,16 +3,11 @@
 //! Routes with filters, joined reads or calculated responses keep their own handlers and use
 //! [`Repository`] directly.
 
-use acebau_database::{Database, Entity, Page, ReadOnlyRepository, Record, Repository, Validated};
+use acebau_database::{Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Validated};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{
-    json::Json,
-    path::Path,
-    query::{PageQuery, Query},
-    response::ErrorResponse,
-};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 /// Lists every record, or a page of them with how many there are, in the repository's natural order.
 pub async fn list<E>(
@@ -24,17 +19,7 @@ where
     E::Id: Serialize + Send,
     Database: Repository<E>,
 {
-    let page = match query {
-        PageQuery::All => {
-            let records = ReadOnlyRepository::<E>::fetch_all(&mut database).await?;
-            let total = records.len();
-
-            Page::new(records, 0, total)
-        }
-        PageQuery::Page { limit, offset } => ReadOnlyRepository::<E>::fetch_scan(&mut database, offset, limit).await?,
-    };
-
-    Ok(Json(page))
+    Ok(Json(ReadOnlyRepository::<E>::fetch_page(&mut database, query).await?))
 }
 
 /// Creates a record.

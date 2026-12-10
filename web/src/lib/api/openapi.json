@@ -21,7 +21,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "The most records to read, at least 1; every record when left out.",
+            "description": "The most values to read, at least 1; every value when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -31,7 +31,7 @@
           {
             "name": "offset",
             "in": "query",
-            "description": "How many records to skip before reading, 0 when left out; only with a limit.",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -686,7 +686,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "The most records to read, at least 1; every record when left out.",
+            "description": "The most values to read, at least 1; every value when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -696,7 +696,7 @@
           {
             "name": "offset",
             "in": "query",
-            "description": "How many records to skip before reading, 0 when left out; only with a limit.",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
             "required": false,
             "schema": {
               "type": "integer",

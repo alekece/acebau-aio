@@ -1,110 +1,6 @@
 use std::{future::Future, num::NonZeroUsize};
 
-use derive_where::derive_where;
-
-use crate::{Entity, Error, Executor, Expandable, Expanded, Identity, Record, Transaction, Validated};
-
-/// A page of values, in the type's natural order, and how many values the whole list holds.
-#[derive_where(Debug, Clone, PartialEq, Eq; Record<T>)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize),
-    serde(bound(serialize = "T: serde::Serialize, T::Id: serde::Serialize"))
-)]
-pub struct Page<T: Identity> {
-    pub records: Vec<Record<T>>,
-    /// How many values the whole list holds.
-    pub total: usize,
-    /// The offset of the following page; none on the last page.
-    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
-    pub next: Option<usize>,
-}
-
-impl<T: Identity> Page<T> {
-    /// The page of `records` read from the `offset`-th of `total` values. Another page follows while the values
-    /// read end before `total`.
-    pub fn new(records: Vec<Record<T>>, offset: usize, total: usize) -> Self {
-        let end = offset.saturating_add(records.len());
-        let next = (!records.is_empty() && end < total).then_some(end);
-
-        Self { records, total, next }
-    }
-}
-
-#[cfg(feature = "utoipa")]
-impl<T> utoipa::PartialSchema for Page<T>
-where
-    T: Identity + utoipa::ToSchema,
-    T::Id: utoipa::PartialSchema,
-{
-    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
-        use utoipa::{
-            ToSchema,
-            openapi::{
-                Ref,
-                schema::{ArrayBuilder, ObjectBuilder, Type},
-            },
-        };
-
-        let total = ObjectBuilder::new()
-            .schema_type(Type::Integer)
-            .minimum(Some(0))
-            .description(Some("How many values the whole list holds."));
-
-        let next = ObjectBuilder::new()
-            .schema_type(Type::Integer)
-            .minimum(Some(0))
-            .description(Some("The offset of the following page; absent on the last page."));
-
-        ObjectBuilder::new()
-            .property(
-                "records",
-                ArrayBuilder::new().items(Ref::from_schema_name(Record::<T>::name())),
-            )
-            .required("records")
-            .property("total", total)
-            .required("total")
-            .property("next", next)
-            .into()
-    }
-}
-
-#[cfg(feature = "utoipa")]
-impl<T> utoipa::ToSchema for Page<T>
-where
-    T: Identity + utoipa::ToSchema,
-    T::Id: utoipa::PartialSchema,
-{
-    fn name() -> std::borrow::Cow<'static, str> {
-        format!("{}Page", T::name()).into()
-    }
-
-    fn schemas(schemas: &mut Vec<(String, utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>)>) {
-        use utoipa::PartialSchema;
-
-        schemas.push((Record::<T>::name().into(), Record::<T>::schema()));
-        <Record<T> as utoipa::ToSchema>::schemas(schemas);
-    }
-}
-
-/// A count written to or read from a query as a `bigint`.
-pub(crate) trait BigintCount: Sized {
-    /// The count as a `bigint`, saturated at its largest value.
-    fn to_bigint(self) -> i64;
-
-    /// The count a query read. Fails with [`Error::Query`] when it is negative or too large.
-    fn from_bigint(count: i64) -> Result<Self, Error>;
-}
-
-impl BigintCount for usize {
-    fn to_bigint(self) -> i64 {
-        i64::try_from(self).unwrap_or(i64::MAX)
-    }
-
-    fn from_bigint(count: i64) -> Result<Self, Error> {
-        Self::try_from(count).map_err(|error| Error::Query(sqlx::Error::Decode(Box::new(error))))
-    }
-}
+use crate::{Entity, Error, Executor, Expandable, Expanded, Identity, Page, PageQuery, Record, Transaction, Validated};
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
 pub trait ReadOnlyRepository<T: Identity> {
@@ -127,6 +23,25 @@ pub trait ReadOnlyRepository<T: Identity> {
 
     /// At most `size` values from the `offset`-th, in the type's natural order, and how many values there are.
     fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> impl Future<Output = Result<Page<T>, Error>> + Send;
+
+    /// The values `query` asks for, in the type's natural order, with how many values there are: every value, as
+    /// the last page, or a page of them.
+    fn fetch_page(&mut self, query: PageQuery) -> impl Future<Output = Result<Page<T>, Error>> + Send
+    where
+        Self: Send,
+    {
+        async move {
+            match query {
+                PageQuery::All => {
+                    let records = self.fetch_all().await?;
+                    let total = records.len();
+
+                    Ok(Page::new(records, 0, total))
+                }
+                PageQuery::Page { limit, offset } => self.fetch_scan(offset, limit).await,
+            }
+        }
+    }
 }
 
 /// The values of type `T` that have no identity of their own, read only.

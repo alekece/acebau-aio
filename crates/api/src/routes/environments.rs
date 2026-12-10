@@ -1,18 +1,12 @@
 //! The environments machines run in.
 
 use acebau_database::{
-    Database, Page, Record, Validated,
+    Database, Page, PageParams, PageQuery, Record, Validated,
     models::{Environment, EnvironmentId, EnvironmentPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{
-    json::Json,
-    path::Path,
-    query::{PageParams, PageQuery, Query},
-    response::ErrorResponse,
-    routes::crud,
-};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type EnvironmentRecord = Record<Environment>;
 type EnvironmentPage = Page<Environment>;

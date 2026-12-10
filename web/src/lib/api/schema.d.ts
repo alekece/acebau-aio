@@ -512,9 +512,9 @@ export interface operations {
 	list_environments: {
 		parameters: {
 			query?: {
-				/** @description The most records to read, at least 1; every record when left out. */
+				/** @description The most values to read, at least 1; every value when left out. */
 				limit?: number;
-				/** @description How many records to skip before reading, 0 when left out; only with a limit. */
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
 				offset?: number;
 			};
 			header?: never;
@@ -1052,9 +1052,9 @@ export interface operations {
 	list_machine_models: {
 		parameters: {
 			query?: {
-				/** @description The most records to read, at least 1; every record when left out. */
+				/** @description The most values to read, at least 1; every value when left out. */
 				limit?: number;
-				/** @description How many records to skip before reading, 0 when left out; only with a limit. */
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
 				offset?: number;
 			};
 			header?: never;

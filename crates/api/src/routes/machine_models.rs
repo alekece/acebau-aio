@@ -1,18 +1,12 @@
 //! The printer machine models machines are bought as.
 
 use acebau_database::{
-    Database, Page, Record, Validated,
+    Database, Page, PageParams, PageQuery, Record, Validated,
     models::{MachineModel, MachineModelId, MachineModelPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{
-    json::Json,
-    path::Path,
-    query::{PageParams, PageQuery, Query},
-    response::ErrorResponse,
-    routes::crud,
-};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type ModelRecord = Record<MachineModel>;
 type ModelPage = Page<MachineModel>;
