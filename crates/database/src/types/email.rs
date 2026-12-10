@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 use thiserror::Error;
 
+use crate::TryFromSql;
+
 /// Why text is not an email address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("the email address is invalid")]
@@ -28,14 +30,19 @@ impl Email {
 
     /// Validates `text` once its surrounding whitespace is dropped.
     pub fn new(text: &str) -> Result<Self, EmailError> {
-        Self::from_stored(text.trim().to_owned())
+        Self::try_from_sql(text.trim().to_owned())
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
 
-    fn from_stored(text: String) -> Result<Self, EmailError> {
+impl TryFromSql for Email {
+    type Sql = String;
+    type Error = EmailError;
+
+    fn try_from_sql(text: String) -> Result<Self, EmailError> {
         EmailAddress::parse_with_options(&text, Self::OPTIONS).map_err(|_| EmailError)?;
 
         let domain = text.rsplit_once('@').ok_or(EmailError)?.1;
@@ -91,7 +98,7 @@ where
     String: Decode<'r, DB>,
 {
     fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-        Email::from_stored(String::decode(value)?).map_err(Into::into)
+        Email::try_from_sql(String::decode(value)?).map_err(Into::into)
     }
 }
 
@@ -128,9 +135,9 @@ mod tests {
     #[test]
     fn stored_emails_are_kept_exactly() {
         assert_eq!(
-            Email::from_stored("Leroy@LeroyMerlin.fr".to_owned()).unwrap().as_str(),
+            Email::try_from_sql("Leroy@LeroyMerlin.fr".to_owned()).unwrap().as_str(),
             "Leroy@LeroyMerlin.fr"
         );
-        assert_eq!(Email::from_stored(" leroy@leroymerlin.fr".to_owned()), Err(EmailError));
+        assert_eq!(Email::try_from_sql(" leroy@leroymerlin.fr".to_owned()), Err(EmailError));
     }
 }

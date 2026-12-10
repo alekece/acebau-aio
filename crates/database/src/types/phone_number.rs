@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 use thiserror::Error;
 
+use crate::TryFromSql;
+
 /// Why text is not a phone number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("the phone number is invalid")]
@@ -63,14 +65,19 @@ impl PhoneNumber {
             (None, None) => return Err(PhoneNumberError),
         };
 
-        Self::from_stored(international)
+        Self::try_from_sql(international)
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
 
-    fn from_stored(text: String) -> Result<Self, PhoneNumberError> {
+impl TryFromSql for PhoneNumber {
+    type Sql = String;
+    type Error = PhoneNumberError;
+
+    fn try_from_sql(text: String) -> Result<Self, PhoneNumberError> {
         let Some(digits) = text.strip_prefix('+') else {
             return Err(PhoneNumberError);
         };
@@ -125,7 +132,7 @@ where
     String: Decode<'r, DB>,
 {
     fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-        PhoneNumber::from_stored(String::decode(value)?).map_err(Into::into)
+        PhoneNumber::try_from_sql(String::decode(value)?).map_err(Into::into)
     }
 }
 
@@ -173,13 +180,13 @@ mod tests {
     #[test]
     fn stored_phone_numbers_are_read_only_in_e164_form() {
         assert_eq!(
-            PhoneNumber::from_stored("+33297000000".to_owned()).unwrap().as_str(),
+            PhoneNumber::try_from_sql("+33297000000".to_owned()).unwrap().as_str(),
             "+33297000000"
         );
 
         for written in ["0297000000", "+33 2 97 00 00 00"] {
             assert_eq!(
-                PhoneNumber::from_stored(written.to_owned()),
+                PhoneNumber::try_from_sql(written.to_owned()),
                 Err(PhoneNumberError),
                 "{written}"
             );
