@@ -145,8 +145,11 @@ impl<U: Unit> FromStr for Metric<U> {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let quantity = QuantityText::parse(text)?;
+        let metric = Self::with_unit(quantity.value, quantity.unit(quantity.symbol())?);
 
-        Ok(Self::with_unit(quantity.value, quantity.unit(quantity.symbol())?))
+        metric.canonicalize().map_err(|_| quantity.inexact())?;
+
+        Ok(metric)
     }
 }
 
@@ -345,6 +348,12 @@ mod tests {
             "1.00000000000000000000000000001 s".parse::<Time>(),
             Err(ParseQuantityError::InvalidNumber(
                 "1.00000000000000000000000000001".to_owned()
+            ))
+        );
+        assert_eq!(
+            "1.0000000000000000000000000001 h".parse::<Time>(),
+            Err(ParseQuantityError::Inexact(
+                "1.0000000000000000000000000001 h".to_owned()
             ))
         );
         assert_eq!(

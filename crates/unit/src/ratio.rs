@@ -149,11 +149,15 @@ impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
         let quantity = QuantityText::parse(text)?;
         let (numerator_symbol, denominator_symbol) = quantity.ratio().ok_or_else(|| quantity.missing_unit::<D>())?;
 
-        Ok(Self::with_units(
+        let ratio = Self::with_units(
             quantity.value,
             quantity.unit(numerator_symbol)?,
             quantity.unit(denominator_symbol)?,
-        ))
+        );
+
+        ratio.canonicalize().map_err(|_| quantity.inexact())?;
+
+        Ok(ratio)
     }
 }
 
@@ -352,12 +356,16 @@ mod tests {
     }
 
     #[test]
-    fn read_ratios_convert_to_their_storage_units_only_when_exact() {
+    fn ratios_read_only_rates_their_storage_units_hold_exactly() {
         let per_second: PricePerTime = "0.01 €/s".parse().unwrap();
-        let monthly: PricePerPeriod = "7.0000000000000000000000000001 €/mo".parse().unwrap();
 
         assert_eq!(per_second.canonicalize().unwrap().value(), dec!(36));
-        assert_eq!(monthly.canonicalize(), Err(InexactError));
+        assert_eq!(
+            "7.0000000000000000000000000001 €/mo".parse::<PricePerPeriod>(),
+            Err(ParseQuantityError::Inexact(
+                "7.0000000000000000000000000001 €/mo".to_owned()
+            ))
+        );
     }
 
     #[test]

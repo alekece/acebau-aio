@@ -11,6 +11,8 @@ pub enum ParseQuantityError {
     InvalidNumber(String),
     #[error("`{0}` has no unit of {1}")]
     MissingUnit(String, &'static str),
+    #[error("`{0}` cannot be stored exactly")]
+    Inexact(String),
     #[error("`{symbol}` is not a unit of {dimension}: expected {expected}")]
     UnknownUnit {
         symbol: String,
@@ -65,6 +67,11 @@ impl<'a> QuantityText<'a> {
             "1" => Some(("", denominator)),
             numerator => Some((numerator, denominator)),
         }
+    }
+
+    /// The error for a text whose quantity cannot be stored exactly.
+    pub(crate) fn inexact(&self) -> ParseQuantityError {
+        ParseQuantityError::Inexact(self.text.to_owned())
     }
 
     /// The error for a text missing its unit of `U`.
