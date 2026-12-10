@@ -359,7 +359,10 @@ impl<D: Executor> View<ListValueUse> for D {
 
 #[cfg(test)]
 mod tests {
+    use sqlx::PgPool;
+
     use super::*;
+    use crate::Database;
 
     fn list_value(kind: ListKind, code: Option<&str>) -> ListValue {
         ListValue {
@@ -392,5 +395,82 @@ mod tests {
             Some(Code::new("LMN").unwrap())
         );
         assert_eq!(coded(ListKind::MaterialCategory, None), None);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn list_values_are_read_by_their_ids_and_page_by_page_in_their_natural_order(pool: PgPool) {
+        let ids: Vec<ListValueId> = sqlx::query_scalar(
+            "INSERT INTO list_values (kind, name, code) VALUES ('material_category', 'Wood', NULL), \
+             ('collection', 'Lumen', 'LUM'), ('material_category', 'Brass', NULL), ('file_type', 'Notice', NULL) \
+             RETURNING id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        let mut database = Database::from(pool);
+        let page_size = NonZeroUsize::new(2).unwrap();
+        let wanted = [ids[3], ids[0], ListValueId(0)];
+
+        let many = ReadOnlyRepository::<ListValue>::fetch_many(&mut database, &wanted)
+            .await
+            .unwrap();
+
+        let first = ReadOnlyRepository::<ListValue>::fetch_scan(&mut database, 0, page_size)
+            .await
+            .unwrap();
+
+        let last = ReadOnlyRepository::<ListValue>::fetch_scan(&mut database, 2, page_size)
+            .await
+            .unwrap();
+
+        let expanded_many = ReadOnlyRepository::<Expanded<ListValue>>::fetch_many(&mut database, &wanted)
+            .await
+            .unwrap();
+
+        let expanded_first = ReadOnlyRepository::<Expanded<ListValue>>::fetch_scan(&mut database, 0, page_size)
+            .await
+            .unwrap();
+
+        let expanded_last = ReadOnlyRepository::<Expanded<ListValue>>::fetch_scan(&mut database, 2, page_size)
+            .await
+            .unwrap();
+
+        let names = |records: Vec<&ListValue>| records.iter().map(|value| value.name.to_string()).collect::<Vec<_>>();
+
+        assert_eq!(
+            names(many.iter().map(|record| &record.data).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!(
+            names(first.records.iter().map(|record| &record.data).collect()),
+            ["Lumen", "Brass"]
+        );
+        assert_eq!(
+            names(last.records.iter().map(|record| &record.data).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!((first.total, first.next, last.total, last.next), (4, Some(2), 4, None));
+        assert_eq!(
+            names(expanded_many.iter().map(|record| &record.entity).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!(
+            names(expanded_first.records.iter().map(|record| &record.entity).collect()),
+            ["Lumen", "Brass"]
+        );
+        assert_eq!(
+            names(expanded_last.records.iter().map(|record| &record.entity).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!(
+            (
+                expanded_first.total,
+                expanded_first.next,
+                expanded_last.total,
+                expanded_last.next
+            ),
+            (4, Some(2), 4, None)
+        );
     }
 }
