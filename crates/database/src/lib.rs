@@ -21,7 +21,7 @@ pub use crate::{
     error::Error,
     expand::{Expandable, Expanded},
     record::Record,
-    repository::{ReadOnlyRepository, Repository},
+    repository::{Page, PageSize, ReadOnlyRepository, Repository},
 };
 
 /// The migrations that bring a database to the current schema. They only add to it.

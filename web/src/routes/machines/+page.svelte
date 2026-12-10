@@ -69,8 +69,12 @@
 		environments: m.machines_tab_environments
 	});
 	const machines = new ApiList(() => ApiError.unwrap(api.GET('/api/machines')));
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')));
-	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
+	const models = new ApiList(() =>
+		ApiError.unwrap(api.GET('/api/machine-models')).then((page) => page.records)
+	);
+	const environments = new ApiList(() =>
+		ApiError.unwrap(api.GET('/api/environments')).then((page) => page.records)
+	);
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
 	let draft = $state<MachineDraft | NewModel | NewEnvironment>(blank('machines'));

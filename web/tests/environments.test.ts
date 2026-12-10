@@ -218,7 +218,7 @@ test('does not restore an environment from an older list response after deletion
 		expect(stale).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
 		captureRefresh(route.request());
 		await firstRefreshFinished;
-		return route.fulfill({ json: stale });
+		return route.fulfill({ json: { records: stale, next: null } });
 	});
 
 	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
@@ -240,9 +240,9 @@ test('does not restore an environment from an older list response after deletion
 
 	const staleResponse = await heldRefresh.response();
 
-	expect(await staleResponse?.json()).toContainEqual(
-		expect.objectContaining({ name: 'Local Lorient' })
-	);
+	expect(
+		((await staleResponse?.json()) as { records: unknown[] } | undefined)?.records
+	).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
 	await staleResponse?.finished();
 	// Two frames let the app apply the stale list it has just read, and render it.
 	await page.evaluate(

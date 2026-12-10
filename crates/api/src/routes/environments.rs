@@ -1,27 +1,39 @@
 //! The environments machines run in.
 
 use acebau_database::{
-    Database, Record, Validated,
+    Database, Page, Record, Validated,
     models::{Environment, EnvironmentId, EnvironmentPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    query::{PageQuery, Query},
+    response::ErrorResponse,
+    routes::crud,
+};
 
 type EnvironmentRecord = Record<Environment>;
+type EnvironmentPage = Page<Environment>;
 
-/// Lists every environment, ordered by name.
+/// Lists the environments a page at a time, in identifier order, or every one ordered by name without a limit.
 #[utoipa::path(
     get,
     path = "/api/environments",
     tag = "environments",
+    params(PageQuery<EnvironmentId>),
     responses(
-        (status = OK, description = "Every environment, ordered by name", body = Vec<EnvironmentRecord>),
+        (status = OK, description = "A page of environments, or every environment ordered by name", body = EnvironmentPage),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or a cursor comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_environments(database: State<Database>) -> Result<Json<Vec<EnvironmentRecord>>, ErrorResponse> {
-    crud::list::<Environment>(database).await
+pub async fn list_environments(
+    database: State<Database>,
+    query: Query<PageQuery<EnvironmentId>>,
+) -> Result<Json<EnvironmentPage>, ErrorResponse> {
+    crud::list::<Environment>(database, query).await
 }
 
 /// Creates an environment.
@@ -147,7 +159,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED);
 
         let (status, list) = app.get("/api/environments").await;
-        let names: Vec<_> = list
+        let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
             .iter()
@@ -156,6 +168,11 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(names, ["Atelier maison", "Local Lorient"]);
+        assert_eq!(
+            list["next"],
+            Value::Null,
+            "without a limit, every environment is one last page"
+        );
 
         let uri = format!("/api/environments/{}", created["id"]);
         let changeset = json!({ "fixed_costs": "5400", "labour_rate": "22.50" });
@@ -329,7 +346,7 @@ mod tests {
 
         let (_, list) = app.get("/api/environments").await;
 
-        assert_eq!(list, json!([]));
+        assert_eq!(list, json!({ "records": [], "next": null }));
 
         let atelier = environment("Atelier maison");
         let (_, created) = app.json("POST", "/api/environments", &atelier).await;
@@ -412,6 +429,89 @@ mod tests {
                 assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
                 assert_eq!(error["code"], "not_found", "{uri}");
             }
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn environments_are_read_page_by_page_each_once(pool: PgPool) {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             SELECT 'Environment ' || n, 0.2, 0.5, 20 FROM generate_series(1, 40) AS n RETURNING id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let app = TestApp::new(pool);
+        let mut read = Vec::new();
+        let mut sizes = Vec::new();
+        let mut uri = "/api/environments?limit=15".to_owned();
+
+        loop {
+            let (status, page) = app.get(&uri).await;
+
+            assert_eq!(status, StatusCode::OK, "{uri}");
+
+            let records = page["records"].as_array().unwrap();
+
+            sizes.push(records.len());
+            read.extend(records.iter().map(|record| record["id"].as_i64().unwrap()));
+
+            if page["next"].is_null() {
+                break;
+            }
+
+            uri = format!("/api/environments?limit=15&after={}", page["next"]);
+        }
+
+        assert_eq!(sizes, [15, 15, 10]);
+        assert_eq!(read, ids, "every environment is read once, in identifier order");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_cursor_skips_nothing_while_environments_are_added_and_deleted(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut ids = Vec::new();
+
+        for name in ["Lorient", "Brest", "Vannes", "Quimper"] {
+            let (_, created) = app.json("POST", "/api/environments", &environment(name)).await;
+
+            ids.push(created["id"].clone());
+        }
+
+        let (_, first) = app.get("/api/environments?limit=2").await;
+
+        assert_eq!(first["next"], ids[1]);
+
+        app.delete(&format!("/api/environments/{}", ids[1])).await;
+        app.delete(&format!("/api/environments/{}", ids[2])).await;
+
+        let (_, added) = app.json("POST", "/api/environments", &environment("Rennes")).await;
+
+        let (status, last) = app
+            .get(&format!("/api/environments?limit=2&after={}", first["next"]))
+            .await;
+
+        let read: Vec<_> = last["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["id"].clone())
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read, [ids[3].clone(), added["id"].clone()]);
+        assert_eq!(last["next"], Value::Null);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invalid_page_parameters_are_rejected_as_invalid_input(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for query in ["limit=15&after=unknown", "after=1", "limit=0", "limit=101", "limit=ten"] {
+            let (status, error) = app.get(&format!("/api/environments?{query}")).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+            assert_eq!(error["code"], "invalid_input", "{query}");
         }
     }
 }

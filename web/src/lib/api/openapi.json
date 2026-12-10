@@ -15,18 +15,49 @@
         "tags": [
           "environments"
         ],
-        "summary": "Lists every environment, ordered by name.",
+        "summary": "Lists the environments a page at a time, in identifier order, or every one ordered by name without a limit.",
         "operationId": "list_environments",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most records the page holds, from 1 to 100; every record when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` identifier of the previous page, to read the page after it; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Every environment, ordered by name",
+            "description": "A page of environments, or every environment ordered by name",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/EnvironmentRecord"
-                  }
+                  "$ref": "#/components/schemas/EnvironmentPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, or a cursor comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -310,18 +341,49 @@
         "tags": [
           "machine-models"
         ],
-        "summary": "Lists every model, ordered by brand then name.",
+        "summary": "Lists the models a page at a time, in identifier order, or every one ordered by brand then name without a limit.",
         "operationId": "list_machine_models",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most records the page holds, from 1 to 100; every record when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` identifier of the previous page, to read the page after it; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Every model, ordered by brand then name",
+            "description": "A page of models, or every model ordered by brand then name",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/MachineModelRecord"
-                  }
+                  "$ref": "#/components/schemas/MachineModelPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, or a cursor comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -926,6 +988,34 @@
         "format": "int64",
         "description": "The identifier of an environment."
       },
+      "EnvironmentPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "The identifier of an environment."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The identifier to read the next page after; null on the last page."
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentRecord"
+            }
+          }
+        }
+      },
       "EnvironmentPatch": {
         "type": "object",
         "properties": {
@@ -1168,6 +1258,34 @@
         "type": "integer",
         "format": "int64",
         "description": "The identifier of a model."
+      },
+      "MachineModelPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "The identifier of a model."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The identifier to read the next page after; null on the last page."
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineModelRecord"
+            }
+          }
+        }
       },
       "MachineModelPatch": {
         "type": "object",

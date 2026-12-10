@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, Page, PageSize, ReadOnlyRepository, Record, Repository, Validated,
     types::{NonBlank, NonNegative, Percentage},
 };
 
@@ -98,6 +98,26 @@ impl<D: Executor> ReadOnlyRepository<Environment> for D {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[EnvironmentId]) -> Result<Vec<Record<Environment>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM environments WHERE id = ANY($1) ORDER BY id")
+            .bind(ids)
+            .fetch_all(self.executor())
+            .await?;
+
+        Record::every_of(records, ids)
+    }
+
+    async fn fetch_scan(&mut self, after: Option<EnvironmentId>, size: PageSize) -> Result<Page<Environment>, Error> {
+        let records =
+            sqlx::query_as("SELECT * FROM environments WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT $2")
+                .bind(after)
+                .bind(Page::<Environment>::limit(size))
+                .fetch_all(self.executor())
+                .await?;
+
+        Ok(Page::new(records, size))
     }
 }
 

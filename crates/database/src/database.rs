@@ -137,7 +137,7 @@ mod tests {
     use super::*;
     use crate::{
         Entity, ReadOnlyRepository, Repository,
-        models::{Environment, EnvironmentPatch},
+        models::{Environment, EnvironmentId, EnvironmentPatch},
         types::{NonBlank, NonNegative, Percentage},
     };
 
@@ -181,5 +181,34 @@ mod tests {
             .unwrap();
 
         assert!(environments.is_empty());
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn many_records_are_read_by_their_ids_each_once_only_when_every_one_exists(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut ids = Vec::new();
+
+        for name in ["Lorient", "Brest", "Vannes"] {
+            let entity = environment(name).validate().unwrap();
+
+            ids.push(
+                Repository::<Environment>::insert(&mut database, &entity)
+                    .await
+                    .unwrap()
+                    .id,
+            );
+        }
+
+        let read = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &[ids[2], ids[0], ids[2]])
+            .await
+            .unwrap();
+
+        let missing = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &[ids[0], EnvironmentId(0)]).await;
+
+        assert_eq!(
+            read.iter().map(|record| record.id).collect::<Vec<_>>(),
+            [ids[0], ids[2]]
+        );
+        assert!(matches!(missing, Err(Error::NotFound)));
     }
 }

@@ -11,7 +11,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every environment, ordered by name. */
+		/** Lists the environments a page at a time, in identifier order, or every one ordered by name without a limit. */
 		get: operations['list_environments'];
 		put?: never;
 		/** Creates an environment. */
@@ -68,7 +68,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every model, ordered by brand then name. */
+		/** Lists the models a page at a time, in identifier order, or every one ordered by brand then name without a limit. */
 		get: operations['list_machine_models'];
 		put?: never;
 		/** Creates a model. */
@@ -162,6 +162,11 @@ export interface components {
 		 * @description The identifier of an environment.
 		 */
 		EnvironmentId: number;
+		EnvironmentPage: {
+			/** @description The identifier to read the next page after; null on the last page. */
+			next: number | null;
+			records: components['schemas']['EnvironmentRecord'][];
+		};
 		EnvironmentPatch: {
 			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
 			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
@@ -264,6 +269,11 @@ export interface components {
 		 * @description The identifier of a model.
 		 */
 		MachineModelId: number;
+		MachineModelPage: {
+			/** @description The identifier to read the next page after; null on the last page. */
+			next: number | null;
+			records: components['schemas']['MachineModelRecord'][];
+		};
 		MachineModelPatch: {
 			average_lifetime?: components['schemas']['Positive_Time'];
 			brand?: components['schemas']['NonBlank'];
@@ -385,20 +395,34 @@ export type $defs = Record<string, never>;
 export interface operations {
 	list_environments: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most records the page holds, from 1 to 100; every record when left out. */
+				limit?: number;
+				/** @description The `next` identifier of the previous page, to read the page after it; only with a limit. */
+				after?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Every environment, ordered by name */
+			/** @description A page of environments, or every environment ordered by name */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EnvironmentRecord'][];
+					'application/json': components['schemas']['EnvironmentPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or a cursor comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -635,20 +659,34 @@ export interface operations {
 	};
 	list_machine_models: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most records the page holds, from 1 to 100; every record when left out. */
+				limit?: number;
+				/** @description The `next` identifier of the previous page, to read the page after it; only with a limit. */
+				after?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Every model, ordered by brand then name */
+			/** @description A page of models, or every model ordered by brand then name */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineModelRecord'][];
+					'application/json': components['schemas']['MachineModelPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or a cursor comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */
