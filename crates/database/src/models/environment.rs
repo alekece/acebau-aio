@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, BigintCount, Entity, Error, Executor, Identity, Page, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     types::{NonBlank, NonNegative, Percentage},
 };
 
@@ -111,18 +111,22 @@ impl<D: Executor> ReadOnlyRepository<Environment> for D {
         Ok(records)
     }
 
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<Environment>, Error> {
-        let rows = sqlx::query_as(
-            "SELECT * FROM (SELECT count(*) AS total FROM environments) AS counted \
-             LEFT JOIN (SELECT * FROM environments ORDER BY name LIMIT $1 OFFSET $2) AS page ON true \
-             ORDER BY page.name",
-        )
-        .bind(size.get().to_bigint())
-        .bind(offset.to_bigint())
-        .fetch_all(self.executor())
-        .await?;
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM environments")
+            .fetch_one(self.executor())
+            .await?;
 
-        Page::counted(rows, offset)
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Environment>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM environments ORDER BY name LIMIT $1 OFFSET $2")
+            .bind(size.get().to_sql())
+            .bind(offset.to_sql())
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
     }
 }
 

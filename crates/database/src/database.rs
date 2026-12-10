@@ -4,7 +4,7 @@ use deranged::RangedU32;
 use sqlx::{Connection, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
-use crate::{Error, MIGRATOR};
+use crate::{Error, IsolationLevel, MIGRATOR};
 
 /// How the connection pool behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +50,10 @@ pub trait Executor: Send {
     /// Begins a transaction, or a savepoint inside the current transaction: committing it then keeps its changes
     /// only once the enclosing transaction commits.
     fn begin(&mut self) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
+
+    /// Begins a transaction at `isolation`, or, inside a transaction, a savepoint that keeps the transaction's own
+    /// level, as [`Executor::begin`] does.
+    fn begin_with(&mut self, isolation: IsolationLevel) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
 }
 
 impl Database {
@@ -98,6 +102,12 @@ impl Executor for Database {
             inner: self.inner.begin().await?,
         })
     }
+
+    async fn begin_with(&mut self, isolation: IsolationLevel) -> Result<Transaction<'_>, Error> {
+        Ok(Database {
+            inner: self.inner.begin_with(isolation.begin_statement()).await?,
+        })
+    }
 }
 
 impl Transaction<'_> {
@@ -126,6 +136,10 @@ impl Executor for Transaction<'_> {
         Ok(Database {
             inner: self.inner.begin().await?,
         })
+    }
+
+    async fn begin_with(&mut self, _isolation: IsolationLevel) -> Result<Transaction<'_>, Error> {
+        self.begin().await
     }
 }
 
@@ -209,5 +223,27 @@ mod tests {
             [ids[0], ids[2]],
             "Lorient then Vannes, ordered by name"
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn transactions_begin_at_the_level_asked_and_savepoints_keep_their_transactions_level(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+
+        let level: String = sqlx::query_scalar("SHOW transaction_isolation")
+            .fetch_one(transaction.executor())
+            .await
+            .unwrap();
+
+        assert_eq!(level, "repeatable read");
+
+        let mut savepoint = transaction.begin_with(IsolationLevel::Serializable).await.unwrap();
+
+        let level: String = sqlx::query_scalar("SHOW transaction_isolation")
+            .fetch_one(savepoint.executor())
+            .await
+            .unwrap();
+
+        assert_eq!(level, "repeatable read");
     }
 }

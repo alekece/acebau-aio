@@ -5,15 +5,14 @@ use std::num::NonZeroUsize;
 use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::Deserialize;
-use sqlx::{FromRow, Row, postgres::PgRow};
 use thiserror::Error as ThisError;
 
-use crate::{Error, Identity, Record};
+use crate::{Identity, Record};
 
 /// An offset without a limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ThisError)]
 #[error("an offset needs a limit")]
-pub struct OffsetWithoutLimit;
+pub struct OffsetWithoutLimitError;
 
 /// A page of values, in the type's natural order, and how many values the whole list holds.
 #[derive_where(Debug, Clone, PartialEq, Eq; Record<T>)]
@@ -34,20 +33,11 @@ pub struct Page<T: Identity> {
 impl<T: Identity> Page<T> {
     /// The page of `records` read from the `offset`-th of `total` values. Another page follows while the values
     /// read end before `total`.
-    pub fn new(records: Vec<Record<T>>, offset: usize, total: usize) -> Self {
+    pub(crate) fn new(records: Vec<Record<T>>, offset: usize, total: usize) -> Self {
         let end = offset.saturating_add(records.len());
         let next = (!records.is_empty() && end < total).then_some(end);
 
         Self { records, total, next }
-    }
-
-    /// The page of the records `rows` hold, read from the `offset`-th value of the list they count. Fails with
-    /// [`Error::Query`] when the count is negative or too large.
-    pub(crate) fn counted(rows: Vec<Counted<Record<T>>>, offset: usize) -> Result<Self, Error> {
-        let total = rows.first().map_or(Ok(0), |row| usize::from_bigint(row.total))?;
-        let records = rows.into_iter().filter_map(Counted::into_record).collect();
-
-        Ok(Self::new(records, offset, total))
     }
 }
 
@@ -107,32 +97,6 @@ where
     }
 }
 
-/// A row of a query that reads values beside how many values their list holds, in one snapshot: the count, and the
-/// record the row holds, none when the row only carries the count of an empty selection. The row holds a record when
-/// its `id` column is set.
-pub(crate) struct Counted<R> {
-    total: i64,
-    record: Option<R>,
-}
-
-impl<R> Counted<R> {
-    /// The record the row holds, if any.
-    pub(crate) fn into_record(self) -> Option<R> {
-        self.record
-    }
-}
-
-impl<'r, R: FromRow<'r, PgRow>> FromRow<'r, PgRow> for Counted<R> {
-    fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
-        let id: Option<i64> = row.try_get("id")?;
-
-        Ok(Self {
-            total: row.try_get("total")?,
-            record: id.map(|_| R::from_row(row)).transpose()?,
-        })
-    }
-}
-
 /// Which values of a list to read, in the list's natural order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize), serde(try_from = "PageParams"))]
@@ -154,7 +118,7 @@ impl utoipa::IntoParams for PageQuery {
 }
 
 impl TryFrom<PageParams> for PageQuery {
-    type Error = OffsetWithoutLimit;
+    type Error = OffsetWithoutLimitError;
 
     fn try_from(params: PageParams) -> Result<Self, Self::Error> {
         match params {
@@ -172,7 +136,7 @@ impl TryFrom<PageParams> for PageQuery {
             PageParams {
                 limit: None,
                 offset: Some(_),
-            } => Err(OffsetWithoutLimit),
+            } => Err(OffsetWithoutLimitError),
         }
     }
 }
@@ -187,23 +151,4 @@ pub(crate) struct PageParams {
     pub(crate) limit: Option<NonZeroUsize>,
     /// How many values to skip before reading, 0 when left out; only with a limit.
     pub(crate) offset: Option<usize>,
-}
-
-/// A count written to or read from a query as a `bigint`.
-pub(crate) trait BigintCount: Sized {
-    /// The count as a `bigint`, saturated at its largest value.
-    fn to_bigint(self) -> i64;
-
-    /// The count a query read. Fails with [`Error::Query`] when it is negative or too large.
-    fn from_bigint(count: i64) -> Result<Self, Error>;
-}
-
-impl BigintCount for usize {
-    fn to_bigint(self) -> i64 {
-        i64::try_from(self).unwrap_or(i64::MAX)
-    }
-
-    fn from_bigint(count: i64) -> Result<Self, Error> {
-        Self::try_from(count).map_err(|error| Error::Query(sqlx::Error::Decode(Box::new(error))))
-    }
 }

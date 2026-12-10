@@ -3,7 +3,9 @@
 //! Routes with filters, joined reads or calculated responses keep their own handlers and use
 //! [`Repository`] directly.
 
-use acebau_database::{Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Validated};
+use acebau_database::{
+    Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, Validated,
+};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -18,6 +20,7 @@ where
     E: Entity + Send + Serialize,
     E::Id: Serialize + Send,
     Database: Repository<E>,
+    for<'t> Transaction<'t>: ReadOnlyRepository<E>,
 {
     Ok(Json(ReadOnlyRepository::<E>::fetch_page(&mut database, query).await?))
 }

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, BigintCount, Entity, Error, Executor, Identity, Page, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -92,18 +92,22 @@ impl<D: Executor> ReadOnlyRepository<MachineModel> for D {
         Ok(records)
     }
 
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<MachineModel>, Error> {
-        let rows = sqlx::query_as(
-            "SELECT * FROM (SELECT count(*) AS total FROM machine_models) AS counted \
-             LEFT JOIN (SELECT * FROM machine_models ORDER BY brand, name LIMIT $1 OFFSET $2) AS page ON true \
-             ORDER BY page.brand, page.name",
-        )
-        .bind(size.get().to_bigint())
-        .bind(offset.to_bigint())
-        .fetch_all(self.executor())
-        .await?;
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM machine_models")
+            .fetch_one(self.executor())
+            .await?;
 
-        Page::counted(rows, offset)
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<MachineModel>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name LIMIT $1 OFFSET $2")
+            .bind(size.get().to_sql())
+            .bind(offset.to_sql())
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
     }
 }
 
