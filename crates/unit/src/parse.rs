@@ -11,8 +11,9 @@ pub enum ParseError {
     Inexact(String),
     #[error("`{text}` has no unit of {dimension}")]
     MissingUnit { text: String, dimension: &'static str },
-    #[error("`{symbol}` is not a unit of {dimension}: expected {expected}")]
+    #[error("`{symbol}` is not a unit of {dimension} in `{text}`: expected {expected}")]
     UnknownUnit {
+        text: String,
         symbol: String,
         dimension: &'static str,
         expected: String,
@@ -29,7 +30,17 @@ impl ParseError {
             Self::InvalidNumber(_) => Self::InvalidNumber(text),
             Self::Inexact(_) => Self::Inexact(text),
             Self::MissingUnit { dimension, .. } => Self::MissingUnit { text, dimension },
-            error @ Self::UnknownUnit { .. } => error,
+            Self::UnknownUnit {
+                symbol,
+                dimension,
+                expected,
+                ..
+            } => Self::UnknownUnit {
+                text,
+                symbol,
+                dimension,
+                expected,
+            },
         }
     }
 }

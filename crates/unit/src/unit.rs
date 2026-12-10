@@ -50,6 +50,7 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
         };
 
         Err(ParseError::UnknownUnit {
+            text: symbol.to_owned(),
             symbol: symbol.to_owned(),
             dimension: Self::NAME,
             expected,

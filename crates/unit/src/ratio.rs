@@ -147,7 +147,12 @@ impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let (numerator, denominator) = text.split_once('/').unwrap_or((text, ""));
         let numerator = numerator.trim_end();
-        let numerator = numerator.strip_suffix(" 1").unwrap_or(numerator);
+
+        let numerator = match numerator.rsplit_once(char::is_whitespace) {
+            Some((number, "1")) if N::parse("").is_ok() => number,
+            _ => numerator,
+        };
+
         let metric: Metric<N> = numerator.parse().map_err(|error: ParseError| error.in_text(text))?;
         let denominator = D::parse(denominator).map_err(|error| error.in_text(text))?;
         let ratio = Self::with_units(metric.value(), metric.unit(), denominator);
@@ -332,6 +337,10 @@ mod tests {
             "0.5 1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
             Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
         );
+        assert_eq!(
+            "0.5\t1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
+        );
     }
 
     #[test]
@@ -349,11 +358,15 @@ mod tests {
         );
         assert_eq!(
             "450 $/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
-            "`$` is not a unit of Price: expected one of €"
+            "`$` is not a unit of Price in `450 $/mo`: expected one of €"
         );
         assert_eq!(
             "450 €/week".parse::<PricePerPeriod>().unwrap_err().to_string(),
-            "`week` is not a unit of Period: expected one of mo, yr"
+            "`week` is not a unit of Period in `450 €/week`: expected one of mo, yr"
+        );
+        assert_eq!(
+            "450 € 1/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
+            "`€ 1` is not a unit of Price in `450 € 1/mo`: expected one of €"
         );
     }
 

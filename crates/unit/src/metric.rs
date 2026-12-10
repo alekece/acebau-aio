@@ -373,11 +373,11 @@ mod tests {
         );
         assert_eq!(
             "5 min".parse::<Time>().unwrap_err().to_string(),
-            "`min` is not a unit of Time: expected one of s, h"
+            "`min` is not a unit of Time in `5 min`: expected one of s, h"
         );
         assert_eq!(
             "35 %".parse::<Fraction>().unwrap_err().to_string(),
-            "`%` is not a unit of Fraction: expected no unit"
+            "`%` is not a unit of Fraction in `35 %`: expected no unit"
         );
     }
 
