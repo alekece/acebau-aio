@@ -1263,9 +1263,7 @@
             ],
             "properties": {
               "id": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of an environment."
+                "$ref": "#/components/schemas/EnvironmentId"
               }
             }
           }
@@ -1505,9 +1503,7 @@
             ],
             "properties": {
               "id": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of a model."
+                "$ref": "#/components/schemas/MachineModelId"
               }
             }
           }
@@ -1751,6 +1747,11 @@
           }
         }
       },
+      "SupplierId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a supplier."
+      },
       "SupplierPatch": {
         "type": "object",
         "properties": {
@@ -1863,9 +1864,7 @@
             ],
             "properties": {
               "id": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of a supplier."
+                "$ref": "#/components/schemas/SupplierId"
               }
             }
           }

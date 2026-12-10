@@ -227,11 +227,7 @@ export interface components {
 			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
 			usage: components['schemas']['Percentage'];
 		} & {
-			/**
-			 * Format: int64
-			 * @description The identifier of an environment.
-			 */
-			id: number;
+			id: components['schemas']['EnvironmentId'];
 		};
 		/**
 		 * @description What went wrong, as a stable name the web app maps to a translated message. Names are frozen: renaming one
@@ -328,11 +324,7 @@ export interface components {
 			/** @description The average power a machine of this model draws while printing, above 0. */
 			power_consumption: components['schemas']['Positive_Power'];
 		} & {
-			/**
-			 * Format: int64
-			 * @description The identifier of a model.
-			 */
-			id: number;
+			id: components['schemas']['MachineModelId'];
 		};
 		MachinePatch: {
 			additional_parts?: components['schemas']['NonNegative_Price'] | null;
@@ -438,6 +430,11 @@ export interface components {
 			phone?: components['schemas']['PhoneNumber'] | null;
 			website?: components['schemas']['NonBlank'] | null;
 		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a supplier.
+		 */
+		SupplierId: number;
 		SupplierPatch: {
 			email?: components['schemas']['Email'] | null;
 			name?: components['schemas']['NonBlank'];
@@ -453,11 +450,7 @@ export interface components {
 			phone?: components['schemas']['PhoneNumber'] | null;
 			website?: components['schemas']['NonBlank'] | null;
 		} & {
-			/**
-			 * Format: int64
-			 * @description The identifier of a supplier.
-			 */
-			id: number;
+			id: components['schemas']['SupplierId'];
 		};
 	};
 	responses: never;
@@ -1264,7 +1257,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The supplier's identifier */
-				id: number;
+				id: components['schemas']['SupplierId'];
 			};
 			cookie?: never;
 		};
@@ -1305,7 +1298,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The supplier's identifier */
-				id: number;
+				id: components['schemas']['SupplierId'];
 			};
 			cookie?: never;
 		};
@@ -1344,7 +1337,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The supplier's identifier */
-				id: number;
+				id: components['schemas']['SupplierId'];
 			};
 			cookie?: never;
 		};
