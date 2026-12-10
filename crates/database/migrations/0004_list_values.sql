@@ -13,9 +13,3 @@ CREATE TABLE list_values (
     UNIQUE (kind, code),
     CHECK ((code IS NOT NULL) = (kind IN ('collection', 'product_category')))
 );
-
--- The items using each list value: the kind of item, such as material, its identifier and its name. Each table
--- whose items point to a list value adds them here.
-CREATE VIEW list_value_uses AS
-SELECT NULL::bigint AS list_value_id, NULL::text AS item, NULL::bigint AS item_id, NULL::text AS name
-WHERE false;

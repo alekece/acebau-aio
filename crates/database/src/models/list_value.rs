@@ -174,13 +174,14 @@ impl Entity for ListValue {
 
 impl Expanded<ListValue> {
     /// The query reading the list values `filter` keeps, or only the value `id` when set, with their uses.
+    // No table points to list values yet; each one that does adds its count to `uses`.
     fn query(
         filter: ListValueFilter,
         id: Option<ListValueId>,
     ) -> QueryAs<'static, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT list_values.*, \
-             (SELECT count(*) FROM list_value_uses WHERE list_value_id = list_values.id) AS uses \
+             0::bigint AS uses \
              FROM list_values \
              WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint IS NULL OR id = $2) \
              ORDER BY kind, name",
@@ -302,17 +303,9 @@ impl<D: Executor> Repository<ListValue> for D {
 impl<D: Executor> View<ListValueUse> for D {
     type Filter = ListValueUseFilter;
 
-    async fn find(&mut self, filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
-        let uses = sqlx::query_as(
-            "SELECT item, item_id, name FROM list_value_uses \
-             WHERE ($1::bigint IS NULL OR list_value_id = $1) \
-             ORDER BY list_value_id, item, name",
-        )
-        .bind(filter.list_value_id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(uses)
+    // No table points to list values yet; each one that does adds its items here.
+    async fn find(&mut self, _filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
+        Ok(Vec::new())
     }
 }
 

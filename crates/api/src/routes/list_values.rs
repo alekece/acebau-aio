@@ -337,37 +337,14 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn list_values_are_renamed_and_deleted_wherever_items_use_them(pool: PgPool) {
-        // Stands for the items that will use list values, such as materials.
-        sqlx::raw_sql(
-            "CREATE TABLE things (\
-               id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, \
-               name text NOT NULL, \
-               list_value_id bigint REFERENCES list_values ON DELETE SET NULL\
-             ); \
-             CREATE OR REPLACE VIEW list_value_uses AS \
-             SELECT list_value_id, 'thing' AS item, id AS item_id, name FROM things;",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        let app = TestApp::new(pool.clone());
+    async fn list_values_are_renamed_and_deleted(pool: PgPool) {
+        let app = TestApp::new(pool);
         let electrique = create(&app, "material_category", "Électrique").await;
         let vela = create(&app, "collection", "Vela").await;
         let electrique_uri = format!("/api/list-values/{}", electrique["id"]);
         let vela_uri = format!("/api/list-values/{}", vela["id"]);
 
         create(&app, "material_category", "Bois").await;
-
-        for (name, list_value) in [("Câble", &electrique), ("Lampe Vela", &vela), ("Abat-jour Vela", &vela)] {
-            sqlx::query("INSERT INTO things (name, list_value_id) VALUES ($1, $2)")
-                .bind(name)
-                .bind(list_value["id"].as_i64())
-                .execute(&pool)
-                .await
-                .unwrap();
-        }
 
         let (status, renamed) = app
             .json("PATCH", &electrique_uri, &json!({ "name": "Électricité" }))
@@ -376,7 +353,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(renamed["name"], "Électricité");
         assert_eq!(renamed["kind"], "material_category", "a value stays in its list");
-        assert_eq!(renamed["uses"], 1);
+        assert_eq!(renamed["uses"], 0);
 
         let (status, unchanged) = app
             .json("PATCH", &electrique_uri, &json!({ "kind": "file_type" }))
@@ -397,32 +374,13 @@ mod tests {
         let (status, uses) = app.get(&format!("{vela_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(uses[0]["item"], "thing");
-        assert_eq!(uses[0]["name"], "Abat-jour Vela");
-        assert!(uses[0]["item_id"].is_i64(), "{uses}");
-        assert_eq!(uses[1]["name"], "Lampe Vela");
-        assert_eq!(uses.as_array().unwrap().len(), 2);
+        assert_eq!(uses, json!([]), "no item uses a list value yet");
 
         let (status, body) = app.delete(&vela_uri).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(body, Value::Null);
         assert!(values(&app, "collection").await.is_empty());
-
-        let things: Vec<(String, Option<i64>)> = sqlx::query_as("SELECT name, list_value_id FROM things ORDER BY id")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            things,
-            [
-                ("Câble".to_owned(), electrique["id"].as_i64()),
-                ("Lampe Vela".to_owned(), None),
-                ("Abat-jour Vela".to_owned(), None)
-            ],
-            "the items using a deleted value stay, with their field emptied"
-        );
 
         let (status, uses) = app.get(&format!("{vela_uri}/uses")).await;
 
