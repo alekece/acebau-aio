@@ -10,9 +10,9 @@ use thiserror::Error;
 #[error("the email address is invalid")]
 pub struct EmailError;
 
-/// An email address, such as `contact@example.com`, whose domain has a top-level domain, without a display name.
-/// Building or deserializing one trims its surrounding whitespace; one read from the database keeps the stored
-/// text exactly.
+/// An email address, such as `contact@example.com`, whose hostname domain has a top-level domain, without a display
+/// name. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the
+/// stored text exactly.
 #[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -37,6 +37,18 @@ impl Email {
 
     fn from_stored(text: String) -> Result<Self, EmailError> {
         EmailAddress::parse_with_options(&text, Self::OPTIONS).map_err(|_| EmailError)?;
+
+        let domain = text.rsplit_once('@').ok_or(EmailError)?.1;
+        let has_valid_domain = domain.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        });
+
+        if !has_valid_domain {
+            return Err(EmailError);
+        }
 
         Ok(Self(text))
     }
@@ -100,6 +112,9 @@ mod tests {
             "leroy@[127.0.0.1]",
             "Leroy <leroy@leroymerlin.fr>",
             "leroy merlin@leroymerlin.fr",
+            "leroy@leroy/merlin.fr",
+            "leroy@-leroymerlin.fr",
+            "leroy@leroymerlin-.fr",
             "",
         ] {
             assert_eq!(Email::new(invalid), Err(EmailError), "{invalid}");

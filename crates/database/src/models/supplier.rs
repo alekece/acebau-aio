@@ -145,3 +145,19 @@ impl<D: Executor> Repository<Supplier> for D {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn phone_constraint_rejects_unreadable_french_numbers(pool: PgPool) {
+        let result = sqlx::query("INSERT INTO suppliers (name, phone) VALUES ($1, $2)")
+            .bind("Leroy Merlin")
+            .bind("+330297000000")
+            .execute(&pool)
+            .await;
+
+        assert!(result.is_err());
+    }
+}

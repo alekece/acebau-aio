@@ -186,9 +186,9 @@ export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
 		/**
-		 * @description An email address, such as `contact@example.com`, whose domain has a top-level domain, without a display name.
-		 *     Building or deserializing one trims its surrounding whitespace; one read from the database keeps the stored
-		 *     text exactly.
+		 * @description An email address, such as `contact@example.com`, whose hostname domain has a top-level domain, without a display
+		 *     name. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the
+		 *     stored text exactly.
 		 */
 		Email: string;
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
@@ -392,9 +392,10 @@ export interface components {
 		 * @description A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with
 		 *     the country code, a French number having 9 digits after `+33`.
 		 *
-		 *     Building or deserializing one reads it as people write it: spaces, dots, dashes, slashes, parentheses and a
-		 *     French `(0)` are ignored, `00` stands for `+`, and a number without a country prefix, such as `02 97 00 00 00`,
-		 *     is French. One read from the database must already be in E.164 form.
+		 *     Building or deserializing one reads it as people write it: spaces, dots, dashes, slashes and grouping
+		 *     parentheses are ignored, an optional French trunk prefix `(0)` is ignored only after `+33` or `0033`, `00`
+		 *     stands for `+`, and a number without a country prefix, such as `02 97 00 00 00`, is French. One read from the
+		 *     database must already be in E.164 form.
 		 */
 		PhoneNumber: string;
 		/**

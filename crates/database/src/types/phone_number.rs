@@ -12,9 +12,10 @@ pub struct PhoneNumberError;
 /// A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with
 /// the country code, a French number having 9 digits after `+33`.
 ///
-/// Building or deserializing one reads it as people write it: spaces, dots, dashes, slashes, parentheses and a
-/// French `(0)` are ignored, `00` stands for `+`, and a number without a country prefix, such as `02 97 00 00 00`,
-/// is French. One read from the database must already be in E.164 form.
+/// Building or deserializing one reads it as people write it: spaces, dots, dashes, slashes and grouping
+/// parentheses are ignored, an optional French trunk prefix `(0)` is ignored only after `+33` or `0033`, `00`
+/// stands for `+`, and a number without a country prefix, such as `02 97 00 00 00`, is French. One read from the
+/// database must already be in E.164 form.
 #[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -26,10 +27,31 @@ impl PhoneNumber {
 
     /// Reads `text` as written by people, French without a country prefix.
     pub fn new(text: &str) -> Result<Self, PhoneNumberError> {
-        let digits: String = text
-            .replace("(0)", "")
+        let without_separators: String = text
             .chars()
-            .filter(|character| !character.is_whitespace() && !matches!(character, '.' | '-' | '/' | '(' | ')'))
+            .filter(|character| !character.is_whitespace() && !matches!(character, '.' | '-' | '/'))
+            .collect();
+
+        let without_optional_trunk = if without_separators.contains("(0)") {
+            let Some(national) = without_separators
+                .strip_prefix("+33(0)")
+                .or_else(|| without_separators.strip_prefix("0033(0)"))
+            else {
+                return Err(PhoneNumberError);
+            };
+
+            if national.contains("(0)") {
+                return Err(PhoneNumberError);
+            }
+
+            format!("+{}{national}", Self::FRANCE)
+        } else {
+            without_separators
+        };
+
+        let digits: String = without_optional_trunk
+            .chars()
+            .filter(|character| !matches!(character, '(' | ')'))
             .collect();
 
         let international = match (
@@ -120,6 +142,7 @@ mod tests {
             ("+33 2 97 00 00 00", "+33297000000"),
             ("+33 (0)2 97 00 00 00", "+33297000000"),
             ("0033 2 97 00 00 00", "+33297000000"),
+            ("0033 (0)2 97 00 00 00", "+33297000000"),
             ("+44 20 7946 0000", "+442079460000"),
             ("+1 (212) 555-0100", "+12125550100"),
         ] {
@@ -140,6 +163,8 @@ mod tests {
             "+44 2079 4600 0000 00",
             "02 97 00 00 0A",
             "+33 297 000 00 ext. 1",
+            "+39 (0)6 1234 5678",
+            "+33 2 (0)97 00 00 00",
         ] {
             assert_eq!(PhoneNumber::new(invalid), Err(PhoneNumberError), "{invalid}");
         }
