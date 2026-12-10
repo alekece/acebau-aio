@@ -33,22 +33,10 @@ impl Code {
 
     /// Validates `text` once its surrounding whitespace is dropped.
     pub fn new(text: &str) -> Result<Self, CodeError> {
-        let text = text.trim();
-
-        if text.is_empty() {
-            return Err(CodeError::Empty);
-        }
-
-        if text
-            .chars()
-            .any(|character| character.is_whitespace() || character == '\0')
-        {
-            return Err(CodeError::Separator);
-        }
-
-        Ok(Self(text.to_owned()))
+        Self::from_stored(text.trim().to_owned())
     }
 
+    /// Validates `text` exactly as stored.
     fn from_stored(text: String) -> Result<Self, CodeError> {
         if text.is_empty() {
             return Err(CodeError::Empty);
