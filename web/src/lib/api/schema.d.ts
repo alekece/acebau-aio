@@ -456,7 +456,7 @@ export interface components {
 		NonNegative_PricePerTime: string;
 		/**
 		 * Format: decimal
-		 * @description An exact decimal number, in h.
+		 * @description An exact decimal number, in s.
 		 * @example 0.5
 		 */
 		NonNegative_Time: string;
@@ -476,7 +476,7 @@ export interface components {
 		Positive_Power: string;
 		/**
 		 * Format: decimal
-		 * @description An exact decimal number, in h.
+		 * @description An exact decimal number, in s.
 		 * @example 0.5
 		 */
 		Positive_Time: string;

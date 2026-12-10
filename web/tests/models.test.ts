@@ -8,7 +8,7 @@ const p1s = {
 	brand: 'Bambu Lab',
 	name: 'P1S',
 	power_consumption: '110',
-	average_lifetime: '25000',
+	average_lifetime: '90000000',
 	maintenance_cost: '55'
 };
 
@@ -33,7 +33,7 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page }) 
 				brand: 'Prusa',
 				name: 'MK3S+',
 				power_consumption: '80',
-				average_lifetime: '30000',
+				average_lifetime: '108000000',
 				maintenance_cost: '80'
 			},
 			...Array.from({ length: 15 }, (_, index) => ({
@@ -77,7 +77,7 @@ test('searches models in the units they are shown in and sorts close decimals ex
 				brand: 'Bambu Lab',
 				name: 'H2D',
 				power_consumption: '200',
-				average_lifetime: '21900'
+				average_lifetime: '78840000'
 			}
 		]
 	);
@@ -181,7 +181,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
 	expect(api.savedModels[0]).toMatchObject({
 		power_consumption: '200',
-		average_lifetime: '21900',
+		average_lifetime: '78840000',
 		maintenance_cost: '165'
 	});
 
