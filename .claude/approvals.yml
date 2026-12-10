@@ -3,7 +3,7 @@
 version: 1
 mode: observe
 rules:
-  - purpose: "Application source, migrations, tests and ordinary documentation merge without a person."
+  - purpose: "Application source, translations, migrations, tests and ordinary documentation merge without a person."
     paths:
       - "crates/*/src/**/*.rs"
       - "crates/*/tests/**/*.rs"
@@ -13,6 +13,8 @@ rules:
       - "web/src/**/*.css"
       - "web/src/**/*.html"
       - "web/src/lib/api/openapi.json"
+      - "web/tests/**/*.ts"
+      - "web/messages/*.json"
       - "crates/*/src/tests/**/*.html"
       - "web/static/**/*.svg"
       - "web/static/**/*.png"
@@ -39,6 +41,8 @@ rules:
       - "!web/src/**/*.css"
       - "!web/src/**/*.html"
       - "!web/src/lib/api/openapi.json"
+      - "!web/tests/**/*.ts"
+      - "!web/messages/*.json"
       - "!crates/*/src/tests/**/*.html"
       - "!web/static/**/*.svg"
       - "!web/static/**/*.png"
