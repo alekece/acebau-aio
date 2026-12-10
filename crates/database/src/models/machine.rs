@@ -22,21 +22,30 @@ use crate::{
 };
 
 /// The query reading the machines expanded with their machine model, their environment and how many machines run
-/// there, followed by `$clauses`, such as a `WHERE` and an `ORDER BY` clause.
-// The count runs over every machine before the clauses, so a filtered machine still counts its whole environment.
+/// there. It selects with `$selection` and returns values in `$order`; the count includes every machine in each
+/// selected machine's environment.
 macro_rules! expanded_machines {
-    ($clauses:literal) => {
+    ($selection:literal, $order:literal) => {
         concat!(
-            "SELECT machines.*, \
+            "WITH selected_machines AS (SELECT * FROM machines ",
+            $selection,
+            "), machine_counts AS ( \
+                 SELECT environment_id, count(*) AS machines_in_environment \
+                 FROM machines \
+                 WHERE environment_id IN (SELECT environment_id FROM selected_machines) \
+                 GROUP BY environment_id \
+             ) \
+             SELECT machines.*, machine_counts.machines_in_environment, \
              machine_models.brand, machine_models.name AS machine_model_name, machine_models.power_consumption, \
              machine_models.average_lifetime, machine_models.maintenance_cost, \
              environments.name AS environment_name, environments.electricity_price, environments.usage, \
              environments.fixed_costs, environments.labour_rate \
-             FROM (SELECT *, count(*) OVER (PARTITION BY environment_id) AS machines_in_environment FROM machines) \
-             AS machines \
+             FROM selected_machines AS machines \
+             JOIN machine_counts ON machine_counts.environment_id = machines.environment_id \
              JOIN machine_models ON machine_models.id = machines.machine_model_id \
-             JOIN environments ON environments.id = machines.environment_id ",
-            $clauses
+             JOIN environments ON environments.id = machines.environment_id \
+             ",
+            $order
         )
     };
 }
@@ -320,9 +329,9 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
 
     async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
         let records = sqlx::query_as(expanded_machines!(
-            "WHERE ($1::bigint IS NULL OR machines.machine_model_id = $1) \
-             AND ($2::bigint IS NULL OR machines.environment_id = $2) \
-             ORDER BY machines.nickname"
+            "WHERE ($1::bigint IS NULL OR machine_model_id = $1) \
+             AND ($2::bigint IS NULL OR environment_id = $2)",
+            "ORDER BY machines.nickname"
         ))
         .bind(filter.machine_model)
         .bind(filter.environment)
@@ -333,7 +342,7 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
     }
 
     async fn fetch_by_id(&mut self, id: MachineId) -> Result<Record<Expanded<Machine>>, Error> {
-        sqlx::query_as(expanded_machines!("WHERE machines.id = $1"))
+        sqlx::query_as(expanded_machines!("WHERE id = $1", ""))
             .bind(id)
             .fetch_optional(self.executor())
             .await?
@@ -341,7 +350,7 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
     }
 
     async fn fetch_many(&mut self, ids: &[MachineId]) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
-        let records = sqlx::query_as(expanded_machines!("WHERE machines.id = ANY($1) ORDER BY machines.id"))
+        let records = sqlx::query_as(expanded_machines!("WHERE id = ANY($1)", "ORDER BY machines.id"))
             .bind(ids)
             .fetch_all(self.executor())
             .await?;
@@ -351,7 +360,8 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
 
     async fn fetch_scan(&mut self, after: Option<MachineId>, size: PageSize) -> Result<Page<Expanded<Machine>>, Error> {
         let records = sqlx::query_as(expanded_machines!(
-            "WHERE $1::bigint IS NULL OR machines.id > $1 ORDER BY machines.id LIMIT $2"
+            "WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT $2",
+            "ORDER BY machines.id"
         ))
         .bind(after)
         .bind(Page::<Expanded<Machine>>::limit(size))

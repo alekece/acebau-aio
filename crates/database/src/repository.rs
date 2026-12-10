@@ -124,8 +124,9 @@ pub trait ReadOnlyRepository<T: Identity> {
     fn fetch_many(&mut self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
 
     /// The page of at most `size` values, in identifier order, after the value `after`, or from the first one when it
-    /// is none, with the cursor of the page after it. Values added or deleted between pages never make another value
-    /// skipped or read twice.
+    /// is none, with the cursor of the page after it. Values added above the cursor and values deleted between pages
+    /// do not make another value skipped or read twice. An in-flight insert below the cursor can be missed by an
+    /// ongoing scan.
     fn fetch_scan(
         &mut self,
         after: Option<T::Id>,

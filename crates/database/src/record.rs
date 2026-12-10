@@ -17,7 +17,8 @@ pub struct Record<E: Identity> {
 }
 
 impl<E: Identity> Record<E> {
-    /// `records` when they hold every one of `ids`. Fails with [`Error::NotFound`] when one is missing.
+    /// `records` when they are the unique values named by `ids`, in identifier order. Fails with
+    /// [`Error::NotFound`] when one is missing.
     pub(crate) fn every_of(records: Vec<Self>, ids: &[E::Id]) -> Result<Vec<Self>, Error>
     where
         E::Id: Ord,

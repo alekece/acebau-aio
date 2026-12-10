@@ -441,6 +441,7 @@ mod tests {
         .fetch_all(&pool)
         .await
         .unwrap();
+
         let app = TestApp::new(pool);
         let mut read = Vec::new();
         let mut sizes = Vec::new();
@@ -468,7 +469,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_cursor_skips_nothing_while_environments_are_added_and_deleted(pool: PgPool) {
+    async fn committed_environment_changes_keep_the_remaining_scan_in_order(pool: PgPool) {
         let app = TestApp::new(pool);
         let mut ids = Vec::new();
 
