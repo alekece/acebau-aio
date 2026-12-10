@@ -1,0 +1,259 @@
+//! The suppliers materials and filaments are bought from.
+
+use acebau_database::{
+    Database, Record, Validated,
+    models::{Supplier, SupplierId, SupplierPatch},
+};
+use axum::{extract::State, http::StatusCode};
+
+use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+
+type SupplierRecord = Record<Supplier>;
+
+/// Lists every supplier, ordered by name.
+#[utoipa::path(
+    get,
+    path = "/api/suppliers",
+    tag = "suppliers",
+    responses(
+        (status = OK, description = "Every supplier, ordered by name", body = Vec<SupplierRecord>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_suppliers(database: State<Database>) -> Result<Json<Vec<SupplierRecord>>, ErrorResponse> {
+    crud::list::<Supplier>(database).await
+}
+
+/// Creates a supplier.
+#[utoipa::path(
+    post,
+    path = "/api/suppliers",
+    tag = "suppliers",
+    request_body = Supplier,
+    responses(
+        (status = CREATED, description = "The created supplier", body = SupplierRecord),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as an invalid email or phone", body = ErrorResponse),
+        (status = CONFLICT, description = "Another supplier has this name", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn create_supplier(
+    database: State<Database>,
+    entity: Json<Validated<Supplier>>,
+) -> Result<(StatusCode, Json<SupplierRecord>), ErrorResponse> {
+    crud::create::<Supplier>(database, entity).await
+}
+
+/// Reads a supplier.
+#[utoipa::path(
+    get,
+    path = "/api/suppliers/{id}",
+    tag = "suppliers",
+    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    responses(
+        (status = OK, description = "The supplier", body = SupplierRecord),
+        (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_supplier(
+    database: State<Database>,
+    id: Path<SupplierId>,
+) -> Result<Json<SupplierRecord>, ErrorResponse> {
+    crud::get::<Supplier>(database, id).await
+}
+
+/// Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object
+/// changes nothing and answers the supplier as it is.
+#[utoipa::path(
+    patch,
+    path = "/api/suppliers/{id}",
+    tag = "suppliers",
+    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    request_body = SupplierPatch,
+    responses(
+        (status = OK, description = "The supplier as saved", body = SupplierRecord),
+        (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as an invalid email or phone", body = ErrorResponse),
+        (status = CONFLICT, description = "Another supplier has this name", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_supplier(
+    database: State<Database>,
+    id: Path<SupplierId>,
+    patch: Json<SupplierPatch>,
+) -> Result<Json<SupplierRecord>, ErrorResponse> {
+    crud::update::<Supplier>(database, id, patch).await
+}
+
+/// Deletes a supplier for good.
+#[utoipa::path(
+    delete,
+    path = "/api/suppliers/{id}",
+    tag = "suppliers",
+    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    responses(
+        (status = NO_CONTENT, description = "The supplier is deleted"),
+        (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_supplier(database: State<Database>, id: Path<SupplierId>) -> Result<StatusCode, ErrorResponse> {
+    crud::delete::<Supplier>(database, id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+
+    use crate::testing::TestApp;
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn suppliers_are_created_listed_read_updated_and_deleted(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let leroy_merlin = json!({ "name": " Leroy Merlin ", "phone": "02 97 00 00 00" });
+
+        let (status, created) = app.json("POST", "/api/suppliers", &leroy_merlin).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["name"], "Leroy Merlin");
+        assert_eq!(created["phone"], "+33297000000");
+        assert_eq!(created["website"], Value::Null);
+        assert_eq!(created["email"], Value::Null);
+        assert_eq!(created["note"], Value::Null);
+
+        let (status, _) = app.json("POST", "/api/suppliers", &json!({ "name": "Amazon" })).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, list) = app.get("/api/suppliers").await;
+        let names: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].clone())
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names, ["Amazon", "Leroy Merlin"]);
+
+        let uri = format!("/api/suppliers/{}", created["id"]);
+        let changeset = json!({
+            "website": "https://www.leroymerlin.fr",
+            "email": " contact@leroymerlin.fr ",
+            "phone": "+44 20 7946 0000",
+            "note": "Free delivery from 50 €",
+        });
+
+        let (status, updated) = app.json("PATCH", &uri, &changeset).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["name"], "Leroy Merlin", "fields left out keep their value");
+        assert_eq!(updated["website"], "https://www.leroymerlin.fr");
+        assert_eq!(updated["email"], "contact@leroymerlin.fr");
+        assert_eq!(updated["phone"], "+442079460000");
+        assert_eq!(updated["note"], "Free delivery from 50 €");
+
+        let (status, read) = app.get(&uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read, updated);
+
+        let (status, cleared) = app.json("PATCH", &uri, &json!({ "email": null, "phone": null })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cleared["email"], Value::Null);
+        assert_eq!(cleared["phone"], Value::Null);
+        assert_eq!(cleared["website"], "https://www.leroymerlin.fr");
+
+        let (status, body) = app.delete(&uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, Value::Null);
+
+        let (status, body) = app.get(&uri).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invalid_suppliers_are_rejected_as_invalid_input(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let invalid_values = [
+            ("name", json!(" ")),
+            ("name", json!(null)),
+            ("website", json!("")),
+            ("email", json!("leroy@")),
+            ("email", json!("leroy@leroymerlin")),
+            ("email", json!("Leroy <leroy@leroymerlin.fr>")),
+            ("phone", json!("02 97 00 00")),
+            ("phone", json!("297000000")),
+            ("phone", json!("+33 02 97 00 00 00")),
+            ("phone", json!("02 97 00 00 0A")),
+            ("note", json!("")),
+        ];
+
+        for (field, value) in &invalid_values {
+            let mut body = json!({ "name": "Leroy Merlin" });
+
+            body[field] = value.clone();
+            let (status, error) = app.json("POST", "/api/suppliers", &body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let (_, list) = app.get("/api/suppliers").await;
+
+        assert_eq!(list, json!([]));
+
+        let (_, created) = app
+            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
+            .await;
+        let uri = format!("/api/suppliers/{}", created["id"]);
+
+        for (field, value) in invalid_values {
+            let changeset = json!({ field: value });
+            let (status, error) = app.json("PATCH", &uri, &changeset).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{changeset}");
+            assert_eq!(error["code"], "invalid_input", "{changeset}");
+        }
+
+        let (_, read) = app.get(&uri).await;
+
+        assert_eq!(read, created, "a rejected changeset changes nothing");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn supplier_names_are_unique(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, created) = app
+            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
+            .await;
+        let (_, other) = app.json("POST", "/api/suppliers", &json!({ "name": "Amazon" })).await;
+
+        let (status, error) = app
+            .json("POST", "/api/suppliers", &json!({ "name": " Leroy Merlin " }))
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let rename = json!({ "name": "Leroy Merlin" });
+        let uri = format!("/api/suppliers/{}", other["id"]);
+        let (status, error) = app.json("PATCH", &uri, &rename).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let uri = format!("/api/suppliers/{}", created["id"]);
+        let (status, _) = app.json("PATCH", &uri, &rename).await;
+
+        assert_eq!(status, StatusCode::OK, "a supplier keeps its own name");
+    }
+}

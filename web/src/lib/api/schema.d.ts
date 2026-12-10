@@ -204,6 +204,46 @@ export interface paths {
 		patch: operations['update_machine'];
 		trace?: never;
 	};
+	'/api/suppliers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every supplier, ordered by name. */
+		get: operations['list_suppliers'];
+		put?: never;
+		/** Creates a supplier. */
+		post: operations['create_supplier'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/suppliers/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a supplier. */
+		get: operations['get_supplier'];
+		put?: never;
+		post?: never;
+		/** Deletes a supplier for good. */
+		delete: operations['delete_supplier'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object
+		 *     changes nothing and answers the supplier as it is.
+		 */
+		patch: operations['update_supplier'];
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -213,6 +253,12 @@ export interface components {
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Code: string;
+		/**
+		 * @description An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and
+		 *     is a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its
+		 *     surrounding whitespace; one read from the database keeps the stored text exactly.
+		 */
+		Email: string;
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
 		Environment: {
 			/** @description What electricity costs there, at least 0. */
@@ -249,11 +295,7 @@ export interface components {
 			/** @description The share of time its machines are expected to print, above 0 and at most 1. */
 			usage: components['schemas']['Percentage'];
 		} & {
-			/**
-			 * Format: int64
-			 * @description The identifier of an environment.
-			 */
-			id: number;
+			id: components['schemas']['EnvironmentId'];
 		};
 		/**
 		 * @description What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks
@@ -394,11 +436,7 @@ export interface components {
 			/** @description The average power a machine of this model draws while printing, above 0. */
 			power_consumption: components['schemas']['Positive_Power'];
 		} & {
-			/**
-			 * Format: int64
-			 * @description The identifier of a model.
-			 */
-			id: number;
+			id: components['schemas']['MachineModelId'];
 		};
 		MachinePatch: {
 			additional_parts?: components['schemas']['NonNegative_Price'] | null;
@@ -463,6 +501,16 @@ export interface components {
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Fraction'];
 		/**
+		 * @description A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with
+		 *     the country code, a French number having 9 digits after `+33`.
+		 *
+		 *     Building or deserializing one reads it as people write it: spaces, dots, dashes, slashes and grouping
+		 *     parentheses are ignored, an optional French trunk prefix `(0)` is ignored only after `+33` or `0033`, `00`
+		 *     stands for `+`, and a number without a country prefix, such as `02 97 00 00 00`, is French. One read from the
+		 *     database must already be in E.164 form.
+		 */
+		PhoneNumber: string;
+		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in µm.
 		 * @example 0.5
@@ -486,6 +534,37 @@ export interface components {
 		 * @example 0.5
 		 */
 		PricePerTime: string;
+		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
+		Supplier: {
+			email?: components['schemas']['Email'] | null;
+			/** @description Unique among suppliers. */
+			name: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			phone?: components['schemas']['PhoneNumber'] | null;
+			website?: components['schemas']['NonBlank'] | null;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a supplier.
+		 */
+		SupplierId: number;
+		SupplierPatch: {
+			email?: components['schemas']['Email'] | null;
+			name?: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			phone?: components['schemas']['PhoneNumber'] | null;
+			website?: components['schemas']['NonBlank'] | null;
+		};
+		SupplierRecord: {
+			email?: components['schemas']['Email'] | null;
+			/** @description Unique among suppliers. */
+			name: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			phone?: components['schemas']['PhoneNumber'] | null;
+			website?: components['schemas']['NonBlank'] | null;
+		} & {
+			id: components['schemas']['SupplierId'];
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -1462,6 +1541,229 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, or the machine model or the environment does not exist */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_suppliers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Every supplier, ordered by name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupplierRecord'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_supplier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Supplier'];
+			};
+		};
+		responses: {
+			/** @description The created supplier */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupplierRecord'];
+				};
+			};
+			/** @description Another supplier has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_supplier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The supplier's identifier */
+				id: components['schemas']['SupplierId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The supplier */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupplierRecord'];
+				};
+			};
+			/** @description No supplier has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_supplier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The supplier's identifier */
+				id: components['schemas']['SupplierId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The supplier is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No supplier has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_supplier: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The supplier's identifier */
+				id: components['schemas']['SupplierId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SupplierPatch'];
+			};
+		};
+		responses: {
+			/** @description The supplier as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupplierRecord'];
+				};
+			};
+			/** @description No supplier has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another supplier has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
 			422: {
 				headers: {
 					[name: string]: unknown;

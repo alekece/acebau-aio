@@ -37,6 +37,7 @@ dependencies = [
  "acebau-unit",
  "deranged",
  "derive_more",
+ "email_address",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -691,6 +692,12 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "email_address"
+version = "0.2.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
 
 [[package]]
 name = "equivalent"
