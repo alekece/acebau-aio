@@ -1,27 +1,33 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Database, Record, Validated,
+    Database, Page, PageQuery, Record, Validated,
     models::{Material, MaterialId, MaterialPatch},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type MaterialRecord = Record<Material>;
+type MaterialPage = Page<Material>;
 
-/// Lists every material, ordered by name.
+/// Lists every material, or a page of them with how many there are, ordered by name.
 #[utoipa::path(
     get,
     path = "/api/materials",
     tag = "materials",
+    params(PageQuery),
     responses(
-        (status = OK, description = "Every material, ordered by name", body = Vec<MaterialRecord>),
+        (status = OK, description = "The materials or a page of them, ordered by name, with how many there are", body = MaterialPage),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_materials(database: State<Database>) -> Result<Json<Vec<MaterialRecord>>, ErrorResponse> {
-    crud::list::<Material>(database).await
+pub async fn list_materials(
+    database: State<Database>,
+    query: Query<PageQuery>,
+) -> Result<Json<MaterialPage>, ErrorResponse> {
+    crud::list::<Material>(database, query).await
 }
 
 /// Creates a material. A category the material categories list lacks is added to it.
@@ -146,7 +152,7 @@ mod tests {
         assert_eq!(carton["category"], Value::Null);
 
         let (status, list) = app.get("/api/materials").await;
-        let names: Vec<_> = list
+        let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
             .iter()
@@ -262,6 +268,41 @@ mod tests {
 
         assert_eq!(socket["category"], Value::Null, "deleting a category empties it");
         assert_eq!(material_categories(&app).await, [(json!("Textile"), json!(1))]);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn materials_are_read_page_by_page_ordered_by_name_with_their_category(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for name in ["Douille E14", "Câble textile", "Domino Wago"] {
+            let material = json!({ "name": name, "unit": "piece", "category": "Électrique" });
+            let (status, _) = app.json("POST", "/api/materials", &material).await;
+
+            assert_eq!(status, StatusCode::CREATED);
+        }
+
+        let (status, first) = app.get("/api/materials?limit=2").await;
+        let (_, last) = app.get("/api/materials?limit=2&offset=2").await;
+        let names = |page: &Value| {
+            page["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| (record["name"].clone(), record["category"].clone()))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            names(&first),
+            [
+                (json!("Câble textile"), json!("Électrique")),
+                (json!("Domino Wago"), json!("Électrique"))
+            ]
+        );
+        assert_eq!((&first["total"], &first["next"]), (&json!(3), &json!(2)));
+        assert_eq!(names(&last), [(json!("Douille E14"), json!("Électrique"))]);
+        assert_eq!(last.get("next"), None, "the last page has no next offset");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

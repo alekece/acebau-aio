@@ -1,12 +1,14 @@
 //! Materials and their PostgreSQL storage.
 
+use std::num::NonZeroUsize;
+
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     models::{ListKind, ListValueId, ListValueRepository},
     types::NonBlank,
 };
@@ -94,17 +96,23 @@ impl Entity for Material {
 }
 
 impl Material {
-    /// The query reading, ordered by name, every material or only those of `ids` when set, each with its category's
-    /// name.
-    fn query(ids: Option<&[MaterialId]>) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
+    /// The query reading, ordered by name, every material or only those of `ids` when set, and at most `size` of them
+    /// from the `offset`-th when set, each with its category's name.
+    fn query(
+        ids: Option<&[MaterialId]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT materials.id, materials.name, list_values.name AS category, materials.unit, materials.kind, \
              materials.note \
              FROM materials LEFT JOIN list_values ON list_values.id = materials.category_id \
              WHERE ($1::bigint[] IS NULL OR materials.id = ANY($1)) \
-             ORDER BY materials.name",
+             ORDER BY materials.name LIMIT $2 OFFSET $3",
         )
         .bind(ids)
+        .bind(size.map(|size| size.get().to_sql()))
+        .bind(offset.to_sql())
     }
 
     /// The identifier of its category, added to the material categories list when it lacks it.
@@ -120,14 +128,32 @@ impl<D: Executor> ReadOnlyRepository<Material> for D {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Material>>, Error> {
-        Ok(Material::query(None).fetch_all(self.executor()).await?)
+        Ok(Material::query(None, 0, None).fetch_all(self.executor()).await?)
     }
 
     async fn fetch_by_id(&mut self, id: MaterialId) -> Result<Record<Material>, Error> {
-        Material::query(Some(&[id]))
+        Material::query(Some(&[id]), 0, None)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[MaterialId]) -> Result<Vec<Record<Material>>, Error> {
+        Ok(Material::query(Some(ids), 0, None).fetch_all(self.executor()).await?)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM materials")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Material>>, Error> {
+        Ok(Material::query(None, offset, Some(size))
+            .fetch_all(self.executor())
+            .await?)
     }
 }
 
@@ -171,7 +197,9 @@ impl<D: Executor> Repository<Material> for D {
                 .await?
                 .ok_or(Error::NotFound)?;
 
-        let record = Material::query(Some(&[id])).fetch_one(transaction.executor()).await?;
+        let record = Material::query(Some(&[id]), 0, None)
+            .fetch_one(transaction.executor())
+            .await?;
         let changes_category = patch.category.is_some();
 
         let validated = patch.apply(record.data).validate()?;

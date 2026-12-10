@@ -211,7 +211,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every material, ordered by name. */
+		/** Lists every material, or a page of them with how many there are, ordered by name. */
 		get: operations['list_materials'];
 		put?: never;
 		/** Creates a material. A category the material categories list lacks is added to it. */
@@ -536,6 +536,13 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialKind: 'component' | 'packaging';
+		MaterialPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['MaterialRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		MaterialPatch: {
 			category?: components['schemas']['NonBlank'] | null;
 			kind?: components['schemas']['MaterialKind'];
@@ -1692,20 +1699,34 @@ export interface operations {
 	};
 	list_materials: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Every material, ordered by name */
+			/** @description The materials or a page of them, ordered by name, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecord'][];
+					'application/json': components['schemas']['MaterialPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */
