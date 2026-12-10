@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn models_deserialize_only_when_valid_with_maintenance_defaulting_to_none() {
         let model: MachineModel = serde_json::from_str(
-            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "21900"}"#,
+            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "78840000"}"#,
         )
         .unwrap();
 

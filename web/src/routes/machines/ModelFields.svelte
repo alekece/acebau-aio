@@ -6,6 +6,8 @@
 	import type { components } from '#lib/api/schema.js';
 	import { m } from '#lib/paraglide/messages.js';
 
+	import { SECONDS_PER_HOUR } from './machines.js';
+
 	let {
 		model = $bindable(),
 		wide = false,
@@ -55,7 +57,7 @@
 				id="model-lifetime"
 				required
 				bind:value={model.average_lifetime}
-				units={[{ label: m.unit_hour(), factor: 1 }]}
+				units={[{ label: m.unit_hour(), factor: SECONDS_PER_HOUR }]}
 			/>
 		</Field.Field>
 		<Field.Field>

@@ -9,6 +9,7 @@ pub struct FractionUnit;
 
 impl Unit for FractionUnit {
     const NAME: &'static str = "Fraction";
+    const UNITS: &'static [Self] = &[Self];
 
     fn factor(self) -> Decimal {
         Decimal::ONE

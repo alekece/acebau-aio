@@ -13,6 +13,7 @@ pub enum LengthUnit {
 
 impl Unit for LengthUnit {
     const NAME: &'static str = "Length";
+    const UNITS: &'static [Self] = &[Self::Micrometre, Self::Millimetre];
 
     fn factor(self) -> Decimal {
         match self {

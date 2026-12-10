@@ -13,6 +13,7 @@ pub enum PowerUnit {
 
 impl Unit for PowerUnit {
     const NAME: &'static str = "Power";
+    const UNITS: &'static [Self] = &[Self::Watt, Self::Kilowatt];
 
     fn factor(self) -> Decimal {
         match self {

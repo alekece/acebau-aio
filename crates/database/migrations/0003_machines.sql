@@ -2,8 +2,7 @@
 CREATE TYPE machine_state AS ENUM ('available', 'maintenance', 'broken');
 
 -- Physical printers, each of a machine model and running in an environment; deleting either deletes its
--- machines. Quantities are exact, each in its type's unit: purchase_price and additional_parts in € excluding VAT,
--- nozzle_diameter in µm and printed_time in hours.
+-- machines.
 CREATE TABLE machines (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nickname text NOT NULL UNIQUE,

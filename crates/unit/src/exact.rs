@@ -4,7 +4,7 @@ use num_rational::BigRational;
 use num_traits::Zero;
 
 use crate::{
-    Decimal, Energy, Fraction, Metric, Power, Ratio, Time, Unit,
+    Decimal, Energy, Fraction, Metric, Power, Ratio, Time, TimeUnit, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -85,8 +85,8 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
 impl Exact<Power> {
     /// The energy drawn at this power during `time`.
     pub fn during(self, time: Exact<Time>) -> Exact<Energy> {
-        // W × h = Wh, each the smallest unit of its dimension.
-        Exact::from_rational(self.value * time.value)
+        // W × s, the smallest units of power and time, makes 1/3600 Wh, the smallest unit of energy.
+        Exact::from_rational(self.value * time.value / TimeUnit::Hour.factor().to_rational())
     }
 }
 

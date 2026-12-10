@@ -43,6 +43,7 @@
 		nozzleMillimetres,
 		nozzleText,
 		patchMachine,
+		SECONDS_PER_HOUR,
 		states,
 		type Environment,
 		type Machine,
@@ -115,7 +116,7 @@
 			},
 			average_lifetime: {
 				key: (model) => new Big(model.average_lifetime),
-				text: (model) => [lifetimeText(model), model.average_lifetime]
+				text: (model) => [lifetimeText(model), lifetimeHours(model).toFixed()]
 			},
 			machines: {
 				key: (model) => machineCount('machine_model_id', model.id) ?? -1,
@@ -176,7 +177,7 @@
 				brand: '',
 				name: '',
 				power_consumption: '',
-				average_lifetime: '25000',
+				average_lifetime: String(25000 * SECONDS_PER_HOUR),
 				maintenance_cost: '0'
 			} satisfies NewModel,
 			environments: {
@@ -375,8 +376,12 @@
 		return m.model_power_value({ watts: exactly(number, model.power_consumption) });
 	}
 
+	function lifetimeHours(model: Model) {
+		return new Big(model.average_lifetime).div(SECONDS_PER_HOUR);
+	}
+
 	function lifetimeText(model: Model) {
-		return m.model_lifetime_value({ hours: exactly(number, model.average_lifetime) });
+		return m.model_lifetime_value({ hours: exactly(number, lifetimeHours(model)) });
 	}
 
 	function electricityText(environment: Environment) {

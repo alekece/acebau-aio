@@ -1499,7 +1499,7 @@
       "NonNegative_Time": {
         "type": "string",
         "format": "decimal",
-        "description": "An exact decimal number, in h.",
+        "description": "An exact decimal number, in s.",
         "examples": [
           "0.5"
         ]
@@ -1527,7 +1527,7 @@
       "Positive_Time": {
         "type": "string",
         "format": "decimal",
-        "description": "An exact decimal number, in h.",
+        "description": "An exact decimal number, in s.",
         "examples": [
           "0.5"
         ]

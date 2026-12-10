@@ -659,7 +659,7 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn patches_hold_only_the_fields_sent_each_validated() {
-        let kept: MachinePatch = serde_json::from_str(r#"{"printed_time": "12", "state": "broken"}"#).unwrap();
+        let kept: MachinePatch = serde_json::from_str(r#"{"printed_time": "43200", "state": "broken"}"#).unwrap();
         let cleared: MachinePatch = serde_json::from_str(r#"{"purchase_date": null}"#).unwrap();
 
         assert_eq!(
