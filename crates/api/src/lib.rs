@@ -16,4 +16,5 @@ pub use crate::{
     api::Api,
     config::{ApiConfig, DatabaseConfig},
     error::Error,
+    routes::Routes,
 };
