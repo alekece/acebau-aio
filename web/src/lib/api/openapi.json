@@ -148,8 +148,7 @@
             "description": "The environment's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/EnvironmentId"
             }
           }
         ],
@@ -199,8 +198,7 @@
             "description": "The environment's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/EnvironmentId"
             }
           }
         ],
@@ -243,8 +241,7 @@
             "description": "The environment's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/EnvironmentId"
             }
           }
         ],
@@ -474,8 +471,7 @@
             "description": "The model's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/MachineModelId"
             }
           }
         ],
@@ -525,8 +521,7 @@
             "description": "The model's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/MachineModelId"
             }
           }
         ],
@@ -569,8 +564,7 @@
             "description": "The model's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/MachineModelId"
             }
           }
         ],
@@ -652,8 +646,7 @@
             "description": "Only the machines of the machine model with this identifier.",
             "required": false,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/MachineModelId"
             }
           },
           {
@@ -662,8 +655,7 @@
             "description": "Only the machines in the environment with this identifier.",
             "required": false,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/EnvironmentId"
             }
           }
         ],
@@ -777,8 +769,7 @@
             "description": "The machine's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/MachineId"
             }
           }
         ],
@@ -828,8 +819,7 @@
             "description": "The machine's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/MachineId"
             }
           }
         ],
@@ -872,8 +862,7 @@
             "description": "The machine's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/MachineId"
             }
           }
         ],
