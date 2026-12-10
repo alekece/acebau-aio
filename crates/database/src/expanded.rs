@@ -1,6 +1,12 @@
 use sqlx::{FromRow, postgres::PgRow};
 
-use crate::Identity;
+use crate::{Entity, Identity};
+
+/// An entity read with metadata beside it.
+pub trait Expandable: Entity {
+    /// What is read beside the entity.
+    type Metadata;
+}
 
 /// An entity with metadata `M`, read beside it. It has the entity's identity.
 #[derive(Debug, Clone, PartialEq, Eq)]

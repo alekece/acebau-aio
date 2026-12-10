@@ -19,7 +19,7 @@ pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
-    expanded::Expanded,
+    expanded::{Expandable, Expanded},
     record::Record,
     repository::{ReadOnlyRepository, Repository},
 };

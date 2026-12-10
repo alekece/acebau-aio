@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use crate::{Entity, Error, Executor, Identity, Record, Transaction, Validated};
+use crate::{Entity, Error, Executor, Expandable, Expanded, Identity, Record, Transaction, Validated};
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
 pub trait ReadOnlyRepository<T: Identity> {
@@ -31,51 +31,55 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
 
-    /// Stores a new record and reads it back as `T` in the same transaction, so it is stored only when it can be
+    /// Stores a new record and reads it back expanded in the same transaction, so it is stored only when it can be
     /// read. Fails as [`Repository::insert`] does.
-    fn insert_then_fetch<T>(&mut self, entity: &Validated<E>) -> impl Future<Output = Result<Record<T>, Error>> + Send
+    fn insert_then_expand(
+        &mut self,
+        entity: &Validated<E>,
+    ) -> impl Future<Output = Result<Record<Expanded<E, E::Metadata>>, Error>> + Send
     where
         Self: Executor,
-        T: Identity<Id = E::Id> + Send,
-        E: Sync,
+        E: Expandable + Send + Sync,
         E::Id: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<T>,
+        E::Metadata: Send,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E, E::Metadata>>,
     {
         async move {
             let mut transaction = self.begin().await?;
             let id = Repository::<E>::insert(&mut transaction, entity).await?.id;
-            let fetched = ReadOnlyRepository::<T>::fetch_by_id(&mut transaction, id).await?;
+            let expanded = ReadOnlyRepository::<Expanded<E, E::Metadata>>::fetch_by_id(&mut transaction, id).await?;
 
             transaction.commit().await?;
 
-            Ok(fetched)
+            Ok(expanded)
         }
     }
 
-    /// Patches `id` and reads it back as `T` in the same transaction, so it changes only when it can be read. Fails
-    /// as [`Repository::update`] does.
-    fn update_then_fetch<T>(
+    /// Patches `id` and reads it back expanded in the same transaction, so it changes only when it can be read.
+    /// Fails as [`Repository::update`] does.
+    fn update_then_expand(
         &mut self,
         id: E::Id,
         patch: E::Patch,
-    ) -> impl Future<Output = Result<Record<T>, Error>> + Send
+    ) -> impl Future<Output = Result<Record<Expanded<E, E::Metadata>>, Error>> + Send
     where
         Self: Executor,
-        T: Identity<Id = E::Id> + Send,
+        E: Expandable + Send,
         E::Id: Clone + Send,
         E::Patch: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<T>,
+        E::Metadata: Send,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E, E::Metadata>>,
     {
         async move {
             let mut transaction = self.begin().await?;
 
             Repository::<E>::update(&mut transaction, id.clone(), patch).await?;
 
-            let fetched = ReadOnlyRepository::<T>::fetch_by_id(&mut transaction, id).await?;
+            let expanded = ReadOnlyRepository::<Expanded<E, E::Metadata>>::fetch_by_id(&mut transaction, id).await?;
 
             transaction.commit().await?;
 
-            Ok(fetched)
+            Ok(expanded)
         }
     }
 }

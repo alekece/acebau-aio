@@ -16,7 +16,7 @@ use time::Date;
 
 pub use self::settings::{LifetimeWarning, OverheadFactor, SettingError};
 use crate::{
-    Entity, Expanded, Identity,
+    Entity, Expandable, Expanded, Identity,
     models::{Environment, EnvironmentId, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Positive},
 };
@@ -245,6 +245,10 @@ pub struct Machine {
 
 impl Identity for Machine {
     type Id = MachineId;
+}
+
+impl Expandable for Machine {
+    type Metadata = MachineMetadata;
 }
 
 impl Entity for Machine {
