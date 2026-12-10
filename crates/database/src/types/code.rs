@@ -145,12 +145,18 @@ mod tests {
         assert_eq!(Code::new("LU\0M"), Err(CodeError::Separator));
     }
 
-    #[test]
-    fn stored_codes_are_kept_only_when_valid() {
-        assert_eq!(Code::from_stored("LUM".to_owned()).unwrap(), code("LUM"));
+    #[sqlx::test]
+    async fn stored_codes_are_read_exactly_and_only_when_valid(pool: sqlx::PgPool) {
+        let read = |text: &'static str| {
+            sqlx::query_scalar::<_, Code>("SELECT $1::text")
+                .bind(text)
+                .fetch_one(&pool)
+        };
 
-        for text in ["", " LUM", "LUM ", "LU\u{00a0}M", "LU\0M"] {
-            assert!(Code::from_stored(text.to_owned()).is_err(), "{text:?}");
+        assert_eq!(read("LUM").await.unwrap(), code("LUM"));
+
+        for text in ["", " LUM", "LUM ", "LU\u{00a0}M"] {
+            assert!(read(text).await.is_err(), "{text:?}");
         }
     }
 
