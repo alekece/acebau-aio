@@ -6,6 +6,7 @@ use num_traits::Zero;
 use crate::{
     Decimal, Energy, Fraction, Metric, Power, Ratio, Time, Unit,
     rational::{InexactError, ToDecimal, ToRational},
+    unit::StoredFactor,
 };
 
 /// A quantity of type `Q`, a [`Metric`] or a [`Ratio`], in the middle of a calculation.
@@ -15,7 +16,7 @@ use crate::{
 /// places.
 #[derive(Debug, Clone)]
 pub struct Exact<Q> {
-    /// The value in the smallest unit of each dimension.
+    /// The value in the unit each dimension is stored in.
     value: BigRational,
     quantity: PhantomData<Q>,
 }
@@ -54,7 +55,7 @@ impl<U: Unit> Exact<Metric<U>> {
         self.divided(whole.value).map(Exact::from_rational)
     }
 
-    /// The quantity in the dimension's smallest unit, carried to ten decimal places when a decimal cannot hold it
+    /// The quantity in the unit it is stored in, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Metric<U>, InexactError> {
         self.value.carry().to_decimal().map(Metric::new)
@@ -75,7 +76,7 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
     /// The rate in the units ratios are stored in, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Ratio<N, D>, InexactError> {
-        (self.value * D::largest().factor().to_rational())
+        (self.value * D::largest().stored_factor())
             .carry()
             .to_decimal()
             .map(Ratio::new)
@@ -85,7 +86,7 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
 impl Exact<Power> {
     /// The energy drawn at this power during `time`.
     pub fn during(self, time: Exact<Time>) -> Exact<Energy> {
-        // W × h = Wh, each the smallest unit of its dimension.
+        // W × h = Wh, each the unit its dimension is stored in.
         Exact::from_rational(self.value * time.value)
     }
 }
@@ -162,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn calculations_combine_dimensions_through_their_smallest_units() {
+    fn calculations_combine_dimensions_through_their_stored_units() {
         let monthly = PricePerPeriod::with_units(450, PriceUnit::Euro, PeriodUnit::Month);
         let hours = Exact::from(TimePerPeriod::with_units(730, TimeUnit::Hour, PeriodUnit::Month));
 

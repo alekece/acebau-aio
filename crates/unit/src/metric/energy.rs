@@ -13,6 +13,7 @@ pub enum EnergyUnit {
 
 impl Unit for EnergyUnit {
     const NAME: &'static str = "Energy";
+    const UNITS: &'static [Self] = &[Self::WattHour, Self::KilowattHour];
 
     fn factor(self) -> Decimal {
         match self {

@@ -1,16 +1,18 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, fmt, str::FromStr};
 
 use num_rational::BigRational;
 
 use crate::{
-    Decimal, Metric, Unit,
+    Decimal, Metric, ParseQuantityError, Unit,
+    parse::QuantityText,
     rational::{InexactError, ToDecimal, ToRational},
+    unit::StoredFactor,
 };
 
 /// An exact rate of one dimension per another, such as 0.18 €/kWh or 450 €/month, in one unit of each.
 ///
 /// Two ratios compare by the rate they hold, whatever their units: 450 €/month equals 5400 €/year. A ratio is
-/// stored, serialized and described in its numerator's smallest unit per its denominator's largest unit.
+/// stored, serialized and described in its numerator's stored unit per its denominator's largest unit.
 /// Converting and computing either give the exact result or fail with an [`InexactError`], never rounding.
 #[derive(Debug, Clone, Copy)]
 pub struct Ratio<N: Unit, D: Unit> {
@@ -20,7 +22,7 @@ pub struct Ratio<N: Unit, D: Unit> {
 }
 
 impl<N: Unit, D: Unit> Ratio<N, D> {
-    /// A rate of `value` in the units it is stored in: the numerator's smallest per the denominator's largest.
+    /// A rate of `value` in the units it is stored in: the numerator's stored unit per the denominator's largest.
     pub fn new(value: impl Into<Decimal>) -> Self {
         Self::with_units(value, N::default(), D::largest())
     }
@@ -53,8 +55,7 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
             return Ok(self);
         }
 
-        let value =
-            (self.exact() * denominator.factor().to_rational() / numerator.factor().to_rational()).to_decimal()?;
+        let value = (self.exact() * denominator.stored_factor() / numerator.stored_factor()).to_decimal()?;
 
         Ok(Self::with_units(value, numerator, denominator))
     }
@@ -93,21 +94,30 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
     }
 
     /// The quantity of the numerator's dimension over `metric`, such as the price of some energy, in the
-    /// numerator's smallest unit.
+    /// numerator's stored unit.
     pub fn checked_mul_metric(self, metric: Metric<D>) -> Result<Metric<N>, InexactError> {
         (self.exact() * metric.exact()).to_decimal().map(Metric::new)
     }
 
-    /// A rate in the units it is stored in from its exact value per the denominator's smallest unit.
+    /// A rate in the units it is stored in from its exact value per the denominator's stored unit.
     fn from_exact(exact: BigRational) -> Result<Self, InexactError> {
-        (exact * D::largest().factor().to_rational())
-            .to_decimal()
-            .map(Self::new)
+        (exact * D::largest().stored_factor()).to_decimal().map(Self::new)
     }
 
-    /// The exact rate in the numerator's smallest unit per the denominator's smallest unit.
+    /// The symbol of `numerator` per `denominator`, such as `€/kWh`, where `1` stands for a numerator without
+    /// symbol; absent when neither has one.
+    fn symbol(numerator: N, denominator: D) -> Option<String> {
+        match (numerator.symbol(), denominator.symbol()) {
+            (Some(numerator), Some(denominator)) => Some(format!("{numerator}/{denominator}")),
+            (Some(numerator), None) => Some(numerator.to_owned()),
+            (None, Some(denominator)) => Some(format!("1/{denominator}")),
+            (None, None) => None,
+        }
+    }
+
+    /// The exact rate in the numerator's stored unit per the denominator's stored unit.
     pub(crate) fn exact(self) -> BigRational {
-        self.value.to_rational() * self.numerator.factor().to_rational() / self.denominator.factor().to_rational()
+        self.value.to_rational() * self.numerator.stored_factor() / self.denominator.stored_factor()
     }
 }
 
@@ -115,6 +125,34 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
 impl<N: Unit, D: Unit> Default for Ratio<N, D> {
     fn default() -> Self {
         Self::new(Decimal::ZERO)
+    }
+}
+
+/// The value followed by the units' symbols, such as `450 €/mo`.
+impl<N: Unit, D: Unit> fmt::Display for Ratio<N, D> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match Self::symbol(self.numerator, self.denominator) {
+            Some(symbol) => write!(formatter, "{} {symbol}", self.value),
+            None => write!(formatter, "{}", self.value),
+        }
+    }
+}
+
+/// A number followed by the symbols of a numerator unit and a denominator unit, such as `450 €/mo` or `0.25€/kWh`, in
+/// those units.
+impl<N: Unit, D: Unit> FromStr for Ratio<N, D> {
+    type Err = ParseQuantityError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let quantity = QuantityText::parse(text)?;
+        let (numerator, denominator) = quantity.symbols.split_once('/').unwrap_or((quantity.symbols, ""));
+        let numerator = if numerator == "1" { "" } else { numerator };
+
+        Ok(Self::with_units(
+            quantity.value,
+            quantity.unit(numerator)?,
+            quantity.unit(denominator)?,
+        ))
     }
 }
 
@@ -212,14 +250,7 @@ mod utoipa {
 
     impl<N: Unit, D: Unit> PartialSchema for Ratio<N, D> {
         fn schema() -> RefOr<Schema> {
-            let unit = match (N::default().symbol(), D::largest().symbol()) {
-                (Some(numerator), Some(denominator)) => Some(format!("{numerator}/{denominator}")),
-                (Some(numerator), None) => Some(numerator.to_owned()),
-                (None, Some(denominator)) => Some(format!("1/{denominator}")),
-                (None, None) => None,
-            };
-
-            decimal_schema(unit.as_deref())
+            decimal_schema(Self::symbol(N::default(), D::largest()).as_deref())
         }
     }
 
@@ -235,7 +266,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, InexactError, PeriodUnit, Price, PricePerEnergy, PricePerPeriod, PriceUnit,
+        Decimal, Energy, EnergyUnit, InexactError, ParseQuantityError, PeriodUnit, Price, PricePerEnergy,
+        PricePerPeriod, PricePerTime, PriceUnit, TimePerPeriod, TimeUnit,
     };
 
     #[test]
@@ -269,6 +301,58 @@ mod tests {
             PricePerPeriod::new(1).convert_to(PriceUnit::Euro, PeriodUnit::Month),
             Err(InexactError)
         );
+    }
+
+    #[test]
+    fn ratios_read_a_number_followed_by_their_units_and_display_as_they_were_read() {
+        let monthly: PricePerPeriod = "450 €/mo".parse().unwrap();
+        let yearly: PricePerPeriod = "5400 €/yr".parse().unwrap();
+
+        assert_eq!(monthly, yearly);
+        assert_eq!(monthly.to_string(), "450 €/mo");
+        assert_eq!(yearly.to_string(), "5400 €/yr");
+        assert_eq!(
+            "0.25€/kWh".parse::<PricePerEnergy>().unwrap(),
+            PricePerEnergy::new(dec!(0.25))
+        );
+        assert_eq!(
+            "0.0002 €/Wh".parse::<PricePerEnergy>().unwrap().to_string(),
+            "0.0002 €/Wh"
+        );
+        assert_eq!("20 €/h".parse::<PricePerTime>().unwrap(), PricePerTime::new(20));
+        assert_eq!(
+            "730 h/mo".parse::<TimePerPeriod>().unwrap(),
+            TimePerPeriod::with_units(8760, TimeUnit::Hour, PeriodUnit::Year)
+        );
+    }
+
+    #[test]
+    fn ratios_reject_a_text_without_a_number_or_their_units() {
+        assert_eq!(
+            "€/mo".parse::<PricePerPeriod>(),
+            Err(ParseQuantityError::MissingNumber("€/mo".to_owned()))
+        );
+        assert_eq!(
+            "450 €".parse::<PricePerPeriod>(),
+            Err(ParseQuantityError::MissingUnit("450 €".to_owned(), "Period"))
+        );
+        assert_eq!(
+            "450 $/mo".parse::<PricePerPeriod>().unwrap_err().to_string(),
+            "`$` is not a unit of Price: expected one of €"
+        );
+        assert_eq!(
+            "450 €/week".parse::<PricePerPeriod>().unwrap_err().to_string(),
+            "`week` is not a unit of Period: expected one of mo, yr"
+        );
+    }
+
+    #[test]
+    fn read_ratios_convert_to_their_storage_units_only_when_exact() {
+        let per_second: PricePerTime = "0.01 €/s".parse().unwrap();
+        let monthly: PricePerPeriod = "7.0000000000000000000000000001 €/mo".parse().unwrap();
+
+        assert_eq!(per_second.canonicalize().unwrap().value(), dec!(36));
+        assert_eq!(monthly.canonicalize(), Err(InexactError));
     }
 
     #[test]

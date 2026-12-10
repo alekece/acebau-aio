@@ -6,7 +6,7 @@ mod power;
 mod price;
 mod time;
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, fmt, str::FromStr};
 
 use num_rational::BigRational;
 
@@ -20,14 +20,16 @@ pub use self::{
     time::{Time, TimeUnit},
 };
 use crate::{
-    Decimal, Unit,
+    Decimal, ParseQuantityError, Unit,
+    parse::QuantityText,
     rational::{InexactError, ToDecimal, ToRational},
+    unit::StoredFactor,
 };
 
 /// An exact quantity of a dimension, such as 450 € or 2 kWh, in one of its units.
 ///
 /// Two metrics compare by the quantity they hold, whatever their units: 1 kWh equals 1000 Wh. A metric is stored,
-/// serialized and described in its dimension's smallest unit. Converting and computing either give the exact result
+/// serialized and described in the unit its dimension is stored in. Converting and computing either give the exact result
 /// or fail with an [`InexactError`], never rounding.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Metric<U: Unit> {
@@ -36,7 +38,7 @@ pub struct Metric<U: Unit> {
 }
 
 impl<U: Unit> Metric<U> {
-    /// A quantity of `value` in the dimension's smallest unit, the one it is stored in.
+    /// A quantity of `value` in the unit the dimension is stored in.
     pub fn new(value: impl Into<Decimal>) -> Self {
         Self::with_unit(value, U::default())
     }
@@ -64,22 +66,22 @@ impl<U: Unit> Metric<U> {
             return Ok(self);
         }
 
-        let value = (self.exact() / unit.factor().to_rational()).to_decimal()?;
+        let value = (self.exact() / unit.stored_factor()).to_decimal()?;
 
         Ok(Self::with_unit(value, unit))
     }
 
-    /// The same quantity in the dimension's smallest unit, unless it is too large for a decimal.
+    /// The same quantity in the unit it is stored in, unless a decimal cannot hold it exactly.
     pub fn canonicalize(self) -> Result<Self, InexactError> {
         self.convert_to(U::default())
     }
 
-    /// The sum, in the dimension's smallest unit.
+    /// The sum, in the unit quantities are stored in.
     pub fn checked_add(self, other: Self) -> Result<Self, InexactError> {
         (self.exact() + other.exact()).to_decimal().map(Self::new)
     }
 
-    /// The difference, in the dimension's smallest unit.
+    /// The difference, in the unit quantities are stored in.
     pub fn checked_sub(self, other: Self) -> Result<Self, InexactError> {
         (self.exact() - other.exact()).to_decimal().map(Self::new)
     }
@@ -102,9 +104,9 @@ impl<U: Unit> Metric<U> {
         Ok(Self::with_unit(value, self.unit))
     }
 
-    /// The exact quantity in the dimension's smallest unit.
+    /// The exact quantity in the unit it is stored in.
     pub(crate) fn exact(self) -> BigRational {
-        self.value.to_rational() * self.unit.factor().to_rational()
+        self.value.to_rational() * self.unit.stored_factor()
     }
 }
 
@@ -125,6 +127,27 @@ impl<U: Unit> PartialOrd for Metric<U> {
 impl<U: Unit> Ord for Metric<U> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.exact().cmp(&other.exact())
+    }
+}
+
+/// The value followed by the unit's symbol, such as `2.5 h`.
+impl<U: Unit> fmt::Display for Metric<U> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.unit.symbol() {
+            Some(symbol) => write!(formatter, "{} {symbol}", self.value),
+            None => write!(formatter, "{}", self.value),
+        }
+    }
+}
+
+/// A number followed by the symbol of one of the dimension's units, such as `2.5 h` or `5s`, in that unit.
+impl<U: Unit> FromStr for Metric<U> {
+    type Err = ParseQuantityError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let quantity = QuantityText::parse(text)?;
+
+        Ok(Self::with_unit(quantity.value, quantity.unit(quantity.symbols)?))
     }
 }
 
@@ -241,7 +264,15 @@ pub(crate) mod utoipa {
 mod tests {
     use rust_decimal::dec;
 
-    use crate::{Decimal, Energy, EnergyUnit, InexactError, Period, PeriodUnit};
+    use crate::{
+        Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Metric,
+        ParseQuantityError, Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
+    };
+
+    /// Checks that `text` reads as a metric of `U` that displays as `text`.
+    fn assert_round_trip<U: Unit>(text: &str) {
+        assert_eq!(text.parse::<Metric<U>>().unwrap().to_string(), text);
+    }
 
     #[test]
     fn metrics_convert_exactly_and_compare_across_units() {
@@ -280,6 +311,73 @@ mod tests {
         );
         assert_ne!(Period::from_years(precise), Period::from_months(84));
         assert!(Period::from_years(precise) > Period::from_months(84));
+    }
+
+    #[test]
+    fn metrics_read_a_number_followed_by_a_unit_and_display_as_they_were_read() {
+        assert_eq!("5 s".parse::<Time>().unwrap(), Time::from_seconds(5));
+        assert_eq!(" 250ms ".parse::<Time>().unwrap().to_string(), "250 ms");
+        assert_eq!("1.5 kWh".parse::<Energy>().unwrap(), Energy::new(1500));
+        assert_eq!("0.2 mm".parse::<Length>().unwrap(), Length::new(200));
+        assert_eq!("1 yr".parse::<Period>().unwrap(), Period::from_months(12));
+        assert_eq!("0.35".parse::<Fraction>().unwrap(), Fraction::new(dec!(0.35)));
+
+        assert_round_trip::<TimeUnit>("2.5 h");
+        assert_round_trip::<TimeUnit>("5 s");
+        assert_round_trip::<EnergyUnit>("1.50 kWh");
+        assert_round_trip::<PowerUnit>("110 W");
+        assert_round_trip::<LengthUnit>("400 µm");
+        assert_round_trip::<PriceUnit>("-12.40 €");
+        assert_round_trip::<PeriodUnit>("3 mo");
+        assert_round_trip::<FractionUnit>("0.35");
+    }
+
+    #[test]
+    fn metrics_reject_a_text_without_a_number_or_one_of_their_units() {
+        assert_eq!(
+            "s".parse::<Time>(),
+            Err(ParseQuantityError::MissingNumber("s".to_owned()))
+        );
+        assert_eq!(
+            "1.2.3 s".parse::<Time>(),
+            Err(ParseQuantityError::InvalidNumber("1.2.3".to_owned()))
+        );
+        assert_eq!(
+            "1.00000000000000000000000000001 s".parse::<Time>(),
+            Err(ParseQuantityError::InvalidNumber(
+                "1.00000000000000000000000000001".to_owned()
+            ))
+        );
+        assert_eq!(
+            "5".parse::<Time>(),
+            Err(ParseQuantityError::MissingUnit("5".to_owned(), "Time"))
+        );
+        assert_eq!(
+            "5 min".parse::<Time>().unwrap_err().to_string(),
+            "`min` is not a unit of Time: expected one of ms, s, h"
+        );
+        assert_eq!(
+            "35 %".parse::<Fraction>().unwrap_err().to_string(),
+            "`%` is not a unit of Fraction: expected no unit"
+        );
+    }
+
+    #[test]
+    fn read_seconds_convert_to_hours_only_when_exact() {
+        let seconds: Time = "5400 s".parse().unwrap();
+
+        assert_eq!(seconds.canonicalize().unwrap().value(), dec!(1.5));
+        assert_eq!(seconds.canonicalize().unwrap().unit(), TimeUnit::Hour);
+        assert_eq!("1 s".parse::<Time>().unwrap().canonicalize(), Err(InexactError));
+        assert_eq!(
+            "1 h"
+                .parse::<Time>()
+                .unwrap()
+                .convert_to(TimeUnit::Millisecond)
+                .unwrap()
+                .value(),
+            dec!(3600000)
+        );
     }
 
     #[test]

@@ -61,7 +61,9 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
 - PostgreSQL 19, accessed through SQLx.
 - Money and quantities are exact `NUMERIC` values. The unit is carried by the Rust type, not the column name.
   A quantity is stored in the smallest unit of its dimension; a ratio uses the smallest numerator unit over the
-  largest denominator unit (€/kg, €/h, €/kWh), so converting an input only ever multiplies.
+  largest denominator unit (€/kg, €/h, €/kWh), so converting an input only ever multiplies. Time is the
+  exception: it is stored in hours, and its seconds and milliseconds are only read, for durations such as timeouts.
+- As text, such as in the configuration, a quantity is a number followed by its unit's symbols (`5 s`, `450 €/mo`).
 - A priced item stores its current price, and every price change, including the first, appends a dated row to
   its price history.
 - Migrations run at startup, one per new table. A change to a table that no deployed release has included edits
