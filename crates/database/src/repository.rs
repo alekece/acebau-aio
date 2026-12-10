@@ -19,6 +19,15 @@ pub trait ReadOnlyRepository<T: Identity> {
     fn fetch_by_id(&mut self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send;
 }
 
+/// The rows of type `T` an SQL view gives, read only. A row has no identity of its own.
+pub trait View<T> {
+    /// What narrows down the rows to find; its default keeps every row.
+    type Filter: Default + Send;
+
+    /// The rows `filter` keeps, in the view's natural order.
+    fn find(&mut self, filter: Self::Filter) -> impl Future<Output = Result<Vec<T>, Error>> + Send;
+}
+
 /// The stored records of type `E`, read and written.
 pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// Stores a new record. Fails with [`Error::UniqueViolation`] when another record has its name.

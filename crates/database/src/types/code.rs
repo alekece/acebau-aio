@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 use thiserror::Error;
 
-use crate::types::NonBlank;
+use crate::types::{NonBlank, TryFromSql};
 
 /// Why text is not a code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -29,27 +29,11 @@ pub struct Code(String);
 
 impl Code {
     /// The number of letters of a name a code keeps.
-    const ABBREVIATION_LENGTH: usize = 3;
+    const ABBREVIATION_MAX_LEN: usize = 3;
 
     /// Validates `text` once its surrounding whitespace is dropped.
     pub fn new(text: &str) -> Result<Self, CodeError> {
-        Self::from_stored(text.trim().to_owned())
-    }
-
-    /// Validates `text` exactly as stored.
-    fn from_stored(text: String) -> Result<Self, CodeError> {
-        if text.is_empty() {
-            return Err(CodeError::Empty);
-        }
-
-        if text
-            .chars()
-            .any(|character| character.is_whitespace() || character == '\0')
-        {
-            return Err(CodeError::Separator);
-        }
-
-        Ok(Self(text))
+        Self::try_from_sql(text.trim().to_owned())
     }
 
     /// The code of a new value named `name` among values coded `taken`: the first three letters of `name` in
@@ -60,7 +44,7 @@ impl Code {
             .as_str()
             .chars()
             .filter(|character| character.is_alphabetic())
-            .take(Self::ABBREVIATION_LENGTH)
+            .take(Self::ABBREVIATION_MAX_LEN)
             .flat_map(char::to_uppercase)
             .collect();
 
@@ -110,7 +94,27 @@ where
     String: Decode<'r, DB>,
 {
     fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-        Self::from_stored(String::decode(value)?).map_err(Into::into)
+        Self::try_from_sql(String::decode(value)?).map_err(Into::into)
+    }
+}
+
+impl TryFromSql for Code {
+    type Sql = String;
+    type Error = CodeError;
+
+    fn try_from_sql(text: String) -> Result<Self, CodeError> {
+        if text.is_empty() {
+            return Err(CodeError::Empty);
+        }
+
+        if text
+            .chars()
+            .any(|character| character.is_whitespace() || character == '\0')
+        {
+            return Err(CodeError::Separator);
+        }
+
+        Ok(Self(text))
     }
 }
 

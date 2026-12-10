@@ -111,7 +111,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. */
+		/**
+		 * Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An
+		 *     unknown list value has none.
+		 */
 		get: operations['list_list_value_uses'];
 		put?: never;
 		post?: never;
@@ -315,13 +318,13 @@ export interface components {
 		};
 		/** @description An item using a list value, such as a material of a material category. */
 		ListValueUse: {
+			/** @description The kind of item, such as `material`. */
+			item: string;
 			/**
 			 * Format: int64
 			 * @description The item's identifier among the items of its kind.
 			 */
-			id: number;
-			/** @description The kind of item, such as `material`. */
-			item: string;
+			item_id: number;
 			/** @description The item's name. */
 			name: string;
 		};
@@ -989,7 +992,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The items using the list value, by kind of item and name */
+			/** @description The items using the list value, by kind of item and name; none for an unknown list value */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -998,7 +1001,7 @@ export interface operations {
 					'application/json': components['schemas']['ListValueUse'][];
 				};
 			};
-			/** @description No list value has this identifier */
+			/** @description The identifier is not a number */
 			404: {
 				headers: {
 					[name: string]: unknown;

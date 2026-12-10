@@ -596,7 +596,7 @@
         "tags": [
           "lists"
         ],
-        "summary": "Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it.",
+        "summary": "Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An\nunknown list value has none.",
         "operationId": "list_list_value_uses",
         "parameters": [
           {
@@ -611,7 +611,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The items using the list value, by kind of item and name",
+            "description": "The items using the list value, by kind of item and name; none for an unknown list value",
             "content": {
               "application/json": {
                 "schema": {
@@ -624,7 +624,7 @@
             }
           },
           "404": {
-            "description": "No list value has this identifier",
+            "description": "The identifier is not a number",
             "content": {
               "application/json": {
                 "schema": {
@@ -1482,18 +1482,18 @@
         "description": "An item using a list value, such as a material of a material category.",
         "required": [
           "item",
-          "id",
+          "item_id",
           "name"
         ],
         "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The item's identifier among the items of its kind."
-          },
           "item": {
             "type": "string",
             "description": "The kind of item, such as `material`."
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The item's identifier among the items of its kind."
           },
           "name": {
             "type": "string",

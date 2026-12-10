@@ -1,6 +1,6 @@
 //! The values of the lists fields pick from, such as collections, and their PostgreSQL storage.
 
-use std::{collections::HashSet, future::Future};
+use std::collections::HashSet;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,7 @@ use struct_patch::Patch;
 
 use crate::{
     Apply, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, Validated,
+    View,
     types::{Code, NonBlank},
 };
 
@@ -87,10 +88,16 @@ pub struct ListValueUse {
     /// The kind of item, such as `material`.
     pub item: String,
     /// The item's identifier among the items of its kind.
-    #[sqlx(rename = "item_id")]
-    pub id: i64,
+    pub item_id: i64,
     /// The item's name.
     pub name: String,
+}
+
+/// Which uses of list values to find: every one, or only those of a list value.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ListValueUseFilter {
+    /// Only the uses of the list value with this identifier.
+    pub list_value_id: Option<ListValueId>,
 }
 
 /// A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used.
@@ -181,13 +188,6 @@ impl Expanded<ListValue> {
         .bind(filter.kind)
         .bind(id)
     }
-}
-
-/// The operations on list values beyond reading and writing them.
-pub trait ListValueRepository: Repository<ListValue> {
-    /// The items using the value `id`, by kind of item and name. Fails with [`Error::NotFound`] when it does not
-    /// exist.
-    fn fetch_uses(&mut self, id: ListValueId) -> impl Future<Output = Result<Vec<ListValueUse>, Error>> + Send;
 }
 
 impl<D: Executor> ReadOnlyRepository<ListValue> for D {
@@ -299,14 +299,16 @@ impl<D: Executor> Repository<ListValue> for D {
     }
 }
 
-impl<D: Executor> ListValueRepository for D {
-    async fn fetch_uses(&mut self, id: ListValueId) -> Result<Vec<ListValueUse>, Error> {
-        ReadOnlyRepository::<ListValue>::fetch_by_id(self, id).await?;
+impl<D: Executor> View<ListValueUse> for D {
+    type Filter = ListValueUseFilter;
 
+    async fn find(&mut self, filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
         let uses = sqlx::query_as(
-            "SELECT item, item_id, name FROM list_value_uses WHERE list_value_id = $1 ORDER BY item, name",
+            "SELECT item, item_id, name FROM list_value_uses \
+             WHERE ($1::bigint IS NULL OR list_value_id = $1) \
+             ORDER BY list_value_id, item, name",
         )
-        .bind(id)
+        .bind(filter.list_value_id)
         .fetch_all(self.executor())
         .await?;
 

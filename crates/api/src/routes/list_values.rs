@@ -1,8 +1,8 @@
 //! The values of the lists fields pick from, each with how many items use it.
 
 use acebau_database::{
-    Database, Expanded, ReadOnlyRepository, Record, Repository, Validated,
-    models::{ListValue, ListValueFilter, ListValueId, ListValuePatch, ListValueRepository, ListValueUse},
+    Database, Expanded, ReadOnlyRepository, Record, Repository, Validated, View,
+    models::{ListValue, ListValueFilter, ListValueId, ListValuePatch, ListValueUse, ListValueUseFilter},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
@@ -136,15 +136,16 @@ pub async fn delete_list_value(database: State<Database>, id: Path<ListValueId>)
     crud::delete::<ListValue>(database, id).await
 }
 
-/// Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it.
+/// Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An
+/// unknown list value has none.
 #[utoipa::path(
     get,
     path = "/api/list-values/{id}/uses",
     tag = "lists",
     params(("id" = ListValueId, Path, description = "The list value's identifier")),
     responses(
-        (status = OK, description = "The items using the list value, by kind of item and name", body = Vec<ListValueUse>),
-        (status = NOT_FOUND, description = "No list value has this identifier", body = ErrorResponse),
+        (status = OK, description = "The items using the list value, by kind of item and name; none for an unknown list value", body = Vec<ListValueUse>),
+        (status = NOT_FOUND, description = "The identifier is not a number", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -152,7 +153,11 @@ pub async fn list_list_value_uses(
     State(mut database): State<Database>,
     Path(id): Path<ListValueId>,
 ) -> Result<Json<Vec<ListValueUse>>, ErrorResponse> {
-    Ok(Json(database.fetch_uses(id).await?))
+    let filter = ListValueUseFilter {
+        list_value_id: Some(id),
+    };
+
+    Ok(Json(View::<ListValueUse>::find(&mut database, filter).await?))
 }
 
 #[cfg(test)]
@@ -394,6 +399,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(uses[0]["item"], "thing");
         assert_eq!(uses[0]["name"], "Abat-jour Vela");
+        assert!(uses[0]["item_id"].is_i64(), "{uses}");
         assert_eq!(uses[1]["name"], "Lampe Vela");
         assert_eq!(uses.as_array().unwrap().len(), 2);
 
@@ -418,9 +424,13 @@ mod tests {
             "the items using a deleted value stay, with their field emptied"
         );
 
+        let (status, uses) = app.get(&format!("{vela_uri}/uses")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(uses, json!([]), "an unknown value has no use");
+
         for (status, error) in [
             app.get(&vela_uri).await,
-            app.get(&format!("{vela_uri}/uses")).await,
             app.json("PATCH", &vela_uri, &json!({})).await,
             app.delete(&vela_uri).await,
         ] {
