@@ -1,11 +1,7 @@
-use std::{net::SocketAddr, path::Path};
+use std::net::SocketAddr;
 
 use acebau_database::Database;
-use axum::{
-    Router,
-    extract::FromRef,
-    routing::{any, get},
-};
+use axum::{Router, extract::FromRef, routing::get};
 use tokio::{
     net::TcpListener,
     signal::{
@@ -13,10 +9,7 @@ use tokio::{
         unix::{SignalKind, signal},
     },
 };
-use tower_http::{
-    services::{ServeDir, ServeFile},
-    trace::TraceLayer,
-};
+use tower_http::trace::TraceLayer;
 use url::Url;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -36,8 +29,8 @@ struct ApiDoc;
 /// What the routes share: the database and the settings of the machines' figures.
 #[derive(Clone, FromRef)]
 pub(crate) struct AppState {
-    database: Database,
-    settings: MachineSettings,
+    pub(crate) database: Database,
+    pub(crate) settings: MachineSettings,
 }
 
 /// An API ready to serve requests.
@@ -58,12 +51,15 @@ impl Api {
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        let router = match config.web_dir {
-            Some(web_dir) => Self::with_web_app(Self::router(database, settings), &web_dir),
-            None => Self::router(database, settings),
-        };
+        Ok(Self::new(listener, AppState { database, settings }))
+    }
 
-        Ok(Self { listener, router })
+    /// An API serving `state` on `listener`.
+    fn new(listener: TcpListener, state: AppState) -> Self {
+        Self {
+            listener,
+            router: Self::router(state),
+        }
     }
 
     /// Serves requests until the process is asked to stop, then lets running requests finish.
@@ -121,8 +117,8 @@ impl Api {
             ))
     }
 
-    /// Every route of the API, its OpenAPI document included, calculating the machines' figures with `settings`.
-    pub(crate) fn router(database: Database, settings: MachineSettings) -> Router {
+    /// Every route of the API, its OpenAPI document included, over `state`.
+    pub(crate) fn router(state: AppState) -> Router {
         let (router, openapi) = Self::routes().split_for_parts();
 
         router
@@ -130,19 +126,7 @@ impl Api {
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
             .layer(TraceLayer::new_for_http())
-            .with_state(AppState { database, settings })
-    }
-
-    /// Serves the built web app next to the API: any page outside the API opens the app.
-    pub(crate) fn with_web_app(router: Router, web_dir: &Path) -> Router {
-        let web_app = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-        let not_found = any(|| async { ErrorResponse::not_found() });
-
-        router
-            .route("/api", not_found.clone())
-            .route("/api/", not_found.clone())
-            .route("/api/{*path}", not_found)
-            .fallback_service(web_app)
+            .with_state(state)
     }
 }
 
@@ -160,36 +144,22 @@ mod tests {
     use crate::{DatabaseConfig, testing::TestApp};
 
     #[tokio::test]
-    async fn web_app_serves_its_index_for_unknown_pages_but_not_for_unknown_api_routes() {
-        let app = TestApp::without_database().with_web_app();
+    async fn routing_errors_use_the_shared_error_body() {
+        let app = TestApp::without_database();
 
-        let (status, _, _) = app.send(Request::get("/machines").body(Body::empty()).unwrap()).await;
-
-        assert_eq!(status, StatusCode::OK);
-
-        for uri in ["/api", "/api/", "/api/unknown"] {
+        for uri in ["/api", "/api/", "/api/unknown", "/machines"] {
             let (status, body) = app.get(uri).await;
 
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
             assert_eq!(body["code"], "not_found", "{uri}");
         }
-    }
 
-    #[tokio::test]
-    async fn routing_errors_use_the_shared_error_body_with_or_without_the_web_app() {
-        for app in [TestApp::without_database(), TestApp::without_database().with_web_app()] {
-            let (status, body) = app.get("/api/unknown").await;
+        let request = Request::post("/api/health").body(Body::empty()).unwrap();
+        let (status, headers, body) = app.send(request).await;
 
-            assert_eq!(status, StatusCode::NOT_FOUND);
-            assert_eq!(body["code"], "not_found");
-
-            let request = Request::post("/api/health").body(Body::empty()).unwrap();
-            let (status, headers, body) = app.send(request).await;
-
-            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
-            assert_eq!(body["code"], "method_not_allowed");
-            assert!(headers.contains_key(header::ALLOW));
-        }
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(body["code"], "method_not_allowed");
+        assert!(headers.contains_key(header::ALLOW));
     }
 
     #[tokio::test]
@@ -209,7 +179,6 @@ mod tests {
             port: 0,
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
-            web_dir: None,
             overhead_factor: OverheadFactor::default(),
             lifetime_warning: LifetimeWarning::default(),
         };

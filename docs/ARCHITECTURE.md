@@ -1,8 +1,8 @@
 # Architecture
 
-A modular monolith: one Rust API process, one PostgreSQL database and one Svelte web app, shipped as one container
-image. This document records the decisions that shape the code; the [specification](SPECIFICATION.md) says what
-the application does.
+A modular monolith: one Rust API process, one PostgreSQL database and one Svelte web app served by Caddy, shipped as
+two container images. This document records the decisions that shape the code; the
+[specification](SPECIFICATION.md) says what the application does.
 
 ```text
 Browser ── Svelte app ──┐
@@ -14,8 +14,8 @@ AI assistant ── MCP ────┘
 
 All Rust code lives under `crates/` in one Cargo workspace. A crate is added when a screen needs it, not ahead.
 
-- `acebau-api`: the HTTP server. Axum routes and their OpenAPI description, configuration and the serving of the
-  built web app. It is the only crate that knows HTTP.
+- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and configuration. It is the only crate
+  that knows HTTP.
 - `acebau-database`: the data model and its persistence. Each entity has a typed identifier, so identifiers of
   different tables never mix, and a generated patch type; a stored value is read with its identifier beside its
   flattened data. Field types enforce their own invariants, and an entity checks the rules spanning its fields
@@ -50,10 +50,11 @@ MCP server exposing the same operations as the REST API.
 
 ## Web app
 
-SvelteKit in single-page mode with `adapter-static`. In production the API serves the built files and falls back
-to `index.html` for every page; in development Vite serves the app and proxies `/api` to the API. Server-side
-rendering is not used: the app has one user and no public pages. Printed pieces are previewed in 3D with
-[three.js](https://threejs.org) and its 3MF loader.
+SvelteKit in single-page mode with `adapter-static`. In production [Caddy](https://caddyserver.com) serves the
+built files, falls back to `index.html` for every page and forwards `/api` to the API, which serves only the API;
+in development Vite serves the app and proxies `/api` to the API. Server-side rendering is not used: the app has
+one user and no public pages. Printed pieces are previewed in 3D with [three.js](https://threejs.org) and its 3MF
+loader.
 
 ## Data
 
@@ -80,7 +81,11 @@ rendering is not used: the app has one user and no public pages. Printed pieces 
   `RUST_LOG` for logging.
 - The API listens on the loopback address by default. Authentication comes before any hosting outside the local
   network.
-- The `Dockerfile` builds one image with the API and the web app; `compose.yaml` runs it with PostgreSQL.
+- The `Dockerfile` builds the API image and `web/Dockerfile` a Caddy image with the built web app, listening on
+  plain HTTP. `compose.yaml` runs both with PostgreSQL and publishes only the Caddy application service, on
+  `127.0.0.1:8080`. PostgreSQL is also published on `127.0.0.1:5432` for development, while the API is reachable
+  only inside Docker. `docker compose up --build` runs the whole app, while development runs the database alone
+  and the API and Vite outside Docker.
   Continuous deployment will reuse the photo-proofing project's pipeline once the application is hosted.
 
 ## Rejected for now

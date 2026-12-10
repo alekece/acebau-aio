@@ -110,13 +110,14 @@ jobs:
       - run: pnpm verify
 
   image:
-    name: Docker image
+    name: Docker images
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: docker build .
+      - run: docker build web
 
   required-checks:
     name: Required checks
