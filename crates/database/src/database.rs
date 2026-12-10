@@ -145,6 +145,8 @@ impl Executor for Transaction<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use acebau_unit::{Fraction, PricePerEnergy, PricePerTime};
     use rust_decimal::dec;
 
@@ -245,5 +247,36 @@ mod tests {
             .unwrap();
 
         assert_eq!(level, "repeatable read");
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_repeatable_read_transaction_counts_and_scans_the_same_values(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let lorient = environment("Lorient").validate().unwrap();
+        let brest = environment("Brest").validate().unwrap();
+
+        Repository::<Environment>::insert(&mut database, &lorient)
+            .await
+            .unwrap();
+
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+        let total = ReadOnlyRepository::<Environment>::count(&mut transaction)
+            .await
+            .unwrap();
+
+        Repository::<Environment>::insert(&mut Database::from(pool), &brest)
+            .await
+            .unwrap();
+
+        let size = NonZeroUsize::new(10).unwrap();
+        let records = ReadOnlyRepository::<Environment>::fetch_scan(&mut transaction, 0, size)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (total, records.len()),
+            (1, 1),
+            "a value committed between the two reads is in neither"
+        );
     }
 }
