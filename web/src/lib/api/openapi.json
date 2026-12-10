@@ -1211,6 +1211,274 @@
           }
         }
       }
+    },
+    "/api/suppliers": {
+      "get": {
+        "tags": [
+          "suppliers"
+        ],
+        "summary": "Lists every supplier, ordered by name.",
+        "operationId": "list_suppliers",
+        "responses": {
+          "200": {
+            "description": "Every supplier, ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SupplierRecord"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "suppliers"
+        ],
+        "summary": "Creates a supplier.",
+        "operationId": "create_supplier",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Supplier"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created supplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another supplier has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as an invalid email or phone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/suppliers/{id}": {
+      "get": {
+        "tags": [
+          "suppliers"
+        ],
+        "summary": "Reads a supplier.",
+        "operationId": "get_supplier",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The supplier's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SupplierId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The supplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No supplier has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "suppliers"
+        ],
+        "summary": "Deletes a supplier for good.",
+        "operationId": "delete_supplier",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The supplier's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SupplierId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The supplier is deleted"
+          },
+          "404": {
+            "description": "No supplier has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "suppliers"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object\nchanges nothing and answers the supplier as it is.",
+        "operationId": "update_supplier",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The supplier's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SupplierId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The supplier as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No supplier has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another supplier has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as an invalid email or phone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1218,6 +1486,10 @@
       "Code": {
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
+      },
+      "Email": {
+        "type": "string",
+        "description": "An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and\nis a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its\nsurrounding whitespace; one read from the database keeps the stored text exactly."
       },
       "Environment": {
         "type": "object",
@@ -1339,9 +1611,7 @@
             ],
             "properties": {
               "id": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of an environment."
+                "$ref": "#/components/schemas/EnvironmentId"
               }
             }
           }
@@ -1687,9 +1957,7 @@
             ],
             "properties": {
               "id": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The identifier of a model."
+                "$ref": "#/components/schemas/MachineModelId"
               }
             }
           }
@@ -1842,6 +2110,10 @@
         "$ref": "#/components/schemas/Fraction",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
       },
+      "PhoneNumber": {
+        "type": "string",
+        "description": "A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with\nthe country code, a French number having 9 digits after `+33`.\n\nBuilding or deserializing one reads it as people write it: spaces, dots, dashes, slashes and grouping\nparentheses are ignored, an optional French trunk prefix `(0)` is ignored only after `+33` or `0033`, `00`\nstands for `+`, and a number without a country prefix, such as `02 97 00 00 00`, is French. One read from the\ndatabase must already be in E.164 form."
+      },
       "Positive_Length": {
         "type": "string",
         "format": "decimal",
@@ -1872,6 +2144,184 @@
         "description": "An exact decimal number, in €/h.",
         "examples": [
           "0.5"
+        ]
+      },
+      "Supplier": {
+        "type": "object",
+        "description": "A shop or brand materials and filaments are bought from, such as Leroy Merlin.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "email": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Email"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among suppliers."
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhoneNumber",
+                "description": "Read as French without a country prefix, and answered in its international E.164 form."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "website": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The address of its website."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SupplierId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a supplier."
+      },
+      "SupplierPatch": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Email"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhoneNumber"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "website": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SupplierRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A shop or brand materials and filaments are bought from, such as Leroy Merlin.",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "email": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Email"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Unique among suppliers."
+              },
+              "note": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "phone": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PhoneNumber",
+                    "description": "Read as French without a country prefix, and answered in its international E.164 form."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "website": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank",
+                    "description": "The address of its website."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/SupplierId"
+              }
+            }
+          }
         ]
       }
     }
