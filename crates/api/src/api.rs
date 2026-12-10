@@ -10,8 +10,14 @@ use tokio::{
     },
 };
 use url::Url;
+use utoipa::OpenApi;
 
 use crate::{ApiConfig, Error, config::MachineSettings, routes::Routes};
+
+/// The title and description of the OpenAPI document.
+#[derive(OpenApi)]
+#[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
+pub(crate) struct ApiDoc;
 
 /// What the routes share: the database and the settings of the machines' figures.
 #[derive(Clone, FromRef)]

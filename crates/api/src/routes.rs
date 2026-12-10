@@ -11,11 +11,11 @@ use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use crate::{api::ApiState, json::Json, response::ErrorResponse};
-
-#[derive(OpenApi)]
-#[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
-struct ApiDoc;
+use crate::{
+    api::{ApiDoc, ApiState},
+    json::Json,
+    response::ErrorResponse,
+};
 
 /// Every route of the API and its OpenAPI description.
 pub struct Routes(OpenApiRouter<ApiState>);
