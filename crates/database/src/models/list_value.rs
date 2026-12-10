@@ -100,6 +100,13 @@ pub struct ListValueUseFilter {
     pub list_value_id: Option<ListValueId>,
 }
 
+/// The values of the lists, with what items naming one need.
+pub trait ListValueRepository: Repository<ListValue> {
+    /// The identifier of the value `name` of the list `kind`, added to the list first when it has no such value, then
+    /// coded as [`Repository::insert`] codes it. Fails as [`Repository::insert`] does.
+    fn named(&mut self, kind: ListKind, name: &NonBlank) -> impl Future<Output = Result<ListValueId, Error>> + Send;
+}
+
 /// A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -174,14 +181,14 @@ impl Entity for ListValue {
 
 impl Expanded<ListValue> {
     /// The query reading the list values `filter` keeps, or only the value `id` when set, with their uses.
-    // No table points to list values yet; each one that does adds its count to `uses`.
+    // Each table pointing to list values adds its count to `uses`.
     fn query(
         filter: ListValueFilter,
         id: Option<ListValueId>,
     ) -> QueryAs<'static, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT list_values.*, \
-             0::bigint AS uses \
+             (SELECT count(*) FROM materials WHERE materials.category_id = list_values.id) AS uses \
              FROM list_values \
              WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint IS NULL OR id = $2) \
              ORDER BY kind, name",
@@ -300,12 +307,51 @@ impl<D: Executor> Repository<ListValue> for D {
     }
 }
 
+impl<D: Executor> ListValueRepository for D {
+    async fn named(&mut self, kind: ListKind, name: &NonBlank) -> Result<ListValueId, Error> {
+        let mut transaction = self.begin().await?;
+
+        let id = sqlx::query_scalar("SELECT id FROM list_values WHERE kind = $1 AND name = $2")
+            .bind(kind)
+            .bind(name)
+            .fetch_optional(transaction.executor())
+            .await?;
+
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let list_value = ListValue {
+                    kind,
+                    name: name.clone(),
+                    code: None,
+                }
+                .validate()?;
+
+                Repository::<ListValue>::insert(&mut transaction, &list_value).await?.id
+            }
+        };
+
+        transaction.commit().await?;
+
+        Ok(id)
+    }
+}
+
 impl<D: Executor> View<ListValueUse> for D {
     type Filter = ListValueUseFilter;
 
-    // No table points to list values yet; each one that does adds its items here.
-    async fn find(&mut self, _filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
-        Ok(Vec::new())
+    // Each table pointing to list values adds its items here.
+    async fn find(&mut self, filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
+        let uses = sqlx::query_as(
+            "SELECT 'material' AS item, id AS item_id, name FROM materials \
+             WHERE category_id IS NOT NULL AND ($1::bigint IS NULL OR category_id = $1) \
+             ORDER BY item, name",
+        )
+        .bind(filter.list_value_id)
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(uses)
     }
 }
 

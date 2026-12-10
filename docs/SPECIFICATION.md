@@ -185,8 +185,9 @@ as the interface describes.
 ### Materials
 
 - A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category,
-  unit and an optional one-line note, such as a compatibility. The unit says how a product uses it: by the piece,
-  the metre or the gram. Categories form a list that grows by typing a new one.
+  unit, kind and an optional one-line note, such as a compatibility. The unit says how a product uses it: by the
+  piece, the metre or the gram. Categories form a list that grows by typing a new one. The kind, picked from a
+  select, says what it is used for: a component by default, or packaging.
 - Columns: name, category, best price per unit and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, quantity per lot in the material's
   unit, such as a 10 m roll, and link, opened from its row when there is one. The unit price is the lot price over
@@ -273,7 +274,7 @@ its own page under it.
 - Its page shows its price (the reseller price on hover), its manufacturing cost (split on hover between printing,
   materials, packaging and labour) and both margins. Its photo shows next to its SKU and changes with a click.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
-  materials and packaging (the materials whose category is a packaging one); a printed piece then asks for its
+  materials and packaging (the materials of the packaging kind); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
   new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows
   its cost as soon as it is complete. The table sorts by any column and otherwise keeps the order of the groups.
