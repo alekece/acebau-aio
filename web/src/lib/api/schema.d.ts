@@ -11,7 +11,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every environment, ordered by name. */
+		/** Lists every environment, or a page of them with how many there are, ordered by name. */
 		get: operations['list_environments'];
 		put?: never;
 		/** Creates an environment. */
@@ -131,7 +131,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every model, ordered by brand then name. */
+		/** Lists every model, or a page of them with how many there are, ordered by brand then name. */
 		get: operations['list_machine_models'];
 		put?: never;
 		/** Creates a model. */
@@ -211,7 +211,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every supplier, ordered by name. */
+		/** Lists every supplier, or a page of them with how many there are, ordered by name. */
 		get: operations['list_suppliers'];
 		put?: never;
 		/** Creates a supplier. */
@@ -276,6 +276,13 @@ export interface components {
 		 * @description The identifier of an environment.
 		 */
 		EnvironmentId: number;
+		EnvironmentPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['EnvironmentRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		EnvironmentPatch: {
 			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
 			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
@@ -418,6 +425,13 @@ export interface components {
 		 * @description The identifier of a model.
 		 */
 		MachineModelId: number;
+		MachineModelPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['MachineModelRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		MachineModelPatch: {
 			average_lifetime?: components['schemas']['Positive_Time'];
 			brand?: components['schemas']['NonBlank'];
@@ -548,6 +562,13 @@ export interface components {
 		 * @description The identifier of a supplier.
 		 */
 		SupplierId: number;
+		SupplierPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['SupplierRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		SupplierPatch: {
 			email?: components['schemas']['Email'] | null;
 			name?: components['schemas']['NonBlank'];
@@ -576,20 +597,34 @@ export type $defs = Record<string, never>;
 export interface operations {
 	list_environments: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Every environment, ordered by name */
+			/** @description The environments or a page of them, ordered by name, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EnvironmentRecord'][];
+					'application/json': components['schemas']['EnvironmentPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -1102,20 +1137,34 @@ export interface operations {
 	};
 	list_machine_models: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Every model, ordered by brand then name */
+			/** @description The models or a page of them, ordered by brand then name, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineModelRecord'][];
+					'application/json': components['schemas']['MachineModelPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -1562,20 +1611,34 @@ export interface operations {
 	};
 	list_suppliers: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Every supplier, ordered by name */
+			/** @description The suppliers or a page of them, ordered by name, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['SupplierRecord'][];
+					'application/json': components['schemas']['SupplierPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */

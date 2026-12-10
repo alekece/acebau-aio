@@ -8,7 +8,9 @@ mod database;
 mod entity;
 mod error;
 mod expand;
+mod isolation;
 pub mod models;
+mod page;
 mod record;
 mod repository;
 mod sql;
@@ -16,11 +18,14 @@ pub mod types;
 
 use sqlx::migrate::Migrator;
 
+pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expand::{Expandable, Expanded},
+    isolation::IsolationLevel,
+    page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
     repository::{ReadOnlyRepository, Repository, View},
     sql::TryFromSql,

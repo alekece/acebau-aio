@@ -218,7 +218,7 @@ export class FakeApi {
 		const existing = resource.items.find((item) => item.id === id);
 
 		if (path === resource.path && method === 'GET') {
-			return route.fulfill({ json: resource.sorted() });
+			return route.fulfill({ json: { records: resource.sorted(), total: resource.items.length } });
 		}
 
 		if (path === resource.path && method === 'POST') {

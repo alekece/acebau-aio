@@ -18,6 +18,7 @@ utoipa = ["dep:utoipa", "dep:serde_with", "acebau-unit/utoipa", "utoipa/time"]
 [dependencies]
 acebau-unit = { workspace = true, features = ["sqlx"] }
 deranged.workspace = true
+derive-where = "1.7.0"
 derive_more.workspace = true
 # Checks email addresses; without its default `serde_support` feature, it has no dependency.
 email_address = { version = "0.2.10", default-features = false, features = ["std"] }

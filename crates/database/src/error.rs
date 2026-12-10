@@ -1,6 +1,7 @@
 use thiserror::Error as ThisError;
 
 use crate::{
+    IsolationLevel,
     models::{EnvironmentError, ListValueError},
     types::{CodeError, NonBlankError, NonNegativeError, PercentageError, PositiveError},
 };
@@ -24,6 +25,12 @@ pub enum Error {
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),
+    /// Work that needs the isolation level `required` would join a transaction running at the weaker `actual`.
+    #[error("the work needs the isolation level {required:?}, but its transaction runs at {actual:?}")]
+    IsolationLevel {
+        required: IsolationLevel,
+        actual: IsolationLevel,
+    },
     /// Any other failed query, or a stored value its type refuses.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),

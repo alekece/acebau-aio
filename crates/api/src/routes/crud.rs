@@ -1,19 +1,25 @@
 //! Generic handlers for plain-record CRUD routes.
 
-use acebau_database::{Database, Entity, ReadOnlyRepository, Record, Repository, Validated};
+use acebau_database::{
+    Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, Validated,
+};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{json::Json, path::Path, response::ErrorResponse};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
-/// Lists every record, in the repository's natural order.
-pub async fn list<E>(State(mut database): State<Database>) -> Result<Json<Vec<Record<E>>>, ErrorResponse>
+/// Lists every record, or a page of them with how many there are, in the repository's natural order.
+pub async fn list<E>(
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<Page<E>>, ErrorResponse>
 where
     E: Entity + Send + Serialize,
-    E::Id: Send,
+    E::Id: Serialize + Send,
     Database: Repository<E>,
+    for<'t> Transaction<'t>: ReadOnlyRepository<E>,
 {
-    Ok(Json(ReadOnlyRepository::<E>::fetch_all(&mut database).await?))
+    Ok(Json(ReadOnlyRepository::<E>::fetch_page(&mut database, query).await?))
 }
 
 /// Creates a record.

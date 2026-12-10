@@ -1,11 +1,13 @@
 //! Suppliers and their PostgreSQL storage.
 
+use std::num::NonZeroUsize;
+
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Validated,
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     types::{Email, NonBlank, PhoneNumber},
 };
 
@@ -77,6 +79,33 @@ impl<D: Executor> ReadOnlyRepository<Supplier> for D {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[SupplierId]) -> Result<Vec<Record<Supplier>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM suppliers WHERE id = ANY($1) ORDER BY name")
+            .bind(ids)
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM suppliers")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Supplier>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM suppliers ORDER BY name LIMIT $1 OFFSET $2")
+            .bind(size.get().to_sql())
+            .bind(offset.to_sql())
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
     }
 }
 

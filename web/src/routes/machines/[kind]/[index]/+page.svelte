@@ -99,8 +99,12 @@
 	let title = $state('');
 
 	// The models and environments a machine can be of and run in, and the names its tables show.
-	const models = new ApiList(() => ApiError.unwrap(api.GET('/api/machine-models')));
-	const environments = new ApiList(() => ApiError.unwrap(api.GET('/api/environments')));
+	const models = new ApiList(() =>
+		ApiError.unwrap(api.GET('/api/machine-models')).then((page) => page.records)
+	);
+	const environments = new ApiList(() =>
+		ApiError.unwrap(api.GET('/api/environments')).then((page) => page.records)
+	);
 	const modelNames = $derived(new Map(models.items.map((item) => [item.id, modelName(item)])));
 	const environmentNames = $derived(
 		new Map(environments.items.map((item) => [item.id, item.name]))

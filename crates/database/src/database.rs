@@ -4,7 +4,7 @@ use deranged::RangedU32;
 use sqlx::{Connection, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
-use crate::{Error, MIGRATOR};
+use crate::{Error, IsolationLevel, MIGRATOR};
 
 /// How the connection pool behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,13 @@ pub struct Database<T = PgPool> {
 
 /// Handle to a transaction: what runs through it is kept only once it commits, and undone when it is dropped
 /// uncommitted.
-pub type Transaction<'a> = Database<sqlx::Transaction<'a, Postgres>>;
+pub type Transaction<'a> = Database<IsolatedTransaction<'a>>;
+
+/// A transaction and the isolation level it runs at.
+pub struct IsolatedTransaction<'a> {
+    inner: sqlx::Transaction<'a, Postgres>,
+    isolation_level: IsolationLevel,
+}
 
 /// A handle that runs queries, on the pool or in a transaction.
 pub trait Executor: Send {
@@ -47,9 +53,14 @@ pub trait Executor: Send {
     /// Lends what runs the next query.
     fn executor(&mut self) -> Self::Executor<'_>;
 
-    /// Begins a transaction, or a savepoint inside the current transaction: committing it then keeps its changes
-    /// only once the enclosing transaction commits.
+    /// Begins a transaction at read committed, or a savepoint inside the current transaction, at its level:
+    /// committing the savepoint then keeps its changes only once the enclosing transaction commits.
     fn begin(&mut self) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
+
+    /// Begins a transaction at `isolation`, or a savepoint inside the current transaction, as [`Executor::begin`]
+    /// does. Fails with [`Error::IsolationLevel`] when the current transaction runs at a weaker level than
+    /// `isolation`.
+    fn begin_with(&mut self, isolation: IsolationLevel) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
 }
 
 impl Database {
@@ -94,21 +105,33 @@ impl Executor for Database {
     }
 
     async fn begin(&mut self) -> Result<Transaction<'_>, Error> {
+        self.begin_with(IsolationLevel::default()).await
+    }
+
+    async fn begin_with(&mut self, isolation: IsolationLevel) -> Result<Transaction<'_>, Error> {
         Ok(Database {
-            inner: self.inner.begin().await?,
+            inner: IsolatedTransaction {
+                inner: self.inner.begin_with(isolation.begin_statement()).await?,
+                isolation_level: isolation,
+            },
         })
     }
 }
 
 impl Transaction<'_> {
+    /// The isolation level the transaction runs at.
+    pub fn isolation_level(&self) -> IsolationLevel {
+        self.inner.isolation_level
+    }
+
     /// Keeps what ran in the transaction.
     pub async fn commit(self) -> Result<(), Error> {
-        Ok(self.inner.commit().await?)
+        Ok(self.inner.inner.commit().await?)
     }
 
     /// Undoes what ran in the transaction.
     pub async fn rollback(self) -> Result<(), Error> {
-        Ok(self.inner.rollback().await?)
+        Ok(self.inner.inner.rollback().await?)
     }
 }
 
@@ -119,25 +142,45 @@ impl Executor for Transaction<'_> {
         Self: 'e;
 
     fn executor(&mut self) -> &mut PgConnection {
-        &mut self.inner
+        &mut self.inner.inner
     }
 
     async fn begin(&mut self) -> Result<Transaction<'_>, Error> {
+        let isolation_level = self.isolation_level();
+
         Ok(Database {
-            inner: self.inner.begin().await?,
+            inner: IsolatedTransaction {
+                inner: self.inner.inner.begin().await?,
+                isolation_level,
+            },
         })
+    }
+
+    async fn begin_with(&mut self, isolation: IsolationLevel) -> Result<Transaction<'_>, Error> {
+        let actual = self.isolation_level();
+
+        if actual < isolation {
+            return Err(Error::IsolationLevel {
+                required: isolation,
+                actual,
+            });
+        }
+
+        self.begin().await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use acebau_unit::{Fraction, PricePerEnergy, PricePerTime};
     use rust_decimal::dec;
 
     use super::*;
     use crate::{
-        Entity, ReadOnlyRepository, Repository,
-        models::{Environment, EnvironmentPatch},
+        Entity, PageQuery, ReadOnlyRepository, Repository,
+        models::{Environment, EnvironmentId, EnvironmentPatch},
         types::{NonBlank, NonNegative, Percentage},
     };
 
@@ -181,5 +224,133 @@ mod tests {
             .unwrap();
 
         assert!(environments.is_empty());
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn many_records_are_read_by_their_ids_each_once_skipping_missing_ones(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut ids = Vec::new();
+
+        for name in ["Lorient", "Brest", "Vannes"] {
+            let entity = environment(name).validate().unwrap();
+
+            ids.push(
+                Repository::<Environment>::insert(&mut database, &entity)
+                    .await
+                    .unwrap()
+                    .id,
+            );
+        }
+
+        let wanted = [ids[2], ids[0], ids[2], EnvironmentId(0)];
+        let read = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &wanted)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            read.iter().map(|record| record.id).collect::<Vec<_>>(),
+            [ids[0], ids[2]],
+            "Lorient then Vannes, ordered by name"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn transactions_begin_at_read_committed_or_the_level_asked(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        for (asked, level, shown) in [
+            (None, IsolationLevel::ReadCommitted, "read committed"),
+            (
+                Some(IsolationLevel::RepeatableRead),
+                IsolationLevel::RepeatableRead,
+                "repeatable read",
+            ),
+        ] {
+            let mut transaction = match asked {
+                Some(asked) => database.begin_with(asked).await.unwrap(),
+                None => database.begin().await.unwrap(),
+            };
+
+            let running: String = sqlx::query_scalar("SHOW transaction_isolation")
+                .fetch_one(transaction.executor())
+                .await
+                .unwrap();
+
+            assert_eq!(transaction.isolation_level(), level);
+            assert_eq!(running, shown);
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_transaction_joins_work_only_up_to_its_own_isolation_level(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+
+        let savepoint = transaction.begin_with(IsolationLevel::ReadCommitted).await.unwrap();
+
+        assert_eq!(savepoint.isolation_level(), IsolationLevel::RepeatableRead);
+
+        drop(savepoint);
+
+        let refused = transaction.begin_with(IsolationLevel::Serializable).await;
+
+        assert!(matches!(
+            refused,
+            Err(Error::IsolationLevel {
+                required: IsolationLevel::Serializable,
+                actual: IsolationLevel::RepeatableRead,
+            })
+        ));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_page_is_read_at_repeatable_read_so_a_read_committed_transaction_refuses_it(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut read_committed = database.begin().await.unwrap();
+        let page = PageQuery::Page {
+            limit: NonZeroUsize::new(10).unwrap(),
+            offset: 0,
+        };
+
+        let refused = ReadOnlyRepository::<Environment>::fetch_page(&mut read_committed, page).await;
+
+        assert!(matches!(
+            refused,
+            Err(Error::IsolationLevel {
+                required: IsolationLevel::RepeatableRead,
+                actual: IsolationLevel::ReadCommitted,
+            })
+        ));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_repeatable_read_transaction_counts_and_scans_the_same_values(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let lorient = environment("Lorient").validate().unwrap();
+        let brest = environment("Brest").validate().unwrap();
+
+        Repository::<Environment>::insert(&mut database, &lorient)
+            .await
+            .unwrap();
+
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+        let total = ReadOnlyRepository::<Environment>::count(&mut transaction)
+            .await
+            .unwrap();
+
+        Repository::<Environment>::insert(&mut Database::from(pool), &brest)
+            .await
+            .unwrap();
+
+        let size = NonZeroUsize::new(10).unwrap();
+        let records = ReadOnlyRepository::<Environment>::fetch_scan(&mut transaction, 0, size)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (total, records.len()),
+            (1, 1),
+            "a value committed between the two reads is in neither"
+        );
     }
 }

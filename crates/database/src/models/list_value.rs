@@ -1,6 +1,6 @@
 //! The values of the lists fields pick from, such as collections, and their PostgreSQL storage.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, num::NonZeroUsize};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -12,8 +12,8 @@ use sqlx::{
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, Validated,
-    View,
+    Apply, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Validated, View,
     types::{Code, NonBlank},
 };
 
@@ -173,21 +173,26 @@ impl Entity for ListValue {
 }
 
 impl Expanded<ListValue> {
-    /// The query reading the list values `filter` keeps, or only the value `id` when set, with their uses.
+    /// The query reading, in their natural order, the list values `filter` keeps, only those of `ids` when set, and
+    /// at most `size` of them from the `offset`-th when set, with their uses.
     // No table points to list values yet; each one that does adds its count to `uses`.
-    fn query(
+    fn query<'q>(
         filter: ListValueFilter,
-        id: Option<ListValueId>,
-    ) -> QueryAs<'static, Postgres, Record<Self>, PgArguments> {
+        ids: Option<&'q [ListValueId]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT list_values.*, \
              0::bigint AS uses \
              FROM list_values \
-             WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint IS NULL OR id = $2) \
-             ORDER BY kind, name",
+             WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             ORDER BY kind, name LIMIT $3 OFFSET $4",
         )
         .bind(filter.kind)
-        .bind(id)
+        .bind(ids)
+        .bind(size.map(|size| size.get().to_sql()))
+        .bind(offset.to_sql())
     }
 }
 
@@ -211,22 +216,73 @@ impl<D: Executor> ReadOnlyRepository<ListValue> for D {
             .await?
             .ok_or(Error::NotFound)
     }
+
+    async fn fetch_many(&mut self, ids: &[ListValueId]) -> Result<Vec<Record<ListValue>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM list_values WHERE id = ANY($1) ORDER BY kind, name")
+            .bind(ids)
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM list_values")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<ListValue>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM list_values ORDER BY kind, name LIMIT $1 OFFSET $2")
+            .bind(size.get().to_sql())
+            .bind(offset.to_sql())
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
+    }
 }
 
 impl<D: Executor> ReadOnlyRepository<Expanded<ListValue>> for D {
     type Filter = ListValueFilter;
 
     async fn find(&mut self, filter: ListValueFilter) -> Result<Vec<Record<Expanded<ListValue>>>, Error> {
-        Ok(Expanded::<ListValue>::query(filter, None)
+        Ok(Expanded::<ListValue>::query(filter, None, 0, None)
             .fetch_all(self.executor())
             .await?)
     }
 
     async fn fetch_by_id(&mut self, id: ListValueId) -> Result<Record<Expanded<ListValue>>, Error> {
-        Expanded::<ListValue>::query(ListValueFilter::default(), Some(id))
+        Expanded::<ListValue>::query(ListValueFilter::default(), Some(&[id]), 0, None)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[ListValueId]) -> Result<Vec<Record<Expanded<ListValue>>>, Error> {
+        Ok(
+            Expanded::<ListValue>::query(ListValueFilter::default(), Some(ids), 0, None)
+                .fetch_all(self.executor())
+                .await?,
+        )
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        ReadOnlyRepository::<ListValue>::count(self).await
+    }
+
+    async fn fetch_scan(
+        &mut self,
+        offset: usize,
+        size: NonZeroUsize,
+    ) -> Result<Vec<Record<Expanded<ListValue>>>, Error> {
+        Ok(
+            Expanded::<ListValue>::query(ListValueFilter::default(), None, offset, Some(size))
+                .fetch_all(self.executor())
+                .await?,
+        )
     }
 }
 
@@ -311,7 +367,10 @@ impl<D: Executor> View<ListValueUse> for D {
 
 #[cfg(test)]
 mod tests {
+    use sqlx::PgPool;
+
     use super::*;
+    use crate::{Database, PageQuery};
 
     fn list_value(kind: ListKind, code: Option<&str>) -> ListValue {
         ListValue {
@@ -344,5 +403,106 @@ mod tests {
             Some(Code::new("LMN").unwrap())
         );
         assert_eq!(coded(ListKind::MaterialCategory, None), None);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn list_values_are_read_by_their_ids_and_page_by_page_in_their_natural_order(pool: PgPool) {
+        let ids: Vec<ListValueId> = sqlx::query_scalar(
+            "INSERT INTO list_values (kind, name, code) VALUES ('material_category', 'Wood', NULL), \
+             ('collection', 'Lumen', 'LUM'), ('material_category', 'Brass', NULL), ('file_type', 'Notice', NULL) \
+             RETURNING id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        let mut database = Database::from(pool);
+        let page_size = NonZeroUsize::new(2).unwrap();
+        let wanted = [ids[3], ids[0], ids[3], ListValueId(0)];
+
+        let many = ReadOnlyRepository::<ListValue>::fetch_many(&mut database, &wanted)
+            .await
+            .unwrap();
+
+        let first = ReadOnlyRepository::<ListValue>::fetch_page(
+            &mut database,
+            PageQuery::Page {
+                limit: page_size,
+                offset: 0,
+            },
+        )
+        .await
+        .unwrap();
+
+        let last = ReadOnlyRepository::<ListValue>::fetch_page(
+            &mut database,
+            PageQuery::Page {
+                limit: page_size,
+                offset: 2,
+            },
+        )
+        .await
+        .unwrap();
+
+        let expanded_many = ReadOnlyRepository::<Expanded<ListValue>>::fetch_many(&mut database, &wanted)
+            .await
+            .unwrap();
+
+        let expanded_first = ReadOnlyRepository::<Expanded<ListValue>>::fetch_page(
+            &mut database,
+            PageQuery::Page {
+                limit: page_size,
+                offset: 0,
+            },
+        )
+        .await
+        .unwrap();
+
+        let expanded_last = ReadOnlyRepository::<Expanded<ListValue>>::fetch_page(
+            &mut database,
+            PageQuery::Page {
+                limit: page_size,
+                offset: 2,
+            },
+        )
+        .await
+        .unwrap();
+
+        let names = |records: Vec<&ListValue>| records.iter().map(|value| value.name.to_string()).collect::<Vec<_>>();
+
+        assert_eq!(
+            names(many.iter().map(|record| &record.data).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!(
+            names(first.records.iter().map(|record| &record.data).collect()),
+            ["Lumen", "Brass"]
+        );
+        assert_eq!(
+            names(last.records.iter().map(|record| &record.data).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!((first.total, first.next, last.total, last.next), (4, Some(2), 4, None));
+        assert_eq!(
+            names(expanded_many.iter().map(|record| &record.entity).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!(
+            names(expanded_first.records.iter().map(|record| &record.entity).collect()),
+            ["Lumen", "Brass"]
+        );
+        assert_eq!(
+            names(expanded_last.records.iter().map(|record| &record.entity).collect()),
+            ["Wood", "Notice"]
+        );
+        assert_eq!(
+            (
+                expanded_first.total,
+                expanded_first.next,
+                expanded_last.total,
+                expanded_last.next
+            ),
+            (4, Some(2), 4, None)
+        );
     }
 }
