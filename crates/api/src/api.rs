@@ -29,8 +29,8 @@ struct ApiDoc;
 /// What the routes share: the database and the settings of the machines' figures.
 #[derive(Clone, FromRef)]
 pub(crate) struct AppState {
-    database: Database,
-    settings: MachineSettings,
+    pub(crate) database: Database,
+    pub(crate) settings: MachineSettings,
 }
 
 /// An API ready to serve requests.
@@ -51,10 +51,15 @@ impl Api {
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        Ok(Self {
+        Ok(Self::new(listener, AppState { database, settings }))
+    }
+
+    /// An API serving `state` on `listener`.
+    fn new(listener: TcpListener, state: AppState) -> Self {
+        Self {
             listener,
-            router: Self::router(database, settings),
-        })
+            router: Self::router(state),
+        }
     }
 
     /// Serves requests until the process is asked to stop, then lets running requests finish.
@@ -112,8 +117,8 @@ impl Api {
             ))
     }
 
-    /// Every route of the API, its OpenAPI document included, calculating the machines' figures with `settings`.
-    pub(crate) fn router(database: Database, settings: MachineSettings) -> Router {
+    /// Every route of the API, its OpenAPI document included, over `state`.
+    pub(crate) fn router(state: AppState) -> Router {
         let (router, openapi) = Self::routes().split_for_parts();
 
         router
@@ -121,7 +126,7 @@ impl Api {
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
             .layer(TraceLayer::new_for_http())
-            .with_state(AppState { database, settings })
+            .with_state(state)
     }
 }
 

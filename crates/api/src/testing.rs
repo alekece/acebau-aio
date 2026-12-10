@@ -11,7 +11,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::{Api, config::MachineSettings};
+use crate::{Api, api::AppState, config::MachineSettings};
 
 /// The API's router, answering requests in process.
 pub struct TestApp {
@@ -27,7 +27,10 @@ impl TestApp {
     /// The API over the database of `pool`, calculating the machines' figures with `settings`.
     pub fn with_settings(pool: PgPool, settings: MachineSettings) -> Self {
         Self {
-            router: Api::router(Database::from(pool), settings),
+            router: Api::router(AppState {
+                database: Database::from(pool),
+                settings,
+            }),
         }
     }
 
