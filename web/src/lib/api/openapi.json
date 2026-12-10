@@ -430,8 +430,7 @@
             "description": "The list value's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/ListValueId"
             }
           }
         ],
@@ -481,8 +480,7 @@
             "description": "The list value's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/ListValueId"
             }
           }
         ],
@@ -525,8 +523,7 @@
             "description": "The list value's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/ListValueId"
             }
           }
         ],
@@ -608,8 +605,7 @@
             "description": "The list value's identifier",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "$ref": "#/components/schemas/ListValueId"
             }
           }
         ],

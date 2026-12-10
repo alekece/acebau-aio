@@ -840,7 +840,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The list value's identifier */
-				id: number;
+				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
 		};
@@ -881,7 +881,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The list value's identifier */
-				id: number;
+				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
 		};
@@ -920,7 +920,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The list value's identifier */
-				id: number;
+				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
 		};
@@ -983,7 +983,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The list value's identifier */
-				id: number;
+				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
 		};

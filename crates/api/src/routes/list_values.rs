@@ -78,7 +78,7 @@ pub async fn create_list_value(
     get,
     path = "/api/list-values/{id}",
     tag = "lists",
-    params(("id" = i64, Path, description = "The list value's identifier")),
+    params(("id" = ListValueId, Path, description = "The list value's identifier")),
     responses(
         (status = OK, description = "The list value", body = ListValueReport),
         (status = NOT_FOUND, description = "No list value has this identifier", body = ErrorResponse),
@@ -100,7 +100,7 @@ pub async fn get_list_value(
     patch,
     path = "/api/list-values/{id}",
     tag = "lists",
-    params(("id" = i64, Path, description = "The list value's identifier")),
+    params(("id" = ListValueId, Path, description = "The list value's identifier")),
     request_body = ListValuePatch,
     responses(
         (status = OK, description = "The list value as saved", body = ListValueReport),
@@ -125,7 +125,7 @@ pub async fn update_list_value(
     delete,
     path = "/api/list-values/{id}",
     tag = "lists",
-    params(("id" = i64, Path, description = "The list value's identifier")),
+    params(("id" = ListValueId, Path, description = "The list value's identifier")),
     responses(
         (status = NO_CONTENT, description = "The list value is deleted"),
         (status = NOT_FOUND, description = "No list value has this identifier", body = ErrorResponse),
@@ -141,7 +141,7 @@ pub async fn delete_list_value(database: State<Database>, id: Path<ListValueId>)
     get,
     path = "/api/list-values/{id}/uses",
     tag = "lists",
-    params(("id" = i64, Path, description = "The list value's identifier")),
+    params(("id" = ListValueId, Path, description = "The list value's identifier")),
     responses(
         (status = OK, description = "The items using the list value, by kind of item and name", body = Vec<ListValueUse>),
         (status = NOT_FOUND, description = "No list value has this identifier", body = ErrorResponse),
