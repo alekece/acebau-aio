@@ -61,6 +61,69 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/list-values': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the list values, ordered by list then name: every one, or only those of a list. */
+		get: operations['list_list_values'];
+		put?: never;
+		/**
+		 * Adds a value to a list. A collection or a product category left without a code gets the first three letters of
+		 *     its name in capitals, followed by a number from 2 when another value of its list has them.
+		 */
+		post: operations['create_list_value'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/list-values/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a list value. */
+		get: operations['get_list_value'];
+		put?: never;
+		post?: never;
+		/** Deletes a list value for good; the items using it keep the field it filled, emptied. */
+		delete: operations['delete_list_value'];
+		options?: never;
+		head?: never;
+		/**
+		 * Renames a list value wherever it is used or changes its code, keeping the fields the body leaves out. An empty
+		 *     JSON object changes nothing and answers the value as it is.
+		 */
+		patch: operations['update_list_value'];
+		trace?: never;
+	};
+	'/api/list-values/{id}/uses': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An
+		 *     unknown list value has none.
+		 */
+		get: operations['list_list_value_uses'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/machine-models': {
 		parameters: {
 			query?: never;
@@ -145,6 +208,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/**
+		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
+		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
+		 */
+		Code: string;
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
 		Environment: {
 			/** @description What electricity costs there, at least 0. */
@@ -198,7 +266,8 @@ export interface components {
 			| 'unavailable'
 			| 'invalid_input'
 			| 'unknown_reference'
-			| 'name_taken';
+			| 'name_taken'
+			| 'code_taken';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
@@ -216,6 +285,49 @@ export interface components {
 		 * @enum {string}
 		 */
 		LifetimeStatus: 'sound' | 'ageing' | 'worn_out';
+		/**
+		 * @description A list fields pick from; there is no other.
+		 * @enum {string}
+		 */
+		ListKind: 'collection' | 'product_category' | 'material_category' | 'file_type';
+		/** @description A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used. */
+		ListValue: {
+			code?: components['schemas']['Code'] | null;
+			/** @description The list it belongs to, which never changes. */
+			kind: components['schemas']['ListKind'];
+			/** @description Unique within its list. */
+			name: components['schemas']['NonBlank'];
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a list value.
+		 */
+		ListValueId: number;
+		ListValuePatch: {
+			code?: components['schemas']['Code'];
+			name?: components['schemas']['NonBlank'];
+		};
+		/** @description A list value with how many items use it, counted each time it is read. */
+		ListValueReport: components['schemas']['ListValue'] & {
+			id: components['schemas']['ListValueId'];
+			/**
+			 * Format: int64
+			 * @description How many items use it.
+			 */
+			uses: number;
+		};
+		/** @description An item using a list value, such as a material of a material category. */
+		ListValueUse: {
+			/** @description The kind of item, such as `material`. */
+			item: string;
+			/**
+			 * Format: int64
+			 * @description The item's identifier among the items of its kind.
+			 */
+			item_id: number;
+			/** @description The item's name. */
+			name: string;
+		};
 		/** @description A physical printer of a machine model, running in an environment. Prices exclude VAT. */
 		Machine: {
 			additional_parts?: components['schemas']['NonNegative_Price'] | null;
@@ -623,6 +735,282 @@ export interface operations {
 				content?: never;
 			};
 			/** @description The API cannot serve requests for now */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_list_values: {
+		parameters: {
+			query?: {
+				/** @description Only the values of this list. */
+				kind?: components['schemas']['ListKind'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The list values, ordered by list then name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ListValueReport'][];
+				};
+			};
+			/** @description A query parameter is malformed */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_list_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ListValue'];
+			};
+		};
+		responses: {
+			/** @description The created list value */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ListValueReport'];
+				};
+			};
+			/** @description Another value of the list has this name (`name_taken`) or code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, a list without codes is given one, or no code can be made from the name */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_list_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The list value's identifier */
+				id: components['schemas']['ListValueId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The list value */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ListValueReport'];
+				};
+			};
+			/** @description No list value has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_list_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The list value's identifier */
+				id: components['schemas']['ListValueId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The list value is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No list value has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_list_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The list value's identifier */
+				id: components['schemas']['ListValueId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ListValuePatch'];
+			};
+		};
+		responses: {
+			/** @description The list value as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ListValueReport'];
+				};
+			};
+			/** @description No list value has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another value of the list has this name (`name_taken`) or code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or a list without codes is given one */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_list_value_uses: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The list value's identifier */
+				id: components['schemas']['ListValueId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The items using the list value, by kind of item and name; none for an unknown list value */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ListValueUse'][];
+				};
+			};
+			/** @description The identifier is not a number */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
