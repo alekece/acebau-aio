@@ -3,10 +3,14 @@ use struct_patch::Patch;
 
 use crate::Error;
 
-/// A database entity and the patch that changes it.
-pub trait Entity: Patch<Self::Patch> {
-    /// The identifier the database gives an entity.
+/// A value the database identifies.
+pub trait Identity {
+    /// The identifier the database gives it.
     type Id;
+}
+
+/// A database entity and the patch that changes it.
+pub trait Entity: Identity + Patch<Self::Patch> {
     /// The fields that a client may change.
     type Patch;
 
