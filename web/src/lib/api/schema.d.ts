@@ -578,7 +578,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The environment's identifier */
-				id: number;
+				id: components['schemas']['EnvironmentId'];
 			};
 			cookie?: never;
 		};
@@ -619,7 +619,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The environment's identifier */
-				id: number;
+				id: components['schemas']['EnvironmentId'];
 			};
 			cookie?: never;
 		};
@@ -658,7 +658,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The environment's identifier */
-				id: number;
+				id: components['schemas']['EnvironmentId'];
 			};
 			cookie?: never;
 		};
@@ -1104,7 +1104,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The model's identifier */
-				id: number;
+				id: components['schemas']['MachineModelId'];
 			};
 			cookie?: never;
 		};
@@ -1145,7 +1145,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The model's identifier */
-				id: number;
+				id: components['schemas']['MachineModelId'];
 			};
 			cookie?: never;
 		};
@@ -1184,7 +1184,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The model's identifier */
-				id: number;
+				id: components['schemas']['MachineModelId'];
 			};
 			cookie?: never;
 		};
@@ -1245,9 +1245,9 @@ export interface operations {
 		parameters: {
 			query?: {
 				/** @description Only the machines of the machine model with this identifier. */
-				machine_model?: number;
+				machine_model?: components['schemas']['MachineModelId'];
 				/** @description Only the machines in the environment with this identifier. */
-				environment?: number;
+				environment?: components['schemas']['EnvironmentId'];
 			};
 			header?: never;
 			path?: never;
@@ -1341,7 +1341,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The machine's identifier */
-				id: number;
+				id: components['schemas']['MachineId'];
 			};
 			cookie?: never;
 		};
@@ -1382,7 +1382,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The machine's identifier */
-				id: number;
+				id: components['schemas']['MachineId'];
 			};
 			cookie?: never;
 		};
@@ -1421,7 +1421,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The machine's identifier */
-				id: number;
+				id: components['schemas']['MachineId'];
 			};
 			cookie?: never;
 		};
