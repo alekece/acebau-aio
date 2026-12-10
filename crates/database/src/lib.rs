@@ -17,7 +17,7 @@ pub mod types;
 
 use sqlx::migrate::Migrator;
 
-pub(crate) use crate::page::BigintCount;
+pub(crate) use crate::page::{BigintCount, Counted};
 pub use crate::{
     database::{Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},

@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::Deserialize;
+use sqlx::{FromRow, Row, postgres::PgRow};
 use thiserror::Error as ThisError;
 
 use crate::{Error, Identity, Record};
@@ -38,6 +39,15 @@ impl<T: Identity> Page<T> {
         let next = (!records.is_empty() && end < total).then_some(end);
 
         Self { records, total, next }
+    }
+
+    /// The page of the records `rows` hold, read from the `offset`-th value of the list they count. Fails with
+    /// [`Error::Query`] when the count is negative or too large.
+    pub(crate) fn counted(rows: Vec<Counted<Record<T>>>, offset: usize) -> Result<Self, Error> {
+        let total = rows.first().map_or(Ok(0), |row| usize::from_bigint(row.total))?;
+        let records = rows.into_iter().filter_map(Counted::into_record).collect();
+
+        Ok(Self::new(records, offset, total))
     }
 }
 
@@ -94,6 +104,32 @@ where
 
         schemas.push((Record::<T>::name().into(), Record::<T>::schema()));
         <Record<T> as utoipa::ToSchema>::schemas(schemas);
+    }
+}
+
+/// A row of a query that reads values beside how many values their list holds, in one snapshot: the count, and the
+/// record the row holds, none when the row only carries the count of an empty selection. The row holds a record when
+/// its `id` column is set.
+pub(crate) struct Counted<R> {
+    total: i64,
+    record: Option<R>,
+}
+
+impl<R> Counted<R> {
+    /// The record the row holds, if any.
+    pub(crate) fn into_record(self) -> Option<R> {
+        self.record
+    }
+}
+
+impl<'r, R: FromRow<'r, PgRow>> FromRow<'r, PgRow> for Counted<R> {
+    fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
+        let id: Option<i64> = row.try_get("id")?;
+
+        Ok(Self {
+            total: row.try_get("total")?,
+            record: id.map(|_| R::from_row(row)).transpose()?,
+        })
     }
 }
 

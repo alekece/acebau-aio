@@ -12,8 +12,8 @@ use sqlx::{
 use struct_patch::Patch;
 
 use crate::{
-    Apply, BigintCount, Entity, Error, Executor, Expandable, Expanded, Identity, Page, ReadOnlyRepository, Record,
-    Repository, Validated, View,
+    Apply, BigintCount, Counted, Entity, Error, Executor, Expandable, Expanded, Identity, Page, ReadOnlyRepository,
+    Record, Repository, Validated, View,
     types::{Code, NonBlank},
 };
 
@@ -174,20 +174,25 @@ impl Entity for ListValue {
 
 impl Expanded<ListValue> {
     /// The query reading, in their natural order, the list values `filter` keeps, only those of `ids` when set, and
-    /// at most `size` of them from the `offset`-th when set, with their uses.
+    /// at most `size` of them from the `offset`-th when set, with their uses, beside how many values `filter` and
+    /// `ids` keep.
     // No table points to list values yet; each one that does adds its count to `uses`.
     fn query<'q>(
         filter: ListValueFilter,
         ids: Option<&'q [ListValueId]>,
         offset: usize,
         size: Option<NonZeroUsize>,
-    ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
+    ) -> QueryAs<'q, Postgres, Counted<Record<Self>>, PgArguments> {
         sqlx::query_as(
-            "SELECT list_values.*, \
-             0::bigint AS uses \
-             FROM list_values \
-             WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
-             ORDER BY kind, name LIMIT $3 OFFSET $4",
+            "WITH kept_values AS ( \
+                 SELECT * FROM list_values \
+                 WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             ) \
+             SELECT * FROM (SELECT count(*) AS total FROM kept_values) AS counted \
+             LEFT JOIN ( \
+                 SELECT kept_values.*, 0::bigint AS uses FROM kept_values ORDER BY kind, name LIMIT $3 OFFSET $4 \
+             ) AS page ON true \
+             ORDER BY page.kind, page.name",
         )
         .bind(filter.kind)
         .bind(ids)
@@ -227,17 +232,17 @@ impl<D: Executor> ReadOnlyRepository<ListValue> for D {
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<ListValue>, Error> {
-        let records = sqlx::query_as("SELECT * FROM list_values ORDER BY kind, name LIMIT $1 OFFSET $2")
-            .bind(size.get().to_bigint())
-            .bind(offset.to_bigint())
-            .fetch_all(self.executor())
-            .await?;
+        let rows = sqlx::query_as(
+            "SELECT * FROM (SELECT count(*) AS total FROM list_values) AS counted \
+             LEFT JOIN (SELECT * FROM list_values ORDER BY kind, name LIMIT $1 OFFSET $2) AS page ON true \
+             ORDER BY page.kind, page.name",
+        )
+        .bind(size.get().to_bigint())
+        .bind(offset.to_bigint())
+        .fetch_all(self.executor())
+        .await?;
 
-        let total = sqlx::query_scalar("SELECT count(*) FROM list_values")
-            .fetch_one(self.executor())
-            .await?;
-
-        Ok(Page::new(records, offset, usize::from_bigint(total)?))
+        Page::counted(rows, offset)
     }
 }
 
@@ -245,36 +250,35 @@ impl<D: Executor> ReadOnlyRepository<Expanded<ListValue>> for D {
     type Filter = ListValueFilter;
 
     async fn find(&mut self, filter: ListValueFilter) -> Result<Vec<Record<Expanded<ListValue>>>, Error> {
-        Ok(Expanded::<ListValue>::query(filter, None, 0, None)
+        let rows = Expanded::<ListValue>::query(filter, None, 0, None)
             .fetch_all(self.executor())
-            .await?)
+            .await?;
+
+        Ok(rows.into_iter().filter_map(Counted::into_record).collect())
     }
 
     async fn fetch_by_id(&mut self, id: ListValueId) -> Result<Record<Expanded<ListValue>>, Error> {
         Expanded::<ListValue>::query(ListValueFilter::default(), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
+            .fetch_one(self.executor())
             .await?
+            .into_record()
             .ok_or(Error::NotFound)
     }
 
     async fn fetch_many(&mut self, ids: &[ListValueId]) -> Result<Vec<Record<Expanded<ListValue>>>, Error> {
-        Ok(
-            Expanded::<ListValue>::query(ListValueFilter::default(), Some(ids), 0, None)
-                .fetch_all(self.executor())
-                .await?,
-        )
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<Expanded<ListValue>>, Error> {
-        let records = Expanded::<ListValue>::query(ListValueFilter::default(), None, offset, Some(size))
+        let rows = Expanded::<ListValue>::query(ListValueFilter::default(), Some(ids), 0, None)
             .fetch_all(self.executor())
             .await?;
 
-        let total = sqlx::query_scalar("SELECT count(*) FROM list_values")
-            .fetch_one(self.executor())
+        Ok(rows.into_iter().filter_map(Counted::into_record).collect())
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<Expanded<ListValue>>, Error> {
+        let rows = Expanded::<ListValue>::query(ListValueFilter::default(), None, offset, Some(size))
+            .fetch_all(self.executor())
             .await?;
 
-        Ok(Page::new(records, offset, usize::from_bigint(total)?))
+        Page::counted(rows, offset)
     }
 }
 

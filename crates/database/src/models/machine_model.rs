@@ -93,17 +93,17 @@ impl<D: Executor> ReadOnlyRepository<MachineModel> for D {
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<MachineModel>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name LIMIT $1 OFFSET $2")
-            .bind(size.get().to_bigint())
-            .bind(offset.to_bigint())
-            .fetch_all(self.executor())
-            .await?;
+        let rows = sqlx::query_as(
+            "SELECT * FROM (SELECT count(*) AS total FROM machine_models) AS counted \
+             LEFT JOIN (SELECT * FROM machine_models ORDER BY brand, name LIMIT $1 OFFSET $2) AS page ON true \
+             ORDER BY page.brand, page.name",
+        )
+        .bind(size.get().to_bigint())
+        .bind(offset.to_bigint())
+        .fetch_all(self.executor())
+        .await?;
 
-        let total = sqlx::query_scalar("SELECT count(*) FROM machine_models")
-            .fetch_one(self.executor())
-            .await?;
-
-        Ok(Page::new(records, offset, usize::from_bigint(total)?))
+        Page::counted(rows, offset)
     }
 }
 

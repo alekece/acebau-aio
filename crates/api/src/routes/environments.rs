@@ -464,6 +464,15 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(first["records"][0]["id"], ids[0], "the offset is 0 when left out");
+
+        let (status, beyond) = app.get("/api/environments?limit=15&offset=40").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            beyond,
+            json!({ "records": [], "total": 40 }),
+            "a page past the end still counts the list"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

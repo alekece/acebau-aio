@@ -112,17 +112,17 @@ impl<D: Executor> ReadOnlyRepository<Environment> for D {
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Page<Environment>, Error> {
-        let records = sqlx::query_as("SELECT * FROM environments ORDER BY name LIMIT $1 OFFSET $2")
-            .bind(size.get().to_bigint())
-            .bind(offset.to_bigint())
-            .fetch_all(self.executor())
-            .await?;
+        let rows = sqlx::query_as(
+            "SELECT * FROM (SELECT count(*) AS total FROM environments) AS counted \
+             LEFT JOIN (SELECT * FROM environments ORDER BY name LIMIT $1 OFFSET $2) AS page ON true \
+             ORDER BY page.name",
+        )
+        .bind(size.get().to_bigint())
+        .bind(offset.to_bigint())
+        .fetch_all(self.executor())
+        .await?;
 
-        let total = sqlx::query_scalar("SELECT count(*) FROM environments")
-            .fetch_one(self.executor())
-            .await?;
-
-        Ok(Page::new(records, offset, usize::from_bigint(total)?))
+        Page::counted(rows, offset)
     }
 }
 
