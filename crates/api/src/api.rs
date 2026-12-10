@@ -157,7 +157,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{DatabaseConfig, test::TestApp};
+    use crate::{DatabaseConfig, testing::TestApp};
 
     #[tokio::test]
     async fn web_app_serves_its_index_for_unknown_pages_but_not_for_unknown_api_routes() {

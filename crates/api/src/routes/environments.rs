@@ -115,7 +115,7 @@ mod tests {
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::test::TestApp;
+    use crate::testing::TestApp;
 
     /// A valid environment body named `name`, without its optional fixed costs.
     fn environment(name: &str) -> Value {

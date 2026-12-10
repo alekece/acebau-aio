@@ -9,7 +9,7 @@ mod query;
 mod response;
 mod routes;
 #[cfg(test)]
-mod test;
+mod testing;
 mod time;
 
 pub use crate::{

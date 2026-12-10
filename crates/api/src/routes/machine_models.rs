@@ -115,7 +115,7 @@ mod tests {
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::test::TestApp;
+    use crate::testing::TestApp;
 
     /// A valid model body of `brand` named `name`, without its optional maintenance_cost.
     fn model(brand: &str, name: &str) -> Value {

@@ -161,7 +161,7 @@ mod tests {
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::{config::MachineSettings, test::TestApp};
+    use crate::{config::MachineSettings, testing::TestApp};
 
     /// A valid machine body nicknamed `nickname`, of the machine model `machine_model_id` in the environment `environment_id`,
     /// without its optional additional parts and purchase date.
