@@ -58,7 +58,9 @@ impl TryFrom<Time> for Duration {
 
     fn try_from(time: Time) -> Result<Self, Self::Error> {
         let seconds = time.convert_to(TimeUnit::Second)?.value();
+        let seconds = if seconds.is_zero() { Decimal::ZERO } else { seconds };
         let whole_seconds = seconds.trunc();
+
         let nanoseconds = seconds
             .checked_sub(whole_seconds)
             .and_then(|remainder| remainder.checked_mul(Decimal::from(1_000_000_000)))
@@ -102,6 +104,10 @@ mod tests {
             Ok(Duration::from_secs(21_600_000_000))
         );
         assert_eq!(Duration::try_from(Time::from_seconds(-1)), Err(InexactError));
+        assert_eq!(
+            Duration::try_from(Time::from_seconds(-Decimal::ZERO)),
+            Ok(Duration::ZERO)
+        );
         assert_eq!(Duration::try_from(Time::new(Decimal::MAX)), Err(InexactError));
     }
 }
