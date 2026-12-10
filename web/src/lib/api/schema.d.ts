@@ -214,7 +214,7 @@ export interface paths {
 		/** Lists every material, or a page of them with how many there are, ordered by name. */
 		get: operations['list_materials'];
 		put?: never;
-		/** Creates a material. A category the material categories list lacks is added to it. */
+		/** Creates a material. Its category is an existing material category, or a new one added to the list with it. */
 		post: operations['create_material'];
 		delete?: never;
 		options?: never;
@@ -238,8 +238,9 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A category the material
-		 *     categories list lacks is added to it. An empty JSON object changes nothing and answers the material as it is.
+		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A new category is added to
+		 *     the material categories list with the change. An empty JSON object changes nothing and answers the material as it
+		 *     is.
 		 */
 		patch: operations['update_material'];
 		trace?: never;
@@ -388,6 +389,19 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 		};
 		/**
+		 * @description The value a field picks in a list: an existing one, or a new one added to the list with the item. Stored and read
+		 *     back as an existing value.
+		 */
+		ListValueChoice:
+			| {
+					/** @description The existing value with this identifier. */
+					id: components['schemas']['ListValueId'];
+			  }
+			| {
+					/** @description A new value with this name, unique within its list. */
+					new: components['schemas']['NonBlank'];
+			  };
+		/**
 		 * Format: int64
 		 * @description The identifier of a list value.
 		 */
@@ -519,7 +533,7 @@ export interface components {
 		MachineState: 'available' | 'maintenance' | 'broken';
 		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
 		Material: {
-			category?: components['schemas']['NonBlank'] | null;
+			category?: components['schemas']['ListValueChoice'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
@@ -544,14 +558,14 @@ export interface components {
 			total: number;
 		};
 		MaterialPatch: {
-			category?: components['schemas']['NonBlank'] | null;
+			category?: components['schemas']['ListValueChoice'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			name?: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
 		MaterialRecord: {
-			category?: components['schemas']['NonBlank'] | null;
+			category?: components['schemas']['ListValueChoice'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
@@ -1762,7 +1776,7 @@ export interface operations {
 					'application/json': components['schemas']['MaterialRecord'];
 				};
 			};
-			/** @description Another material has this name */
+			/** @description Another material has this name, or the material categories list already has the new category */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -1771,7 +1785,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as an unknown unit or kind */
+			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -1905,7 +1919,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another material has this name */
+			/** @description Another material has this name, or the material categories list already has the new category */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -1914,7 +1928,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as an unknown unit or kind */
+			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

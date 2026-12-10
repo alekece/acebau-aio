@@ -14,8 +14,8 @@ mod supplier;
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     list_value::{
-        ListKind, ListValue, ListValueError, ListValueFilter, ListValueId, ListValueMetadata, ListValuePatch,
-        ListValueRepository, ListValueUse, ListValueUseFilter,
+        ListKind, ListValue, ListValueChoice, ListValueError, ListValueFilter, ListValueId, ListValueMetadata,
+        ListValuePatch, ListValueRepository, ListValueUse, ListValueUseFilter,
     },
     machine::{
         LifetimeStatus, LifetimeWarning, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch,

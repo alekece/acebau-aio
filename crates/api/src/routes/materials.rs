@@ -30,7 +30,7 @@ pub async fn list_materials(
     crud::list::<Material>(database, query).await
 }
 
-/// Creates a material. A category the material categories list lacks is added to it.
+/// Creates a material. Its category is an existing material category, or a new one added to the list with it.
 #[utoipa::path(
     post,
     path = "/api/materials",
@@ -38,8 +38,8 @@ pub async fn list_materials(
     request_body = Material,
     responses(
         (status = CREATED, description = "The created material", body = MaterialRecord),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as an unknown unit or kind", body = ErrorResponse),
-        (status = CONFLICT, description = "Another material has this name", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another material has this name, or the material categories list already has the new category", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -69,8 +69,9 @@ pub async fn get_material(
     crud::get::<Material>(database, id).await
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears an optional field. A category the material
-/// categories list lacks is added to it. An empty JSON object changes nothing and answers the material as it is.
+/// Changes the fields the body holds and keeps the others; `null` clears an optional field. A new category is added to
+/// the material categories list with the change. An empty JSON object changes nothing and answers the material as it
+/// is.
 #[utoipa::path(
     patch,
     path = "/api/materials/{id}",
@@ -80,8 +81,8 @@ pub async fn get_material(
     responses(
         (status = OK, description = "The material as saved", body = MaterialRecord),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as an unknown unit or kind", body = ErrorResponse),
-        (status = CONFLICT, description = "Another material has this name", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another material has this name, or the material categories list already has the new category", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -130,26 +131,33 @@ mod tests {
             .collect()
     }
 
+    /// Creates `material`, checking it is created, and returns it.
+    async fn create(app: &TestApp, material: Value) -> Value {
+        let (status, created) = app.json("POST", "/api/materials", &material).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+
+        created
+    }
+
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn materials_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let app = TestApp::new(pool);
-        let cable = json!({ "name": " Câble textile ", "unit": "metre", "category": "Électrique" });
+        let created = create(&app, json!({ "name": " Câble textile ", "unit": "metre" })).await;
 
-        let (status, created) = app.json("POST", "/api/materials", &cable).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
         assert_eq!(created["name"], "Câble textile");
         assert_eq!(created["unit"], "metre");
-        assert_eq!(created["category"], "Électrique");
+        assert_eq!(created["category"], Value::Null);
         assert_eq!(created["kind"], "component", "a new material is a component");
         assert_eq!(created["note"], Value::Null);
 
-        let box_ = json!({ "name": "Carton 30×20×20", "unit": "piece", "kind": "packaging" });
-        let (status, carton) = app.json("POST", "/api/materials", &box_).await;
+        let carton = create(
+            &app,
+            json!({ "name": "Carton 30×20×20", "unit": "piece", "kind": "packaging" }),
+        )
+        .await;
 
-        assert_eq!(status, StatusCode::CREATED, "{carton}");
         assert_eq!(carton["kind"], "packaging");
-        assert_eq!(carton["category"], Value::Null);
 
         let (status, list) = app.get("/api/materials").await;
         let names: Vec<_> = list["records"]
@@ -169,7 +177,6 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{updated}");
         assert_eq!(updated["name"], "Câble textile", "fields left out keep their value");
-        assert_eq!(updated["category"], "Électrique");
         assert_eq!(updated["unit"], "gram");
         assert_eq!(updated["kind"], "packaging");
         assert_eq!(updated["note"], "Coloris lin");
@@ -179,12 +186,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(read, updated);
 
-        let (status, cleared) = app
-            .json("PATCH", &uri, &json!({ "category": null, "note": null }))
-            .await;
+        let (status, cleared) = app.json("PATCH", &uri, &json!({ "note": null })).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(cleared["category"], Value::Null);
         assert_eq!(cleared["note"], Value::Null);
 
         let (status, body) = app.delete(&uri).await;
@@ -203,28 +207,30 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn materials_grow_the_material_categories_and_follow_their_renames_and_deletions(pool: PgPool) {
+    async fn materials_pick_or_add_their_category_and_follow_its_renames_and_deletion(pool: PgPool) {
         let app = TestApp::new(pool);
-        let cable = json!({ "name": "Câble textile", "unit": "metre", "category": "Électrique" });
-        let socket = json!({ "name": "Douille E14", "unit": "piece", "category": "Électrique" });
+        let cable = create(
+            &app,
+            json!({ "name": "Câble textile", "unit": "metre", "category": { "new": "Électrique" } }),
+        )
+        .await;
+        let electrique = cable["category"].clone();
 
-        let (_, cable) = app.json("POST", "/api/materials", &cable).await;
-        let (_, socket) = app.json("POST", "/api/materials", &socket).await;
-
-        assert_eq!(
-            material_categories(&app).await,
-            [(json!("Électrique"), json!(2))],
-            "a category is added once and counts its materials"
+        assert!(
+            electrique["id"].is_i64(),
+            "a new category is read back as an existing one: {electrique}"
         );
 
-        let (status, list) = app.get("/api/list-values?kind=collection").await;
+        let socket = create(
+            &app,
+            json!({ "name": "Douille E14", "unit": "piece", "category": electrique }),
+        )
+        .await;
 
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(list, json!([]), "only the material categories grow");
+        assert_eq!(socket["category"], electrique);
+        assert_eq!(material_categories(&app).await, [(json!("Électrique"), json!(2))]);
 
-        let (_, categories) = app.get("/api/list-values?kind=material_category").await;
-        let electrique_uri = format!("/api/list-values/{}", categories[0]["id"]);
-
+        let electrique_uri = format!("/api/list-values/{}", electrique["id"]);
         let (status, uses) = app.get(&format!("{electrique_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -244,17 +250,20 @@ mod tests {
         assert_eq!(renamed["uses"], 2, "a rename keeps the uses");
 
         let cable_uri = format!("/api/materials/{}", cable["id"]);
-        let (_, cable) = app.get(&cable_uri).await;
-
-        assert_eq!(
-            cable["category"], "Électricité",
-            "a material follows its category's rename"
-        );
-
-        let (status, moved) = app.json("PATCH", &cable_uri, &json!({ "category": "Textile" })).await;
+        let (status, noted) = app.json("PATCH", &cable_uri, &json!({ "note": "Coloris lin" })).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(moved["category"], "Textile");
+        assert_eq!(
+            noted["category"], electrique,
+            "a change leaving the category out keeps it"
+        );
+
+        let (status, moved) = app
+            .json("PATCH", &cable_uri, &json!({ "category": { "new": "Textile" } }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_ne!(moved["category"], electrique);
         assert_eq!(
             material_categories(&app).await,
             [(json!("Textile"), json!(1)), (json!("Électricité"), json!(1))]
@@ -267,18 +276,76 @@ mod tests {
         let (_, socket) = app.get(&format!("/api/materials/{}", socket["id"])).await;
 
         assert_eq!(socket["category"], Value::Null, "deleting a category empties it");
-        assert_eq!(material_categories(&app).await, [(json!("Textile"), json!(1))]);
+
+        let (status, cleared) = app.json("PATCH", &cable_uri, &json!({ "category": null })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cleared["category"], Value::Null);
+        assert_eq!(material_categories(&app).await, [(json!("Textile"), json!(0))]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn materials_are_read_page_by_page_ordered_by_name_with_their_category(pool: PgPool) {
+    async fn a_category_must_be_a_material_category_and_a_new_one_must_be_new(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, collection) = app
+            .json(
+                "POST",
+                "/api/list-values",
+                &json!({ "kind": "collection", "name": "Lumen" }),
+            )
+            .await;
+        let (_, bois) = app
+            .json(
+                "POST",
+                "/api/list-values",
+                &json!({ "kind": "material_category", "name": "Bois" }),
+            )
+            .await;
+
+        let other_list = json!({ "name": "Douille E14", "unit": "piece", "category": { "id": collection["id"] } });
+        let (status, error) = app.json("POST", "/api/materials", &other_list).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+
+        let unknown = json!({ "name": "Douille E14", "unit": "piece", "category": { "id": 999_999 } });
+        let (status, error) = app.json("POST", "/api/materials", &unknown).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "unknown_reference");
+
+        let taken = json!({ "name": "Douille E14", "unit": "piece", "category": { "new": "Bois" } });
+        let (status, error) = app.json("POST", "/api/materials", &taken).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+
+        let (status, list) = app.get("/api/materials").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list["total"], 0, "a refused material is not stored");
+
+        let socket = create(
+            &app,
+            json!({ "name": "Douille E14", "unit": "piece", "category": { "id": bois["id"] } }),
+        )
+        .await;
+        let uri = format!("/api/materials/{}", socket["id"]);
+        let (status, error) = app
+            .json("PATCH", &uri, &json!({ "category": { "id": collection["id"] } }))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+        assert_eq!(material_categories(&app).await, [(json!("Bois"), json!(1))]);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn materials_are_read_page_by_page_ordered_by_name(pool: PgPool) {
         let app = TestApp::new(pool);
 
         for name in ["Douille E14", "Câble textile", "Domino Wago"] {
-            let material = json!({ "name": name, "unit": "piece", "category": "Électrique" });
-            let (status, _) = app.json("POST", "/api/materials", &material).await;
-
-            assert_eq!(status, StatusCode::CREATED);
+            create(&app, json!({ "name": name, "unit": "piece" })).await;
         }
 
         let (status, first) = app.get("/api/materials?limit=2").await;
@@ -288,20 +355,14 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|record| (record["name"].clone(), record["category"].clone()))
+                .map(|record| record["name"].clone())
                 .collect::<Vec<_>>()
         };
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            names(&first),
-            [
-                (json!("Câble textile"), json!("Électrique")),
-                (json!("Domino Wago"), json!("Électrique"))
-            ]
-        );
+        assert_eq!(names(&first), ["Câble textile", "Domino Wago"]);
         assert_eq!((&first["total"], &first["next"]), (&json!(3), &json!(2)));
-        assert_eq!(names(&last), [(json!("Douille E14"), json!("Électrique"))]);
+        assert_eq!(names(&last), ["Douille E14"]);
         assert_eq!(last.get("next"), None, "the last page has no next offset");
     }
 
@@ -315,7 +376,10 @@ mod tests {
             json!({ "name": "Douille E14", "unit": "litre" }),
             json!({ "name": "Douille E14", "unit": "piece", "kind": "tool" }),
             json!({ "name": "Douille E14", "unit": "piece", "kind": null }),
-            json!({ "name": "Douille E14", "unit": "piece", "category": "" }),
+            json!({ "name": "Douille E14", "unit": "piece", "category": "Électrique" }),
+            json!({ "name": "Douille E14", "unit": "piece", "category": { "new": " " } }),
+            json!({ "name": "Douille E14", "unit": "piece", "category": { "name": "Électrique" } }),
+            json!({ "name": "Douille E14", "unit": "piece", "category": { "id": 1, "new": "Bois" } }),
             json!({ "name": "Douille E14", "unit": "piece", "note": "" }),
         ] {
             let (status, error) = app.json("POST", "/api/materials", &body).await;
@@ -325,7 +389,7 @@ mod tests {
         }
 
         let socket = json!({ "name": "Douille E14", "unit": "piece" });
-        let (_, created) = app.json("POST", "/api/materials", &socket).await;
+        let created = create(&app, socket.clone()).await;
         let (status, error) = app.json("POST", "/api/materials", &socket).await;
 
         assert_eq!(status, StatusCode::CONFLICT);

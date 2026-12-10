@@ -1336,7 +1336,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Creates a material. A category the material categories list lacks is added to it.",
+        "summary": "Creates a material. Its category is an existing material category, or a new one added to the list with it.",
         "operationId": "create_material",
         "requestBody": {
           "content": {
@@ -1360,7 +1360,7 @@
             }
           },
           "409": {
-            "description": "Another material has this name",
+            "description": "Another material has this name, or the material categories list already has the new category",
             "content": {
               "application/json": {
                 "schema": {
@@ -1370,7 +1370,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as an unknown unit or kind",
+            "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1490,7 +1490,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. A category the material\ncategories list lacks is added to it. An empty JSON object changes nothing and answers the material as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. A new category is added to\nthe material categories list with the change. An empty JSON object changes nothing and answers the material as it\nis.",
         "operationId": "update_material",
         "parameters": [
           {
@@ -1535,7 +1535,7 @@
             }
           },
           "409": {
-            "description": "Another material has this name",
+            "description": "Another material has this name, or the material categories list already has the new category",
             "content": {
               "application/json": {
                 "schema": {
@@ -1545,7 +1545,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as an unknown unit or kind",
+            "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2114,6 +2114,37 @@
           }
         }
       },
+      "ListValueChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The existing value with this identifier.",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ListValueId",
+                "description": "The existing value with this identifier."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A new value with this name, unique within its list.",
+            "required": [
+              "new"
+            ],
+            "properties": {
+              "new": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "A new value with this name, unique within its list."
+              }
+            }
+          }
+        ],
+        "description": "The value a field picks in a list: an existing one, or a new one added to the list with the item. Stored and read\nback as an existing value."
+      },
       "ListValueId": {
         "type": "integer",
         "format": "int64",
@@ -2507,8 +2538,8 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "The name of a value of the material categories list, which gains it when it has no such value. Renaming the\nvalue renames it here; deleting the value empties it."
+                "$ref": "#/components/schemas/ListValueChoice",
+                "description": "A value of the material categories list, which a new one joins with the material. Deleting the value empties\nit."
               },
               {
                 "type": "null"
@@ -2582,7 +2613,7 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/ListValueChoice"
               },
               {
                 "type": "null"
@@ -2623,8 +2654,8 @@
               "category": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/NonBlank",
-                    "description": "The name of a value of the material categories list, which gains it when it has no such value. Renaming the\nvalue renames it here; deleting the value empties it."
+                    "$ref": "#/components/schemas/ListValueChoice",
+                    "description": "A value of the material categories list, which a new one joins with the material. Deleting the value empties\nit."
                   },
                   {
                     "type": "null"
