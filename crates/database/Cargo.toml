@@ -20,6 +20,8 @@ acebau-unit = { workspace = true, features = ["sqlx"] }
 deranged.workspace = true
 derive-where = "1.7.0"
 derive_more.workspace = true
+# Checks email addresses; without its default `serde_support` feature, it has no dependency.
+email_address = { version = "0.2.10", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_with = { workspace = true, optional = true }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "rust_decimal", "time"] }

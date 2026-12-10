@@ -6,6 +6,7 @@ pub mod health;
 pub mod list_values;
 pub mod machine_models;
 pub mod machines;
+pub mod suppliers;
 
 use axum::{Router, routing::get};
 use tower_http::trace::TraceLayer;
@@ -56,6 +57,12 @@ impl Default for Routes {
                     machines::get_machine,
                     machines::update_machine,
                     machines::delete_machine
+                ))
+                .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
+                .routes(routes!(
+                    suppliers::get_supplier,
+                    suppliers::update_supplier,
+                    suppliers::delete_supplier
                 )),
         )
     }
@@ -88,6 +95,7 @@ mod tests {
         body::Body,
         http::{Request, StatusCode, header},
     };
+    use serde_json::Value;
 
     use super::*;
     use crate::testing::TestApp;
@@ -119,6 +127,33 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, serde_json::to_value(Routes::default().openapi()).unwrap());
+    }
+
+    #[test]
+    fn every_schema_the_openapi_document_refers_to_is_described() {
+        let document = serde_json::to_value(Routes::default().openapi()).unwrap();
+        let mut values = vec![&document];
+        let mut missing = Vec::new();
+
+        while let Some(value) = values.pop() {
+            match value {
+                Value::Object(object) => {
+                    if let Some(Value::String(reference)) = object.get("$ref") {
+                        let name = reference.trim_start_matches("#/components/schemas/");
+
+                        if document["components"]["schemas"].get(name).is_none() {
+                            missing.push(reference.clone());
+                        }
+                    }
+
+                    values.extend(object.values());
+                }
+                Value::Array(items) => values.extend(items),
+                _ => {}
+            }
+        }
+
+        assert!(missing.is_empty(), "undescribed schemas: {missing:?}");
     }
 
     #[test]
