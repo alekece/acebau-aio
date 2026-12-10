@@ -410,7 +410,7 @@ mod tests {
 
         let mut database = Database::from(pool);
         let page_size = NonZeroUsize::new(2).unwrap();
-        let wanted = [ids[3], ids[0], ListValueId(0)];
+        let wanted = [ids[3], ids[0], ids[3], ListValueId(0)];
 
         let many = ReadOnlyRepository::<ListValue>::fetch_many(&mut database, &wanted)
             .await
