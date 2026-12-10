@@ -11,7 +11,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros, exactly } from '#lib/format.js';
-	import { Autosave, savesEnded, settled } from '#lib/autosave.svelte.js';
+	import { Autosave, fresh, savesEnded, settled } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -176,7 +176,7 @@
 
 		if (shown === 'machines') {
 			show(
-				settled(machineResource(id)).then(() => readMachine(id)),
+				settled(machineResource(id)).then(() => fresh(() => readMachine(id))),
 				(loaded) => {
 					savedMachines.set(id, fieldsOf<MachinePatch>(loaded, MACHINE_FIELDS));
 					machine = loaded;
@@ -187,20 +187,26 @@
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/machine-models/{id}', { params: { path: { id } } }));
 
-			show(settled(`/api/machine-models/${id}`).then(read), (loaded) => {
-				savedModels.set(id, fieldsOf<ModelPatch>(loaded, MODEL_FIELDS));
-				model = loaded;
-				title = modelName(loaded);
-			});
+			show(
+				settled(`/api/machine-models/${id}`).then(() => fresh(read)),
+				(loaded) => {
+					savedModels.set(id, fieldsOf<ModelPatch>(loaded, MODEL_FIELDS));
+					model = loaded;
+					title = modelName(loaded);
+				}
+			);
 		} else if (shown === 'environments') {
 			const read = () =>
 				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
 
-			show(settled(`/api/environments/${id}`).then(read), (loaded) => {
-				savedEnvironments.set(id, fieldsOf<EnvironmentPatch>(loaded, ENVIRONMENT_FIELDS));
-				environment = loaded;
-				title = loaded.name;
-			});
+			show(
+				settled(`/api/environments/${id}`).then(() => fresh(read)),
+				(loaded) => {
+					savedEnvironments.set(id, fieldsOf<EnvironmentPatch>(loaded, ENVIRONMENT_FIELDS));
+					environment = loaded;
+					title = loaded.name;
+				}
+			);
 		}
 
 		if (shown !== 'machines') void attached.load().catch(() => {});

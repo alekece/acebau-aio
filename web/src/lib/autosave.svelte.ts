@@ -22,6 +22,19 @@ export async function settled(resource: unknown) {
 	for (let queue = queues.get(resource); queue; queue = queues.get(resource)) await queue;
 }
 
+/**
+ * Reads with `read` again until no save, by any page, ends during a read, so what it answers never misses a save that
+ * ended while it was in flight, such as one changing what its figures are calculated from.
+ */
+export async function fresh<Item>(read: () => Promise<Item>) {
+	for (;;) {
+		const before = ended;
+		const item = await read();
+
+		if (ended === before) return item;
+	}
+}
+
 /** Saves each change as it is made and tells how the latest save went. */
 export class Autosave {
 	status = $state<'idle' | 'saving' | 'saved' | 'failed'>('idle');

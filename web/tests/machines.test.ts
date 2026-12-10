@@ -344,6 +344,49 @@ test('a machine opened while its environment saves shows the figures of the save
 	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
 });
 
+test('a machine read while its environment save ends shows the figures of the saved environment', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi')]);
+	let answer!: () => void;
+	const answered = new Promise<void>((resolve) => (answer = resolve));
+
+	await open(page, api, '/machines/environments/1');
+
+	const save = await hold(page, '**/api/environments/1', (method) => method === 'PATCH');
+
+	// The first read of the machine answers what the API had before the environment was saved.
+	await page.route('**/api/machines/1', async (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+
+		const before = { ...api.machines[0] };
+
+		await page.unroute('**/api/machines/1');
+		await answered;
+
+		return route.fulfill({ json: before });
+	});
+	await page.locator('#environment-labour-rate').fill('25');
+	await page.getByRole('main').getByRole('link', { name: 'Bambi' }).click();
+	await save.held;
+	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
+
+	// The fake API only stores figures; the saved environment makes the machine cost more.
+	api.machines[0].hourly_cost = '1.03';
+
+	const saved = page.waitForResponse(
+		(response) =>
+			response.url().endsWith('/api/environments/1') && response.request().method() === 'PATCH'
+	);
+
+	save.release();
+	await saved;
+	answer();
+
+	await expect(page.getByText(/1,03\s€\/h/)).toBeVisible();
+	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
+});
+
 test('the list opened while a state saves shows the saved state', async ({ page }) => {
 	const api = fakeApi([machine('Bambi')]);
 
