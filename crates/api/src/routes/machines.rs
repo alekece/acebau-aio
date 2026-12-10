@@ -94,7 +94,7 @@ pub async fn create_machine(
     get,
     path = "/api/machines/{id}",
     tag = "machines",
-    params(("id" = i64, Path, description = "The machine's identifier")),
+    params(("id" = MachineId, Path, description = "The machine's identifier")),
     responses(
         (status = OK, description = "The machine", body = MachineReport),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
@@ -117,7 +117,7 @@ pub async fn get_machine(
     patch,
     path = "/api/machines/{id}",
     tag = "machines",
-    params(("id" = i64, Path, description = "The machine's identifier")),
+    params(("id" = MachineId, Path, description = "The machine's identifier")),
     request_body = MachinePatch,
     responses(
         (status = OK, description = "The machine as saved", body = MachineReport),
@@ -143,7 +143,7 @@ pub async fn update_machine(
     delete,
     path = "/api/machines/{id}",
     tag = "machines",
-    params(("id" = i64, Path, description = "The machine's identifier")),
+    params(("id" = MachineId, Path, description = "The machine's identifier")),
     responses(
         (status = NO_CONTENT, description = "The machine is deleted"),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
