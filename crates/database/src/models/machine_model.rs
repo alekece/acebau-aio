@@ -25,8 +25,8 @@ pub struct MachineModelId(pub i64);
     feature = "serde",
     serde_with::apply(
         Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
-        Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<Positive<_>> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<NonBlank> => #[serde(default, deserialize_with = "crate::patch::deserialize_present")],
+        Option<Positive<_>> => #[serde(default, deserialize_with = "crate::patch::deserialize_present")],
     )
 )))]
 #[patch(attribute(cfg_attr(

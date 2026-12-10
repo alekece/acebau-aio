@@ -9,6 +9,8 @@ mod entity;
 mod error;
 mod expand;
 pub mod models;
+#[cfg(feature = "serde")]
+mod patch;
 mod record;
 mod repository;
 mod sql;

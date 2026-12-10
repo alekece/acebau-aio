@@ -107,8 +107,8 @@ pub struct ListValueUseFilter {
 #[patch(attribute(cfg_attr(
     feature = "serde",
     serde_with::apply(
-        Option<NonBlank> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
-        Option<Code> => #[serde(default, deserialize_with = "crate::types::deserialize_present")],
+        Option<NonBlank> => #[serde(default, deserialize_with = "crate::patch::deserialize_present")],
+        Option<Code> => #[serde(default, deserialize_with = "crate::patch::deserialize_present")],
     )
 )))]
 #[patch(attribute(cfg_attr(
