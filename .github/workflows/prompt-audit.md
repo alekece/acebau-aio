@@ -1,7 +1,7 @@
 ---
-description: Audits the agent instructions daily with Anthropic's prompt audit and keeps one pull request of fixes.
+description: Audits the agent instructions weekly with Anthropic's prompt audit and keeps one pull request of fixes.
 on:
-  schedule: daily
+  schedule: weekly
   workflow_dispatch:
 permissions:
   contents: read
