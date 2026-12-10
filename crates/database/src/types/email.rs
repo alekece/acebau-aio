@@ -48,6 +48,11 @@ impl TryFromSql for Email {
 
         let domain = text.rsplit_once('@').ok_or(EmailError)?.1;
 
+        // URL parsing would decode a percent escape, which a mail domain cannot hold.
+        if domain.contains('%') {
+            return Err(EmailError);
+        }
+
         let Ok(Host::Domain(ascii_domain)) = Host::parse(domain) else {
             return Err(EmailError);
         };
@@ -132,6 +137,7 @@ mod tests {
             "leroy@-leroymerlin.fr",
             "leroy@leroymerlin-.fr",
             "contact@abc\u{5d0}.fr",
+            "contact@ex%61mple.com",
             "",
         ] {
             assert_eq!(Email::new(invalid), Err(EmailError), "{invalid}");
