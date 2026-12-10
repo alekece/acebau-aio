@@ -35,7 +35,8 @@ pub trait ReadOnlyRepository<T: Identity> {
     ) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
 
     /// The values `query` asks for, in the type's natural order, with how many values there are: every value, as
-    /// the last page, or a page of them counted in the same snapshot.
+    /// the last page, or a page of them. Outside a transaction, the page and its count see the same snapshot; inside
+    /// one, they see what the transaction's isolation level shows.
     fn fetch_page(&mut self, query: PageQuery) -> impl Future<Output = Result<Page<T>, Error>> + Send
     where
         Self: Executor,

@@ -262,4 +262,32 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "a supplier keeps its own name");
     }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn suppliers_are_read_page_by_page_ordered_by_name(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for name in ["Leroy Merlin", "Amazon", "Castorama"] {
+            let (status, _) = app.json("POST", "/api/suppliers", &json!({ "name": name })).await;
+
+            assert_eq!(status, StatusCode::CREATED);
+        }
+
+        let (status, first) = app.get("/api/suppliers?limit=2").await;
+        let (_, last) = app.get("/api/suppliers?limit=2&offset=2").await;
+        let names = |page: &Value| {
+            page["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| record["name"].clone())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&first), ["Amazon", "Castorama"]);
+        assert_eq!((&first["total"], &first["next"]), (&json!(3), &json!(2)));
+        assert_eq!(names(&last), ["Leroy Merlin"]);
+        assert_eq!(last.get("next"), None, "the last page has no next offset");
+    }
 }
