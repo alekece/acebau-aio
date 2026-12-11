@@ -2,7 +2,8 @@ use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::{
     Apply, DatabaseOptions,
-    models::{CostFactor, LifetimeWarning, Settings, SettingsPatch},
+    models::{Settings, SettingsPatch},
+    types::{CostFactor, LifetimeWarning},
 };
 use acebau_unit::DataSize;
 use clap::Args;

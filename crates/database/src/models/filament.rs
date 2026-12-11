@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, View,
+    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     models::{FilamentKinds, TermId, TermRef},
     types::{NonBlank, Shade},
 };
@@ -88,23 +88,6 @@ pub struct FilamentPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub note: Option<Option<NonBlank>>,
-}
-
-/// A brand filaments already use, for a field to pick from.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct FilamentBrand {
-    pub name: NonBlank,
-}
-
-/// A colour name filaments already use, with a shade it shows, for a field to pick from.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct FilamentColour {
-    pub name: NonBlank,
-    pub shade: Shade,
 }
 
 impl Identity for Filament {
@@ -260,31 +243,5 @@ impl<C: Connection> Repository<Filament> for C {
         }
 
         Ok(())
-    }
-}
-
-impl<C: Connection> View<FilamentBrand> for C {
-    type Filter = ();
-
-    /// The brands filaments use, in alphabetical order.
-    async fn find(&mut self, (): ()) -> Result<Vec<FilamentBrand>, Error> {
-        let brands = sqlx::query_as("SELECT DISTINCT brand AS name FROM filaments ORDER BY name")
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(brands)
-    }
-}
-
-impl<C: Connection> View<FilamentColour> for C {
-    type Filter = ();
-
-    /// The colour names filaments use, each with every shade it shows, in alphabetical order.
-    async fn find(&mut self, (): ()) -> Result<Vec<FilamentColour>, Error> {
-        let colours = sqlx::query_as("SELECT DISTINCT colour AS name, shade FROM filaments ORDER BY name, shade")
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(colours)
     }
 }
