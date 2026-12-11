@@ -12,7 +12,7 @@ use crate::{config::MachineSettings, json::Json, path::Path, query::Query, respo
 
 /// A machine with its figures, calculated each time it is read, never entered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct MachineReport {
+pub struct MachineResponse {
     pub id: MachineId,
     #[serde(flatten)]
     pub machine: Machine,
@@ -26,7 +26,7 @@ pub struct MachineReport {
     pub lifetime: LifetimeStatus,
 }
 
-impl MachineReport {
+impl MachineResponse {
     /// The figures of `machine`, calculated with `settings`.
     pub fn new(machine: Record<Expanded<Machine>>, settings: &MachineSettings) -> Self {
         Self {
@@ -46,7 +46,7 @@ impl MachineReport {
     tag = "machines",
     params(MachineFilter),
     responses(
-        (status = OK, description = "The machines, ordered by nickname", body = Vec<MachineReport>),
+        (status = OK, description = "The machines, ordered by nickname", body = Vec<MachineResponse>),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -55,13 +55,13 @@ pub async fn list_machines(
     State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Query(filter): Query<MachineFilter>,
-) -> Result<Json<Vec<MachineReport>>, ErrorResponse> {
+) -> Result<Json<Vec<MachineResponse>>, ErrorResponse> {
     let machines = ReadOnlyRepository::<Expanded<Machine>>::find(&mut database, filter).await?;
 
     Ok(Json(
         machines
             .into_iter()
-            .map(|machine| MachineReport::new(machine, &settings))
+            .map(|machine| MachineResponse::new(machine, &settings))
             .collect(),
     ))
 }
@@ -73,7 +73,7 @@ pub async fn list_machines(
     tag = "machines",
     request_body = Machine,
     responses(
-        (status = CREATED, description = "The created machine", body = MachineReport),
+        (status = CREATED, description = "The created machine", body = MachineResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the machine model or the environment does not exist", body = ErrorResponse),
         (status = CONFLICT, description = "Another machine has this nickname", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -83,10 +83,10 @@ pub async fn create_machine(
     State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Json(entity): Json<Validated<Machine>>,
-) -> Result<(StatusCode, Json<MachineReport>), ErrorResponse> {
+) -> Result<(StatusCode, Json<MachineResponse>), ErrorResponse> {
     let machine = Repository::<Machine>::insert_then_expand(&mut database, &entity).await?;
 
-    Ok((StatusCode::CREATED, Json(MachineReport::new(machine, &settings))))
+    Ok((StatusCode::CREATED, Json(MachineResponse::new(machine, &settings))))
 }
 
 /// Reads a machine.
@@ -96,7 +96,7 @@ pub async fn create_machine(
     tag = "machines",
     params(("id" = MachineId, Path, description = "The machine's identifier")),
     responses(
-        (status = OK, description = "The machine", body = MachineReport),
+        (status = OK, description = "The machine", body = MachineResponse),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -105,10 +105,10 @@ pub async fn get_machine(
     State(mut database): State<Database>,
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
-) -> Result<Json<MachineReport>, ErrorResponse> {
+) -> Result<Json<MachineResponse>, ErrorResponse> {
     let machine = ReadOnlyRepository::<Expanded<Machine>>::fetch_by_id(&mut database, id).await?;
 
-    Ok(Json(MachineReport::new(machine, &settings)))
+    Ok(Json(MachineResponse::new(machine, &settings)))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
@@ -120,7 +120,7 @@ pub async fn get_machine(
     params(("id" = MachineId, Path, description = "The machine's identifier")),
     request_body = MachinePatch,
     responses(
-        (status = OK, description = "The machine as saved", body = MachineReport),
+        (status = OK, description = "The machine as saved", body = MachineResponse),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the machine model or the environment does not exist", body = ErrorResponse),
         (status = CONFLICT, description = "Another machine has this nickname", body = ErrorResponse),
@@ -132,10 +132,10 @@ pub async fn update_machine(
     State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
-) -> Result<Json<MachineReport>, ErrorResponse> {
+) -> Result<Json<MachineResponse>, ErrorResponse> {
     let machine = Repository::<Machine>::update_then_expand(&mut database, id, patch).await?;
 
-    Ok(Json(MachineReport::new(machine, &settings)))
+    Ok(Json(MachineResponse::new(machine, &settings)))
 }
 
 /// Deletes a machine for good.
