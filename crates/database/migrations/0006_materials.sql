@@ -9,10 +9,12 @@ CREATE TYPE material_kind AS ENUM ('component', 'packaging');
 CREATE TABLE materials (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name text NOT NULL UNIQUE,
-    category_id bigint REFERENCES list_values ON DELETE SET NULL,
+    category_id bigint,
+    category_kind list_kind NOT NULL DEFAULT 'material_category' CHECK (category_kind = 'material_category'),
     unit material_unit NOT NULL,
     kind material_kind NOT NULL DEFAULT 'component',
-    note text
+    note text,
+    FOREIGN KEY (category_kind, category_id) REFERENCES list_values (kind, id) ON DELETE SET NULL (category_id)
 );
 
 CREATE INDEX materials_category_id ON materials (category_id);

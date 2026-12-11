@@ -71,6 +71,7 @@ impl Identity for Environment {
 }
 
 impl Entity for Environment {
+    type New = Validated<Self>;
     type Patch = EnvironmentPatch;
 
     /// Rejects a usage of 0: machines that never print have no hourly cost.

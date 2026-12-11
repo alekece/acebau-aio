@@ -5,11 +5,10 @@ use std::num::NonZeroUsize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
-use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
-    models::{ListKind, ListValueChoice, ListValueId, ListValueRepository},
+    Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    models::{ListKind, ListValueId, ListValueRef},
     types::NonBlank,
 };
 
@@ -48,44 +47,67 @@ pub enum MaterialKind {
 }
 
 /// A supply that goes into a product, such as an E14 socket or a shipping box.
-#[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[patch(attribute(cfg_attr(
-    feature = "serde",
-    serde_with::apply(
-        Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
-        Option<NonBlank> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
-        Option<MaterialUnit> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
-        Option<MaterialKind> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
-    )
-)))]
-#[patch(attribute(cfg_attr(
-    feature = "utoipa",
-    serde_with::apply(
-        Option<Option<_>> => #[schema(nullable = true)],
-        Option<NonBlank> => #[schema(nullable = false)],
-        Option<MaterialUnit> => #[schema(nullable = false)],
-        Option<MaterialKind> => #[schema(nullable = false)],
-    )
-)))]
-#[patch(attribute(derive(Debug, Default, PartialEq)))]
-#[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
-#[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 pub struct Material {
     /// Unique among materials.
     pub name: NonBlank,
-    /// A value of the material categories list, which a new one joins with the material. Deleting the value empties
-    /// it.
+    /// A value of the material categories list; deleting the value empties it.
+    pub category_id: Option<ListValueId>,
+    pub unit: MaterialUnit,
+    pub kind: MaterialKind,
+    /// A short practical detail, such as a compatibility.
+    pub note: Option<NonBlank>,
+}
+
+/// A material to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NewMaterial {
+    /// Unique among materials.
+    pub name: NonBlank,
+    /// Its category, a value of the material categories list, which gains a value given by a name it lacks.
     #[cfg_attr(feature = "serde", serde(default))]
-    #[sqlx(rename = "category_id")]
-    pub category: Option<ListValueChoice>,
+    pub category: Option<ListValueRef>,
     pub unit: MaterialUnit,
     #[cfg_attr(feature = "serde", serde(default))]
     pub kind: MaterialKind,
-    /// A short practical detail, such as a compatibility.
     #[cfg_attr(feature = "serde", serde(default))]
     pub note: Option<NonBlank>,
+}
+
+/// The fields of a material to change; a field left out keeps its value, and `null` clears an optional one.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct MaterialPatch {
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub name: Option<NonBlank>,
+    /// Its category, as [`NewMaterial::category`] gives it.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub category: Option<Option<ListValueRef>>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub unit: Option<MaterialUnit>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub kind: Option<MaterialKind>,
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub note: Option<Option<NonBlank>>,
 }
 
 impl Identity for Material {
@@ -93,6 +115,7 @@ impl Identity for Material {
 }
 
 impl Entity for Material {
+    type New = NewMaterial;
     type Patch = MaterialPatch;
 }
 
@@ -112,20 +135,15 @@ impl Material {
         .bind(offset.to_sql())
     }
 
-    /// The identifier of its category, a new one being added to the material categories list first.
-    async fn category_id(&self, database: &mut impl Executor) -> Result<Option<ListValueId>, Error> {
-        Ok(match &self.category {
-            Some(category) => Some(database.choose(ListKind::MaterialCategory, category).await?),
+    /// The identifier of the material category `category` refers to, added to the list when given by a name it lacks.
+    async fn category_id(
+        category: Option<&ListValueRef>,
+        database: &mut impl Executor,
+    ) -> Result<Option<ListValueId>, Error> {
+        Ok(match category {
+            Some(category) => Some(category.id(ListKind::MaterialCategory, database).await?),
             None => None,
         })
-    }
-
-    /// This material as stored, with its category as the existing value `category_id`.
-    fn stored(self, category_id: Option<ListValueId>) -> Self {
-        Self {
-            category: category_id.map(ListValueChoice::Id),
-            ..self
-        }
     }
 }
 
@@ -163,20 +181,26 @@ impl<D: Executor> ReadOnlyRepository<Material> for D {
 }
 
 impl<D: Executor> Repository<Material> for D {
-    /// Stores a new material, adding a new category to the material categories list. Fails with
-    /// [`Error::UniqueViolation`] when another material has its name or the list has the new category,
-    /// [`Error::ForeignKeyViolation`] when its category does not exist, and [`Error::InvalidValue`] when it is a value
-    /// of another list.
-    async fn insert(&mut self, entity: &Validated<Material>) -> Result<Record<Material>, Error> {
-        let material: &Material = entity;
+    /// Stores a new material, adding a category given by name to the material categories list when it lacks it.
+    /// Fails with [`Error::UniqueViolation`] when another material has its name, and [`Error::ForeignKeyViolation`]
+    /// when its category is no material category.
+    async fn insert(&mut self, new: &NewMaterial) -> Result<Record<Material>, Error> {
         let mut transaction = self.begin().await?;
-        let category_id = material.category_id(&mut transaction).await?;
+
+        let material = Material {
+            name: new.name.clone(),
+            category_id: Material::category_id(new.category.as_ref(), &mut transaction).await?,
+            unit: new.unit,
+            kind: new.kind,
+            note: new.note.clone(),
+        }
+        .validate()?;
 
         let id = sqlx::query_scalar(
             "INSERT INTO materials (name, category_id, unit, kind, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
         )
         .bind(&material.name)
-        .bind(category_id)
+        .bind(material.category_id)
         .bind(material.unit)
         .bind(material.kind)
         .bind(&material.note)
@@ -187,12 +211,12 @@ impl<D: Executor> Repository<Material> for D {
 
         Ok(Record {
             id,
-            data: material.clone().stored(category_id),
+            data: material.into_inner(),
         })
     }
 
-    /// Changes the material as [`Repository::update`] does, adding a new category to the material categories list. Fails
-    /// as [`Repository::insert`] does too.
+    /// Changes the material as [`Repository::update`] does, adding a category given by name to the material
+    /// categories list when it lacks it. Fails as [`Repository::insert`] does too.
     async fn update(&mut self, id: MaterialId, patch: MaterialPatch) -> Result<Record<Material>, Error> {
         let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
         let mut transaction = self.begin().await?;
@@ -203,14 +227,26 @@ impl<D: Executor> Repository<Material> for D {
             .await?
             .ok_or(Error::NotFound)?;
 
-        let validated = patch.apply(record.data).validate()?;
-        let category_id = validated.category_id(&mut transaction).await?;
-        let material: &Material = &validated;
+        let stored = record.data;
+
+        let category_id = match patch.category {
+            Some(category) => Material::category_id(category.as_ref(), &mut transaction).await?,
+            None => stored.category_id,
+        };
+
+        let material = Material {
+            name: patch.name.unwrap_or(stored.name),
+            category_id,
+            unit: patch.unit.unwrap_or(stored.unit),
+            kind: patch.kind.unwrap_or(stored.kind),
+            note: patch.note.unwrap_or(stored.note),
+        }
+        .validate()?;
 
         sqlx::query(query)
             .bind(id)
             .bind(&material.name)
-            .bind(category_id)
+            .bind(material.category_id)
             .bind(material.unit)
             .bind(material.kind)
             .bind(&material.note)
@@ -221,7 +257,7 @@ impl<D: Executor> Repository<Material> for D {
 
         Ok(Record {
             id,
-            data: validated.into_inner().stored(category_id),
+            data: material.into_inner(),
         })
     }
 

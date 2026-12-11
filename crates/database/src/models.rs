@@ -14,14 +14,14 @@ mod supplier;
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     list_value::{
-        ListKind, ListValue, ListValueChoice, ListValueError, ListValueFilter, ListValueId, ListValueMetadata,
-        ListValuePatch, ListValueRepository, ListValueUse, ListValueUseFilter,
+        ListKind, ListValue, ListValueError, ListValueFilter, ListValueId, ListValueMetadata, ListValuePatch,
+        ListValueRef, ListValueUse, ListValueUseFilter,
     },
     machine::{
         LifetimeStatus, LifetimeWarning, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch,
         MachineState, OverheadFactor, SettingError,
     },
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
-    material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit},
+    material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
     supplier::{Supplier, SupplierId, SupplierPatch},
 };

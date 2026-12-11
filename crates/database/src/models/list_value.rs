@@ -5,9 +5,8 @@ use std::{collections::HashSet, num::NonZeroUsize};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    Decode, FromRow, Postgres, Row,
-    error::BoxDynError,
-    postgres::{PgArguments, PgRow, PgTypeInfo, PgValueRef},
+    FromRow, Postgres, Row,
+    postgres::{PgArguments, PgRow},
     query::QueryAs,
 };
 use struct_patch::Patch;
@@ -24,9 +23,6 @@ pub enum ListValueError {
     /// Only collections and product categories code their values.
     #[error("the list gives its values no code")]
     UnexpectedCode,
-    /// A field takes the values of one list and is given a value of another.
-    #[error("the value belongs to another list")]
-    OtherList,
 }
 
 /// The identifier of a list value.
@@ -104,28 +100,16 @@ pub struct ListValueUseFilter {
     pub list_value_id: Option<ListValueId>,
 }
 
-/// The value a field picks in a list: an existing one, or a new one added to the list with the item. Stored and read
-/// back as an existing value.
+/// A value a field takes from a list: an existing one by its identifier, or one by its name, added to the list when
+/// it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "serde", derive(Deserialize), serde(rename_all = "snake_case"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub enum ListValueChoice {
-    /// The existing value with this identifier.
+pub enum ListValueRef {
+    /// The value with this identifier, which must belong to the field's list.
     Id(ListValueId),
-    /// A new value with this name, unique within its list.
-    New(NonBlank),
-}
-
-impl sqlx::Type<Postgres> for ListValueChoice {
-    fn type_info() -> PgTypeInfo {
-        <ListValueId as sqlx::Type<Postgres>>::type_info()
-    }
-}
-
-impl<'r> Decode<'r, Postgres> for ListValueChoice {
-    fn decode(value: PgValueRef<'r>) -> Result<Self, BoxDynError> {
-        Ok(Self::Id(ListValueId::decode(value)?))
-    }
+    /// The value of the field's list with this name.
+    Name(NonBlank),
 }
 
 /// A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used.
@@ -163,17 +147,6 @@ pub struct ListValue {
 }
 
 /// The values of the lists, with what items naming one need.
-pub trait ListValueRepository: Repository<ListValue> {
-    /// The identifier of the value `choice` picks in the list `kind`, a new value being added to the list first and
-    /// coded as [`Repository::insert`] codes it. Fails with [`ListValueError::OtherList`] when an existing value is of
-    /// another list, and as [`Repository::insert`] does. An unknown existing value is left to the caller's foreign key.
-    fn choose(
-        &mut self,
-        kind: ListKind,
-        choice: &ListValueChoice,
-    ) -> impl Future<Output = Result<ListValueId, Error>> + Send;
-}
-
 impl ListValue {
     /// This value, coded from its name among the codes `taken` when its list gives codes and it has none. Fails with
     /// [`crate::types::CodeError::Unabbreviable`] when its name cannot make a code.
@@ -191,6 +164,43 @@ impl ListValue {
     }
 }
 
+impl ListValueRef {
+    /// The identifier of the value this refers to in the list `kind`, a value given by name being added to the list
+    /// first, coded, when it has none. Fails as [`Repository::insert`] does.
+    pub async fn id(&self, kind: ListKind, database: &mut impl Executor) -> Result<ListValueId, Error> {
+        let name = match self {
+            Self::Id(id) => return Ok(*id),
+            Self::Name(name) => name,
+        };
+
+        let mut transaction = database.begin().await?;
+
+        let id = sqlx::query_scalar("SELECT id FROM list_values WHERE kind = $1 AND name = $2")
+            .bind(kind)
+            .bind(name)
+            .fetch_optional(transaction.executor())
+            .await?;
+
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let list_value = ListValue {
+                    kind,
+                    name: name.clone(),
+                    code: None,
+                }
+                .validate()?;
+
+                Repository::<ListValue>::insert(&mut transaction, &list_value).await?.id
+            }
+        };
+
+        transaction.commit().await?;
+
+        Ok(id)
+    }
+}
+
 impl Identity for ListValue {
     type Id = ListValueId;
 }
@@ -200,6 +210,7 @@ impl Expandable for ListValue {
 }
 
 impl Entity for ListValue {
+    type New = Validated<Self>;
     type Patch = ListValuePatch;
 
     /// Rejects a code in a list that gives none.
@@ -393,41 +404,6 @@ impl<D: Executor> Repository<ListValue> for D {
         }
 
         Ok(())
-    }
-}
-
-impl<D: Executor> ListValueRepository for D {
-    async fn choose(&mut self, kind: ListKind, choice: &ListValueChoice) -> Result<ListValueId, Error> {
-        let mut transaction = self.begin().await?;
-
-        let id = match choice {
-            ListValueChoice::Id(id) => {
-                let stored_kind: Option<ListKind> = sqlx::query_scalar("SELECT kind FROM list_values WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(transaction.executor())
-                    .await?;
-
-                if stored_kind.is_some_and(|stored_kind| stored_kind != kind) {
-                    return Err(ListValueError::OtherList.into());
-                }
-
-                *id
-            }
-            ListValueChoice::New(name) => {
-                let list_value = ListValue {
-                    kind,
-                    name: name.clone(),
-                    code: None,
-                }
-                .validate()?;
-
-                Repository::<ListValue>::insert(&mut transaction, &list_value).await?.id
-            }
-        };
-
-        transaction.commit().await?;
-
-        Ok(id)
     }
 }
 

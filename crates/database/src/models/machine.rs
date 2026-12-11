@@ -292,6 +292,7 @@ impl Expandable for Machine {
 }
 
 impl Entity for Machine {
+    type New = Validated<Self>;
     type Patch = MachinePatch;
 }
 

@@ -59,6 +59,7 @@ impl Identity for Supplier {
 }
 
 impl Entity for Supplier {
+    type New = Validated<Self>;
     type Patch = SupplierPatch;
 }
 

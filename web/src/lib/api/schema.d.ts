@@ -214,7 +214,10 @@ export interface paths {
 		/** Lists every material, or a page of them with how many there are, ordered by name. */
 		get: operations['list_materials'];
 		put?: never;
-		/** Creates a material. Its category is an existing material category, or a new one added to the list with it. */
+		/**
+		 * Creates a material. Its category is a material category given by its identifier, or by its name, which the list gains
+		 *     with the material when it lacks it.
+		 */
 		post: operations['create_material'];
 		delete?: never;
 		options?: never;
@@ -238,8 +241,8 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A new category is added to
-		 *     the material categories list with the change. An empty JSON object changes nothing and answers the material as it
+		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
+		 *     the material categories list lacks joins it with the change. An empty JSON object changes nothing and answers the material as it
 		 *     is.
 		 */
 		patch: operations['update_material'];
@@ -389,19 +392,6 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 		};
 		/**
-		 * @description The value a field picks in a list: an existing one, or a new one added to the list with the item. Stored and read
-		 *     back as an existing value.
-		 */
-		ListValueChoice:
-			| {
-					/** @description The existing value with this identifier. */
-					id: components['schemas']['ListValueId'];
-			  }
-			| {
-					/** @description A new value with this name, unique within its list. */
-					new: components['schemas']['NonBlank'];
-			  };
-		/**
 		 * Format: int64
 		 * @description The identifier of a list value.
 		 */
@@ -410,6 +400,19 @@ export interface components {
 			code?: components['schemas']['Code'];
 			name?: components['schemas']['NonBlank'];
 		};
+		/**
+		 * @description A value a field takes from a list: an existing one by its identifier, or one by its name, added to the list when
+		 *     it has none.
+		 */
+		ListValueRef:
+			| {
+					/** @description The value with this identifier, which must belong to the field's list. */
+					id: components['schemas']['ListValueId'];
+			  }
+			| {
+					/** @description The value of the field's list with this name. */
+					name: components['schemas']['NonBlank'];
+			  };
 		/** @description A list value with how many items use it, counted each time it is read. */
 		ListValueReport: components['schemas']['ListValue'] & {
 			id: components['schemas']['ListValueId'];
@@ -531,15 +534,6 @@ export interface components {
 		 * @enum {string}
 		 */
 		MachineState: 'available' | 'maintenance' | 'broken';
-		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
-		Material: {
-			category?: components['schemas']['ListValueChoice'] | null;
-			kind?: components['schemas']['MaterialKind'];
-			/** @description Unique among materials. */
-			name: components['schemas']['NonBlank'];
-			note?: components['schemas']['NonBlank'] | null;
-			unit: components['schemas']['MaterialUnit'];
-		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a material.
@@ -557,16 +551,17 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/** @description The fields of a material to change; a field left out keeps its value, and `null` clears an optional one. */
 		MaterialPatch: {
-			category?: components['schemas']['ListValueChoice'] | null;
+			category?: components['schemas']['ListValueRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			name?: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
 		MaterialRecord: {
-			category?: components['schemas']['ListValueChoice'] | null;
-			kind?: components['schemas']['MaterialKind'];
+			category_id?: components['schemas']['ListValueId'] | null;
+			kind: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
@@ -579,6 +574,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialUnit: 'piece' | 'metre' | 'gram';
+		/** @description A material to create. */
+		NewMaterial: {
+			category?: components['schemas']['ListValueRef'] | null;
+			kind?: components['schemas']['MaterialKind'];
+			/** @description Unique among materials. */
+			name: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			unit: components['schemas']['MaterialUnit'];
+		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
 		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -1763,7 +1767,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Material'];
+				'application/json': components['schemas']['NewMaterial'];
 			};
 		};
 		responses: {
@@ -1776,7 +1780,7 @@ export interface operations {
 					'application/json': components['schemas']['MaterialRecord'];
 				};
 			};
-			/** @description Another material has this name, or the material categories list already has the new category */
+			/** @description Another material has this name */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -1785,7 +1789,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -1919,7 +1923,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another material has this name, or the material categories list already has the new category */
+			/** @description Another material has this name */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -1928,7 +1932,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, the category is a value of another list (`invalid_input`), or it does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
