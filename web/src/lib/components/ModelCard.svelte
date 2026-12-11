@@ -11,6 +11,7 @@
 		size,
 		added,
 		thumbnail,
+		download,
 		onpreview,
 		onreplace
 	}: {
@@ -19,6 +20,8 @@
 		added: string;
 		/** The picture the slicer saved in the 3MF file, when it has one. */
 		thumbnail?: string;
+		/** Where the file downloads from. */
+		download?: string;
 		/** Shows the model in 3D; a click on the picture does it. */
 		onpreview: () => void;
 		/** Takes another file in its place; without it, the model can only be seen and downloaded. */
@@ -47,7 +50,9 @@
 				{m.piece_file_details({ size, date: added })}
 			</span>
 		</span>
-		<IconButton label={m.download()}><DownloadIcon /></IconButton>
+		<IconButton label={m.download()} href={download} download={download ? '' : undefined}>
+			<DownloadIcon />
+		</IconButton>
 		{#if onreplace}
 			<IconButton label={m.replace()} onclick={onreplace}><FileUpIcon /></IconButton>
 		{/if}

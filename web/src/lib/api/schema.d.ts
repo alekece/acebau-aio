@@ -311,6 +311,97 @@ export interface paths {
 		patch: operations['update_material'];
 		trace?: never;
 	};
+	'/api/printed-pieces': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists every printed piece with its current version, or a page of them with how many there are, ordered by
+		 *     reference.
+		 */
+		get: operations['list_printed_pieces'];
+		put?: never;
+		/**
+		 * Creates a printed piece with its version 1, which is current, holding the description and the file received
+		 *     beforehand when given.
+		 */
+		post: operations['create_printed_piece'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a printed piece with its current version. */
+		get: operations['get_printed_piece'];
+		put?: never;
+		post?: never;
+		/** Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one. */
+		delete: operations['delete_printed_piece'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others: the reference, and the current version, one of the
+		 *     piece's own. An empty JSON object changes nothing and answers the printed piece as it is.
+		 */
+		patch: operations['update_printed_piece'];
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the versions of a printed piece, from the first. */
+		get: operations['list_printed_piece_versions'];
+		put?: never;
+		/**
+		 * Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
+		 *     it current. A copied file is a copy sharing its content, which either can replace without changing the other.
+		 */
+		post: operations['add_printed_piece_version'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}/versions/{version_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes a version for good, with its file unless another version holds it. When it was current, the piece's
+		 *     highest remaining version becomes current; when it was the last, the piece is deleted.
+		 */
+		delete: operations['delete_printed_piece_version'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the
+		 *     version gives up is deleted unless another version holds it.
+		 */
+		patch: operations['update_printed_piece_version'];
+		trace?: never;
+	};
 	'/api/referentials': {
 		parameters: {
 			query?: never;
@@ -866,6 +957,17 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
 		};
+		/** @description A printed piece to create, with its version 1, which is current. */
+		NewPrintedPiece: {
+			description?: components['schemas']['NonBlank'] | null;
+			file_id?: components['schemas']['FileId'] | null;
+			/** @description Unique among pieces. */
+			reference: components['schemas']['NonBlank'];
+		};
+		/** @description A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number. */
+		NewPrintedPieceVersion: {
+			copy_from?: components['schemas']['PrintedPieceVersionId'] | null;
+		};
 		/** @description What a client sends to create a referential. */
 		NewReferential: {
 			/** @description Unique among referentials. */
@@ -966,6 +1068,55 @@ export interface components {
 		 * @example 0.5
 		 */
 		PricePerTime: string;
+		/**
+		 * Format: int64
+		 * @description The identifier of a printed piece.
+		 */
+		PrintedPieceId: number;
+		/** @description The fields of a printed piece to change; a field left out keeps its value. */
+		PrintedPiecePatch: {
+			/** @description One of the piece's versions, which becomes current. */
+			current_version_id?: components['schemas']['PrintedPieceVersionId'];
+			reference?: components['schemas']['NonBlank'];
+		};
+		/** @description A printed piece with its current version. */
+		PrintedPieceResponse: {
+			/** @description The version shown and printed, one of the piece's own. */
+			current_version: components['schemas']['PrintedPieceVersionRecord'];
+			id: components['schemas']['PrintedPieceId'];
+			/** @description Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`. */
+			reference: components['schemas']['NonBlank'];
+		};
+		PrintedPieceResponsePage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['PrintedPieceResponse'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a version of a printed piece.
+		 */
+		PrintedPieceVersionId: number;
+		/** @description The fields of a version to change; a field left out keeps its value, and `null` clears it. */
+		PrintedPieceVersionPatch: {
+			description?: components['schemas']['NonBlank'] | null;
+			file_id?: components['schemas']['FileId'] | null;
+		};
+		PrintedPieceVersionRecord: {
+			description?: components['schemas']['NonBlank'] | null;
+			file_id?: components['schemas']['FileId'] | null;
+			/**
+			 * Format: int32
+			 * @description 1 for the piece's first version, then one more than its highest.
+			 */
+			number: number;
+			/** @description The piece it is a version of. */
+			printed_piece_id: components['schemas']['PrintedPieceId'];
+		} & {
+			id: components['schemas']['PrintedPieceVersionId'];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a referential.
@@ -2554,6 +2705,435 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_printed_pieces: {
+		parameters: {
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The printed pieces or a page of them, ordered by reference, with how many there are */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponsePage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPrintedPiece'];
+			};
+		};
+		responses: {
+			/** @description The created printed piece */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponse'];
+				};
+			};
+			/** @description Another printed piece has this reference */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The printed piece */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponse'];
+				};
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The printed piece, its versions and their files are deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PrintedPiecePatch'];
+			};
+		};
+		responses: {
+			/** @description The printed piece as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponse'];
+				};
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another printed piece has this reference */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the current version is none of the piece's (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_printed_piece_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The versions, from the first */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceVersionRecord'][];
+				};
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_printed_piece_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPrintedPieceVersion'];
+			};
+		};
+		responses: {
+			/** @description The added version, now current */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceVersionRecord'];
+				};
+			};
+			/** @description No printed piece has this identifier, or the version to copy is none of its own */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_printed_piece_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The printed piece has no version with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_printed_piece_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PrintedPieceVersionPatch'];
+			};
+		};
+		responses: {
+			/** @description The version as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceVersionRecord'];
+				};
+			};
+			/** @description The printed piece has no version with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

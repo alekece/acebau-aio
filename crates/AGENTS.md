@@ -17,7 +17,11 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   a responsibility large and well-defined enough gets its own crate rather than being mixed into another one's.
 - Route handlers build on domain operations instead of reimplementing their rules: they read their inputs, call
   well-named operations and shape the response. They may coordinate several of them, such as the database and the
-  storage. An entity that needs its own operations gets its own repository trait, extending the generic one.
+  storage.
+- Read values with an identity through a repository, with its generic operations and filter, and values without one
+  through a view. A sub-resource is an entity of its own, keyed by its parent. An operation beyond these generic
+  ones, such as a read keyed by another entity or a write beyond create, update and delete, is a method on the
+  type's handle.
 - Make meaning explicit in types: a field value that breaks its rule cannot be built, rules spanning an entity are
   checked before it is persisted, and an unknown value is absent (`None`, `NULL`), never a sentinel such as 0.
   Stored data is read as it is, never silently normalized.

@@ -1,5 +1,6 @@
 //! The records the database stores: environments, machine models, machines, the referentials fields pick from and
-//! their entries, suppliers, materials, filaments, the shared settings and the metadata of files.
+//! their entries, suppliers, materials, filaments, the shared settings, the metadata of files, and printed pieces
+//! with the versions of their model.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
@@ -11,6 +12,7 @@ mod machine;
 mod machine_model;
 mod material;
 mod offer;
+mod printed_piece;
 mod referential;
 mod settings;
 mod supplier;
@@ -23,6 +25,10 @@ pub use crate::models::{
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
     offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, OfferPrice, OfferPriceFilter, UnitPrice},
+    printed_piece::{
+        NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch,
+        PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
+    },
     referential::{
         AnyReferential, Builtin, BuiltinReferential, Collections, Entry, EntryError, EntryFilter, EntryId,
         EntryMetadata, EntryPatch, EntryRef, EntryShape, EntryUse, FilamentKinds, FileTypes, MaterialCategories,

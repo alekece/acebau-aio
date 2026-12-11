@@ -8,6 +8,7 @@ pub mod health;
 pub mod machine_models;
 pub mod machines;
 pub mod materials;
+pub mod printed_pieces;
 pub mod referentials;
 pub mod settings;
 pub mod suppliers;
@@ -68,6 +69,23 @@ impl Default for Routes {
                     materials::get_material,
                     materials::update_material,
                     materials::delete_material
+                ))
+                .routes(routes!(
+                    printed_pieces::list_printed_pieces,
+                    printed_pieces::create_printed_piece
+                ))
+                .routes(routes!(
+                    printed_pieces::get_printed_piece,
+                    printed_pieces::update_printed_piece,
+                    printed_pieces::delete_printed_piece
+                ))
+                .routes(routes!(
+                    printed_pieces::list_printed_piece_versions,
+                    printed_pieces::add_printed_piece_version
+                ))
+                .routes(routes!(
+                    printed_pieces::update_printed_piece_version,
+                    printed_pieces::delete_printed_piece_version
                 ))
                 .routes(routes!(
                     referentials::list_referentials,
