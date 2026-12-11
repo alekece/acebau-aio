@@ -219,8 +219,6 @@
 	const costOf = (line: RecipeLine) => estimatedCost(line)?.[SHOWN_COST];
 
 	// Sorted on demand, otherwise in the order of its kinds; a recipe is short enough for a single page.
-	const RECIPE_PAGE = 1000;
-
 	const recipeView = new TableView(
 		() => ordered,
 		{
@@ -229,7 +227,7 @@
 			quantity: (line) => Number(line.quantity),
 			cost: (line) => costOf(line) ?? 0
 		},
-		RECIPE_PAGE
+		'whole'
 	);
 
 	function kindOf(element: string): Kind {

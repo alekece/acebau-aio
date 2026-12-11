@@ -1,5 +1,7 @@
 import Big from 'big.js';
 
+import { display } from '#lib/display.svelte.js';
+
 /** A column's sort key: text, a count, or a decimal, compared exactly. */
 type Key = string | number | Big;
 
@@ -10,16 +12,8 @@ type Key = string | number | Big;
 type Column<Row> =
 	((row: Row) => Key) | { key: (row: Row) => Key; text: (row: Row) => string | readonly string[] };
 
-/** How many rows a table shows at once; a display setting of the web app. */
-const PAGE_SIZE = 15;
-
-/** How many rows a table nested in a page shows at once, so the page stays short. */
-export const NESTED_PAGE_SIZE = 10;
-
 /** Rows narrowed by a search, ordered by a column and shown a page at a time, as a table shows them. */
 export class TableView<Row> {
-	readonly perPage: number;
-
 	sort = $state<{ column: string; descending: boolean } | null>(null);
 
 	#page = $state(1);
@@ -27,16 +21,28 @@ export class TableView<Row> {
 
 	readonly #rows: () => readonly Row[];
 	readonly #columns: Record<string, Column<Row>>;
+	readonly #placement: 'list' | 'table' | 'whole';
 
-	/** `columns` gives each sortable column's key and text; the search looks in the texts of all of them. */
+	/**
+	 * `columns` gives each sortable column's key and text; the search looks in the texts of all of them. A `list` is
+	 * a screen's own list and a `table` one inside a page, each showing as many rows at once as its display setting
+	 * says; a `whole` table shows every row at once.
+	 */
 	constructor(
 		rows: () => readonly Row[],
 		columns: Record<string, Column<Row>>,
-		perPage = PAGE_SIZE
+		placement: 'list' | 'table' | 'whole' = 'list'
 	) {
 		this.#rows = rows;
 		this.#columns = columns;
-		this.perPage = perPage;
+		this.#placement = placement;
+	}
+
+	/** How many rows show at once. */
+	get perPage() {
+		if (this.#placement === 'whole') return Infinity;
+
+		return this.#placement === 'list' ? display.list_rows_per_page : display.table_rows_per_page;
 	}
 
 	/** The page shown, the last one when fewer rows remain than it starts at. */

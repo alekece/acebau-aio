@@ -31,6 +31,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { changeDisplay, display, type DisplayPatch } from '#lib/display.svelte.js';
 	import { changeLanguage, language } from '#lib/language.svelte.js';
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
@@ -83,11 +84,14 @@
 		average: m.settings_cost_average,
 		highest: m.settings_cost_highest
 	};
-	const preferred: Record<keyof typeof settings.units, { label: () => string; units: string[] }> = {
-		length: { label: m.settings_unit_length, units: ['mm', 'cm', 'm'] },
-		mass: { label: m.settings_unit_mass, units: ['g', 'kg'] },
-		power: { label: m.settings_unit_power, units: ['W', 'kW'] },
-		duration: { label: m.settings_unit_duration, units: ['min', 'h'] }
+	const preferred: Record<
+		'length_unit' | 'mass_unit' | 'power_unit' | 'duration_unit',
+		{ label: () => string; units: string[] }
+	> = {
+		length_unit: { label: m.settings_unit_length, units: ['mm', 'cm', 'm'] },
+		mass_unit: { label: m.settings_unit_mass, units: ['g', 'kg'] },
+		power_unit: { label: m.settings_unit_power, units: ['W', 'kW'] },
+		duration_unit: { label: m.settings_unit_duration, units: ['min', 'h'] }
 	};
 	const themes = {
 		light: m.theme_light,
@@ -163,6 +167,21 @@
 
 	function save() {
 		void autosave.save();
+	}
+
+	/** The page sizes as typed, saved when their field is left. */
+	const pageSizes = $state({
+		list_rows_per_page: String(display.list_rows_per_page),
+		table_rows_per_page: String(display.table_rows_per_page)
+	});
+
+	/** Saves a display setting through the API, after any save of the settings still in flight. */
+	function saveDisplay(patch: DisplayPatch) {
+		void autosave.save(() => changeDisplay(patch), '/api/settings');
+	}
+
+	function savePageSize(key: keyof typeof pageSizes) {
+		saveDisplay({ [key]: Number(pageSizes[key]) });
 	}
 
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
@@ -727,15 +746,15 @@
 				</Section>
 				<Section title={m.settings_tables()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field>
+						<Field.Field data-saved-alone onchange={() => savePageSize('list_rows_per_page')}>
 							<Field.Label for="page-size">{m.settings_page_size()}</Field.Label>
 							<QuantityInput
 								id="page-size"
-								bind:value={settings.pageSize}
+								bind:value={pageSizes.list_rows_per_page}
 								units={[{ label: m.settings_rows(), factor: 1 }]}
 							/>
 						</Field.Field>
-						<Field.Field>
+						<Field.Field data-saved-alone onchange={() => savePageSize('table_rows_per_page')}>
 							<HintedLabel
 								for="nested-page-size"
 								label={m.settings_nested_page_size()}
@@ -743,7 +762,7 @@
 							/>
 							<QuantityInput
 								id="nested-page-size"
-								bind:value={settings.nestedPageSize}
+								bind:value={pageSizes.table_rows_per_page}
 								units={[{ label: m.settings_rows(), factor: 1 }]}
 							/>
 						</Field.Field>
@@ -752,19 +771,16 @@
 				<Section title={m.settings_units()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
 						{#each Object.entries(preferred) as [kind, choice] (kind)}
-							{@const key = kind as keyof typeof settings.units}
+							{@const key = kind as keyof typeof preferred}
 							<Field.Field>
 								<Field.Label for={`unit-${kind}`}>{choice.label()}</Field.Label>
 								<Select.Root
 									type="single"
-									value={settings.units[key]}
-									onValueChange={(value: string) => {
-										settings.units[key] = value;
-										save();
-									}}
+									value={display[key]}
+									onValueChange={(value: string) => saveDisplay({ [key]: value })}
 								>
 									<Select.Trigger id={`unit-${kind}`} class="w-full">
-										{settings.units[key]}
+										{display[key]}
 									</Select.Trigger>
 									<Select.Content>
 										{#each choice.units as unit (unit)}

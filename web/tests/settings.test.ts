@@ -99,3 +99,65 @@ test('shows why a code is refused', async ({ page }) => {
 	);
 	expect(api.listValues('product_category')).toHaveLength(2);
 });
+
+test('keeps the theme and language in the browser and the page sizes and units in the API', async ({
+	page
+}) => {
+	const suppliers = Array.from({ length: 30 }, (_, index) => ({
+		name: `Fournisseur ${String(index + 1).padStart(2, '0')}`
+	}));
+	const model = {
+		brand: 'Bambu Lab',
+		name: 'P1S',
+		power_consumption: '1100',
+		average_lifetime: '78840000',
+		maintenance_cost: '55'
+	};
+	const api = new FakeApi([], [model], [], suppliers);
+
+	await api.install(page);
+	await page.goto('/settings?tab=display');
+
+	await page.locator('#theme').click();
+	await page.getByRole('option', { name: 'Sombre' }).click();
+	await expect(page.locator('html')).toHaveClass(/dark/);
+
+	await page.locator('#language').click();
+	await page.getByRole('option', { name: 'English' }).click();
+	await expect(page.getByRole('tab', { name: 'Display' })).toBeVisible();
+
+	await page.locator('#page-size').fill('25');
+	await page.locator('#page-size').blur();
+	await page.locator('#unit-power_unit').click();
+	await page.getByRole('option', { name: 'kW' }).click();
+	await expect.poll(() => api.settings).toMatchObject({ list_rows_per_page: 25, power_unit: 'kW' });
+
+	await page.reload();
+	await expect(page.locator('html')).toHaveClass(/dark/);
+	await expect(page.getByRole('tab', { name: 'Display' })).toBeVisible();
+	await expect(page.locator('#page-size')).toHaveValue('25');
+
+	await page.goto('/components?tab=suppliers');
+	await expect(
+		page
+			.getByRole('tabpanel')
+			.getByRole('row')
+			.filter({ hasNot: page.getByRole('columnheader') })
+	).toHaveCount(25);
+
+	await page.goto('/machines/models/1');
+	await expect(page.locator('#model-power')).toHaveValue('1.1');
+});
+
+test('refuses a page size that is not a whole number above 0', async ({ page }) => {
+	const api = new FakeApi();
+
+	await api.install(page);
+	await page.goto('/settings?tab=display');
+
+	await page.locator('#page-size').fill('0');
+	await page.locator('#page-size').blur();
+
+	await expect(page.getByRole('img', { name: "Échec de l'enregistrement" })).toBeVisible();
+	expect(api.settings.list_rows_per_page).toBe(15);
+});
