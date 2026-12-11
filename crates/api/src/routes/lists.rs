@@ -38,7 +38,7 @@ impl<L: List> From<Record<Expanded<ListValue<L>>>> for ListValueResponse {
     }
 }
 
-/// The operations on the values of the list `L`, answered as reports.
+/// The operations on the values of the list `L`, answered as responses.
 impl ListValueResponse {
     async fn page<L: List>(database: &mut Database, query: PageQuery) -> Result<ListValuePage, ErrorResponse> {
         Ok(
