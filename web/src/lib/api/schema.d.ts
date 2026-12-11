@@ -888,17 +888,41 @@ export interface components {
 		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		NonBlank: string;
-		/** @description A quantity that is at least zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
 		NonNegative_Fraction: string;
-		/** @description A quantity that is at least zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €.
+		 * @example 0.5
+		 */
 		NonNegative_Price: string;
-		/** @description A quantity that is at least zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/kWh.
+		 * @example 0.5
+		 */
 		NonNegative_PricePerEnergy: string;
-		/** @description A quantity that is at least zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/yr.
+		 * @example 0.5
+		 */
 		NonNegative_PricePerPeriod: string;
-		/** @description A quantity that is at least zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/h.
+		 * @example 0.5
+		 */
 		NonNegative_PricePerTime: string;
-		/** @description A quantity that is at least zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in s.
+		 * @example 0.5
+		 */
 		NonNegative_Time: string;
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Fraction'];
@@ -912,15 +936,27 @@ export interface components {
 		 *     database must already be in E.164 form.
 		 */
 		PhoneNumber: string;
-		/** @description A quantity above zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in µm.
+		 * @example 0.5
+		 */
 		Positive_Length: string;
-		/** @description A quantity above zero. */
+		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Positive_Percentage: components['schemas']['Fraction'];
-		/** @description A quantity above zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in W.
+		 * @example 0.5
+		 */
 		Positive_Power: string;
-		/** @description A quantity above zero. */
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in s.
+		 * @example 0.5
+		 */
 		Positive_Time: string;
-		/** @description A quantity above zero. */
+		/** Format: int32 */
 		Positive_i32: number;
 		/**
 		 * @description The unit a duration field opens in.

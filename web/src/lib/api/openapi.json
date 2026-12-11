@@ -4328,82 +4328,52 @@
         "description": "Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing\none trims its surrounding whitespace; one read from the database keeps the stored text exactly."
       },
       "NonNegative_Fraction": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, without unit.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity that is at least zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, without unit.",
+        "examples": [
+          "0.5"
+        ]
       },
       "NonNegative_Price": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in €.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity that is at least zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €.",
+        "examples": [
+          "0.5"
+        ]
       },
       "NonNegative_PricePerEnergy": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in €/kWh.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity that is at least zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/kWh.",
+        "examples": [
+          "0.5"
+        ]
       },
       "NonNegative_PricePerPeriod": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in €/yr.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity that is at least zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/yr.",
+        "examples": [
+          "0.5"
+        ]
       },
       "NonNegative_PricePerTime": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in €/h.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity that is at least zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/h.",
+        "examples": [
+          "0.5"
+        ]
       },
       "NonNegative_Time": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in s.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity that is at least zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in s.",
+        "examples": [
+          "0.5"
+        ]
       },
       "Percentage": {
         "$ref": "#/components/schemas/Fraction",
@@ -4414,61 +4384,36 @@
         "description": "A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with\nthe country code, a French number having 9 digits after `+33`.\n\nBuilding or deserializing one reads it as people write it: spaces, dots, dashes, slashes and grouping\nparentheses are ignored, an optional French trunk prefix `(0)` is ignored only after `+33` or `0033`, `00`\nstands for `+`, and a number without a country prefix, such as `02 97 00 00 00`, is French. One read from the\ndatabase must already be in E.164 form."
       },
       "Positive_Length": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in µm.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity above zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in µm.",
+        "examples": [
+          "0.5"
+        ]
       },
       "Positive_Percentage": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Fraction",
-            "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
-          }
-        ],
-        "description": "A quantity above zero."
+        "$ref": "#/components/schemas/Fraction",
+        "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
       },
       "Positive_Power": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in W.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity above zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in W.",
+        "examples": [
+          "0.5"
+        ]
       },
       "Positive_Time": {
-        "allOf": [
-          {
-            "type": "string",
-            "format": "decimal",
-            "description": "An exact decimal number, in s.",
-            "examples": [
-              "0.5"
-            ]
-          }
-        ],
-        "description": "A quantity above zero."
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in s.",
+        "examples": [
+          "0.5"
+        ]
       },
       "Positive_i32": {
-        "allOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          }
-        ],
-        "description": "A quantity above zero."
+        "type": "integer",
+        "format": "int32"
       },
       "PreferredDurationUnit": {
         "type": "string",
