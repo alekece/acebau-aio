@@ -404,7 +404,7 @@ mod tests {
         for offer in offers {
             let validated = offer.clone().validate().unwrap();
 
-            ids.push(Repository::<Offer>::insert(database, &validated).await.unwrap().id);
+            ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
         }
 
         ids
@@ -414,7 +414,9 @@ mod tests {
     async fn history(database: &mut Database, id: OfferId) -> Vec<(Decimal, Decimal)> {
         let filter = OfferPriceFilter { offer_id: Some(id) };
 
-        View::<OfferPrice>::find(database, filter)
+        database
+            .view::<OfferPrice>()
+            .find(filter)
             .await
             .unwrap()
             .into_iter()
@@ -475,19 +477,15 @@ mod tests {
             ..OfferPatch::default()
         };
 
-        Repository::<Offer>::update(&mut database, ids[0], lot_price)
-            .await
-            .unwrap();
-        Repository::<Offer>::update(&mut database, ids[1], brand).await.unwrap();
+        database.repository::<Offer>().update(ids[0], lot_price).await.unwrap();
+        database.repository::<Offer>().update(ids[1], brand).await.unwrap();
 
         let quantity = OfferPatch {
             quantity_per_lot: Some(Positive::new(dec!(12)).unwrap()),
             ..OfferPatch::default()
         };
 
-        Repository::<Offer>::update(&mut database, ids[0], quantity)
-            .await
-            .unwrap();
+        database.repository::<Offer>().update(ids[0], quantity).await.unwrap();
 
         assert_eq!(
             history(&mut database, ids[0]).await,
@@ -510,14 +508,14 @@ mod tests {
         };
 
         assert!(matches!(
-            Repository::<crate::models::Material>::update(&mut database, MaterialId(1), patch).await,
+            database
+                .repository::<crate::models::Material>()
+                .update(MaterialId(1), patch)
+                .await,
             Err(Error::ForeignKeyViolation { .. })
         ));
         assert_eq!(
-            ReadOnlyRepository::<Offer>::fetch_by_id(&mut database, ids[0])
-                .await
-                .unwrap()
-                .data,
+            database.repository::<Offer>().fetch_by_id(ids[0]).await.unwrap().data,
             offer(dec!(12.90), dec!(10))
         );
         assert_eq!(history(&mut database, ids[0]).await, [(dec!(12.90), dec!(10))]);
@@ -557,17 +555,20 @@ mod tests {
 
         assert!(short_spool.is_err(), "a filament offer is a lot of 1000 g");
 
-        let id = Repository::<Offer>::insert(&mut database, &spool.clone().validate().unwrap())
+        let id = database
+            .repository::<Offer>()
+            .insert(&spool.clone().validate().unwrap())
             .await
             .unwrap()
             .id;
+
         let short_lot = OfferPatch {
             quantity_per_lot: Some(Positive::new(dec!(500)).unwrap()),
             ..OfferPatch::default()
         };
 
         assert!(matches!(
-            Repository::<Offer>::update(&mut database, id, short_lot).await,
+            database.repository::<Offer>().update(id, short_lot).await,
             Err(Error::InvalidValue(_))
         ));
         assert!(
@@ -583,7 +584,7 @@ mod tests {
             filament_id: Some(FilamentId(1)),
             ..OfferFilter::default()
         };
-        let offers = ReadOnlyRepository::<Offer>::find(&mut database, filter).await.unwrap();
+        let offers = database.repository::<Offer>().find(filter).await.unwrap();
 
         assert_eq!(offers, [Record { id, data: spool }]);
 
@@ -596,12 +597,14 @@ mod tests {
 
         assert!(both.is_err(), "an offer belongs to one item only");
 
-        Repository::<crate::models::Filament>::delete(&mut database, FilamentId(1))
+        database
+            .repository::<crate::models::Filament>()
+            .delete(FilamentId(1))
             .await
             .unwrap();
 
         assert_eq!(
-            ReadOnlyRepository::<Offer>::count(&mut database).await.unwrap(),
+            database.repository::<Offer>().count().await.unwrap(),
             1,
             "deleting a filament deletes its offers only"
         );
@@ -613,16 +616,9 @@ mod tests {
         let mut database = Database::from(pool);
         let ids = store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
 
-        Repository::<Supplier>::delete(&mut database, SupplierId(1))
-            .await
-            .unwrap();
+        database.repository::<Supplier>().delete(SupplierId(1)).await.unwrap();
 
-        assert!(
-            ReadOnlyRepository::<Offer>::fetch_all(&mut database)
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        assert!(database.repository::<Offer>().fetch_all().await.unwrap().is_empty());
         assert!(history(&mut database, ids[0]).await.is_empty());
     }
 }

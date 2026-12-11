@@ -1,6 +1,8 @@
 //! Generic handlers for plain-record CRUD routes.
 
-use acebau_database::{Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, View};
+use acebau_database::{
+    Connection, Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, View,
+};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -17,7 +19,7 @@ where
     Database: Repository<E>,
     for<'t> Transaction<'t>: ReadOnlyRepository<E>,
 {
-    Ok(Json(ReadOnlyRepository::<E>::fetch_page(&mut database, query).await?))
+    Ok(Json(database.repository::<E>().fetch_page(query).await?))
 }
 
 /// Lists every value of a view, in its natural order.
@@ -26,7 +28,7 @@ where
     T: Serialize,
     Database: View<T>,
 {
-    Ok(Json(View::<T>::fetch_all(&mut database).await?))
+    Ok(Json(database.view::<T>().fetch_all().await?))
 }
 
 /// Creates a record.
@@ -40,7 +42,7 @@ where
     E::New: DeserializeOwned + Send + Sync,
     Database: Repository<E>,
 {
-    let record = Repository::<E>::insert(&mut database, &new).await?;
+    let record = database.repository::<E>().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -55,7 +57,7 @@ where
     E::Id: DeserializeOwned + Send,
     Database: Repository<E>,
 {
-    Ok(Json(ReadOnlyRepository::<E>::fetch_by_id(&mut database, id).await?))
+    Ok(Json(database.repository::<E>().fetch_by_id(id).await?))
 }
 
 /// Changes the fields the body holds and keeps the others.
@@ -70,7 +72,7 @@ where
     E::Patch: DeserializeOwned + Send,
     Database: Repository<E>,
 {
-    Ok(Json(Repository::<E>::update(&mut database, id, patch).await?))
+    Ok(Json(database.repository::<E>().update(id, patch).await?))
 }
 
 /// Deletes a record for good.
@@ -80,7 +82,7 @@ where
     E::Id: DeserializeOwned + Send,
     Database: Repository<E>,
 {
-    Repository::<E>::delete(&mut database, id).await?;
+    database.repository::<E>().delete(id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
