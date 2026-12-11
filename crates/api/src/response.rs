@@ -40,7 +40,7 @@ pub enum ErrorCode {
     UnknownReference,
     /// Another record of the same kind already has this name; for a model, this brand and name.
     NameTaken,
-    /// Another term of the same vocabulary already has this code.
+    /// Another entry of the same referential already has this code.
     CodeTaken,
     /// The record's unit cannot change while quantities elsewhere are counted in it.
     UnitInUse,

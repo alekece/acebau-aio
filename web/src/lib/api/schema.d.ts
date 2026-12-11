@@ -279,7 +279,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Creates a material. Its category is a material category given by its identifier, or by its name, which the
-		 *     vocabulary gains with the material when it lacks it.
+		 *     material categories gain with the material when they lack it.
 		 */
 		post: operations['create_material'];
 		delete?: never;
@@ -305,10 +305,107 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
-		 *     the material categories vocabulary lacks joins it with the change. An empty JSON object changes nothing and answers
-		 *     the material as it is.
+		 *     the material categories lack joins them with the change. An empty JSON object changes nothing and answers the
+		 *     material as it is.
 		 */
 		patch: operations['update_material'];
+		trace?: never;
+	};
+	'/api/referentials': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the referentials, the built-in ones first, then the others by name, each with how many entries it holds. */
+		get: operations['list_referentials'];
+		put?: never;
+		/** Creates a referential, without entries. */
+		post: operations['create_referential'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/referentials/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a referential. */
+		get: operations['get_referential'];
+		put?: never;
+		post?: never;
+		/** Deletes a referential created by the user and its entries for good. */
+		delete: operations['delete_referential'];
+		options?: never;
+		head?: never;
+		/**
+		 * Renames a referential created by the user, wherever it is used; its shape is kept. An empty JSON object changes
+		 *     nothing and answers the referential as it is.
+		 */
+		patch: operations['update_referential'];
+		trace?: never;
+	};
+	'/api/referentials/{id}/entries': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists a referential's entries, in their order, from the first one created. */
+		get: operations['list_entries'];
+		put?: never;
+		/** Adds an entry after a referential's other entries. */
+		post: operations['create_entry'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/referentials/{id}/entries/{entry_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads an entry of a referential. */
+		get: operations['get_entry'];
+		put?: never;
+		post?: never;
+		/** Deletes an entry of a referential for good; the items using it keep the field it filled, emptied. */
+		delete: operations['delete_entry'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others: a rename reaches wherever the entry is used, and `null`
+		 *     clears the shade. An empty JSON object changes nothing and answers the entry as it is.
+		 */
+		patch: operations['update_entry'];
+		trace?: never;
+	};
+	'/api/referentials/{id}/entries/{entry_id}/uses': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the items using an entry, such as for a confirmation before deleting it. An unknown entry has none. */
+		get: operations['list_entry_uses'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/settings': {
@@ -372,90 +469,16 @@ export interface paths {
 		patch: operations['update_supplier'];
 		trace?: never;
 	};
-	'/api/vocabularies': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the vocabularies fields pick from, each with how many terms it holds. */
-		get: operations['list_vocabularies'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/vocabularies/{kind}/terms': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the terms of a vocabulary: every one, or a page of them, with how many the vocabulary holds. */
-		get: operations['list_terms'];
-		put?: never;
-		/**
-		 * Adds a term to a vocabulary. A collection or a product category left without a code gets the first three letters of
-		 *     its name in capitals, followed by a number from 2 when another term of its vocabulary has them.
-		 */
-		post: operations['create_term'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/vocabularies/{kind}/terms/{id}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Reads a term of a vocabulary. */
-		get: operations['get_term'];
-		put?: never;
-		post?: never;
-		/** Deletes a term for good; the items using it keep the field it filled, emptied. */
-		delete: operations['delete_term'];
-		options?: never;
-		head?: never;
-		/**
-		 * Renames a term wherever it is used or changes its code, keeping the fields the body leaves out. An empty
-		 *     JSON object changes nothing and answers the term as it is.
-		 */
-		patch: operations['update_term'];
-		trace?: never;
-	};
-	'/api/vocabularies/{kind}/terms/{id}/uses': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * Lists the items using a term, such as for a confirmation before deleting it. An unknown term has
-		 *     none.
-		 */
-		get: operations['list_term_uses'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/**
+		 * @description A referential the application defines; there is no other.
+		 * @enum {string}
+		 */
+		BuiltinReferential:
+			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
 		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -478,6 +501,57 @@ export interface components {
 		 *     surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Email: string;
+		/**
+		 * Format: int64
+		 * @description The identifier of an entry, which no entry of another referential shares.
+		 */
+		EntryId: number;
+		/** @description The fields of an entry that a client may change. */
+		EntryPatch: {
+			/** @description Its code for SKUs, unique within its referential, only in a code or colour referential. */
+			code?: components['schemas']['Code'];
+			/** @description Unique within its referential. */
+			name?: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+		};
+		/**
+		 * @description An entry a field takes from its referential: an existing one by its identifier, or one by its name, added to
+		 *     the referential when it has none.
+		 */
+		EntryRef:
+			| {
+					/** @description The entry of the referential with this identifier. */
+					id: components['schemas']['EntryId'];
+			  }
+			| {
+					/** @description The entry of the referential with this name. */
+					name: components['schemas']['NonBlank'];
+			  };
+		/** @description An entry with how many items use it, counted each time it is read. */
+		EntryResponse: {
+			code?: components['schemas']['Code'] | null;
+			id: components['schemas']['EntryId'];
+			/** @description Unique within its referential. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+			/**
+			 * Format: int64
+			 * @description How many items use it.
+			 */
+			uses: number;
+		};
+		/** @description An item using an entry, such as a material of a material category. */
+		EntryUse: {
+			/** @description The kind of item, such as `material`. */
+			item: string;
+			/**
+			 * Format: int64
+			 * @description The item's identifier among the items of its kind.
+			 */
+			item_id: number;
+			/** @description The item's name. */
+			name: string;
+		};
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
 		Environment: {
 			/** @description What electricity costs there, at least 0. */
@@ -559,7 +633,7 @@ export interface components {
 			brand?: components['schemas']['NonBlank'];
 			colour?: components['schemas']['NonBlank'];
 			/** @description Its kind, as [`NewFilament::kind`] gives it. */
-			kind?: components['schemas']['TermRef'];
+			kind?: components['schemas']['EntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade?: components['schemas']['Shade'];
 		};
@@ -568,7 +642,7 @@ export interface components {
 			brand: components['schemas']['NonBlank'];
 			/** @description The name of the colour, such as Café. */
 			colour: components['schemas']['NonBlank'];
-			kind_id?: components['schemas']['TermId'] | null;
+			kind_id?: components['schemas']['EntryId'] | null;
 			note?: components['schemas']['NonBlank'] | null;
 			/** @description The colour it shows. */
 			shade: components['schemas']['Shade'];
@@ -739,14 +813,14 @@ export interface components {
 		MaterialKind: 'component' | 'packaging';
 		/** @description The fields of a material to change; a field left out keeps its value, and `null` clears an optional one. */
 		MaterialPatch: {
-			category?: components['schemas']['TermRef'] | null;
+			category?: components['schemas']['EntryRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			name?: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
 		MaterialRecord: {
-			category_id?: components['schemas']['TermId'] | null;
+			category_id?: components['schemas']['EntryId'] | null;
 			kind: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
@@ -767,29 +841,37 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialUnit: 'piece' | 'metre' | 'gram';
+		/** @description What a client sends to add an entry to a referential. */
+		NewEntryRequest: {
+			code?: components['schemas']['Code'] | null;
+			/** @description Unique within its referential. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+		};
 		/** @description A filament to create. */
 		NewFilament: {
 			brand: components['schemas']['NonBlank'];
 			colour: components['schemas']['NonBlank'];
-			/** @description Its kind, a term of the filament kinds vocabulary, which gains a term given by a name it lacks. */
-			kind: components['schemas']['TermRef'];
+			/** @description Its kind, an entry of the filament kinds, which gain an entry given by a name they lack. */
+			kind: components['schemas']['EntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade: components['schemas']['Shade'];
 		};
 		/** @description A material to create. */
 		NewMaterial: {
-			category?: components['schemas']['TermRef'] | null;
+			category?: components['schemas']['EntryRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
 		};
-		/** @description What a client sends to add a term to a vocabulary. */
-		NewTerm: {
-			code?: components['schemas']['Code'] | null;
-			/** @description Unique within its vocabulary. */
+		/** @description What a client sends to create a referential. */
+		NewReferential: {
+			/** @description Unique among referentials. */
 			name: components['schemas']['NonBlank'];
+			/** @description What its entries hold beside their name: `code` or `colour`, kept once created. */
+			shape: components['schemas']['ReferentialShape'];
 		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
@@ -884,6 +966,42 @@ export interface components {
 		 * @example 0.5
 		 */
 		PricePerTime: string;
+		/**
+		 * Format: int64
+		 * @description The identifier of a referential.
+		 */
+		ReferentialId: number;
+		/** @description Which referential it is: a built-in one, or one the user created. */
+		ReferentialKind:
+			| {
+					/** @description A referential the application defines, which the interface names in each language. */
+					builtin: components['schemas']['BuiltinReferential'];
+			  }
+			| {
+					/** @description A referential the user created, such as Couleur, under its name, unique among referentials. */
+					name: components['schemas']['NonBlank'];
+			  };
+		/** @description The fields of a referential the user created that a client may change. */
+		ReferentialPatch: {
+			/** @description Unique among referentials. */
+			name?: components['schemas']['NonBlank'];
+		};
+		/** @description A referential with how many entries it holds, counted each time it is read. */
+		ReferentialResponse: components['schemas']['ReferentialKind'] & {
+			id: components['schemas']['ReferentialId'];
+			/** @description What its entries hold beside their name, set when it is created and kept. */
+			shape: components['schemas']['ReferentialShape'];
+			/**
+			 * Format: int64
+			 * @description How many entries it holds.
+			 */
+			size: number;
+		};
+		/**
+		 * @description What the entries of a referential hold beside their name.
+		 * @enum {string}
+		 */
+		ReferentialShape: 'plain' | 'code' | 'colour';
 		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
 		Settings: {
 			/** @description The margin of direct sales under which it shows as a warning; 0.7 by default. */
@@ -980,77 +1098,6 @@ export interface components {
 		 *     from and written as the exact decimal it holds, such as `0.7`.
 		 */
 		TargetMargin: components['schemas']['Fraction'];
-		/**
-		 * Format: int64
-		 * @description The identifier of a term, which no term of another vocabulary shares.
-		 */
-		TermId: number;
-		/** @description The fields of a term that a client may change. */
-		TermPatch: {
-			/** @description Its code for SKUs, unique within its vocabulary, in a vocabulary that gives codes. */
-			code?: components['schemas']['Code'];
-			/** @description Unique within its vocabulary. */
-			name?: components['schemas']['NonBlank'];
-		};
-		/**
-		 * @description A term a field takes from its vocabulary: an existing one by its identifier, or one by its name, added to the
-		 *     vocabulary when it has none.
-		 */
-		TermRef:
-			| {
-					/** @description The term of the vocabulary with this identifier. */
-					id: components['schemas']['TermId'];
-			  }
-			| {
-					/** @description The term of the vocabulary with this name. */
-					name: components['schemas']['NonBlank'];
-			  };
-		/** @description A term with how many items use it, counted each time it is read. */
-		TermResponse: {
-			code?: components['schemas']['Code'] | null;
-			id: components['schemas']['TermId'];
-			/** @description Unique within its vocabulary. */
-			name: components['schemas']['NonBlank'];
-			/**
-			 * Format: int64
-			 * @description How many items use it.
-			 */
-			uses: number;
-		};
-		TermResponsePage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number;
-			records: components['schemas']['TermResponse'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
-		/** @description An item using a term, such as a material of a material category. */
-		TermUse: {
-			/** @description The kind of item, such as `material`. */
-			item: string;
-			/**
-			 * Format: int64
-			 * @description The item's identifier among the items of its kind.
-			 */
-			item_id: number;
-			/** @description The item's name. */
-			name: string;
-		};
-		/**
-		 * @description A vocabulary fields pick from; there is no other.
-		 * @enum {string}
-		 */
-		VocabularyKind:
-			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
-		/** @description A vocabulary with how many terms it holds. */
-		VocabularySummary: {
-			kind: components['schemas']['VocabularyKind'];
-			/**
-			 * Format: int64
-			 * @description How many terms it holds.
-			 */
-			size: number;
-		};
 	};
 	responses: never;
 	parameters: never;
@@ -2526,6 +2573,534 @@ export interface operations {
 			};
 		};
 	};
+	list_referentials: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Every referential, with how many entries it holds */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewReferential'];
+			};
+		};
+		responses: {
+			/** @description The created referential */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'];
+				};
+			};
+			/** @description Another referential has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a blank name or the shape `plain` */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The referential */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The referential and its entries are deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The referential is built in */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReferentialPatch'];
+			};
+		};
+		responses: {
+			/** @description The referential as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another referential has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as a blank name, or the referential is built in */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_entries: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The referential's entries, in their order */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EntryResponse'][];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewEntryRequest'];
+			};
+		};
+		responses: {
+			/** @description The created entry */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EntryResponse'];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another entry of the referential has this name (`name_taken`) or this code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a code in a plain referential, a shade outside a colour one, or a name without a letter to make a code from */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['EntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The entry */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EntryResponse'];
+				};
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['EntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The entry is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['EntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EntryPatch'];
+			};
+		};
+		responses: {
+			/** @description The entry as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EntryResponse'];
+				};
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another entry of the referential has this name (`name_taken`) or this code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a code in a plain referential or a shade outside a colour one */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_entry_uses: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['EntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The items using the entry; none for an unknown entry */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EntryUse'][];
+				};
+			};
+			/** @description An identifier is not a number */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	get_settings: {
 		parameters: {
 			query?: never;
@@ -2816,345 +3391,6 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
 			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_vocabularies: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description Every vocabulary, with how many terms it holds */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['VocabularySummary'][];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_terms: {
-		parameters: {
-			query?: {
-				/** @description The most values to read, at least 1; every value when left out. */
-				limit?: number;
-				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
-				offset?: number;
-			};
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The terms of the vocabulary, with how many the vocabulary holds */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponsePage'];
-				};
-			};
-			/** @description No vocabulary has this kind */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description A query parameter is malformed, such as an offset without a limit */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	create_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['NewTerm'];
-			};
-		};
-		responses: {
-			/** @description The created term */
-			201: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponse'];
-				};
-			};
-			/** @description No vocabulary has this kind */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`) */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, a vocabulary without codes is given one, or no code can be made from the name */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	get_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The term */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponse'];
-				};
-			};
-			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	delete_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The term is deleted */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	update_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['TermPatch'];
-			};
-		};
-		responses: {
-			/** @description The term as saved */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponse'];
-				};
-			};
-			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`) */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, or a vocabulary without codes is given one */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_term_uses: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The items using the term; none for an unknown term */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermUse'][];
-				};
-			};
-			/** @description No vocabulary has this kind, or the identifier is not a number */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, View,
-    models::{FilamentKinds, TermId, TermRef},
+    models::{EntryId, EntryRef, FilamentKinds},
     types::{NonBlank, Shade},
 };
 
@@ -26,9 +26,9 @@ pub struct FilamentId(pub i64);
 pub struct Filament {
     /// Such as Elegoo.
     pub brand: NonBlank,
-    /// A term of the filament kinds vocabulary, such as PLA Matte; deleting the term empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<TermId>))]
-    pub kind_id: Option<TermId<FilamentKinds>>,
+    /// An entry of the filament kinds, such as PLA Matte; deleting the entry empties it.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<EntryId>))]
+    pub kind_id: Option<EntryId<FilamentKinds>>,
     /// The name of the colour, such as Café.
     pub colour: NonBlank,
     /// The colour it shows.
@@ -43,9 +43,9 @@ pub struct Filament {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct NewFilament {
     pub brand: NonBlank,
-    /// Its kind, a term of the filament kinds vocabulary, which gains a term given by a name it lacks.
-    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::vocabulary::schema::TermRef))]
-    pub kind: TermRef<FilamentKinds>,
+    /// Its kind, an entry of the filament kinds, which gain an entry given by a name they lack.
+    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::referential::schema::EntryRef))]
+    pub kind: EntryRef<FilamentKinds>,
     pub colour: NonBlank,
     pub shade: Shade,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -70,9 +70,9 @@ pub struct FilamentPatch {
     )]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = false, value_type = Option<crate::models::vocabulary::schema::TermRef>)
+        schema(nullable = false, value_type = Option<crate::models::referential::schema::EntryRef>)
     )]
-    pub kind: Option<TermRef<FilamentKinds>>,
+    pub kind: Option<EntryRef<FilamentKinds>>,
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -125,9 +125,9 @@ impl Filament {
         size: Option<NonZeroUsize>,
     ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
-            "SELECT filaments.* FROM filaments LEFT JOIN filament_kinds ON filament_kinds.id = filaments.kind_id \
+            "SELECT filaments.* FROM filaments LEFT JOIN referential_entries kinds ON kinds.id = filaments.kind_id \
              WHERE ($1::bigint[] IS NULL OR filaments.id = ANY($1)) \
-             ORDER BY filaments.brand, filament_kinds.name, filaments.colour, filaments.id LIMIT $2 OFFSET $3",
+             ORDER BY filaments.brand, kinds.name, filaments.colour, filaments.id LIMIT $2 OFFSET $3",
         )
         .bind(ids)
         .bind(size.map(|size| size.get().to_sql()))
@@ -169,7 +169,7 @@ impl<C: Connection> ReadOnlyRepository<Filament> for C {
 }
 
 impl<C: Connection> Repository<Filament> for C {
-    /// Stores a new filament, adding a kind given by name to the filament kinds vocabulary when it lacks it. Fails with
+    /// Stores a new filament, adding a kind given by name to the filament kinds when they lack it. Fails with
     /// [`Error::UniqueViolation`] when another filament has its brand, kind and colour, and
     /// [`Error::ForeignKeyViolation`] when its kind is no filament kind.
     async fn insert(&mut self, new: &NewFilament) -> Result<Record<Filament>, Error> {
@@ -204,7 +204,7 @@ impl<C: Connection> Repository<Filament> for C {
     }
 
     /// Changes the filament as [`Repository::update`] does, adding a kind given by name to the filament kinds
-    /// vocabulary when it lacks it. Fails as [`Repository::insert`] does too.
+    /// when they lack it. Fails as [`Repository::insert`] does too.
     async fn update(&mut self, id: FilamentId, patch: FilamentPatch) -> Result<Record<Filament>, Error> {
         let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1";
         let mut transaction = self.begin().await?;

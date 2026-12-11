@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    models::{MaterialCategories, TermId, TermRef},
+    models::{EntryId, EntryRef, MaterialCategories},
     types::NonBlank,
 };
 
@@ -53,9 +53,9 @@ pub enum MaterialKind {
 pub struct Material {
     /// Unique among materials.
     pub name: NonBlank,
-    /// A term of the material categories vocabulary; deleting the term empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<TermId>))]
-    pub category_id: Option<TermId<MaterialCategories>>,
+    /// An entry of the material categories; deleting the entry empties it.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<EntryId>))]
+    pub category_id: Option<EntryId<MaterialCategories>>,
     pub unit: MaterialUnit,
     pub kind: MaterialKind,
     /// A short practical detail, such as a compatibility.
@@ -69,10 +69,10 @@ pub struct Material {
 pub struct NewMaterial {
     /// Unique among materials.
     pub name: NonBlank,
-    /// Its category, a term of the material categories vocabulary, which gains a term given by a name it lacks.
+    /// Its category, an entry of the material categories, which gain an entry given by a name they lack.
     #[cfg_attr(feature = "serde", serde(default))]
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::vocabulary::schema::TermRef>))]
-    pub category: Option<TermRef<MaterialCategories>>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::referential::schema::EntryRef>))]
+    pub category: Option<EntryRef<MaterialCategories>>,
     pub unit: MaterialUnit,
     #[cfg_attr(feature = "serde", serde(default))]
     pub kind: MaterialKind,
@@ -95,9 +95,9 @@ pub struct MaterialPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = true, value_type = Option<crate::models::vocabulary::schema::TermRef>)
+        schema(nullable = true, value_type = Option<crate::models::referential::schema::EntryRef>)
     )]
-    pub category: Option<Option<TermRef<MaterialCategories>>>,
+    pub category: Option<Option<EntryRef<MaterialCategories>>>,
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -140,12 +140,12 @@ impl Material {
         .bind(offset.to_sql())
     }
 
-    /// The identifier of the material category `category` refers to, added to the vocabulary when given by a name it
-    /// lacks.
+    /// The identifier of the material category `category` refers to, added to the material categories when given by a
+    /// name they lack.
     async fn category_id(
-        category: Option<&TermRef<MaterialCategories>>,
+        category: Option<&EntryRef<MaterialCategories>>,
         database: &mut impl Connection,
-    ) -> Result<Option<TermId<MaterialCategories>>, Error> {
+    ) -> Result<Option<EntryId<MaterialCategories>>, Error> {
         Ok(match category {
             Some(category) => Some(category.id(database).await?),
             None => None,
@@ -187,7 +187,7 @@ impl<C: Connection> ReadOnlyRepository<Material> for C {
 }
 
 impl<C: Connection> Repository<Material> for C {
-    /// Stores a new material, adding a category given by name to the material categories vocabulary when it lacks it.
+    /// Stores a new material, adding a category given by name to the material categories when they lack it.
     /// Fails with [`Error::UniqueViolation`] when another material has its name, and [`Error::ForeignKeyViolation`]
     /// when its category is no material category.
     async fn insert(&mut self, new: &NewMaterial) -> Result<Record<Material>, Error> {
@@ -222,7 +222,7 @@ impl<C: Connection> Repository<Material> for C {
     }
 
     /// Changes the material as [`Repository::update`] does, adding a category given by name to the material
-    /// categories vocabulary when it lacks it. Fails as [`Repository::insert`] does too, and with
+    /// categories when they lack it. Fails as [`Repository::insert`] does too, and with
     /// [`Error::ForeignKeyViolation`] when it changes the unit of a material that has offers.
     async fn update(&mut self, id: MaterialId, patch: MaterialPatch) -> Result<Record<Material>, Error> {
         let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";

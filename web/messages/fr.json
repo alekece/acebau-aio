@@ -286,7 +286,6 @@
 	"settings_sku_example": "Exemple",
 	"settings_code": "Code",
 	"settings_used_by": "Utilisations",
-	"settings_code_taken": "Code déjà pris.",
 	"settings_option_delete_description": "L'attribut est retiré de la bibliothèque.",
 	"settings_value_delete_description": "La valeur est retirée de l'option.",
 	"settings_entry_delete_description": "L'élément est retiré de la liste.",

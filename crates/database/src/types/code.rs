@@ -31,6 +31,8 @@ pub struct Code(String);
 impl Code {
     /// The number of letters of a name a code keeps.
     const ABBREVIATION_MAX_LEN: usize = 3;
+    /// The number of letters of each word of a name a word code keeps.
+    const WORD_ABBREVIATION_LEN: usize = 2;
 
     /// Validates `text` once its surrounding whitespace is dropped.
     pub fn new(text: &str) -> Result<Self, CodeError> {
@@ -41,14 +43,36 @@ impl Code {
     /// capitals, followed by the smallest number from 2 that makes it absent from `taken` when they already are.
     /// Fails with [`CodeError::Unabbreviable`] when `name` has no letter.
     pub fn abbreviate(name: &NonBlank, taken: &HashSet<Code>) -> Result<Self, CodeError> {
+        let abbreviation = Self::capitals(name.as_str(), Self::ABBREVIATION_MAX_LEN);
+
+        Self::numbered(abbreviation, taken)
+    }
+
+    /// The code of a new value named `name` among values coded `taken`: the first two letters of each of its words
+    /// in capitals, Bleu ciel making `BLCI`, numbered as [`Code::abbreviate`] does. Fails with
+    /// [`CodeError::Unabbreviable`] when `name` has no letter.
+    pub fn abbreviate_words(name: &NonBlank, taken: &HashSet<Code>) -> Result<Self, CodeError> {
         let abbreviation: String = name
             .as_str()
-            .chars()
-            .filter(|character| character.is_alphabetic())
-            .take(Self::ABBREVIATION_MAX_LEN)
-            .flat_map(char::to_uppercase)
+            .split_whitespace()
+            .map(|word| Self::capitals(word, Self::WORD_ABBREVIATION_LEN))
             .collect();
 
+        Self::numbered(abbreviation, taken)
+    }
+
+    /// The first `count` letters of `text` in capitals.
+    fn capitals(text: &str, count: usize) -> String {
+        text.chars()
+            .filter(|character| character.is_alphabetic())
+            .take(count)
+            .flat_map(char::to_uppercase)
+            .collect()
+    }
+
+    /// `abbreviation` as a code, followed by the smallest number from 2 that makes it absent from `taken` when it
+    /// already is. Fails with [`CodeError::Unabbreviable`] when it is empty.
+    fn numbered(abbreviation: String, taken: &HashSet<Code>) -> Result<Self, CodeError> {
         if abbreviation.is_empty() {
             return Err(CodeError::Unabbreviable);
         }
@@ -135,6 +159,12 @@ mod tests {
         Code::new(text).unwrap()
     }
 
+    fn abbreviate_words(name: &str, taken: &[&str]) -> Result<Code, CodeError> {
+        let taken = taken.iter().map(|text| code(text)).collect();
+
+        Code::abbreviate_words(&NonBlank::new(name).unwrap(), &taken)
+    }
+
     fn abbreviate(name: &str, taken: &[&str]) -> Result<Code, CodeError> {
         let taken = taken.iter().map(|text| code(text)).collect();
 
@@ -175,5 +205,16 @@ mod tests {
         assert_eq!(abbreviate("O 2", &[]), Ok(code("O")));
         assert_eq!(abbreviate("123", &[]), Err(CodeError::Unabbreviable));
         assert_eq!(abbreviate("—", &[]), Err(CodeError::Unabbreviable));
+    }
+
+    #[test]
+    fn names_are_abbreviated_to_two_capital_letters_of_each_word_numbered_when_taken() {
+        assert_eq!(abbreviate_words("Café", &[]), Ok(code("CA")));
+        assert_eq!(abbreviate_words("Blé", &[]), Ok(code("BL")));
+        assert_eq!(abbreviate_words("Bleu ciel", &[]), Ok(code("BLCI")));
+        assert_eq!(abbreviate_words("Cachou", &["CA"]), Ok(code("CA2")));
+        assert_eq!(abbreviate_words("Vert d'eau", &[]), Ok(code("VEDE")));
+        assert_eq!(abbreviate_words("M 2", &[]), Ok(code("M")));
+        assert_eq!(abbreviate_words("12 — 3", &[]), Err(CodeError::Unabbreviable));
     }
 }
