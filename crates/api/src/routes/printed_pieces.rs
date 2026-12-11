@@ -42,7 +42,8 @@ pub async fn list_printed_pieces(
     crud::list::<PrintedPiece>(database, query).await
 }
 
-/// Creates a printed piece with a file received beforehand as its version 1, which is current.
+/// Creates a printed piece, with a file received beforehand as its version 1, which is current, when given; without
+/// it, the piece has no version yet.
 #[utoipa::path(
     post,
     path = "/api/printed-pieces",
@@ -134,14 +135,14 @@ pub async fn delete_printed_piece(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the versions of a printed piece, from the first.
+/// Lists the versions of a printed piece, from the first; none when it has no version yet.
 #[utoipa::path(
     get,
     path = "/api/printed-pieces/{id}/versions",
     tag = "printed pieces",
     params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
-        (status = OK, description = "The versions, from the first", body = Vec<PrintedPieceVersion>),
+        (status = OK, description = "The versions, from the first, none when the piece has no version yet", body = Vec<PrintedPieceVersion>),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -153,7 +154,8 @@ pub async fn list_printed_piece_versions(
     Ok(Json(PrintedPieceRepository::versions(&mut database, id).await?))
 }
 
-/// Adds a version holding a file received beforehand, numbered after the piece's last one, and makes it current.
+/// Adds a version holding a file received beforehand, numbered after the piece's last one or 1 for its first, and
+/// makes it current.
 /// Older versions keep their files.
 #[utoipa::path(
     post,
@@ -280,6 +282,53 @@ mod tests {
             0,
             "the versions' contents are deleted"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_piece_has_no_current_version_until_its_first_version_is_added(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        let (status, piece) = app
+            .json(
+                "POST",
+                "/api/printed-pieces",
+                &json!({ "reference": "ONDRA-SOCLE-L", "description": "Socle, grande taille" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{piece}");
+        assert_eq!(piece["current_version"], Value::Null);
+
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let (status, versions) = app.get(&format!("{uri}/versions")).await;
+
+        assert_eq!((status, versions), (StatusCode::OK, json!([])));
+
+        let (status, body) = app.json("PATCH", &uri, &json!({ "current_version": 1 })).await;
+
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("unknown_reference")),
+            "no version to make current"
+        );
+
+        let file = upload(&app, "ONDRA-SOCLE-L.3mf", MODEL).await;
+
+        let (status, version) = app
+            .json("POST", &format!("{uri}/versions"), &json!({ "file_id": file }))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{version}");
+        assert_eq!(version, json!({ "number": 1, "file_id": file }));
+
+        let (_, piece) = app.get(&uri).await;
+
+        assert_eq!(piece["current_version"], 1, "the first version becomes current");
+
+        let (status, _) = app.delete(&uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(fs::read_dir(app.storage_dir()).unwrap().count(), 0);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

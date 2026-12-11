@@ -1,12 +1,12 @@
 -- Printed pieces, each known by a unique reference such as ONDRA-SOCLE-M, and the versions of their 3MF model. A
--- version is numbered after its piece's last one and keeps its own file, which no other version shares. A piece's
--- current version is one of its own; the check waits for the end of the transaction, so a piece and its first
--- version are created together. Deleting a piece deletes its versions.
+-- version is numbered after its piece's last one and keeps its own file, which no other version shares. A piece has
+-- no current version until it has a version, then one of its own; the check waits for the end of the transaction, so
+-- a piece and its first version can be created together. Deleting a piece deletes its versions.
 CREATE TABLE printed_pieces (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     reference text NOT NULL UNIQUE,
     description text,
-    current_version integer NOT NULL
+    current_version integer
 );
 
 CREATE TABLE printed_piece_versions (

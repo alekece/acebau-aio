@@ -2361,7 +2361,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Creates a printed piece with a file received beforehand as its version 1, which is current.",
+        "summary": "Creates a printed piece, with a file received beforehand as its version 1, which is current, when given; without\nit, the piece has no version yet.",
         "operationId": "create_printed_piece",
         "requestBody": {
           "content": {
@@ -2597,7 +2597,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Lists the versions of a printed piece, from the first.",
+        "summary": "Lists the versions of a printed piece, from the first; none when it has no version yet.",
         "operationId": "list_printed_piece_versions",
         "parameters": [
           {
@@ -2612,7 +2612,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The versions, from the first",
+            "description": "The versions, from the first, none when the piece has no version yet",
             "content": {
               "application/json": {
                 "schema": {
@@ -2650,7 +2650,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Adds a version holding a file received beforehand, numbered after the piece's last one, and makes it current.\nOlder versions keep their files.",
+        "summary": "Adds a version holding a file received beforehand, numbered after the piece's last one or 1 for its first, and\nmakes it current.\nOlder versions keep their files.",
         "operationId": "add_printed_piece_version",
         "parameters": [
           {
@@ -4312,10 +4312,9 @@
       },
       "NewPrintedPiece": {
         "type": "object",
-        "description": "A printed piece to create, with the file of its first version.",
+        "description": "A printed piece to create, with or without the file of its first version.",
         "required": [
-          "reference",
-          "file_id"
+          "reference"
         ],
         "properties": {
           "description": {
@@ -4329,8 +4328,15 @@
             ]
           },
           "file_id": {
-            "$ref": "#/components/schemas/FileId",
-            "description": "The file of version 1, which no other version holds."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "The file of version 1, which no other version holds; without it, the piece has no version yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reference": {
             "$ref": "#/components/schemas/NonBlank",
@@ -4508,14 +4514,16 @@
             "type": "object",
             "description": "A piece printed in 3D, kept with every version of its 3MF model so an old piece can be printed again.",
             "required": [
-              "reference",
-              "current_version"
+              "reference"
             ],
             "properties": {
               "current_version": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "format": "int32",
-                "description": "The number of the version shown and printed, one of the piece's own.",
+                "description": "The number of the version shown and printed, one of the piece's own; none until the piece has a version.",
                 "minimum": 1
               },
               "description": {

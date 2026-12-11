@@ -49,7 +49,8 @@
 	import Section from '#lib/components/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
-	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
+	import { TableView } from '#lib/table-view.svelte.js';
+	import { display } from '#lib/display.svelte.js';
 
 	import {
 		filamentName,
@@ -162,7 +163,7 @@
 			price: (offer) => Number(offer.price),
 			lot: (offer) => Number(offer.perLot)
 		},
-		NESTED_PAGE_SIZE
+		'table'
 	);
 	const soldView = new TableView(
 		() => sold,
@@ -171,7 +172,7 @@
 			brand: (entry) => entry.brand,
 			price: (entry) => Number(entry.offer.price)
 		},
-		NESTED_PAGE_SIZE
+		'table'
 	);
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
@@ -822,9 +823,10 @@
 				id={`profile-${row}-time`}
 				label={m.profile_time()}
 				bind:value={profile.minutes}
+				preferred={display.duration_unit}
 				units={[
-					{ label: m.unit_minute(), factor: 1 },
-					{ label: m.unit_hour(), factor: 60 }
+					{ name: 'min', label: m.unit_minute(), factor: 1 },
+					{ name: 'h', label: m.unit_hour(), factor: 60 }
 				]}
 			/>
 		</Table.Cell>
@@ -833,9 +835,10 @@
 				id={`profile-${row}-grams`}
 				label={m.piece_filament()}
 				bind:value={profile.grams}
+				preferred={display.mass_unit}
 				units={[
-					{ label: 'g', factor: 1 },
-					{ label: 'kg', factor: 1000 }
+					{ name: 'g', label: 'g', factor: 1 },
+					{ name: 'kg', label: 'kg', factor: 1000 }
 				]}
 			/>
 		</Table.Cell>
@@ -910,6 +913,7 @@
 					label={m.offer_per_lot()}
 					bind:value={offer.perLot}
 					units={units[material?.unit ?? 'piece'].entries()}
+					preferred={material?.unit === 'gram' ? display.mass_unit : display.length_unit}
 				/>
 			</Table.Cell>
 		{/if}
