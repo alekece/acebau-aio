@@ -806,10 +806,9 @@ export interface components {
 		 */
 		PricePerTime: string;
 		/**
-		 * @description The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal, such as `#6f4e37`. Building or
-		 *     deserializing one trims its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from
-		 *     the database must already be in lowercase.
-		 * @example #6f4e37
+		 * @description The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims
+		 *     its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must
+		 *     already be in lowercase.
 		 */
 		Shade: string;
 		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */

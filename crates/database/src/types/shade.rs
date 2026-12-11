@@ -11,12 +11,12 @@ use crate::TryFromSql;
 #[error("the shade is not a colour written #rrggbb")]
 pub struct ShadeError;
 
-/// The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal, such as `#6f4e37`. Building or
-/// deserializing one trims its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from
-/// the database must already be in lowercase.
+/// The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims
+/// its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must
+/// already be in lowercase.
 #[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(example = "#6f4e37"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Shade(String);
 
 impl Shade {
