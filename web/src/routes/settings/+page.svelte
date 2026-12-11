@@ -335,6 +335,8 @@
 
 		if (name === undefined) return;
 
+		// A new name can reorder the attributes; the renamed one stays shown.
+		selectedAttribute = id;
 		delete attributeErrors[id];
 		void autosave.save(
 			() =>

@@ -188,3 +188,21 @@ test('shows why an attribute change is refused', async ({ page }) => {
 	await expect(name).toHaveValue('Finition');
 	expect(api.attributes[1].name).toBe('Taille');
 });
+
+test('keeps showing an attribute renamed past another', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{ name: 'Finition', kind: 'text', values: [{ name: 'Mat' }] },
+		{ name: 'Taille', kind: 'text', values: [{ name: 'Petit' }] }
+	]);
+
+	await open(page, api);
+
+	const name = page.locator('#attribute-name');
+
+	await name.fill('Volume');
+	await name.press('Tab');
+
+	await expect.poll(() => api.attributes.map((attribute) => attribute.name)).toContain('Volume');
+	await expect(name).toHaveValue('Volume');
+	await expect(attributeValue(page, 0).getByLabel('Valeur', { exact: true })).toHaveValue('Mat');
+});
