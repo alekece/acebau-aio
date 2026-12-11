@@ -592,57 +592,6 @@ export interface components {
 		 *     surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Email: string;
-		/**
-		 * Format: int64
-		 * @description The identifier of an entry, which no entry of another referential shares.
-		 */
-		EntryId: number;
-		/** @description The fields of an entry that a client may change. */
-		EntryPatch: {
-			/** @description Its code for SKUs, unique within its referential, only in a code or colour referential. */
-			code?: components['schemas']['Code'];
-			/** @description Unique within its referential. */
-			name?: components['schemas']['NonBlank'];
-			shade?: components['schemas']['Shade'] | null;
-		};
-		/**
-		 * @description An entry a field takes from its referential: an existing one by its identifier, or one by its name, added to
-		 *     the referential when it has none.
-		 */
-		EntryRef:
-			| {
-					/** @description The entry of the referential with this identifier. */
-					id: components['schemas']['EntryId'];
-			  }
-			| {
-					/** @description The entry of the referential with this name. */
-					name: components['schemas']['NonBlank'];
-			  };
-		/** @description An entry with how many items use it, counted each time it is read. */
-		EntryResponse: {
-			code?: components['schemas']['Code'] | null;
-			id: components['schemas']['EntryId'];
-			/** @description Unique within its referential. */
-			name: components['schemas']['NonBlank'];
-			shade?: components['schemas']['Shade'] | null;
-			/**
-			 * Format: int64
-			 * @description How many items use it.
-			 */
-			uses: number;
-		};
-		/** @description An item using an entry, such as a material of a material category. */
-		EntryUse: {
-			/** @description The kind of item, such as `material`. */
-			item: string;
-			/**
-			 * Format: int64
-			 * @description The item's identifier among the items of its kind.
-			 */
-			item_id: number;
-			/** @description The item's name. */
-			name: string;
-		};
 		/** @description A place machines run in, such as the home workshop. Prices exclude VAT. */
 		Environment: {
 			/** @description What electricity costs there, at least 0. */
@@ -724,7 +673,7 @@ export interface components {
 			brand?: components['schemas']['NonBlank'];
 			colour?: components['schemas']['NonBlank'];
 			/** @description Its kind, as [`NewFilament::kind`] gives it. */
-			kind?: components['schemas']['EntryRef'];
+			kind?: components['schemas']['ReferentialEntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade?: components['schemas']['Shade'];
 		};
@@ -733,7 +682,7 @@ export interface components {
 			brand: components['schemas']['NonBlank'];
 			/** @description The name of the colour, such as Café. */
 			colour: components['schemas']['NonBlank'];
-			kind_id?: components['schemas']['EntryId'] | null;
+			kind_id?: components['schemas']['ReferentialEntryId'] | null;
 			note?: components['schemas']['NonBlank'] | null;
 			/** @description The colour it shows. */
 			shade: components['schemas']['Shade'];
@@ -904,14 +853,14 @@ export interface components {
 		MaterialKind: 'component' | 'packaging';
 		/** @description The fields of a material to change; a field left out keeps its value, and `null` clears an optional one. */
 		MaterialPatch: {
-			category?: components['schemas']['EntryRef'] | null;
+			category?: components['schemas']['ReferentialEntryRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			name?: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
 		MaterialRecord: {
-			category_id?: components['schemas']['EntryId'] | null;
+			category_id?: components['schemas']['ReferentialEntryId'] | null;
 			kind: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
@@ -932,25 +881,18 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialUnit: 'piece' | 'metre' | 'gram';
-		/** @description What a client sends to add an entry to a referential. */
-		NewEntryRequest: {
-			code?: components['schemas']['Code'] | null;
-			/** @description Unique within its referential. */
-			name: components['schemas']['NonBlank'];
-			shade?: components['schemas']['Shade'] | null;
-		};
 		/** @description A filament to create. */
 		NewFilament: {
 			brand: components['schemas']['NonBlank'];
 			colour: components['schemas']['NonBlank'];
 			/** @description Its kind, an entry of the filament kinds, which gain an entry given by a name they lack. */
-			kind: components['schemas']['EntryRef'];
+			kind: components['schemas']['ReferentialEntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade: components['schemas']['Shade'];
 		};
 		/** @description A material to create. */
 		NewMaterial: {
-			category?: components['schemas']['EntryRef'] | null;
+			category?: components['schemas']['ReferentialEntryRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
@@ -974,6 +916,13 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 			/** @description What its entries hold beside their name: `code` or `colour`, kept once created. */
 			shape: components['schemas']['ReferentialShape'];
+		};
+		/** @description What a client sends to add an entry to a referential. */
+		NewReferentialEntryRequest: {
+			code?: components['schemas']['Code'] | null;
+			/** @description Unique within its referential. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
 		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
@@ -1116,6 +1065,57 @@ export interface components {
 			printed_piece_id: components['schemas']['PrintedPieceId'];
 		} & {
 			id: components['schemas']['PrintedPieceVersionId'];
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of an entry, which no entry of another referential shares.
+		 */
+		ReferentialEntryId: number;
+		/** @description The fields of an entry that a client may change. */
+		ReferentialEntryPatch: {
+			/** @description Its code for SKUs, unique within its referential, only in a code or colour referential. */
+			code?: components['schemas']['Code'];
+			/** @description Unique within its referential. */
+			name?: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+		};
+		/**
+		 * @description An entry a field takes from its referential: an existing one by its identifier, or one by its name, added to
+		 *     the referential when it has none.
+		 */
+		ReferentialEntryRef:
+			| {
+					/** @description The entry of the referential with this identifier. */
+					id: components['schemas']['ReferentialEntryId'];
+			  }
+			| {
+					/** @description The entry of the referential with this name. */
+					name: components['schemas']['NonBlank'];
+			  };
+		/** @description An entry with how many items use it, counted each time it is read. */
+		ReferentialEntryResponse: {
+			code?: components['schemas']['Code'] | null;
+			id: components['schemas']['ReferentialEntryId'];
+			/** @description Unique within its referential. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+			/**
+			 * Format: int64
+			 * @description How many items use it.
+			 */
+			uses: number;
+		};
+		/** @description An item using an entry, such as a material of a material category. */
+		ReferentialEntryUse: {
+			/** @description The kind of item, such as `material`. */
+			item: string;
+			/**
+			 * Format: int64
+			 * @description The item's identifier among the items of its kind.
+			 */
+			item_id: number;
+			/** @description The item's name. */
+			name: string;
 		};
 		/**
 		 * Format: int64
@@ -3403,7 +3403,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EntryResponse'][];
+					'application/json': components['schemas']['ReferentialEntryResponse'][];
 				};
 			};
 			/** @description No referential has this identifier */
@@ -3438,7 +3438,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['NewEntryRequest'];
+				'application/json': components['schemas']['NewReferentialEntryRequest'];
 			};
 		};
 		responses: {
@@ -3448,7 +3448,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EntryResponse'];
+					'application/json': components['schemas']['ReferentialEntryResponse'];
 				};
 			};
 			/** @description No referential has this identifier */
@@ -3497,7 +3497,7 @@ export interface operations {
 				/** @description The referential's identifier */
 				id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['EntryId'];
+				entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
@@ -3509,7 +3509,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EntryResponse'];
+					'application/json': components['schemas']['ReferentialEntryResponse'];
 				};
 			};
 			/** @description The referential has no entry with this identifier */
@@ -3540,7 +3540,7 @@ export interface operations {
 				/** @description The referential's identifier */
 				id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['EntryId'];
+				entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
@@ -3581,13 +3581,13 @@ export interface operations {
 				/** @description The referential's identifier */
 				id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['EntryId'];
+				entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['EntryPatch'];
+				'application/json': components['schemas']['ReferentialEntryPatch'];
 			};
 		};
 		responses: {
@@ -3597,7 +3597,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EntryResponse'];
+					'application/json': components['schemas']['ReferentialEntryResponse'];
 				};
 			};
 			/** @description The referential has no entry with this identifier */
@@ -3646,7 +3646,7 @@ export interface operations {
 				/** @description The referential's identifier */
 				id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['EntryId'];
+				entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
@@ -3658,7 +3658,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EntryUse'][];
+					'application/json': components['schemas']['ReferentialEntryUse'][];
 				};
 			};
 			/** @description The referential has no entry with this identifier */

@@ -26,9 +26,9 @@ type ErrorCode = components['schemas']['ErrorCode'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
 type ReferentialShape = components['schemas']['ReferentialShape'];
 type NewReferential = components['schemas']['NewReferential'];
-type NewEntry = components['schemas']['NewEntryRequest'];
-type EntryPatch = components['schemas']['EntryPatch'];
-type EntryUse = components['schemas']['EntryUse'];
+type NewEntry = components['schemas']['NewReferentialEntryRequest'];
+type EntryPatch = components['schemas']['ReferentialEntryPatch'];
+type EntryUse = components['schemas']['ReferentialEntryUse'];
 type Settings = components['schemas']['Settings'];
 type SettingsPatch = components['schemas']['SettingsPatch'];
 

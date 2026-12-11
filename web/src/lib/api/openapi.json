@@ -2692,7 +2692,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/EntryResponse"
+                    "$ref": "#/components/schemas/ReferentialEntryResponse"
                   }
                 }
               }
@@ -2741,7 +2741,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewEntryRequest"
+                "$ref": "#/components/schemas/NewReferentialEntryRequest"
               }
             }
           },
@@ -2753,7 +2753,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EntryResponse"
+                  "$ref": "#/components/schemas/ReferentialEntryResponse"
                 }
               }
             }
@@ -2824,7 +2824,7 @@
             "description": "The entry's identifier",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/EntryId"
+              "$ref": "#/components/schemas/ReferentialEntryId"
             }
           }
         ],
@@ -2834,7 +2834,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EntryResponse"
+                  "$ref": "#/components/schemas/ReferentialEntryResponse"
                 }
               }
             }
@@ -2883,7 +2883,7 @@
             "description": "The entry's identifier",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/EntryId"
+              "$ref": "#/components/schemas/ReferentialEntryId"
             }
           }
         ],
@@ -2935,7 +2935,7 @@
             "description": "The entry's identifier",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/EntryId"
+              "$ref": "#/components/schemas/ReferentialEntryId"
             }
           }
         ],
@@ -2943,7 +2943,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EntryPatch"
+                "$ref": "#/components/schemas/ReferentialEntryPatch"
               }
             }
           },
@@ -2955,7 +2955,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EntryResponse"
+                  "$ref": "#/components/schemas/ReferentialEntryResponse"
                 }
               }
             }
@@ -3026,7 +3026,7 @@
             "description": "The entry's identifier",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/EntryId"
+              "$ref": "#/components/schemas/ReferentialEntryId"
             }
           }
         ],
@@ -3038,7 +3038,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/EntryUse"
+                    "$ref": "#/components/schemas/ReferentialEntryUse"
                   }
                 }
               }
@@ -3478,137 +3478,6 @@
         "type": "string",
         "description": "An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and\nis a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its\nsurrounding whitespace; one read from the database keeps the stored text exactly."
       },
-      "EntryId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "The identifier of an entry, which no entry of another referential shares."
-      },
-      "EntryPatch": {
-        "type": "object",
-        "description": "The fields of an entry that a client may change.",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/Code",
-            "description": "Its code for SKUs, unique within its referential, only in a code or colour referential."
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its referential."
-          },
-          "shade": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Shade",
-                "description": "The shade of its colour, only in a colour referential; `null` clears it."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "EntryRef": {
-        "oneOf": [
-          {
-            "type": "object",
-            "description": "The entry of the referential with this identifier.",
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/EntryId",
-                "description": "The entry of the referential with this identifier."
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "The entry of the referential with this name.",
-            "required": [
-              "name"
-            ],
-            "properties": {
-              "name": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "The entry of the referential with this name."
-              }
-            }
-          }
-        ],
-        "description": "An entry a field takes from its referential: an existing one by its identifier, or one by its name, added to\nthe referential when it has none."
-      },
-      "EntryResponse": {
-        "type": "object",
-        "description": "An entry with how many items use it, counted each time it is read.",
-        "required": [
-          "id",
-          "name",
-          "uses"
-        ],
-        "properties": {
-          "code": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Code",
-                "description": "Its code for SKUs, unique within its referential, only in a code or colour referential."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "$ref": "#/components/schemas/EntryId"
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its referential."
-          },
-          "shade": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Shade",
-                "description": "The shade of its colour, only in a colour referential."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "uses": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many items use it.",
-            "minimum": 0
-          }
-        }
-      },
-      "EntryUse": {
-        "type": "object",
-        "description": "An item using an entry, such as a material of a material category.",
-        "required": [
-          "item",
-          "item_id",
-          "name"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "description": "The kind of item, such as `material`."
-          },
-          "item_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The item's identifier among the items of its kind."
-          },
-          "name": {
-            "type": "string",
-            "description": "The item's name."
-          }
-        }
-      },
       "Environment": {
         "type": "object",
         "description": "A place machines run in, such as the home workshop. Prices exclude VAT.",
@@ -3891,7 +3760,7 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "kind": {
-            "$ref": "#/components/schemas/EntryRef",
+            "$ref": "#/components/schemas/ReferentialEntryRef",
             "description": "Its kind, as [`NewFilament::kind`] gives it."
           },
           "note": {
@@ -3931,7 +3800,7 @@
               "kind_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/EntryId",
+                    "$ref": "#/components/schemas/ReferentialEntryId",
                     "description": "An entry of the filament kinds, such as PLA Matte; deleting the entry empties it."
                   },
                   {
@@ -4417,7 +4286,7 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/EntryRef",
+                "$ref": "#/components/schemas/ReferentialEntryRef",
                 "description": "Its category, as [`NewMaterial::category`] gives it."
               },
               {
@@ -4460,7 +4329,7 @@
               "category_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/EntryId",
+                    "$ref": "#/components/schemas/ReferentialEntryId",
                     "description": "An entry of the material categories; deleting the entry empties it."
                   },
                   {
@@ -4538,41 +4407,6 @@
           "gram"
         ]
       },
-      "NewEntryRequest": {
-        "type": "object",
-        "description": "What a client sends to add an entry to a referential.",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "code": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Code",
-                "description": "Its code for SKUs, unique within its referential, only in a code or colour referential. Left out there, it is\nmade from the name: its first three letters in capitals in a built-in referential, the first two letters of\neach of its words in capitals in another one, followed by a number from 2 when another entry of the\nreferential has them."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its referential."
-          },
-          "shade": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Shade",
-                "description": "The shade of its colour, only in a colour referential."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
       "NewFilament": {
         "type": "object",
         "description": "A filament to create.",
@@ -4590,7 +4424,7 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "kind": {
-            "$ref": "#/components/schemas/EntryRef",
+            "$ref": "#/components/schemas/ReferentialEntryRef",
             "description": "Its kind, an entry of the filament kinds, which gain an entry given by a name they lack."
           },
           "note": {
@@ -4619,7 +4453,7 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/EntryRef",
+                "$ref": "#/components/schemas/ReferentialEntryRef",
                 "description": "Its category, an entry of the material categories, which gain an entry given by a name they lack."
               },
               {
@@ -4716,6 +4550,41 @@
           "shape": {
             "$ref": "#/components/schemas/ReferentialShape",
             "description": "What its entries hold beside their name: `code` or `colour`, kept once created."
+          }
+        }
+      },
+      "NewReferentialEntryRequest": {
+        "type": "object",
+        "description": "What a client sends to add an entry to a referential.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its referential, only in a code or colour referential. Left out there, it is\nmade from the name: its first three letters in capitals in a built-in referential, the first two letters of\neach of its words in capitals in another one, followed by a number from 2 when another entry of the\nreferential has them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its referential."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The shade of its colour, only in a colour referential."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4992,6 +4861,137 @@
             }
           }
         ]
+      },
+      "ReferentialEntryId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an entry, which no entry of another referential shares."
+      },
+      "ReferentialEntryPatch": {
+        "type": "object",
+        "description": "The fields of an entry that a client may change.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Code",
+            "description": "Its code for SKUs, unique within its referential, only in a code or colour referential."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its referential."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The shade of its colour, only in a colour referential; `null` clears it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReferentialEntryRef": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The entry of the referential with this identifier.",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "The entry of the referential with this identifier."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The entry of the referential with this name.",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The entry of the referential with this name."
+              }
+            }
+          }
+        ],
+        "description": "An entry a field takes from its referential: an existing one by its identifier, or one by its name, added to\nthe referential when it has none."
+      },
+      "ReferentialEntryResponse": {
+        "type": "object",
+        "description": "An entry with how many items use it, counted each time it is read.",
+        "required": [
+          "id",
+          "name",
+          "uses"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its referential, only in a code or colour referential."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/ReferentialEntryId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its referential."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The shade of its colour, only in a colour referential."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items use it.",
+            "minimum": 0
+          }
+        }
+      },
+      "ReferentialEntryUse": {
+        "type": "object",
+        "description": "An item using an entry, such as a material of a material category.",
+        "required": [
+          "item",
+          "item_id",
+          "name"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "The kind of item, such as `material`."
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The item's identifier among the items of its kind."
+          },
+          "name": {
+            "type": "string",
+            "description": "The item's name."
+          }
+        }
       },
       "ReferentialId": {
         "type": "integer",

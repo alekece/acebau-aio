@@ -5,9 +5,9 @@ import type { components } from '#lib/api/schema.js';
 export type Referential = components['schemas']['ReferentialResponse'];
 export type BuiltinReferential = components['schemas']['BuiltinReferential'];
 export type NewReferential = components['schemas']['NewReferential'];
-export type Entry = components['schemas']['EntryResponse'];
-export type NewEntry = components['schemas']['NewEntryRequest'];
-export type EntryPatch = components['schemas']['EntryPatch'];
+export type Entry = components['schemas']['ReferentialEntryResponse'];
+export type NewEntry = components['schemas']['NewReferentialEntryRequest'];
+export type EntryPatch = components['schemas']['ReferentialEntryPatch'];
 
 /** A built-in referential, which the interface names. */
 export type Builtin = Extract<Referential, { builtin: unknown }>;

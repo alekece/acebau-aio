@@ -4,8 +4,8 @@
 use acebau_database::{
     Connection, Database, Entity, Expanded, Record,
     models::{
-        Entry, EntryFilter, EntryId, EntryPatch, EntryUse, NewEntry, Referential, ReferentialId, ReferentialKind,
-        ReferentialPatch, ReferentialShape,
+        NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryFilter, ReferentialEntryId,
+        ReferentialEntryPatch, ReferentialEntryUse, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
 };
@@ -48,8 +48,8 @@ pub struct NewReferential {
 
 /// An entry with how many items use it, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct EntryResponse {
-    pub id: EntryId,
+pub struct ReferentialEntryResponse {
+    pub id: ReferentialEntryId,
     /// Unique within its referential.
     pub name: NonBlank,
     /// Its code for SKUs, unique within its referential, only in a code or colour referential.
@@ -60,8 +60,8 @@ pub struct EntryResponse {
     pub uses: u64,
 }
 
-impl From<Record<Expanded<Entry>>> for EntryResponse {
-    fn from(record: Record<Expanded<Entry>>) -> Self {
+impl From<Record<Expanded<ReferentialEntry>>> for ReferentialEntryResponse {
+    fn from(record: Record<Expanded<ReferentialEntry>>) -> Self {
         let shape = &record.data.entity.shape;
 
         Self {
@@ -76,7 +76,7 @@ impl From<Record<Expanded<Entry>>> for EntryResponse {
 
 /// What a client sends to add an entry to a referential.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
-pub struct NewEntryRequest {
+pub struct NewReferentialEntryRequest {
     /// Unique within its referential.
     pub name: NonBlank,
     /// Its code for SKUs, unique within its referential, only in a code or colour referential. Left out there, it is
@@ -216,7 +216,7 @@ pub async fn delete_referential(
     tag = "referentials",
     params(("id" = ReferentialId, Path, description = "The referential's identifier")),
     responses(
-        (status = OK, description = "The referential's entries, in their order", body = Vec<EntryResponse>),
+        (status = OK, description = "The referential's entries, in their order", body = Vec<ReferentialEntryResponse>),
         (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -224,15 +224,15 @@ pub async fn delete_referential(
 pub async fn list_entries(
     State(mut database): State<Database>,
     Path(id): Path<ReferentialId>,
-) -> Result<Json<Vec<EntryResponse>>, ErrorResponse> {
+) -> Result<Json<Vec<ReferentialEntryResponse>>, ErrorResponse> {
     database.repository::<Referential>().fetch_by_id(id).await?;
 
-    let filter = EntryFilter {
+    let filter = ReferentialEntryFilter {
         referential_id: Some(id),
     };
-    let entries = database.repository::<Expanded<Entry>>().find(filter).await?;
+    let entries = database.repository::<Expanded<ReferentialEntry>>().find(filter).await?;
 
-    Ok(Json(entries.into_iter().map(EntryResponse::from).collect()))
+    Ok(Json(entries.into_iter().map(ReferentialEntryResponse::from).collect()))
 }
 
 /// Adds an entry after a referential's other entries.
@@ -241,9 +241,9 @@ pub async fn list_entries(
     path = "/api/referentials/{id}/entries",
     tag = "referentials",
     params(("id" = ReferentialId, Path, description = "The referential's identifier")),
-    request_body = NewEntryRequest,
+    request_body = NewReferentialEntryRequest,
     responses(
-        (status = CREATED, description = "The created entry", body = EntryResponse),
+        (status = CREATED, description = "The created entry", body = ReferentialEntryResponse),
         (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a code in a plain referential, a shade outside a colour one, or a name without a letter to make a code from", body = ErrorResponse),
         (status = CONFLICT, description = "Another entry of the referential has this name (`name_taken`) or this code (`code_taken`)", body = ErrorResponse),
@@ -253,16 +253,19 @@ pub async fn list_entries(
 pub async fn create_entry(
     State(mut database): State<Database>,
     Path(id): Path<ReferentialId>,
-    Json(request): Json<NewEntryRequest>,
-) -> Result<(StatusCode, Json<EntryResponse>), ErrorResponse> {
-    let new = NewEntry {
+    Json(request): Json<NewReferentialEntryRequest>,
+) -> Result<(StatusCode, Json<ReferentialEntryResponse>), ErrorResponse> {
+    let new = NewReferentialEntry {
         referential_id: id,
         name: request.name,
         code: request.code,
         shade: request.shade,
     };
 
-    let record = database.repository::<Entry>().insert_then_expand(&new).await?;
+    let record = database
+        .repository::<ReferentialEntry>()
+        .insert_then_expand(&new)
+        .await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -274,19 +277,22 @@ pub async fn create_entry(
     tag = "referentials",
     params(
         ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = EntryId, Path, description = "The entry's identifier"),
+        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     responses(
-        (status = OK, description = "The entry", body = EntryResponse),
+        (status = OK, description = "The entry", body = ReferentialEntryResponse),
         (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_entry(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
-) -> Result<Json<EntryResponse>, ErrorResponse> {
-    let record = database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
+    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
+    let record = database
+        .repository::<Expanded<ReferentialEntry>>()
+        .fetch_of(id, entry_id)
+        .await?;
 
     Ok(Json(record.into()))
 }
@@ -299,11 +305,11 @@ pub async fn get_entry(
     tag = "referentials",
     params(
         ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = EntryId, Path, description = "The entry's identifier"),
+        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
-    request_body = EntryPatch,
+    request_body = ReferentialEntryPatch,
     responses(
-        (status = OK, description = "The entry as saved", body = EntryResponse),
+        (status = OK, description = "The entry as saved", body = ReferentialEntryResponse),
         (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a code in a plain referential or a shade outside a colour one", body = ErrorResponse),
         (status = CONFLICT, description = "Another entry of the referential has this name (`name_taken`) or this code (`code_taken`)", body = ErrorResponse),
@@ -312,13 +318,16 @@ pub async fn get_entry(
 )]
 pub async fn update_entry(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
-    Json(patch): Json<EntryPatch>,
-) -> Result<Json<EntryResponse>, ErrorResponse> {
-    database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
+    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+    Json(patch): Json<ReferentialEntryPatch>,
+) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
+    database
+        .repository::<Expanded<ReferentialEntry>>()
+        .fetch_of(id, entry_id)
+        .await?;
 
     let record = database
-        .repository::<Entry>()
+        .repository::<ReferentialEntry>()
         .update_then_expand(entry_id, patch)
         .await?;
 
@@ -332,7 +341,7 @@ pub async fn update_entry(
     tag = "referentials",
     params(
         ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = EntryId, Path, description = "The entry's identifier"),
+        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     responses(
         (status = NO_CONTENT, description = "The entry is deleted"),
@@ -342,10 +351,13 @@ pub async fn update_entry(
 )]
 pub async fn delete_entry(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
+    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
-    database.repository::<Entry>().delete(entry_id).await?;
+    database
+        .repository::<Expanded<ReferentialEntry>>()
+        .fetch_of(id, entry_id)
+        .await?;
+    database.repository::<ReferentialEntry>().delete(entry_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -357,21 +369,24 @@ pub async fn delete_entry(
     tag = "referentials",
     params(
         ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = EntryId, Path, description = "The entry's identifier"),
+        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     responses(
-        (status = OK, description = "The items using the entry", body = Vec<EntryUse>),
+        (status = OK, description = "The items using the entry", body = Vec<ReferentialEntryUse>),
         (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn list_entry_uses(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
-) -> Result<Json<Vec<EntryUse>>, ErrorResponse> {
-    database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
+    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+) -> Result<Json<Vec<ReferentialEntryUse>>, ErrorResponse> {
+    database
+        .repository::<Expanded<ReferentialEntry>>()
+        .fetch_of(id, entry_id)
+        .await?;
 
-    Ok(Json(database.repository::<Entry>().uses(entry_id).await?))
+    Ok(Json(database.repository::<ReferentialEntry>().uses(entry_id).await?))
 }
 
 #[cfg(test)]

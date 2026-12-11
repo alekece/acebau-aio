@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    models::{Entry, EntryId, EntryRef, MaterialCategories},
+    models::{MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
 };
 
@@ -54,8 +54,8 @@ pub struct Material {
     /// Unique among materials.
     pub name: NonBlank,
     /// An entry of the material categories; deleting the entry empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<EntryId>))]
-    pub category_id: Option<EntryId<MaterialCategories>>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
+    pub category_id: Option<ReferentialEntryId<MaterialCategories>>,
     pub unit: MaterialUnit,
     pub kind: MaterialKind,
     /// A short practical detail, such as a compatibility.
@@ -71,8 +71,8 @@ pub struct NewMaterial {
     pub name: NonBlank,
     /// Its category, an entry of the material categories, which gain an entry given by a name they lack.
     #[cfg_attr(feature = "serde", serde(default))]
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::referential_entry::schema::EntryRef>))]
-    pub category: Option<EntryRef<MaterialCategories>>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::referential_entry::schema::ReferentialEntryRef>))]
+    pub category: Option<ReferentialEntryRef<MaterialCategories>>,
     pub unit: MaterialUnit,
     #[cfg_attr(feature = "serde", serde(default))]
     pub kind: MaterialKind,
@@ -95,9 +95,9 @@ pub struct MaterialPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = true, value_type = Option<crate::models::referential_entry::schema::EntryRef>)
+        schema(nullable = true, value_type = Option<crate::models::referential_entry::schema::ReferentialEntryRef>)
     )]
-    pub category: Option<Option<EntryRef<MaterialCategories>>>,
+    pub category: Option<Option<ReferentialEntryRef<MaterialCategories>>>,
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -143,11 +143,11 @@ impl Material {
     /// The identifier of the material category `category` refers to, added to the material categories when given by a
     /// name they lack.
     async fn category_id(
-        category: Option<&EntryRef<MaterialCategories>>,
+        category: Option<&ReferentialEntryRef<MaterialCategories>>,
         database: &mut impl Connection,
-    ) -> Result<Option<EntryId<MaterialCategories>>, Error> {
+    ) -> Result<Option<ReferentialEntryId<MaterialCategories>>, Error> {
         Ok(match category {
-            Some(category) => Some(database.repository::<Entry>().resolve(category).await?),
+            Some(category) => Some(database.repository::<ReferentialEntry>().resolve(category).await?),
             None => None,
         })
     }
