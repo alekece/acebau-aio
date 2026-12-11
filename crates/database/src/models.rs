@@ -9,6 +9,7 @@ mod list;
 mod machine;
 mod machine_model;
 mod material;
+mod offer;
 mod supplier;
 
 pub use crate::models::{
@@ -24,5 +25,6 @@ pub use crate::models::{
     },
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
+    offer::{Offer, OfferFilter, OfferId, OfferPatch, OfferPrice, OfferPriceFilter, UnitPrice},
     supplier::{Supplier, SupplierId, SupplierPatch},
 };

@@ -34,6 +34,8 @@ pub enum ErrorCode {
     NameTaken,
     /// Another value of the same list already has this code.
     CodeTaken,
+    /// The record's unit cannot change while quantities elsewhere are counted in it.
+    UnitInUse,
 }
 
 /// A failed request, as the client receives it.
@@ -93,6 +95,10 @@ impl ErrorResponse {
     pub fn code_taken() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::CodeTaken)
     }
+
+    pub fn unit_in_use() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::UnitInUse)
+    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -110,6 +116,9 @@ impl From<DatabaseError> for ErrorResponse {
                 return Self::code_taken();
             }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
+            DatabaseError::ForeignKeyViolation { constraint } if constraint == "offers_material_unit_fkey" => {
+                return Self::unit_in_use();
+            }
             DatabaseError::ForeignKeyViolation { .. } => return Self::unknown_reference(),
             DatabaseError::InvalidValue(_) => return Self::invalid_input(),
             _ => {}

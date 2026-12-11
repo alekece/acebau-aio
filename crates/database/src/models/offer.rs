@@ -1,0 +1,447 @@
+//! Offers, their price history and their PostgreSQL storage.
+
+use std::{cmp::Ordering, num::NonZeroUsize};
+
+use acebau_unit::{Decimal, Exact, Price};
+use struct_patch::Patch;
+use time::Date;
+
+use crate::{
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction,
+    Validated, View,
+    models::{MaterialId, MaterialUnit, SupplierId},
+    types::{NonBlank, NonNegative, Positive},
+};
+
+/// The identifier of an offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct OfferId(pub i64);
+
+/// Where to buy a material and at what price, excluding VAT.
+#[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
+#[patch(attribute(derive(Debug, Default, PartialEq)))]
+pub struct Offer {
+    /// The material offered; it never changes.
+    #[patch(skip)]
+    pub material_id: MaterialId,
+    pub supplier_id: SupplierId,
+    pub brand: Option<NonBlank>,
+    /// The address of its page on the supplier's website.
+    pub link: Option<NonBlank>,
+    /// The price of one lot.
+    pub lot_price: NonNegative<Price>,
+    /// How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
+    /// metres.
+    pub quantity_per_lot: Positive<Decimal>,
+}
+
+/// A lot price and quantity per lot an offer has had, from the day it took them.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct OfferPrice {
+    pub offer_id: OfferId,
+    pub changed_on: Date,
+    pub lot_price: NonNegative<Price>,
+    pub quantity_per_lot: Positive<Decimal>,
+}
+
+/// The price of one unit of an offer's item: its lot price over its quantity per lot. Two unit prices are equal when
+/// they hold the same price per unit, such as 12.90 € for 10 m and 25.80 € for 20 m.
+#[derive(Debug, Clone, Copy)]
+pub struct UnitPrice {
+    pub lot_price: NonNegative<Price>,
+    pub quantity_per_lot: Positive<Decimal>,
+}
+
+/// Which offers to find: every one, or only those of a material or a supplier.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct OfferFilter {
+    pub material_id: Option<MaterialId>,
+    pub supplier_id: Option<SupplierId>,
+}
+
+/// Which price history entries to find: every one, or only those of an offer.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct OfferPriceFilter {
+    pub offer_id: Option<OfferId>,
+}
+
+impl Identity for Offer {
+    type Id = OfferId;
+}
+
+impl Entity for Offer {
+    type New = Validated<Self>;
+    type Patch = OfferPatch;
+}
+
+impl Offer {
+    pub fn unit_price(&self) -> UnitPrice {
+        UnitPrice {
+            lot_price: self.lot_price,
+            quantity_per_lot: self.quantity_per_lot,
+        }
+    }
+
+    /// The offer with the lowest unit price among `offers`, the first of those that tie, or none without offers.
+    pub fn best<'a>(offers: impl IntoIterator<Item = &'a Record<Self>>) -> Option<&'a Record<Self>> {
+        offers.into_iter().min_by_key(|offer| offer.unit_price())
+    }
+}
+
+impl Record<Offer> {
+    /// Appends the offer's lot price and quantity per lot to its price history.
+    async fn append_to_price_history(&self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
+        sqlx::query("INSERT INTO offer_prices (offer_id, lot_price, quantity_per_lot) VALUES ($1, $2, $3)")
+            .bind(self.id)
+            .bind(self.lot_price)
+            .bind(self.quantity_per_lot)
+            .execute(transaction.executor())
+            .await?;
+
+        Ok(())
+    }
+}
+
+impl PartialEq for UnitPrice {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for UnitPrice {}
+
+impl PartialOrd for UnitPrice {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for UnitPrice {
+    fn cmp(&self, other: &Self) -> Ordering {
+        Exact::from(self.lot_price.get())
+            .scaled(other.quantity_per_lot.get())
+            .cmp(&Exact::from(other.lot_price.get()).scaled(self.quantity_per_lot.get()))
+    }
+}
+
+impl<D: Executor> ReadOnlyRepository<Offer> for D {
+    type Filter = OfferFilter;
+
+    async fn find(&mut self, filter: OfferFilter) -> Result<Vec<Record<Offer>>, Error> {
+        let records = sqlx::query_as(
+            "SELECT * FROM offers \
+             WHERE ($1::bigint IS NULL OR material_id = $1) AND ($2::bigint IS NULL OR supplier_id = $2) \
+             ORDER BY id",
+        )
+        .bind(filter.material_id)
+        .bind(filter.supplier_id)
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(records)
+    }
+
+    async fn fetch_by_id(&mut self, id: OfferId) -> Result<Record<Offer>, Error> {
+        sqlx::query_as("SELECT * FROM offers WHERE id = $1")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[OfferId]) -> Result<Vec<Record<Offer>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM offers WHERE id = ANY($1) ORDER BY id")
+            .bind(ids)
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM offers")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Offer>>, Error> {
+        let records = sqlx::query_as("SELECT * FROM offers ORDER BY id LIMIT $1 OFFSET $2")
+            .bind(size.get().to_sql())
+            .bind(offset.to_sql())
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(records)
+    }
+}
+
+impl<D: Executor> Repository<Offer> for D {
+    /// Stores a new offer, starting its price history. Fails with [`Error::ForeignKeyViolation`] when its material or
+    /// supplier does not exist.
+    async fn insert(&mut self, entity: &Validated<Offer>) -> Result<Record<Offer>, Error> {
+        let offer: &Offer = entity;
+        let mut transaction = self.begin().await?;
+        let material_unit = sqlx::query_scalar::<_, MaterialUnit>("SELECT unit FROM materials WHERE id = $1")
+            .bind(offer.material_id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::ForeignKeyViolation {
+                constraint: "offers_material_id_fkey".to_owned(),
+            })?;
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO offers \
+             (material_id, material_unit, supplier_id, brand, link, lot_price, quantity_per_lot) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        )
+        .bind(offer.material_id)
+        .bind(material_unit)
+        .bind(offer.supplier_id)
+        .bind(&offer.brand)
+        .bind(&offer.link)
+        .bind(offer.lot_price)
+        .bind(offer.quantity_per_lot)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        let record = Record {
+            id,
+            data: offer.clone(),
+        };
+
+        record.append_to_price_history(&mut transaction).await?;
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Changes the offer as [`Repository::update`] does, adding an entry to its price history when its lot price or
+    /// quantity per lot changes. Fails with [`Error::ForeignKeyViolation`] when its supplier does not exist.
+    async fn update(&mut self, id: OfferId, patch: OfferPatch) -> Result<Record<Offer>, Error> {
+        let query = "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6 \
+                     WHERE id = $1";
+        let mut transaction = self.begin().await?;
+
+        let record: Record<Offer> = sqlx::query_as("SELECT * FROM offers WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let stored = record.data;
+        let validated = patch.apply(stored.clone()).validate()?;
+
+        sqlx::query(query)
+            .bind(id)
+            .bind(validated.supplier_id)
+            .bind(&validated.brand)
+            .bind(&validated.link)
+            .bind(validated.lot_price)
+            .bind(validated.quantity_per_lot)
+            .execute(transaction.executor())
+            .await?;
+
+        let record = Record {
+            id,
+            data: validated.into_inner(),
+        };
+
+        if (record.lot_price, record.quantity_per_lot) != (stored.lot_price, stored.quantity_per_lot) {
+            record.append_to_price_history(&mut transaction).await?;
+        }
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
+    async fn delete(&mut self, id: OfferId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM offers WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<D: Executor> View<OfferPrice> for D {
+    type Filter = OfferPriceFilter;
+
+    /// The price history entries `filter` keeps, by offer, oldest first.
+    async fn find(&mut self, filter: OfferPriceFilter) -> Result<Vec<OfferPrice>, Error> {
+        let prices = sqlx::query_as(
+            "SELECT offer_id, changed_on, lot_price, quantity_per_lot FROM offer_prices \
+             WHERE $1::bigint IS NULL OR offer_id = $1 ORDER BY offer_id, id",
+        )
+        .bind(filter.offer_id)
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(prices)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_decimal::dec;
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{Database, models::Supplier};
+
+    /// An offer of the material 1 by the supplier 1 at `lot_price` € for `quantity_per_lot` of it.
+    fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
+        Offer {
+            material_id: MaterialId(1),
+            supplier_id: SupplierId(1),
+            brand: None,
+            link: None,
+            lot_price: NonNegative::new(Price::new(lot_price)).unwrap(),
+            quantity_per_lot: Positive::new(quantity_per_lot).unwrap(),
+        }
+    }
+
+    /// Stores the supplier 1, the material 1 counted in metres, then `offers` in their order.
+    async fn store(database: &mut Database, offers: &[Offer]) -> Vec<OfferId> {
+        sqlx::raw_sql(
+            "INSERT INTO suppliers (name) VALUES ('Leroy Merlin'); \
+             INSERT INTO materials (name, unit) VALUES ('Câble textile', 'metre')",
+        )
+        .execute(database.executor())
+        .await
+        .unwrap();
+
+        let mut ids = Vec::new();
+
+        for offer in offers {
+            let validated = offer.clone().validate().unwrap();
+
+            ids.push(Repository::<Offer>::insert(database, &validated).await.unwrap().id);
+        }
+
+        ids
+    }
+
+    /// The lot prices and quantities per lot in the price history of the offer `id`, oldest first.
+    async fn history(database: &mut Database, id: OfferId) -> Vec<(Decimal, Decimal)> {
+        let filter = OfferPriceFilter { offer_id: Some(id) };
+
+        View::<OfferPrice>::find(database, filter)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|price| (price.lot_price.get().value(), price.quantity_per_lot.get()))
+            .collect()
+    }
+
+    #[test]
+    fn the_best_offer_has_the_lowest_unit_price_compared_exactly() {
+        let records: Vec<_> = [offer(dec!(12.90), dec!(10)), offer(dec!(25), dec!(20))]
+            .into_iter()
+            .zip(1..)
+            .map(|(data, id)| Record { id: OfferId(id), data })
+            .collect();
+
+        assert_eq!(Offer::best(&records), Some(&records[1]));
+        assert_eq!(Offer::best(&[]), None);
+        assert_eq!(
+            offer(dec!(12.90), dec!(10)).unit_price(),
+            offer(dec!(25.80), dec!(20)).unit_price()
+        );
+        assert!(offer(dec!(1), dec!(3)).unit_price() < offer(dec!(0.34), dec!(1)).unit_price());
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_change_of_lot_price_or_quantity_adds_to_the_price_history(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let ids = store(
+            &mut database,
+            &[offer(dec!(12.90), dec!(10)), offer(dec!(25), dec!(20))],
+        )
+        .await;
+
+        let lot_price = OfferPatch {
+            lot_price: Some(NonNegative::new(Price::new(dec!(11.90))).unwrap()),
+            ..OfferPatch::default()
+        };
+
+        let brand = OfferPatch {
+            brand: Some(Some(NonBlank::new("Lumi").unwrap())),
+            ..OfferPatch::default()
+        };
+
+        Repository::<Offer>::update(&mut database, ids[0], lot_price)
+            .await
+            .unwrap();
+        Repository::<Offer>::update(&mut database, ids[1], brand).await.unwrap();
+
+        let quantity = OfferPatch {
+            quantity_per_lot: Some(Positive::new(dec!(12)).unwrap()),
+            ..OfferPatch::default()
+        };
+
+        Repository::<Offer>::update(&mut database, ids[0], quantity)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            history(&mut database, ids[0]).await,
+            [
+                (dec!(12.90), dec!(10)),
+                (dec!(11.90), dec!(10)),
+                (dec!(11.90), dec!(12))
+            ]
+        );
+        assert_eq!(history(&mut database, ids[1]).await, [(dec!(25), dec!(20))]);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn changing_the_unit_of_a_material_with_offers_fails_without_changing_the_offer(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let ids = store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+        let patch = crate::models::MaterialPatch {
+            unit: Some(MaterialUnit::Piece),
+            ..crate::models::MaterialPatch::default()
+        };
+
+        assert!(matches!(
+            Repository::<crate::models::Material>::update(&mut database, MaterialId(1), patch).await,
+            Err(Error::ForeignKeyViolation { .. })
+        ));
+        assert_eq!(
+            ReadOnlyRepository::<Offer>::fetch_by_id(&mut database, ids[0])
+                .await
+                .unwrap()
+                .data,
+            offer(dec!(12.90), dec!(10))
+        );
+        assert_eq!(history(&mut database, ids[0]).await, [(dec!(12.90), dec!(10))]);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_supplier_deletes_its_offers_and_their_history(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let ids = store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+
+        Repository::<Supplier>::delete(&mut database, SupplierId(1))
+            .await
+            .unwrap();
+
+        assert!(
+            ReadOnlyRepository::<Offer>::fetch_all(&mut database)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(history(&mut database, ids[0]).await.is_empty());
+    }
+}
