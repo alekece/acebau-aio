@@ -1,9 +1,11 @@
+use std::io;
+
 use thiserror::Error as ThisError;
 
 use crate::{
     IsolationLevel,
     models::{EnvironmentError, ListValueError},
-    types::{CodeError, NonBlankError, NonNegativeError, PercentageError, PositiveError},
+    types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError},
 };
 
 /// A database operation that failed.
@@ -31,6 +33,9 @@ pub enum Error {
         required: IsolationLevel,
         actual: IsolationLevel,
     },
+    /// A stored file's content cannot be written or read.
+    #[error("cannot write or read a stored file")]
+    Storage(#[source] io::Error),
     /// Any other failed query, or a stored value its type refuses.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),
@@ -89,6 +94,12 @@ impl From<CodeError> for Error {
 
 impl From<ListValueError> for Error {
     fn from(error: ListValueError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<FileNameError> for Error {
+    fn from(error: FileNameError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }

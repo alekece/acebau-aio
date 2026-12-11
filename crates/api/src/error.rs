@@ -1,4 +1,4 @@
-use std::{io, net::SocketAddr};
+use std::{io, net::SocketAddr, path::PathBuf};
 
 use acebau_database::Error as DatabaseError;
 use thiserror::Error as ThisError;
@@ -11,6 +11,12 @@ pub enum Error {
     DatabaseUrl(#[source] url::ParseError),
     #[error("database error")]
     Database(#[from] DatabaseError),
+    #[error("cannot open the files directory {}", path.display())]
+    FilesDirectory {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("cannot listen on {address}")]
     Bind {
         address: SocketAddr,

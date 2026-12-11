@@ -2,6 +2,7 @@
 
 pub mod crud;
 pub mod environments;
+pub mod files;
 pub mod health;
 pub mod list_values;
 pub mod machine_models;
@@ -9,7 +10,7 @@ pub mod machines;
 pub mod materials;
 pub mod suppliers;
 
-use axum::{Router, routing::get};
+use axum::{Router, extract::DefaultBodyLimit, routing::get};
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -70,7 +71,14 @@ impl Default for Routes {
                     suppliers::get_supplier,
                     suppliers::update_supplier,
                     suppliers::delete_supplier
-                )),
+                ))
+                .routes(routes!(files::get_file))
+                .merge(
+                    OpenApiRouter::new()
+                        .routes(routes!(files::upload_file))
+                        .routes(routes!(files::download_file, files::replace_file))
+                        .layer(DefaultBodyLimit::max(files::MAX_FILE_SIZE)),
+                ),
         )
     }
 }

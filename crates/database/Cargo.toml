@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 # Reads and writes the model types, validating them when read.
-serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde", "time/serde-human-readable"]
+serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde", "time/serde-human-readable", "time/formatting"]
 # Describes the model types in OpenAPI documents.
 utoipa = ["dep:utoipa", "dep:serde_with", "acebau-unit/utoipa", "utoipa/time"]
 
@@ -26,10 +26,13 @@ serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_with = { workspace = true, optional = true }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "rust_decimal", "time"] }
 struct-patch.workspace = true
+# Receives a file's content beside the stored ones, then moves it in place whole.
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 # Calendar dates, such as a purchase date; supported by serde, SQLx and utoipa.
 time = { version = "0.3.47", default-features = false }
 url = "2.5.9"
+tokio = { version = "1.54.1", features = ["fs", "io-util"] }
 utoipa = { version = "6.0.0", optional = true }
 
 [dev-dependencies]

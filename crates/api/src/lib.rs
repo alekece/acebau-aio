@@ -4,6 +4,7 @@ mod api;
 mod config;
 mod error;
 mod json;
+mod multipart;
 mod path;
 mod query;
 mod response;

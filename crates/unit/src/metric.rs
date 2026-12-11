@@ -1,3 +1,4 @@
+mod data_size;
 mod energy;
 mod fraction;
 mod length;
@@ -11,6 +12,7 @@ use std::{cmp::Ordering, fmt, str::FromStr};
 use num_rational::BigRational;
 
 pub use self::{
+    data_size::{DataSize, DataSizeUnit},
     energy::{Energy, EnergyUnit},
     fraction::{Fraction, FractionUnit},
     length::{Length, LengthUnit},

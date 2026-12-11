@@ -1,10 +1,11 @@
 //! The records the database stores: environments, machine models, machines, the values of the lists fields pick
-//! from, suppliers and materials.
+//! from, suppliers, materials, and the files kept on disk.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
 
 mod environment;
+mod file;
 mod list_value;
 mod machine;
 mod machine_model;
@@ -13,6 +14,7 @@ mod supplier;
 
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
+    file::{File, FileId, FileStorage, Upload},
     list_value::{
         ListKind, ListValue, ListValueError, ListValueFilter, ListValueId, ListValueMetadata, ListValuePatch,
         ListValueRef, ListValueUse, ListValueUseFilter,

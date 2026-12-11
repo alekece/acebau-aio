@@ -6,7 +6,10 @@
 
 use acebau_database::Error as DatabaseError;
 use axum::{
-    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
+    extract::{
+        multipart::{MultipartError, MultipartRejection},
+        rejection::{JsonRejection, PathRejection, QueryRejection},
+    },
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -34,6 +37,8 @@ pub enum ErrorCode {
     NameTaken,
     /// Another value of the same list already has this code.
     CodeTaken,
+    /// The file sent is larger than the API accepts.
+    FileTooLarge,
 }
 
 /// A failed request, as the client receives it.
@@ -93,6 +98,10 @@ impl ErrorResponse {
     pub fn code_taken() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::CodeTaken)
     }
+
+    pub fn file_too_large() -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
+    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -132,6 +141,24 @@ impl From<JsonRejection> for ErrorResponse {
 impl From<QueryRejection> for ErrorResponse {
     fn from(_rejection: QueryRejection) -> Self {
         Self::invalid_input().with_context("the query parameters could not be read")
+    }
+}
+
+/// A body that is not a multipart form.
+impl From<MultipartRejection> for ErrorResponse {
+    fn from(_rejection: MultipartRejection) -> Self {
+        Self::invalid_input().with_context("the request body is not a multipart form")
+    }
+}
+
+/// A multipart form that is malformed or larger than the API accepts.
+impl From<MultipartError> for ErrorResponse {
+    fn from(error: MultipartError) -> Self {
+        if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Self::file_too_large();
+        }
+
+        Self::invalid_input().with_context("the multipart form could not be read")
     }
 }
 

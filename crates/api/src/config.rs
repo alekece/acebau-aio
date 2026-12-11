@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::{
     DatabaseOptions,
@@ -10,7 +10,7 @@ use deranged::RangedU32;
 
 use crate::time::RangedDuration;
 
-/// How the API listens, where it finds its database, and the settings of its calculations.
+/// How the API listens, where it finds its database and files, and the settings of its calculations.
 // Not `Debug`: the database URL may hold a password.
 #[derive(Args, ConfigArgs, Clone)]
 pub struct ApiConfig {
@@ -31,6 +31,10 @@ pub struct ApiConfig {
     #[command(flatten)]
     #[config(no_flatten)]
     pub database: DatabaseConfig,
+
+    /// The directory files, such as the 3MF models of printed pieces, are kept in; created when missing.
+    #[arg(long, env = "ACEBAU_FILES_DIRECTORY")]
+    pub files_directory: PathBuf,
 
     /// What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
     #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR", default_value_t)]
