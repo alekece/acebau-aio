@@ -104,7 +104,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --locked
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,cargo-nextest
+      - run: cargo llvm-cov nextest --workspace --locked --no-report
+      - name: Generate Rust coverage report
+        continue-on-error: true
+        run: cargo llvm-cov report --lcov --output-path lcov.info
+      # Coverage is informative: a failed upload never fails the tests.
+      - uses: codecov/codecov-action@v7
+        with:
+          files: lcov.info
+          flags: rust
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   web:
     name: Web checks
@@ -127,6 +139,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm verify
+      - uses: codecov/codecov-action@v7
+        with:
+          files: web/coverage/lcov.info
+          flags: web
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   image:
     name: Docker images
