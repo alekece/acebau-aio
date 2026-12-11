@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use acebau_database::Database;
+use acebau_database::{Database, Singleton, models::Settings};
 use axum::{Router, extract::FromRef};
 use tokio::{
     net::TcpListener,
@@ -12,18 +12,17 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, config::MachineSettings, files::Files, routes::Routes};
+use crate::{ApiConfig, Error, files::Files, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database, the settings of the machines' figures and the files.
+/// What the routes share: the database and the files.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
-    pub(crate) settings: MachineSettings,
     pub(crate) files: Files,
 }
 
@@ -37,24 +36,20 @@ impl Api {
     /// Prepares everything the API needs and starts listening.
     pub async fn init(config: ApiConfig) -> Result<Self, Error> {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
-        let database = Database::connect_with(&database_url, config.database.into()).await?;
+        let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
         let files = Files::open(database.clone(), &config.files)?;
-        let settings = config.machine_settings();
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        Ok(Self::new(
-            listener,
-            ApiState {
-                database,
-                settings,
-                files,
-            },
-        ))
+        if let Some(settings) = config.settings() {
+            Singleton::<Settings>::insert_if_new(&mut database, &settings).await?;
+        }
+
+        Ok(Self::new(listener, ApiState { database, files }))
     }
 
     /// An API serving `state` on `listener`.
@@ -91,8 +86,6 @@ impl Api {
 mod tests {
     use std::error::Error;
 
-    use acebau_database::models::{LifetimeWarning, OverheadFactor};
-
     use super::*;
     use crate::{DatabaseConfig, FilesConfig};
 
@@ -107,8 +100,8 @@ mod tests {
                 storage_dir: "storage".into(),
                 max_file_size: "1 B".parse().unwrap(),
             },
-            overhead_factor: OverheadFactor::default(),
-            lifetime_warning: LifetimeWarning::default(),
+            overhead_factor: None,
+            lifetime_warning: None,
         };
 
         let Err(error) = Api::init(config).await else {

@@ -9,6 +9,9 @@ database_url = "postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau"
 storage_dir = "storage"
 # The largest file received, in bytes: 256 MiB.
 max_file_size = "268435456"
+# The shared settings change through the API; these only set where they start from, while none has been set.
+# overhead_factor = "1.3"
+# lifetime_warning = "0.8"
 
 [command.serve.database]
 max_connections = 10

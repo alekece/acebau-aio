@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{FilesConfig, api::ApiState, config::MachineSettings, files::Files, routes::Routes};
+use crate::{FilesConfig, api::ApiState, files::Files, routes::Routes};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
@@ -23,13 +23,8 @@ pub struct TestApp {
 }
 
 impl TestApp {
-    /// The API over the database of `pool`, with the default settings.
+    /// The API over the database of `pool`.
     pub fn new(pool: PgPool) -> Self {
-        Self::with_settings(pool, MachineSettings::default())
-    }
-
-    /// The API over the database of `pool`, calculating the machines' figures with `settings`.
-    pub fn with_settings(pool: PgPool, settings: MachineSettings) -> Self {
         let storage_dir = TempDir::new().unwrap();
         let database = Database::from(pool);
         let files = Files::open(
@@ -42,11 +37,7 @@ impl TestApp {
         .unwrap();
 
         Self {
-            router: Routes::default().into_router(ApiState {
-                database,
-                settings,
-                files,
-            }),
+            router: Routes::default().into_router(ApiState { database, files }),
             storage_dir,
         }
     }

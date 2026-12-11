@@ -1,3 +1,4 @@
+use derive_more::Deref;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -8,7 +9,7 @@ use thiserror::Error;
 pub struct NonNegativeError;
 
 /// A quantity that is at least zero, such as a price.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(Debug, Deref, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent, no_pg_array)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -21,12 +22,6 @@ impl<T: PartialOrd + Default> NonNegative<T> {
         }
 
         Ok(Self(quantity))
-    }
-}
-
-impl<T: Copy> NonNegative<T> {
-    pub fn get(self) -> T {
-        self.0
     }
 }
 
@@ -49,7 +44,7 @@ mod tests {
     #[test]
     fn non_negative_quantities_reject_negative_ones() {
         assert_eq!(
-            NonNegative::new(PricePerTime::default()).unwrap().get(),
+            *NonNegative::new(PricePerTime::default()).unwrap(),
             PricePerTime::default()
         );
         assert_eq!(NonNegative::new(PricePerTime::new(dec!(-0.01))), Err(NonNegativeError));

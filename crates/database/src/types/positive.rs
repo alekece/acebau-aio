@@ -1,3 +1,4 @@
+use derive_more::Deref;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -8,7 +9,7 @@ use thiserror::Error;
 pub struct PositiveError;
 
 /// A quantity above zero.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(Debug, Deref, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent, no_pg_array)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -21,12 +22,6 @@ impl<T: PartialOrd + Default> Positive<T> {
         }
 
         Ok(Self(quantity))
-    }
-}
-
-impl<T: Copy> Positive<T> {
-    pub fn get(self) -> T {
-        self.0
     }
 }
 
@@ -47,10 +42,7 @@ mod tests {
 
     #[test]
     fn positive_quantities_reject_zero_and_negative_ones() {
-        assert_eq!(
-            Positive::new(Power::new(dec!(0.1))).unwrap().get(),
-            Power::new(dec!(0.1))
-        );
+        assert_eq!(*Positive::new(Power::new(dec!(0.1))).unwrap(), Power::new(dec!(0.1)));
 
         for watts in [dec!(0), dec!(-1)] {
             assert_eq!(Positive::new(Power::new(watts)), Err(PositiveError));
