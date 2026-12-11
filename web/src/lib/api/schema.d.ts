@@ -85,7 +85,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the values of a list, ordered by name: every one, or a page of them, with how many the list holds. */
+		/** Lists the values of a list: every one, or a page of them, with how many the list holds. */
 		get: operations['list_list_values'];
 		put?: never;
 		/**
@@ -129,8 +129,8 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An
-		 *     unknown list value has none.
+		 * Lists the items using a list value, such as for a confirmation before deleting it. An unknown list value has
+		 *     none.
 		 */
 		get: operations['list_list_value_uses'];
 		put?: never;
@@ -411,7 +411,7 @@ export interface components {
 		};
 		/**
 		 * Format: int64
-		 * @description The identifier of a list value within its list.
+		 * @description The identifier of a list value, which no value of another list shares.
 		 */
 		ListValueId: number;
 		/** @description The fields of a list value that a client may change. */
@@ -1048,7 +1048,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The values of the list, ordered by name, with how many the list holds */
+			/** @description The values of the list, with how many the list holds */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -1156,7 +1156,7 @@ export interface operations {
 			path: {
 				/** @description The list */
 				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier within its list */
+				/** @description The value's identifier */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
@@ -1199,7 +1199,7 @@ export interface operations {
 			path: {
 				/** @description The list */
 				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier within its list */
+				/** @description The value's identifier */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
@@ -1240,7 +1240,7 @@ export interface operations {
 			path: {
 				/** @description The list */
 				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier within its list */
+				/** @description The value's identifier */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
@@ -1305,14 +1305,14 @@ export interface operations {
 			path: {
 				/** @description The list */
 				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier within its list */
+				/** @description The value's identifier */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The items using the list value, by kind of item and name; none for an unknown list value */
+			/** @description The items using the list value; none for an unknown list value */
 			200: {
 				headers: {
 					[name: string]: unknown;

@@ -18,8 +18,7 @@ type ListValuePage = Page<ListValueReport>;
 /// A list value with how many items use it, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct ListValueReport {
-    #[schema(value_type = acebau_database::models::list_schema::ListValueId)]
-    pub id: i64,
+    pub id: ListValueId,
     /// Unique within its list.
     pub name: NonBlank,
     /// Its code for SKUs, unique within its list, given only by collections and product categories.
@@ -31,7 +30,7 @@ pub struct ListValueReport {
 impl<L: List> From<Record<Expanded<ListValue<L>>>> for ListValueReport {
     fn from(record: Record<Expanded<ListValue<L>>>) -> Self {
         Self {
-            id: record.id.get(),
+            id: ListValueId::new(record.id.get()),
             uses: record.data.metadata.uses,
             name: record.data.entity.name,
             code: record.data.entity.code,
@@ -96,14 +95,14 @@ pub async fn list_lists(State(mut database): State<Database>) -> Result<Json<Vec
     Ok(Json(View::<ListSummary>::find(&mut database, ()).await?))
 }
 
-/// Lists the values of a list, ordered by name: every one, or a page of them, with how many the list holds.
+/// Lists the values of a list: every one, or a page of them, with how many the list holds.
 #[utoipa::path(
     get,
     path = "/api/lists/{kind}",
     tag = "lists",
     params(("kind" = ListKind, Path, description = "The list"), PageQuery),
     responses(
-        (status = OK, description = "The values of the list, ordered by name, with how many the list holds", body = ListValuePage),
+        (status = OK, description = "The values of the list, with how many the list holds", body = ListValuePage),
         (status = NOT_FOUND, description = "No list has this kind", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, such as an offset without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -166,7 +165,7 @@ pub async fn create_list_value(
     tag = "lists",
     params(
         ("kind" = ListKind, Path, description = "The list"),
-        ("id" = acebau_database::models::list_schema::ListValueId, Path, description = "The value's identifier within its list"),
+        ("id" = ListValueId, Path, description = "The value's identifier"),
     ),
     responses(
         (status = OK, description = "The list value", body = ListValueReport),
@@ -198,7 +197,7 @@ pub async fn get_list_value(
     tag = "lists",
     params(
         ("kind" = ListKind, Path, description = "The list"),
-        ("id" = acebau_database::models::list_schema::ListValueId, Path, description = "The value's identifier within its list"),
+        ("id" = ListValueId, Path, description = "The value's identifier"),
     ),
     request_body = ListValuePatch,
     responses(
@@ -233,7 +232,7 @@ pub async fn update_list_value(
     tag = "lists",
     params(
         ("kind" = ListKind, Path, description = "The list"),
-        ("id" = acebau_database::models::list_schema::ListValueId, Path, description = "The value's identifier within its list"),
+        ("id" = ListValueId, Path, description = "The value's identifier"),
     ),
     responses(
         (status = NO_CONTENT, description = "The list value is deleted"),
@@ -257,18 +256,18 @@ pub async fn delete_list_value(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An
-/// unknown list value has none.
+/// Lists the items using a list value, such as for a confirmation before deleting it. An unknown list value has
+/// none.
 #[utoipa::path(
     get,
     path = "/api/lists/{kind}/{id}/uses",
     tag = "lists",
     params(
         ("kind" = ListKind, Path, description = "The list"),
-        ("id" = acebau_database::models::list_schema::ListValueId, Path, description = "The value's identifier within its list"),
+        ("id" = ListValueId, Path, description = "The value's identifier"),
     ),
     responses(
-        (status = OK, description = "The items using the list value, by kind of item and name; none for an unknown list value", body = Vec<ListValueUse>),
+        (status = OK, description = "The items using the list value; none for an unknown list value", body = Vec<ListValueUse>),
         (status = NOT_FOUND, description = "No list has this kind, or the identifier is not a number", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

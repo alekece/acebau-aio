@@ -54,7 +54,7 @@ pub struct Material {
     /// Unique among materials.
     pub name: NonBlank,
     /// A value of the material categories list; deleting the value empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::list::schema::ListValueId>))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ListValueId>))]
     pub category_id: Option<ListValueId<MaterialCategories>>,
     pub unit: MaterialUnit,
     pub kind: MaterialKind,

@@ -11,8 +11,8 @@ use thiserror::Error as ThisError;
 #[error("an offset needs a limit")]
 pub struct OffsetWithoutLimitError;
 
-/// A page of values, such as records, in their natural order, and how many values the whole list holds. Its OpenAPI
-/// schema is named after the values', followed by `Page`.
+/// A page of values, such as records, and how many values the whole list holds. Its OpenAPI schema is named after
+/// the values', followed by `Page`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Page<R> {

@@ -11,14 +11,12 @@ mod machine_model;
 mod material;
 mod supplier;
 
-/// The OpenAPI descriptions of the types generic over a list.
-#[cfg(feature = "utoipa")]
-pub use crate::models::list::schema as list_schema;
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     list::{
-        Collections, FileTypes, List, ListKind, ListSummary, ListValue, ListValueError, ListValueId, ListValueMetadata,
-        ListValuePatch, ListValueRef, ListValueUse, MaterialCategories, NewListValue, ProductCategories,
+        AnyList, Collections, FileTypes, List, ListKind, ListSummary, ListValue, ListValueError, ListValueId,
+        ListValueMetadata, ListValuePatch, ListValueRef, ListValueUse, MaterialCategories, NewListValue,
+        ProductCategories,
     },
     machine::{
         LifetimeStatus, LifetimeWarning, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch,

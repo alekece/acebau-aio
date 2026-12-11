@@ -370,7 +370,7 @@
         "tags": [
           "lists"
         ],
-        "summary": "Lists the values of a list, ordered by name: every one, or a page of them, with how many the list holds.",
+        "summary": "Lists the values of a list: every one, or a page of them, with how many the list holds.",
         "operationId": "list_list_values",
         "parameters": [
           {
@@ -405,7 +405,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The values of the list, ordered by name, with how many the list holds",
+            "description": "The values of the list, with how many the list holds",
             "content": {
               "application/json": {
                 "schema": {
@@ -547,7 +547,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The value's identifier within its list",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -606,7 +606,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The value's identifier within its list",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -658,7 +658,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The value's identifier within its list",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -734,7 +734,7 @@
         "tags": [
           "lists"
         ],
-        "summary": "Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An\nunknown list value has none.",
+        "summary": "Lists the items using a list value, such as for a confirmation before deleting it. An unknown list value has\nnone.",
         "operationId": "list_list_value_uses",
         "parameters": [
           {
@@ -749,7 +749,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "The value's identifier within its list",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -758,7 +758,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The items using the list value, by kind of item and name; none for an unknown list value",
+            "description": "The items using the list value; none for an unknown list value",
             "content": {
               "application/json": {
                 "schema": {
@@ -2225,7 +2225,7 @@
       "ListValueId": {
         "type": "integer",
         "format": "int64",
-        "description": "The identifier of a list value within its list."
+        "description": "The identifier of a list value, which no value of another list shares."
       },
       "ListValuePatch": {
         "type": "object",

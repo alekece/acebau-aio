@@ -72,21 +72,17 @@ impl ListKind {
     }
 }
 
-/// The OpenAPI descriptions of the types generic over a list, the same for every list.
+/// The OpenAPI description of a reference to a list value, the same for every list.
 #[cfg(feature = "utoipa")]
-pub mod schema {
-    use crate::types::NonBlank;
-
-    /// The identifier of a list value within its list.
-    #[derive(utoipa::ToSchema)]
-    pub struct ListValueId(#[allow(dead_code)] i64);
+pub(crate) mod schema {
+    use crate::{models::ListValueId, types::NonBlank};
 
     /// A value a field takes from its list: an existing one by its identifier, or one by its name, added to the list
     /// when it has none.
     #[derive(utoipa::ToSchema)]
     #[schema(rename_all = "snake_case")]
     #[allow(dead_code)]
-    pub enum ListValueRef {
+    pub(crate) enum ListValueRef {
         /// The value of the list with this identifier.
         Id(ListValueId),
         /// The value of the list with this name.
@@ -153,10 +149,15 @@ pub struct ListSummary {
     pub size: u64,
 }
 
-/// The identifier of a value of the list `L`, which no other list's field takes.
+/// Any of the lists, for an identifier that names a value without saying of which list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AnyList {}
+
+/// The identifier of a value of the list `L`, which no other list's field takes; of a value of any list when `L` is
+/// left out. No two values share an identifier, whatever their lists.
 #[derive_where(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent, bound = ""))]
-pub struct ListValueId<L>(i64, #[cfg_attr(feature = "serde", serde(skip))] PhantomData<fn() -> L>);
+pub struct ListValueId<L = AnyList>(i64, #[cfg_attr(feature = "serde", serde(skip))] PhantomData<fn() -> L>);
 
 impl<L> ListValueId<L> {
     /// The identifier `id` of a value of the list `L`.
@@ -164,9 +165,31 @@ impl<L> ListValueId<L> {
         Self(id, PhantomData)
     }
 
-    /// The number identifying the value within its list.
+    /// The number identifying the value.
     pub const fn get(self) -> i64 {
         self.0
+    }
+}
+
+#[cfg(feature = "utoipa")]
+impl<L> utoipa::PartialSchema for ListValueId<L> {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, Type};
+
+        ObjectBuilder::new()
+            .schema_type(Type::Integer)
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Int64)))
+            .description(Some(
+                "The identifier of a list value, which no value of another list shares.",
+            ))
+            .into()
+    }
+}
+
+#[cfg(feature = "utoipa")]
+impl<L> utoipa::ToSchema for ListValueId<L> {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "ListValueId".into()
     }
 }
 
@@ -297,9 +320,9 @@ impl<L: List> ListValue<L> {
         })
     }
 
-    /// The query reading, by name, the values of the list as `O`, only those of `ids` when set, and at most `size` of
-    /// them from the `offset`-th when set, each with its identifier, its name, its code, none in a list without codes,
-    /// and how many items use it.
+    /// The query reading the values of the list as `O`, only those of `ids` when set, and at most `size` of them from
+    /// the `offset`-th when set, each with its identifier, its name, its code, none in a list without codes, and how
+    /// many items use it.
     fn query<'q, O>(
         ids: Option<&'q [ListValueId<L>]>,
         offset: usize,
@@ -344,7 +367,7 @@ impl<L: List> ListValue<L> {
 }
 
 impl<L: List> ListValueId<L> {
-    /// The items using this value, by kind of item and name; none for an unknown value.
+    /// The items using this value; none for an unknown value.
     pub async fn uses(self, database: &mut impl Executor) -> Result<Vec<ListValueUse>, Error> {
         if L::KIND.fields().is_empty() {
             return Ok(Vec::new());
