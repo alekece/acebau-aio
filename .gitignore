@@ -11,3 +11,6 @@ config.toml
 
 # Browser tool output: screenshots, clips and page snapshots used as PR evidence
 .playwright-mcp/
+
+# Python bytecode of the workflow scripts
+__pycache__/

@@ -50,10 +50,21 @@ rules:
       - "!docs/**/*.md"
       - "!README.md"
       - "!config.example.toml"
+      - "!Cargo.lock"
+      - "!deny.toml"
       - "**/*.config.ts"
       - "**/build.rs"
     nested: inherit
     verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
+
+  - purpose: "Lockfile and dependency policy changes need a person, unless a bot's pull request changes nothing else."
+    paths: ["Cargo.lock", "deny.toml"]
+    nested: inherit
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
+    override:
+      # The RustSec workflows' verified fixes and Dependabot's lockfile updates, but not a person's edit.
+      - if: "rule/files_changed = pr/files_changed AND ALL pr/authors = [bot:github-actions, bot:dependabot]"
+        verdict: { seats: 0 }
 
   - purpose: "The specification, the architecture and agent instructions are the maintainer's decisions."
     paths: ["docs/SPECIFICATION.md", "docs/ARCHITECTURE.md", "**/AGENTS.md", "**/CLAUDE.md"]
