@@ -5006,7 +5006,7 @@
       "TermId": {
         "type": "integer",
         "format": "int64",
-        "description": "The identifier of a term, which no value of another vocabulary shares."
+        "description": "The identifier of a term, which no term of another vocabulary shares."
       },
       "TermPatch": {
         "type": "object",

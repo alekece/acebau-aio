@@ -20,6 +20,8 @@ type VocabularyKind = components['schemas']['VocabularyKind'];
 type NewTerm = components['schemas']['NewTerm'];
 type TermPatch = components['schemas']['TermPatch'];
 type TermUse = components['schemas']['TermUse'];
+type Settings = components['schemas']['Settings'];
+type SettingsPatch = components['schemas']['SettingsPatch'];
 
 /** A term to start with: its name, its code in a vocabulary that gives codes, and the names of the items using it. */
 export type TermSeed = { name: string; code?: string; uses?: string[] };
@@ -131,6 +133,22 @@ export class FakeApi {
 		FakeApi.#checkContacts
 	);
 
+	/** The shared settings, the API's defaults until changed. */
+	readonly settings: Settings = {
+		shown_cost: 'median',
+		loss_factor: '1.05',
+		overhead_factor: '1.3',
+		direct_target_margin: '0.7',
+		reseller_target_margin: '0.45',
+		lifetime_warning: '0.8',
+		list_rows_per_page: 15,
+		table_rows_per_page: 10,
+		length_unit: 'cm',
+		mass_unit: 'g',
+		power_unit: 'W',
+		duration_unit: 'min'
+	};
+
 	readonly #vocabularies = new Map<VocabularyKind, StoredTerm[]>(
 		VOCABULARY_KINDS.map((kind) => [kind, []])
 	);
@@ -213,8 +231,30 @@ export class FakeApi {
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/vocabularies' || path.startsWith('/api/vocabularies/'))
 			return this.#answerForVocabularies(route, path);
+		if (path === '/api/settings') return this.#answerForSettings(route);
 
 		return FakeApi.#error(route, 404, 'not_found');
+	}
+
+	/** The settings route: the settings, and a change to some of them; a page size must be a whole number above 0. */
+	#answerForSettings(route: Route) {
+		const request = route.request();
+
+		if (request.method() === 'GET') return route.fulfill({ json: this.settings });
+
+		if (request.method() === 'PATCH') {
+			const patch = request.postDataJSON() as SettingsPatch;
+			const sizes = [patch.list_rows_per_page, patch.table_rows_per_page];
+
+			if (sizes.some((size) => size !== undefined && !(Number.isInteger(size) && size > 0)))
+				return FakeApi.#error(route, 422, 'invalid_input');
+
+			Object.assign(this.settings, patch);
+
+			return route.fulfill({ json: this.settings });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
 	#valuesOf(kind: VocabularyKind) {
