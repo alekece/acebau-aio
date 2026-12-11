@@ -2,6 +2,7 @@
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import { display } from '#lib/display.svelte.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -42,9 +43,10 @@
 			id="profile-time"
 			required
 			bind:value={profile.minutes}
+			preferred={display.duration_unit}
 			units={[
-				{ label: m.unit_minute(), factor: 1 },
-				{ label: m.unit_hour(), factor: 60 }
+				{ name: 'min', label: m.unit_minute(), factor: 1 },
+				{ name: 'h', label: m.unit_hour(), factor: 60 }
 			]}
 		/>
 	</Field.Field>
@@ -54,9 +56,10 @@
 			id="profile-grams"
 			required
 			bind:value={profile.grams}
+			preferred={display.mass_unit}
 			units={[
-				{ label: 'g', factor: 1 },
-				{ label: 'kg', factor: 1000 }
+				{ name: 'g', label: 'g', factor: 1 },
+				{ name: 'kg', label: 'kg', factor: 1000 }
 			]}
 		/>
 	</Field.Field>

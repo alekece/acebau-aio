@@ -1,12 +1,15 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import Big from 'big.js';
+	import { untrack } from 'svelte';
 
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 
 	type Unit = {
 		label: string;
+		/** The unit's name in the API, such as `kg`, for a field that opens in a preferred unit. */
+		name?: string;
 		/** How many of the quantity's own unit one of this unit is worth, such as 12 or 0.01, exact in decimal. */
 		factor: number;
 	};
@@ -16,7 +19,8 @@
 		value = $bindable(),
 		units,
 		required = false,
-		label
+		label,
+		preferred
 	}: {
 		id: string;
 		required?: boolean;
@@ -26,6 +30,8 @@
 		units: readonly Unit[];
 		/** Names the field when no visible label does, such as in a table under its column's header. */
 		label?: string;
+		/** The name of the unit the field opens in, when it is among `units`; otherwise it opens in the first one. */
+		preferred?: string;
 	} = $props();
 
 	/** Decimals for display, rounded once to the digits shown. */
@@ -34,7 +40,14 @@
 	Displayed.DP = 6;
 
 	let field = $state<HTMLInputElement | null>(null);
-	let selected = $state(0);
+	let selected = $state(
+		untrack(() =>
+			Math.max(
+				0,
+				units.findIndex((unit) => unit.name === preferred)
+			)
+		)
+	);
 	let text = $state('');
 
 	const unit = $derived(units[selected] ?? units[0]);
