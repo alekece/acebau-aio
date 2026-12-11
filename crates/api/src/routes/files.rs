@@ -330,7 +330,7 @@ mod tests {
         let boundary = "acebau-test-boundary";
         let body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; \
-             filename=\"replacement.3mf\"\r\n\r\nreplacement without a closing boundary"
+             filename=\"replacement.3mf\"\r\n\r\nreplacement\r\n--{boundary}"
         );
         let request = Request::builder()
             .method("PUT")

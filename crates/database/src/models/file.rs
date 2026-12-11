@@ -1,6 +1,10 @@
 //! Files kept on disk, such as the 3MF models of printed pieces, with their metadata stored in PostgreSQL.
 
-use std::{fs, io, num::NonZeroUsize, path::PathBuf};
+use std::{
+    fs, io,
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+};
 
 use acebau_unit::DataSize;
 #[cfg(feature = "serde")]
@@ -111,8 +115,27 @@ impl FileStorage {
     /// The storage in `directory`, created when missing. Fails when it cannot be created.
     pub fn open(directory: impl Into<PathBuf>) -> io::Result<Self> {
         let directory = directory.into();
+        let mut missing_directories = Vec::new();
+        let mut ancestor = directory.as_path();
+
+        while !ancestor.try_exists()? {
+            missing_directories.push(ancestor.to_path_buf());
+            ancestor = ancestor
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+        }
 
         fs::create_dir_all(&directory)?;
+
+        for created in missing_directories {
+            let parent = created
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+
+            fs::File::open(parent)?.sync_all()?;
+        }
 
         Ok(Self { directory })
     }
