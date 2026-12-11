@@ -34,7 +34,7 @@ pub enum ErrorCode {
     NameTaken,
     /// Another value of the same list already has this code.
     CodeTaken,
-    /// The material's unit cannot change while it has offers, whose quantities are counted in it.
+    /// The record's unit cannot change while quantities elsewhere are counted in it.
     UnitInUse,
 }
 

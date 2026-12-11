@@ -45,9 +45,8 @@ pub struct OfferPrice {
     pub quantity_per_lot: Positive<Decimal>,
 }
 
-/// The price of one unit of an offer's item: its lot price over its quantity per lot, kept as both so that comparing
-/// and computing with it stay exact. Two unit prices are equal when they hold the same price per unit, such as 12.90 €
-/// for 10 m and 25.80 € for 20 m.
+/// The price of one unit of an offer's item: its lot price over its quantity per lot. Two unit prices are equal when
+/// they hold the same price per unit, such as 12.90 € for 10 m and 25.80 € for 20 m.
 #[derive(Debug, Clone, Copy)]
 pub struct UnitPrice {
     pub lot_price: NonNegative<Price>,
@@ -105,8 +104,7 @@ impl Record<Offer> {
 }
 
 impl UnitPrice {
-    /// The lot price scaled by `quantity_per_lot`, exactly: comparing it with another unit price's lot price scaled by
-    /// this quantity per lot compares the two unit prices without dividing.
+    /// The lot price multiplied by `quantity_per_lot`.
     fn scaled_lot_price(self, quantity_per_lot: Positive<Decimal>) -> Exact<Price> {
         Exact::from(self.lot_price.get()).scaled(quantity_per_lot.get())
     }

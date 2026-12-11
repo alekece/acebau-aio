@@ -1,7 +1,6 @@
--- Where to buy an item, a material, and at what price: its supplier, brand, link, lot price excluding VAT and
--- quantity per lot in the item's unit. An offer belongs to exactly one item, through one column per kind of item.
--- An offer keeps its material's unit, so a material's unit cannot change while it has offers: such a change violates
--- `offers_material_unit_fkey`. Deleting its item or its supplier deletes the offer.
+-- Where to buy an item, such as a material, and at what price: its supplier, brand, link, lot price excluding VAT
+-- and quantity per lot in the item's unit. An offer belongs to exactly one item. A material's unit cannot change
+-- while it has offers. Deleting its item or its supplier deletes the offer.
 ALTER TABLE materials ADD UNIQUE (id, unit);
 
 CREATE TABLE offers (
