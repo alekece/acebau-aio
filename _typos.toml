@@ -11,6 +11,7 @@ brillant = "brillant"
 copie = "copie"
 environnement = "environnement"
 environnements = "environnements"
+invalide = "invalide"
 listes = "listes"
 # Product and option codes.
 abl = "abl"
