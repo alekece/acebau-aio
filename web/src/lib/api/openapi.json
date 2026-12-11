@@ -654,7 +654,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListValueReportPage"
+                  "$ref": "#/components/schemas/ListValueResponsePage"
                 }
               }
             }
@@ -724,7 +724,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListValueReport"
+                  "$ref": "#/components/schemas/ListValueResponse"
                 }
               }
             }
@@ -805,7 +805,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListValueReport"
+                  "$ref": "#/components/schemas/ListValueResponse"
                 }
               }
             }
@@ -926,7 +926,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListValueReport"
+                  "$ref": "#/components/schemas/ListValueResponse"
                 }
               }
             }
@@ -1370,7 +1370,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/MachineReport"
+                    "$ref": "#/components/schemas/MachineResponse"
                   }
                 }
               }
@@ -1420,7 +1420,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineReport"
+                  "$ref": "#/components/schemas/MachineResponse"
                 }
               }
             }
@@ -1482,7 +1482,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineReport"
+                  "$ref": "#/components/schemas/MachineResponse"
                 }
               }
             }
@@ -1585,7 +1585,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineReport"
+                  "$ref": "#/components/schemas/MachineResponse"
                 }
               }
             }
@@ -1898,7 +1898,7 @@
             }
           },
           "409": {
-            "description": "Another material has this name",
+            "description": "Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2408,6 +2408,7 @@
           "unknown_reference",
           "name_taken",
           "code_taken",
+          "unit_in_use",
           "file_too_large"
         ]
       },
@@ -2592,7 +2593,7 @@
         ],
         "description": "A value a field takes from its list: an existing one by its identifier, or one by its name, added to the list\nwhen it has none."
       },
-      "ListValueReport": {
+      "ListValueResponse": {
         "type": "object",
         "description": "A list value with how many items use it, counted each time it is read.",
         "required": [
@@ -2627,7 +2628,7 @@
           }
         }
       },
-      "ListValueReportPage": {
+      "ListValueResponsePage": {
         "type": "object",
         "required": [
           "records",
@@ -2642,7 +2643,7 @@
           "records": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ListValueReport"
+              "$ref": "#/components/schemas/ListValueResponse"
             }
           },
           "total": {
@@ -2936,7 +2937,7 @@
           }
         }
       },
-      "MachineReport": {
+      "MachineResponse": {
         "allOf": [
           {
             "$ref": "#/components/schemas/Machine"

@@ -6,10 +6,11 @@ Fixes #
 
 <!-- The symptom, its root cause, and how the fix addresses it. -->
 
-## Testing
+## Verification
 
-<!-- Actual commands or steps and observed results. Include before/after regression results if measured.
-Say what is unverified. -->
+<!-- How you reproduced the bug and saw it fixed, such as the regression test that failed before the fix.
+Add what you could not verify, and what a simplify or security pass changed or found. Leave out the checks CI
+runs on this PR. -->
 
 ## Risk
 

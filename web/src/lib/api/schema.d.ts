@@ -436,6 +436,7 @@ export interface components {
 			| 'unknown_reference'
 			| 'name_taken'
 			| 'code_taken'
+			| 'unit_in_use'
 			| 'file_too_large';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
@@ -523,7 +524,7 @@ export interface components {
 					name: components['schemas']['NonBlank'];
 			  };
 		/** @description A list value with how many items use it, counted each time it is read. */
-		ListValueReport: {
+		ListValueResponse: {
 			code?: components['schemas']['Code'] | null;
 			id: components['schemas']['ListValueId'];
 			/** @description Unique within its list. */
@@ -534,10 +535,10 @@ export interface components {
 			 */
 			uses: number;
 		};
-		ListValueReportPage: {
+		ListValueResponsePage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
-			records: components['schemas']['ListValueReport'][];
+			records: components['schemas']['ListValueResponse'][];
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
@@ -641,7 +642,7 @@ export interface components {
 			state?: components['schemas']['MachineState'];
 		};
 		/** @description A machine with its figures, calculated each time it is read, never entered. */
-		MachineReport: components['schemas']['Machine'] & {
+		MachineResponse: components['schemas']['Machine'] & {
 			hourly_cost: components['schemas']['PricePerTime'] | null;
 			id: components['schemas']['MachineId'];
 			lifetime: components['schemas']['LifetimeStatus'];
@@ -1338,7 +1339,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ListValueReportPage'];
+					'application/json': components['schemas']['ListValueResponsePage'];
 				};
 			};
 			/** @description No list has this kind */
@@ -1392,7 +1393,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ListValueReport'];
+					'application/json': components['schemas']['ListValueResponse'];
 				};
 			};
 			/** @description No list has this kind */
@@ -1453,7 +1454,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ListValueReport'];
+					'application/json': components['schemas']['ListValueResponse'];
 				};
 			};
 			/** @description No list has this kind, or no value of the list has this identifier */
@@ -1541,7 +1542,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ListValueReport'];
+					'application/json': components['schemas']['ListValueResponse'];
 				};
 			};
 			/** @description No list has this kind, or no value of the list has this identifier */
@@ -1882,7 +1883,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReport'][];
+					'application/json': components['schemas']['MachineResponse'][];
 				};
 			};
 			/** @description A query parameter is malformed */
@@ -1924,7 +1925,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReport'];
+					'application/json': components['schemas']['MachineResponse'];
 				};
 			};
 			/** @description Another machine has this nickname */
@@ -1974,7 +1975,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReport'];
+					'application/json': components['schemas']['MachineResponse'];
 				};
 			};
 			/** @description No machine has this identifier */
@@ -2058,7 +2059,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineReport'];
+					'application/json': components['schemas']['MachineResponse'];
 				};
 			};
 			/** @description No machine has this identifier */
@@ -2307,7 +2308,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another material has this name */
+			/** @description Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`) */
 			409: {
 				headers: {
 					[name: string]: unknown;

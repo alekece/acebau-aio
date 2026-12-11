@@ -37,6 +37,8 @@ pub enum ErrorCode {
     NameTaken,
     /// Another value of the same list already has this code.
     CodeTaken,
+    /// The record's unit cannot change while quantities elsewhere are counted in it.
+    UnitInUse,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
 }
@@ -99,6 +101,10 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::CodeTaken)
     }
 
+    pub fn unit_in_use() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::UnitInUse)
+    }
+
     pub fn file_too_large() -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
     }
@@ -119,6 +125,9 @@ impl From<DatabaseError> for ErrorResponse {
                 return Self::code_taken();
             }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
+            DatabaseError::ForeignKeyViolation { constraint } if constraint == "offers_material_unit_fkey" => {
+                return Self::unit_in_use();
+            }
             DatabaseError::ForeignKeyViolation { .. } => return Self::unknown_reference(),
             DatabaseError::InvalidValue(_) => return Self::invalid_input(),
             _ => {}
