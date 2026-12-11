@@ -45,7 +45,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentPage"
+                  "$ref": "#/components/schemas/EnvironmentRecordPage"
                 }
               }
             }
@@ -576,40 +576,101 @@
         }
       }
     },
-    "/api/list-values": {
+    "/api/lists": {
       "get": {
         "tags": [
           "lists"
         ],
-        "summary": "Lists the list values, ordered by list then name: every one, or only those of a list.",
-        "operationId": "list_list_values",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "query",
-            "description": "Only the values of this list.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/ListKind"
-            }
-          }
-        ],
+        "summary": "Lists the lists fields pick from, each with how many values it holds.",
+        "operationId": "list_lists",
         "responses": {
           "200": {
-            "description": "The list values, ordered by list then name",
+            "description": "Every list, with how many values it holds",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ListValueReport"
+                    "$ref": "#/components/schemas/ListSummary"
                   }
                 }
               }
             }
           },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lists/{kind}": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Lists the values of a list: every one, or a page of them, with how many the list holds.",
+        "operationId": "list_list_values",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The list",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListKind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The values of the list, with how many the list holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListValueReportPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No list has this kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "A query parameter is malformed",
+            "description": "A query parameter is malformed, such as an offset without a limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -636,11 +697,22 @@
         ],
         "summary": "Adds a value to a list. A collection or a product category left without a code gets the first three letters of\nits name in capitals, followed by a number from 2 when another value of its list has them.",
         "operationId": "create_list_value",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The list",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListKind"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ListValue"
+                "$ref": "#/components/schemas/NewListValue"
               }
             }
           },
@@ -653,6 +725,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListValueReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No list has this kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -690,18 +772,27 @@
         }
       }
     },
-    "/api/list-values/{id}": {
+    "/api/lists/{kind}/{id}": {
       "get": {
         "tags": [
           "lists"
         ],
-        "summary": "Reads a list value.",
+        "summary": "Reads a value of a list.",
         "operationId": "get_list_value",
         "parameters": [
           {
+            "name": "kind",
+            "in": "path",
+            "description": "The list",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListKind"
+            }
+          },
+          {
             "name": "id",
             "in": "path",
-            "description": "The list value's identifier",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -720,7 +811,7 @@
             }
           },
           "404": {
-            "description": "No list value has this identifier",
+            "description": "No list has this kind, or no value of the list has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -749,9 +840,18 @@
         "operationId": "delete_list_value",
         "parameters": [
           {
+            "name": "kind",
+            "in": "path",
+            "description": "The list",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListKind"
+            }
+          },
+          {
             "name": "id",
             "in": "path",
-            "description": "The list value's identifier",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -763,7 +863,7 @@
             "description": "The list value is deleted"
           },
           "404": {
-            "description": "No list value has this identifier",
+            "description": "No list has this kind, or no value of the list has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -792,9 +892,18 @@
         "operationId": "update_list_value",
         "parameters": [
           {
+            "name": "kind",
+            "in": "path",
+            "description": "The list",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListKind"
+            }
+          },
+          {
             "name": "id",
             "in": "path",
-            "description": "The list value's identifier",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -823,7 +932,7 @@
             }
           },
           "404": {
-            "description": "No list value has this identifier",
+            "description": "No list has this kind, or no value of the list has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -865,18 +974,27 @@
         }
       }
     },
-    "/api/list-values/{id}/uses": {
+    "/api/lists/{kind}/{id}/uses": {
       "get": {
         "tags": [
           "lists"
         ],
-        "summary": "Lists the items using a list value, by kind of item and name, such as for a confirmation before deleting it. An\nunknown list value has none.",
+        "summary": "Lists the items using a list value, such as for a confirmation before deleting it. An unknown list value has\nnone.",
         "operationId": "list_list_value_uses",
         "parameters": [
           {
+            "name": "kind",
+            "in": "path",
+            "description": "The list",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListKind"
+            }
+          },
+          {
             "name": "id",
             "in": "path",
-            "description": "The list value's identifier",
+            "description": "The value's identifier",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ListValueId"
@@ -885,7 +1003,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The items using the list value, by kind of item and name; none for an unknown list value",
+            "description": "The items using the list value; none for an unknown list value",
             "content": {
               "application/json": {
                 "schema": {
@@ -898,7 +1016,7 @@
             }
           },
           "404": {
-            "description": "The identifier is not a number",
+            "description": "No list has this kind, or the identifier is not a number",
             "content": {
               "application/json": {
                 "schema": {
@@ -955,7 +1073,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineModelPage"
+                  "$ref": "#/components/schemas/MachineModelRecordPage"
                 }
               }
             }
@@ -1550,7 +1668,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MaterialPage"
+                  "$ref": "#/components/schemas/MaterialRecordPage"
                 }
               }
             }
@@ -1847,7 +1965,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SupplierPage"
+                  "$ref": "#/components/schemas/SupplierRecordPage"
                 }
               }
             }
@@ -2172,31 +2290,6 @@
         "format": "int64",
         "description": "The identifier of an environment."
       },
-      "EnvironmentPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EnvironmentRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "EnvironmentPatch": {
         "type": "object",
         "properties": {
@@ -2278,6 +2371,31 @@
             }
           }
         ]
+      },
+      "EnvironmentRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "ErrorCode": {
         "type": "string",
@@ -2405,28 +2523,37 @@
           "file_type"
         ]
       },
-      "ListValue": {
+      "ListSummary": {
         "type": "object",
-        "description": "A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used.",
+        "description": "A list with how many values it holds.",
         "required": [
           "kind",
-          "name"
+          "size"
         ],
         "properties": {
-          "code": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Code",
-                "description": "Its code for SKUs, unique within its list, given only by collections and product categories, which make one\nfrom its name when left out."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "kind": {
-            "$ref": "#/components/schemas/ListKind",
-            "description": "The list it belongs to, which never changes."
+            "$ref": "#/components/schemas/ListKind"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many values it holds.",
+            "minimum": 0
+          }
+        }
+      },
+      "ListValueId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a list value, which no value of another list shares."
+      },
+      "ListValuePatch": {
+        "type": "object",
+        "description": "The fields of a list value that a client may change.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Code",
+            "description": "Its code for SKUs, unique within its list, in a list that gives codes."
           },
           "name": {
             "$ref": "#/components/schemas/NonBlank",
@@ -2434,78 +2561,96 @@
           }
         }
       },
-      "ListValueId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "The identifier of a list value."
-      },
-      "ListValuePatch": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/Code"
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank"
-          }
-        }
-      },
       "ListValueRef": {
         "oneOf": [
           {
             "type": "object",
-            "description": "The value with this identifier, which must belong to the field's list.",
+            "description": "The value of the list with this identifier.",
             "required": [
               "id"
             ],
             "properties": {
               "id": {
                 "$ref": "#/components/schemas/ListValueId",
-                "description": "The value with this identifier, which must belong to the field's list."
+                "description": "The value of the list with this identifier."
               }
             }
           },
           {
             "type": "object",
-            "description": "The value of the field's list with this name.",
+            "description": "The value of the list with this name.",
             "required": [
               "name"
             ],
             "properties": {
               "name": {
                 "$ref": "#/components/schemas/NonBlank",
-                "description": "The value of the field's list with this name."
+                "description": "The value of the list with this name."
               }
             }
           }
         ],
-        "description": "A value a field takes from a list: an existing one by its identifier, or one by its name, added to the list when\nit has none."
+        "description": "A value a field takes from its list: an existing one by its identifier, or one by its name, added to the list\nwhen it has none."
       },
       "ListValueReport": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ListValue"
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "uses"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/ListValueId"
-              },
-              "uses": {
-                "type": "integer",
-                "format": "int64",
-                "description": "How many items use it.",
-                "minimum": 0
-              }
-            }
-          }
+        "type": "object",
+        "description": "A list value with how many items use it, counted each time it is read.",
+        "required": [
+          "id",
+          "name",
+          "uses"
         ],
-        "description": "A list value with how many items use it, counted each time it is read."
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its list, given only by collections and product categories."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/ListValueId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its list."
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items use it.",
+            "minimum": 0
+          }
+        }
+      },
+      "ListValueReportPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListValueReport"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "ListValueUse": {
         "type": "object",
@@ -2642,31 +2787,6 @@
         "format": "int64",
         "description": "The identifier of a model."
       },
-      "MachineModelPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MachineModelRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "MachineModelPatch": {
         "type": "object",
         "properties": {
@@ -2747,6 +2867,31 @@
             }
           }
         ]
+      },
+      "MachineModelRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineModelRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "MachinePatch": {
         "type": "object",
@@ -2860,31 +3005,6 @@
           "packaging"
         ]
       },
-      "MaterialPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MaterialRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "MaterialPatch": {
         "type": "object",
         "description": "The fields of a material to change; a field left out keeps its value, and `null` clears an optional one.",
@@ -2979,6 +3099,31 @@
           }
         ]
       },
+      "MaterialRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
       "MaterialUnit": {
         "type": "string",
         "description": "How a product uses a material.",
@@ -2987,6 +3132,30 @@
           "metre",
           "gram"
         ]
+      },
+      "NewListValue": {
+        "type": "object",
+        "description": "What a client sends to add a value to a list.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its list, given only by collections and product categories, which make one\nfrom its name when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its list."
+          }
+        }
       },
       "NewMaterial": {
         "type": "object",
@@ -3173,31 +3342,6 @@
         "format": "int64",
         "description": "The identifier of a supplier."
       },
-      "SupplierPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SupplierRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "SupplierPatch": {
         "type": "object",
         "properties": {
@@ -3315,6 +3459,31 @@
             }
           }
         ]
+      },
+      "SupplierRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       }
     }
   }

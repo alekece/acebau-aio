@@ -6,7 +6,7 @@
 
 mod environment;
 mod file;
-mod list_value;
+mod list;
 mod machine;
 mod machine_model;
 mod material;
@@ -15,9 +15,10 @@ mod supplier;
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     file::{File, FileId, FileStorage, Upload},
-    list_value::{
-        ListKind, ListValue, ListValueError, ListValueFilter, ListValueId, ListValueMetadata, ListValuePatch,
-        ListValueRef, ListValueUse, ListValueUseFilter,
+    list::{
+        AnyList, Collections, FileTypes, List, ListKind, ListSummary, ListValue, ListValueError, ListValueId,
+        ListValueMetadata, ListValuePatch, ListValueRef, ListValueUse, MaterialCategories, NewListValue,
+        ProductCategories,
     },
     machine::{
         LifetimeStatus, LifetimeWarning, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch,

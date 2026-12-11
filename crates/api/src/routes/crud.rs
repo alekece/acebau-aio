@@ -10,7 +10,7 @@ use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 pub async fn list<E>(
     State(mut database): State<Database>,
     Query(query): Query<PageQuery>,
-) -> Result<Json<Page<E>>, ErrorResponse>
+) -> Result<Json<Page<Record<E>>>, ErrorResponse>
 where
     E: Entity + Send + Serialize,
     E::Id: Serialize + Send,

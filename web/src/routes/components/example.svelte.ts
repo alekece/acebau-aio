@@ -5,6 +5,9 @@ import { m } from '#lib/paraglide/messages.js';
 
 export type Kind = 'pieces' | 'materials' | 'filaments' | 'suppliers';
 
+/** The kinds still shown from this example data. */
+export type ExampleKind = Exclude<Kind, 'suppliers'>;
+
 export type Profile = {
 	model: string;
 	nozzle: string;
@@ -62,9 +65,10 @@ export type Filament = {
 	offers: Offer[];
 };
 
-export type Supplier = { name: string; site: string; email: string; phone: string; note: string };
+/** A supplier the example offers come from. */
+export type Supplier = { name: string; site: string };
 
-export type Item = Piece | Material | Filament | Supplier;
+export type Item = Piece | Material | Filament;
 
 export const models = ['Bambu Lab P1S', 'Creality K2 Plus', 'Prusa MK3S+'];
 
@@ -185,24 +189,12 @@ export const pieces = $state<Piece[]>([
 ]);
 
 export const suppliers = $state<Supplier[]>([
-	{ name: 'Amazon', site: 'amazon.fr', email: '', phone: '', note: '' },
-	{ name: 'Elegoo', site: 'eu.elegoo.com', email: 'support@elegoo.com', phone: '', note: '' },
-	{ name: 'Ikea', site: 'ikea.com', email: '', phone: '', note: '' },
-	{
-		name: 'Leroy Merlin',
-		site: 'leroymerlin.fr',
-		email: '',
-		phone: '02 97 00 00 00',
-		note: 'Magasin de Lanester'
-	},
-	{
-		name: 'Packhelp',
-		site: 'packhelp.fr',
-		email: 'contact@packhelp.fr',
-		phone: '',
-		note: 'Prix dégressifs dès 100'
-	},
-	{ name: 'Weldom', site: 'weldom.fr', email: '', phone: '', note: '' }
+	{ name: 'Amazon', site: 'amazon.fr' },
+	{ name: 'Elegoo', site: 'eu.elegoo.com' },
+	{ name: 'Ikea', site: 'ikea.com' },
+	{ name: 'Leroy Merlin', site: 'leroymerlin.fr' },
+	{ name: 'Packhelp', site: 'packhelp.fr' },
+	{ name: 'Weldom', site: 'weldom.fr' }
 ]);
 
 function offer(supplier: string, price: string, perLot = '1', brand = ''): Offer {
@@ -346,16 +338,6 @@ export function filamentName(filament: Filament) {
 	return `${filament.brand} ${filament.type} ${filament.color}`;
 }
 
-/** The names of what a supplier sells, which its deletion would take along. */
-export function suppliedBy(supplier: Supplier) {
-	const sells = (offers: Offer[]) => offers.some((offer) => offer.supplier === supplier.name);
-
-	return [
-		...materials.filter((material) => sells(material.offers)).map((material) => material.name),
-		...filaments.filter((filament) => sells(filament.offers)).map(filamentName)
-	];
-}
-
 /** The profiles of a version of the piece, its current one unless another is asked. */
 export function profilesOf(piece: Piece, number = piece.current) {
 	return piece.versions.find((version) => version.number === number)?.profiles ?? [];
@@ -376,7 +358,7 @@ export function duration(minutes: number) {
 }
 
 /** An empty item of the kind, as the creation dialog starts from. */
-export function blank(kind: Kind): Item {
+export function blank(kind: ExampleKind): Item {
 	return {
 		pieces: {
 			reference: '',
@@ -400,7 +382,6 @@ export function blank(kind: Kind): Item {
 			note: '',
 			price: 0,
 			offers: []
-		} satisfies Filament,
-		suppliers: { name: '', site: '', email: '', phone: '', note: '' } satisfies Supplier
+		} satisfies Filament
 	}[kind];
 }

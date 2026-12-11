@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
 
 import type { components } from '../src/lib/api/schema.js';
 
@@ -11,6 +12,9 @@ type ModelPatch = components['schemas']['MachineModelPatch'];
 type Machine = components['schemas']['MachineReport'];
 type NewMachine = components['schemas']['Machine'];
 type MachinePatch = components['schemas']['MachinePatch'];
+type Supplier = components['schemas']['SupplierRecord'];
+type NewSupplier = components['schemas']['Supplier'];
+type SupplierPatch = components['schemas']['SupplierPatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
@@ -32,7 +36,9 @@ class Resource<Item extends { id: number }, New extends object, Patch extends ob
 		/** The text fields, which the API trims. */
 		readonly texts: Array<keyof Item & string>,
 		/** What must be unique among the records, such as the name. */
-		readonly key: (item: Item) => string
+		readonly key: (item: Item) => string,
+		/** The fields as the API stores them, or `undefined` when it rejects one as `invalid_input`. */
+		readonly checked: (fields: Partial<Item>) => Partial<Item> | undefined = (fields) => fields
 	) {}
 
 	/** Whether `path` is the resource's list or one of its records. */
@@ -40,7 +46,7 @@ class Resource<Item extends { id: number }, New extends object, Patch extends ob
 		return path === this.path || path.startsWith(`${this.path}/`);
 	}
 
-	/** The fields of a body as the API stores them, its text trimmed. */
+	/** The fields of a body as the API stores them, its text trimmed; `undefined` when the API rejects one. */
 	stored(body: New | Patch) {
 		const fields = { ...body } as Record<string, unknown>;
 
@@ -48,7 +54,7 @@ class Resource<Item extends { id: number }, New extends object, Patch extends ob
 			if (typeof fields[text] === 'string') fields[text] = fields[text].trim();
 		}
 
-		return fields as Partial<Item>;
+		return this.checked(fields as Partial<Item>);
 	}
 
 	create(body: New) {
@@ -98,15 +104,24 @@ export class FakeApi {
 		['nickname'],
 		(machine) => machine.nickname
 	);
+	readonly #suppliers = new Resource<Supplier, NewSupplier, SupplierPatch>(
+		'/api/suppliers',
+		{ website: null, email: null, phone: null, note: null },
+		['name', 'website', 'email', 'phone', 'note'],
+		(supplier) => supplier.name,
+		FakeApi.#checkContacts
+	);
 
 	constructor(
 		environments: NewEnvironment[] = [],
 		models: NewModel[] = [],
-		machines: MachineSeed[] = []
+		machines: MachineSeed[] = [],
+		suppliers: NewSupplier[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
 		for (const body of machines) this.#machines.create(body);
+		for (const body of suppliers) this.#suppliers.create(body);
 	}
 
 	get environments() {
@@ -136,6 +151,15 @@ export class FakeApi {
 		return this.#machines.saved;
 	}
 
+	get suppliers() {
+		return this.#suppliers.items;
+	}
+
+	/** Every request body sent to create or change a supplier, in order. */
+	get savedSuppliers() {
+		return this.#suppliers.saved;
+	}
+
 	async install(page: Page) {
 		await page.route('**/api/**', (route) => this.#answer(route));
 	}
@@ -148,6 +172,7 @@ export class FakeApi {
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
+		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 
 		return FakeApi.#error(route, 404, 'not_found');
 	}
@@ -223,8 +248,11 @@ export class FakeApi {
 
 		if (path === resource.path && method === 'POST') {
 			const body = request.postDataJSON() as New;
+			const fields = resource.stored(body);
 
-			if (resource.taken({ ...resource.defaults, ...resource.stored(body) } as Item)) {
+			if (!fields) return FakeApi.#error(route, 422, 'invalid_input');
+
+			if (resource.taken({ ...resource.defaults, ...fields } as Item)) {
 				return FakeApi.#error(route, 409, 'name_taken');
 			}
 
@@ -240,6 +268,8 @@ export class FakeApi {
 		if (method === 'PATCH') {
 			const patch = request.postDataJSON() as Patch;
 			const changes = resource.stored(patch);
+
+			if (!changes) return FakeApi.#error(route, 422, 'invalid_input');
 
 			if (resource.taken({ ...existing, ...changes }, id)) {
 				return FakeApi.#error(route, 409, 'name_taken');
@@ -258,6 +288,17 @@ export class FakeApi {
 		}
 
 		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** A supplier's email as the API checks it, and its phone in the E.164 form the API stores, French by default. */
+	static #checkContacts(fields: Partial<Supplier>) {
+		if (fields.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fields.email)) return undefined;
+
+		if (!fields.phone) return fields;
+
+		const phone = parsePhoneNumberFromString(fields.phone, 'FR');
+
+		return phone?.isValid() ? { ...fields, phone: phone.number } : undefined;
 	}
 
 	static #error(route: Route, status: number, code: ErrorCode) {

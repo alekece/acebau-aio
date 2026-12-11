@@ -4,16 +4,25 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import type { Supplier } from './example.svelte.js';
+	import type { SupplierForm } from './suppliers.js';
 
 	let {
 		supplier = $bindable(),
-		wide = false
+		wide = false,
+		invalid = $bindable(false)
 	}: {
-		supplier: Supplier;
+		supplier: SupplierForm;
 		/** Puts three fields on a line on a large screen. */
 		wide?: boolean;
+		invalid?: boolean;
 	} = $props();
+
+	let emailInvalid = $state(false);
+	let phoneInvalid = $state(false);
+
+	$effect(() => {
+		invalid = emailInvalid || phoneInvalid;
+	});
 </script>
 
 {#snippet name()}
@@ -26,21 +35,31 @@
 {#snippet site()}
 	<Field.Field>
 		<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
-		<Input id="supplier-site" type="url" bind:value={supplier.site} />
+		<Input id="supplier-site" type="url" bind:value={supplier.website} />
 	</Field.Field>
 {/snippet}
 
 {#snippet email()}
 	<Field.Field>
 		<Field.Label for="supplier-email">{m.supplier_email()}</Field.Label>
-		<ContactInput id="supplier-email" kind="email" bind:value={supplier.email} />
+		<ContactInput
+			id="supplier-email"
+			kind="email"
+			bind:value={supplier.email}
+			bind:invalid={emailInvalid}
+		/>
 	</Field.Field>
 {/snippet}
 
 {#snippet phone()}
 	<Field.Field>
 		<Field.Label for="supplier-phone">{m.supplier_phone()}</Field.Label>
-		<ContactInput id="supplier-phone" kind="phone" bind:value={supplier.phone} />
+		<ContactInput
+			id="supplier-phone"
+			kind="phone"
+			bind:value={supplier.phone}
+			bind:invalid={phoneInvalid}
+		/>
 	</Field.Field>
 {/snippet}
 

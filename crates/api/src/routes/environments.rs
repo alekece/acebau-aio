@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode};
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type EnvironmentRecord = Record<Environment>;
-type EnvironmentPage = Page<Environment>;
+type EnvironmentPage = Page<Record<Environment>>;
 
 /// Lists every environment, or a page of them with how many there are, ordered by name.
 #[utoipa::path(

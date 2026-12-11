@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode};
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type MaterialRecord = Record<Material>;
-type MaterialPage = Page<Material>;
+type MaterialPage = Page<Record<Material>>;
 
 /// Lists every material, or a page of them with how many there are, ordered by name.
 #[utoipa::path(
@@ -121,11 +121,12 @@ mod tests {
 
     /// The material categories, each with its number of uses, in order.
     async fn material_categories(app: &TestApp) -> Vec<(Value, Value)> {
-        let (status, list) = app.get("/api/list-values?kind=material_category").await;
+        let (status, list) = app.get("/api/lists/material_category").await;
 
         assert_eq!(status, StatusCode::OK, "{list}");
 
-        list.as_array()
+        list["records"]
+            .as_array()
             .unwrap()
             .iter()
             .map(|value| (value["name"].clone(), value["uses"].clone()))
@@ -234,7 +235,7 @@ mod tests {
         assert_eq!(wago["category_id"], electrique, "a known name takes its value");
         assert_eq!(material_categories(&app).await, [(json!("Électrique"), json!(3))]);
 
-        let electrique_uri = format!("/api/list-values/{electrique}");
+        let electrique_uri = format!("/api/lists/material_category/{electrique}");
         let (status, uses) = app.get(&format!("{electrique_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -293,11 +294,10 @@ mod tests {
     async fn a_category_must_be_a_material_category(pool: PgPool) {
         let app = TestApp::new(pool);
         let (_, collection) = app
-            .json(
-                "POST",
-                "/api/list-values",
-                &json!({ "kind": "collection", "name": "Lumen" }),
-            )
+            .json("POST", "/api/lists/collection", &json!({ "name": "Lumen" }))
+            .await;
+
+        app.json("POST", "/api/lists/material_category", &json!({ "name": "Bois" }))
             .await;
 
         for category in [json!({ "id": collection["id"] }), json!({ "id": 999_999 })] {
@@ -322,10 +322,11 @@ mod tests {
         assert_eq!(error["code"], "unknown_reference");
 
         let lumen = json!({ "name": "Ampoule", "unit": "piece", "category": { "name": "Lumen" } });
-        let ampoule = create(&app, lumen).await;
+        create(&app, lumen).await;
 
-        assert_ne!(
-            ampoule["category_id"], collection["id"],
+        assert_eq!(
+            material_categories(&app).await,
+            [(json!("Bois"), json!(0)), (json!("Lumen"), json!(1))],
             "a name is looked up among the material categories only"
         );
     }

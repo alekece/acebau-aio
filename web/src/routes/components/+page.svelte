@@ -1,11 +1,19 @@
 <script lang="ts">
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import StoreIcon from '@lucide/svelte/icons/store';
+	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { api } from '#lib/api/client.js';
+	import { ApiError } from '#lib/api/errors.js';
+	import { ApiList } from '#lib/api-list.svelte.js';
+	import { savesEnded } from '#lib/autosave.svelte.js';
 	import { euros } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
@@ -35,22 +43,28 @@
 		models,
 		pieces,
 		profilesOf,
-		suppliedBy,
-		suppliers,
 		units,
+		type ExampleKind,
 		type Filament,
 		type Item,
 		type Kind,
 		type Material,
 		type Piece,
-		type Profile,
-		type Supplier
+		type Profile
 	} from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
 	import MaterialFields from './MaterialFields.svelte';
 	import PieceFields from './PieceFields.svelte';
 	import ProfileFields from './ProfileFields.svelte';
 	import SupplierFields from './SupplierFields.svelte';
+	import {
+		listSuppliers,
+		phoneText,
+		supplierBody,
+		supplierForm,
+		type Supplier,
+		type SupplierForm
+	} from './suppliers.js';
 
 	const euro = euros();
 	const preciseEuro = new Intl.NumberFormat(getLocale(), {
@@ -60,7 +74,7 @@
 	});
 	const gram = new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'gram' });
 
-	const lists: Record<Kind, Item[]> = { pieces, materials, filaments, suppliers };
+	const lists: Record<ExampleKind, Item[]> = { pieces, materials, filaments };
 
 	const addLabels: Record<Kind, () => string> = {
 		pieces: m.piece_add,
@@ -77,12 +91,13 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Kind; copy: boolean } | null>(null);
-	let draft = $state<Item>(blank('pieces'));
+	let draft = $state<Item | SupplierForm>(blank('pieces'));
+	let draftInvalid = $state(false);
 	let deletion = $state<{
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
-		remove: () => void;
+		remove: () => unknown;
 	} | null>(null);
 	let deleting = $state(false);
 	let profiled = $state<Piece | null>(null);
@@ -94,6 +109,8 @@
 		perPlate: '1',
 		quality: 3
 	});
+
+	const suppliers = new ApiList(listSuppliers);
 
 	const views = {
 		pieces: new TableView(() => pieces, {
@@ -116,28 +133,60 @@
 			price: (filament) => filament.price,
 			offers: (filament) => filament.offers.length
 		}),
-		suppliers: new TableView(() => suppliers, {
+		suppliers: new TableView(() => suppliers.items, {
 			name: (supplier) => supplier.name,
-			site: (supplier) => supplier.site,
-			email: (supplier) => supplier.email,
-			phone: (supplier) => supplier.phone,
-			note: (supplier) => supplier.note
+			website: (supplier) => supplier.website ?? '',
+			email: (supplier) => supplier.email ?? '',
+			phone: (supplier) => phoneText(supplier.phone),
+			note: (supplier) => supplier.note ?? ''
 		})
 	};
 
 	/** Opens the item's own page, where all its fields are edited. */
-	function pageOf(kind: Kind, item: Item) {
+	function pageOf(kind: ExampleKind, item: Item) {
 		return resolve('/components/[kind]/[index]', {
 			kind,
 			index: String(lists[kind].indexOf(item))
 		});
 	}
 
-	function open(kind: Kind, item: Item, section?: string) {
+	function open(kind: ExampleKind, item: Item, section?: string) {
 		void goto(pageOf(kind, item)).then(() =>
 			section ? document.getElementById(section)?.scrollIntoView() : undefined
 		);
 	}
+
+	/** The supplier's own page, where all its fields are edited, found by its identifier. */
+	function supplierPage(supplier: Supplier) {
+		return resolve('/components/[kind]/[index]', {
+			kind: 'suppliers',
+			index: String(supplier.id)
+		});
+	}
+
+	function openSupplier(supplier: Supplier) {
+		void goto(supplierPage(supplier));
+	}
+
+	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
+	function failed(error: unknown): never {
+		toast.error(ApiError.message(error));
+		throw error;
+	}
+
+	/** Lists the suppliers again, showing why the list failed without failing the action that asked for it. */
+	function reloadSuppliers() {
+		return suppliers
+			.load()
+			.catch(failed)
+			.catch(() => {});
+	}
+
+	// Lists the suppliers again in the background once a save ends, by this page or one left since.
+	$effect(() => {
+		void savesEnded();
+		untrack(() => void reloadSuppliers());
+	});
 
 	/** Adds the first profile of a piece from the list, without opening the piece. */
 	function startProfile(piece: Piece) {
@@ -162,12 +211,20 @@
 	}
 
 	function startCreating(kind: Kind) {
-		draft = blank(kind);
+		draft = kind === 'suppliers' ? supplierForm({ name: '' }) : blank(kind);
+		draftInvalid = false;
 		creating = { kind, copy: false };
 	}
 
+	/** Prefills the dialog with the supplier's fields, so the copy can be adjusted or cancelled before it exists. */
+	function startDuplicatingSupplier(supplier: Supplier) {
+		draft = { ...supplierForm(supplier), name: m.copy_of({ name: supplier.name }) };
+		draftInvalid = false;
+		creating = { kind: 'suppliers', copy: true };
+	}
+
 	/** Prefills the dialog with the item's fields, so the copy can be adjusted or cancelled before it exists. */
-	function startDuplicating(kind: Kind, item: Item) {
+	function startDuplicating(kind: ExampleKind, item: Item) {
 		const copy = structuredClone<Item>($state.snapshot(item));
 
 		if ('reference' in copy) copy.reference = m.copy_of({ name: copy.reference });
@@ -183,13 +240,23 @@
 		const kind = creating?.kind;
 		const item = $state.snapshot(draft);
 
+		if (kind === 'suppliers') {
+			const body = supplierBody(item as SupplierForm);
+			const created = await ApiError.unwrap(api.POST('/api/suppliers', { body })).catch(failed);
+
+			creating = null;
+			openSupplier(created);
+
+			return;
+		}
+
 		await new Promise((resolve) => setTimeout(resolve, 600));
 		setTimeout(() => {
 			if (!kind) return;
 
 			const list = lists[kind];
 
-			list.push(item);
+			list.push(item as Item);
 			open(kind, list[list.length - 1]);
 			creating = null;
 		}, 500);
@@ -201,17 +268,23 @@
 	}
 
 	async function remove() {
-		const target = deletion;
-
-		await new Promise((resolve) => setTimeout(resolve, 800));
-
-		if (!target) return;
-
-		target.remove();
+		await deletion?.remove();
 	}
 
 	function without<Entry>(items: Entry[], item: Entry) {
-		return () => items.splice(items.indexOf(item), 1);
+		return async () => {
+			await new Promise((resolve) => setTimeout(resolve, 800));
+			items.splice(items.indexOf(item), 1);
+		};
+	}
+
+	/** Deletes the supplier for good, then lists what remains. */
+	async function deleteSupplier(supplier: Supplier) {
+		const request = api.DELETE('/api/suppliers/{id}', { params: { path: { id: supplier.id } } });
+
+		await ApiError.unwrap(request).catch(failed);
+		suppliers.deleted(supplier.id);
+		await reloadSuppliers();
 	}
 </script>
 
@@ -452,7 +525,7 @@
 					<Table.Header>
 						<Table.Row>
 							<SortableHead view={views.suppliers} column="name" label={m.supplier_name()} />
-							<SortableHead view={views.suppliers} column="site" label={m.supplier_site()} />
+							<SortableHead view={views.suppliers} column="website" label={m.supplier_site()} />
 							<SortableHead view={views.suppliers} column="email" label={m.supplier_email()} />
 							<SortableHead view={views.suppliers} column="phone" label={m.supplier_phone()} />
 							<SortableHead view={views.suppliers} column="note" label={m.note()} />
@@ -460,36 +533,32 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each views.suppliers.rows as supplier (supplier)}
+						{#each views.suppliers.rows as supplier (supplier.id)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) => isRowClick(event) && open('suppliers', supplier)}
+								onclick={(event: MouseEvent) => isRowClick(event) && openSupplier(supplier)}
 							>
 								<Table.Cell>
-									<RowLink href={pageOf('suppliers', supplier)}>{supplier.name}</RowLink>
+									<RowLink href={supplierPage(supplier)}>{supplier.name}</RowLink>
 								</Table.Cell>
-								<Table.Cell class="max-w-48 truncate">{supplier.site || '—'}</Table.Cell>
+								<Table.Cell class="max-w-48 truncate">{supplier.website || '—'}</Table.Cell>
 								<Table.Cell class="max-w-56 truncate">{supplier.email || '—'}</Table.Cell>
-								<Table.Cell class="tabular-nums">{supplier.phone || '—'}</Table.Cell>
+								<Table.Cell class="tabular-nums">{phoneText(supplier.phone) || '—'}</Table.Cell>
 								<Table.Cell class="max-w-64 truncate">{supplier.note || '—'}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										onduplicate={() => startDuplicating('suppliers', supplier)}
-										ondelete={() => {
-											const supplied = suppliedBy(supplier);
-
+										onduplicate={() => startDuplicatingSupplier(supplier)}
+										ondelete={() =>
 											askDeletion({
 												title: m.delete_title({ name: supplier.name }),
-												description: supplied.length
-													? m.supplier_delete_cascade_description()
-													: m.supplier_delete_description(),
-												alsoDeleted: supplied,
-												remove: without(suppliers, supplier)
-											});
-										}}
+												description: m.supplier_delete_description(),
+												remove: () => deleteSupplier(supplier)
+											})}
 									/>
 								</Table.Cell>
 							</Table.Row>
+						{:else}
+							<EmptyRow columns={6} icon={StoreIcon} label={m.supplier_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -498,7 +567,9 @@
 		</Tabs.Content>
 	</Tabs.Root>
 
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
+	{#if tab.current !== 'suppliers'}
+		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
+	{/if}
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
@@ -519,7 +590,7 @@
 			{:else if creating?.kind === 'filaments'}
 				<FilamentFields bind:filament={draft as Filament} />
 			{:else if creating?.kind === 'suppliers'}
-				<SupplierFields bind:supplier={draft as Supplier} />
+				<SupplierFields bind:supplier={draft as SupplierForm} bind:invalid={draftInvalid} />
 			{/if}
 		</Field.Group>
 		<Dialog.Footer>
@@ -528,7 +599,9 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={create}>{m.create()}</ActionButton>
+			<ActionButton action={create} disabled={creating?.kind === 'suppliers' && draftInvalid}>
+				{m.create()}
+			</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
