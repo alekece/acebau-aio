@@ -61,14 +61,31 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/list-values': {
+	'/api/lists': {
 		parameters: {
 			query?: never;
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the list values, ordered by list then name: every one, or only those of a list. */
+		/** Lists the lists fields pick from, each with how many values it holds. */
+		get: operations['list_lists'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/lists/{kind}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the values of a list, ordered by name. */
 		get: operations['list_list_values'];
 		put?: never;
 		/**
@@ -82,14 +99,14 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/list-values/{id}': {
+	'/api/lists/{kind}/{id}': {
 		parameters: {
 			query?: never;
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
-		/** Reads a list value. */
+		/** Reads a value of a list. */
 		get: operations['get_list_value'];
 		put?: never;
 		post?: never;
@@ -104,7 +121,7 @@ export interface paths {
 		patch: operations['update_list_value'];
 		trace?: never;
 	};
-	'/api/list-values/{id}/uses': {
+	'/api/lists/{kind}/{id}/uses': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -383,39 +400,46 @@ export interface components {
 		 * @enum {string}
 		 */
 		ListKind: 'collection' | 'product_category' | 'material_category' | 'file_type';
-		/** @description A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used. */
-		ListValue: {
-			code?: components['schemas']['Code'] | null;
-			/** @description The list it belongs to, which never changes. */
+		/** @description A list with how many values it holds. */
+		ListSummary: {
 			kind: components['schemas']['ListKind'];
-			/** @description Unique within its list. */
-			name: components['schemas']['NonBlank'];
+			/**
+			 * Format: int64
+			 * @description How many values it holds.
+			 */
+			size: number;
 		};
 		/**
 		 * Format: int64
-		 * @description The identifier of a list value.
+		 * @description The identifier of a list value within its list.
 		 */
 		ListValueId: number;
+		/** @description The fields of a list value that a client may change. */
 		ListValuePatch: {
+			/** @description Its code for SKUs, unique within its list, in a list that gives codes. */
 			code?: components['schemas']['Code'];
+			/** @description Unique within its list. */
 			name?: components['schemas']['NonBlank'];
 		};
 		/**
-		 * @description A value a field takes from a list: an existing one by its identifier, or one by its name, added to the list when
-		 *     it has none.
+		 * @description A value a field takes from its list: an existing one by its identifier, or one by its name, added to the list
+		 *     when it has none.
 		 */
 		ListValueRef:
 			| {
-					/** @description The value with this identifier, which must belong to the field's list. */
+					/** @description The value of the list with this identifier. */
 					id: components['schemas']['ListValueId'];
 			  }
 			| {
-					/** @description The value of the field's list with this name. */
+					/** @description The value of the list with this name. */
 					name: components['schemas']['NonBlank'];
 			  };
 		/** @description A list value with how many items use it, counted each time it is read. */
-		ListValueReport: components['schemas']['ListValue'] & {
+		ListValueReport: {
+			code?: components['schemas']['Code'] | null;
 			id: components['schemas']['ListValueId'];
+			/** @description Unique within its list. */
+			name: components['schemas']['NonBlank'];
 			/**
 			 * Format: int64
 			 * @description How many items use it.
@@ -574,6 +598,12 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialUnit: 'piece' | 'metre' | 'gram';
+		/** @description What a client sends to add a value to a list. */
+		NewListValue: {
+			code?: components['schemas']['Code'] | null;
+			/** @description Unique within its list. */
+			name: components['schemas']['NonBlank'];
+		};
 		/** @description A material to create. */
 		NewMaterial: {
 			category?: components['schemas']['ListValueRef'] | null;
@@ -965,19 +995,48 @@ export interface operations {
 			};
 		};
 	};
-	list_list_values: {
+	list_lists: {
 		parameters: {
-			query?: {
-				/** @description Only the values of this list. */
-				kind?: components['schemas']['ListKind'];
-			};
+			query?: never;
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The list values, ordered by list then name */
+			/** @description Every list, with how many values it holds */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ListSummary'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_list_values: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The list */
+				kind: components['schemas']['ListKind'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The values of the list, ordered by name */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -986,8 +1045,8 @@ export interface operations {
 					'application/json': components['schemas']['ListValueReport'][];
 				};
 			};
-			/** @description A query parameter is malformed */
-			422: {
+			/** @description No list has this kind */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -1010,12 +1069,15 @@ export interface operations {
 		parameters: {
 			query?: never;
 			header?: never;
-			path?: never;
+			path: {
+				/** @description The list */
+				kind: components['schemas']['ListKind'];
+			};
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['ListValue'];
+				'application/json': components['schemas']['NewListValue'];
 			};
 		};
 		responses: {
@@ -1026,6 +1088,15 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ListValueReport'];
+				};
+			};
+			/** @description No list has this kind */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description Another value of the list has this name (`name_taken`) or code (`code_taken`) */
@@ -1062,7 +1133,9 @@ export interface operations {
 			query?: never;
 			header?: never;
 			path: {
-				/** @description The list value's identifier */
+				/** @description The list */
+				kind: components['schemas']['ListKind'];
+				/** @description The value's identifier within its list */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
@@ -1078,7 +1151,7 @@ export interface operations {
 					'application/json': components['schemas']['ListValueReport'];
 				};
 			};
-			/** @description No list value has this identifier */
+			/** @description No list has this kind, or no value of the list has this identifier */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -1103,7 +1176,9 @@ export interface operations {
 			query?: never;
 			header?: never;
 			path: {
-				/** @description The list value's identifier */
+				/** @description The list */
+				kind: components['schemas']['ListKind'];
+				/** @description The value's identifier within its list */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
@@ -1117,7 +1192,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description No list value has this identifier */
+			/** @description No list has this kind, or no value of the list has this identifier */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -1142,7 +1217,9 @@ export interface operations {
 			query?: never;
 			header?: never;
 			path: {
-				/** @description The list value's identifier */
+				/** @description The list */
+				kind: components['schemas']['ListKind'];
+				/** @description The value's identifier within its list */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
@@ -1162,7 +1239,7 @@ export interface operations {
 					'application/json': components['schemas']['ListValueReport'];
 				};
 			};
-			/** @description No list value has this identifier */
+			/** @description No list has this kind, or no value of the list has this identifier */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -1205,7 +1282,9 @@ export interface operations {
 			query?: never;
 			header?: never;
 			path: {
-				/** @description The list value's identifier */
+				/** @description The list */
+				kind: components['schemas']['ListKind'];
+				/** @description The value's identifier within its list */
 				id: components['schemas']['ListValueId'];
 			};
 			cookie?: never;
@@ -1221,7 +1300,7 @@ export interface operations {
 					'application/json': components['schemas']['ListValueUse'][];
 				};
 			};
-			/** @description The identifier is not a number */
+			/** @description No list has this kind, or the identifier is not a number */
 			404: {
 				headers: {
 					[name: string]: unknown;
