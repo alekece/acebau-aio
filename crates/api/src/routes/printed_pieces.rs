@@ -1,16 +1,15 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, Expanded, Page, PageQuery, Record,
+    Connection, Database, Error, Expanded, Page, PageQuery, Record,
     models::{
-        File, FileFilter, FileRepository, NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId,
-        PrintedPiecePatch, PrintedPieceRepository, PrintedPieceVersion, PrintedPieceVersionId,
-        PrintedPieceVersionPatch,
+        File, NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId, PrintedPiecePatch,
+        PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     types::NonBlank,
 };
 use axum::{extract::State, http::StatusCode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
@@ -26,6 +25,16 @@ pub struct PrintedPieceResponse {
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
     pub current_version: PrintedPieceVersionRecord,
+}
+
+/// A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[schema(as = NewPrintedPieceVersion)]
+pub struct NewPrintedPieceVersionBody {
+    /// The version of the same piece to copy: its description, and its file as a copy sharing its content. Without
+    /// it, the version starts blank.
+    #[serde(default)]
+    pub copy_from: Option<PrintedPieceVersionId>,
 }
 
 impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
@@ -157,14 +166,11 @@ pub async fn delete_printed_piece(
     Path(id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
     let mut transaction = database.begin().await?;
-    let piece_files = transaction
-        .repository::<File>()
-        .find(FileFilter::PrintedPiece(id))
-        .await?;
+    let piece_files = transaction.repository::<PrintedPiece>().files(id).await?;
 
     transaction.repository::<PrintedPiece>().delete(id).await?;
 
-    let unkept_contents = transaction.unkept_contents(&piece_files).await?;
+    let unkept_contents = transaction.repository::<File>().unkept_contents(&piece_files).await?;
 
     transaction.commit().await?;
     files.discard(&unkept_contents).await;
@@ -188,7 +194,17 @@ pub async fn list_printed_piece_versions(
     State(mut database): State<Database>,
     Path(id): Path<PrintedPieceId>,
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
-    Ok(Json(database.versions(id).await?))
+    let filter = PrintedPieceVersionFilter {
+        printed_piece: Some(id),
+    };
+    let versions = database.repository::<PrintedPieceVersion>().find(filter).await?;
+
+    // A piece always has a version.
+    if versions.is_empty() {
+        return Err(Error::NotFound.into());
+    }
+
+    Ok(Json(versions))
 }
 
 /// Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
@@ -198,7 +214,7 @@ pub async fn list_printed_piece_versions(
     path = "/api/printed-pieces/{id}/versions",
     tag = "printed pieces",
     params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
-    request_body = NewPrintedPieceVersion,
+    request_body = NewPrintedPieceVersionBody,
     responses(
         (status = CREATED, description = "The added version, now current", body = PrintedPieceVersionRecord),
         (status = NOT_FOUND, description = "No printed piece has this identifier, or the version to copy is none of its own", body = ErrorResponse),
@@ -209,9 +225,15 @@ pub async fn list_printed_piece_versions(
 pub async fn add_printed_piece_version(
     State(mut database): State<Database>,
     Path(id): Path<PrintedPieceId>,
-    Json(new): Json<NewPrintedPieceVersion>,
+    Json(body): Json<NewPrintedPieceVersionBody>,
 ) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
-    Ok((StatusCode::CREATED, Json(database.add_version(id, new).await?)))
+    let new = NewPrintedPieceVersion {
+        printed_piece_id: id,
+        copy_from: body.copy_from,
+    };
+    let version = database.repository::<PrintedPieceVersion>().insert(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(version)))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the
@@ -239,13 +261,20 @@ pub async fn update_printed_piece_version(
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+    let stored_version = transaction
+        .repository::<PrintedPieceVersion>()
+        .fetch_of_piece(id, version_id)
+        .await?;
     let version_files = transaction
         .repository::<File>()
-        .find(FileFilter::PrintedPieceVersion(id, version_id))
+        .fetch_many(stored_version.data.file_id.as_slice())
         .await?;
 
-    let version = transaction.update_version(id, version_id, patch).await?;
-    let unkept_contents = transaction.unkept_contents(&version_files).await?;
+    let version = transaction
+        .repository::<PrintedPieceVersion>()
+        .update(version_id, patch)
+        .await?;
+    let unkept_contents = transaction.repository::<File>().unkept_contents(&version_files).await?;
 
     transaction.commit().await?;
     files.discard(&unkept_contents).await;
@@ -275,14 +304,21 @@ pub async fn delete_printed_piece_version(
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     let mut transaction = database.begin().await?;
+    let stored_version = transaction
+        .repository::<PrintedPieceVersion>()
+        .fetch_of_piece(id, version_id)
+        .await?;
     let version_files = transaction
         .repository::<File>()
-        .find(FileFilter::PrintedPieceVersion(id, version_id))
+        .fetch_many(stored_version.data.file_id.as_slice())
         .await?;
 
-    transaction.delete_version(id, version_id).await?;
+    transaction
+        .repository::<PrintedPieceVersion>()
+        .delete(version_id)
+        .await?;
 
-    let unkept_contents = transaction.unkept_contents(&version_files).await?;
+    let unkept_contents = transaction.repository::<File>().unkept_contents(&version_files).await?;
 
     transaction.commit().await?;
     files.discard(&unkept_contents).await;

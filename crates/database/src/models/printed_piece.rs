@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat,
-    models::{FileId, FileRepository},
+    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
+    Repository, SqlCompat,
+    handle::AsRepository,
+    models::{File, FileId},
     types::{NonBlank, Positive},
 };
 
@@ -78,6 +79,8 @@ pub struct PrintedPiecePatch {
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PrintedPieceVersion {
+    /// The piece it is a version of.
+    pub printed_piece_id: PrintedPieceId,
     /// 1 for the piece's first version, then one more than its highest.
     #[cfg_attr(feature = "utoipa", schema(value_type = i32, minimum = 1))]
     pub number: Positive<i32>,
@@ -94,13 +97,12 @@ pub struct PrintedPieceMetadata {
 }
 
 /// A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewPrintedPieceVersion {
+    /// The piece to add it to.
+    pub printed_piece_id: PrintedPieceId,
     /// The version of the same piece to copy: its description, and its file as a copy sharing its content. Without
     /// it, the version starts blank.
-    #[cfg_attr(feature = "serde", serde(default))]
     pub copy_from: Option<PrintedPieceVersionId>,
 }
 
@@ -117,54 +119,17 @@ pub struct PrintedPieceVersionPatch {
     pub file_id: Option<Option<FileId>>,
 }
 
-/// The stored printed pieces with the versions of their model.
-pub trait PrintedPieceRepository: Repository<PrintedPiece> {
-    /// The versions of the piece `id`, from the first. Fails with [`Error::NotFound`] when it does not exist.
-    fn versions(
-        &mut self,
-        id: PrintedPieceId,
-    ) -> impl Future<Output = Result<Vec<Record<PrintedPieceVersion>>, Error>> + Send;
-
-    /// Adds to the piece `id` a version numbered one more than its highest, and makes it current. Fails with
-    /// [`Error::NotFound`] when the piece does not exist or the version to copy is none of its own.
-    fn add_version(
-        &mut self,
-        id: PrintedPieceId,
-        new: NewPrintedPieceVersion,
-    ) -> impl Future<Output = Result<Record<PrintedPieceVersion>, Error>> + Send;
-
-    /// Changes the fields of the version `version_id` of the piece `id` that `patch` holds, deleting the file it held
-    /// when it gives it up and no other version holds it. Fails with
-    /// [`Error::NotFound`] when the piece has no such version, and [`Error::ForeignKeyViolation`] when the file does
-    /// not exist.
-    fn update_version(
-        &mut self,
-        id: PrintedPieceId,
-        version_id: PrintedPieceVersionId,
-        patch: PrintedPieceVersionPatch,
-    ) -> impl Future<Output = Result<Record<PrintedPieceVersion>, Error>> + Send;
-
-    /// Deletes for good the version `version_id` of the piece `id`, with its file when no other version holds it.
-    /// When it was current, the piece's highest remaining version becomes current; when it was the last, the piece
-    /// is deleted. Fails with [`Error::NotFound`] when the piece has no such version.
-    fn delete_version(
-        &mut self,
-        id: PrintedPieceId,
-        version_id: PrintedPieceVersionId,
-    ) -> impl Future<Output = Result<(), Error>> + Send;
+/// Which versions to find.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PrintedPieceVersionFilter {
+    /// Only the versions of the printed piece with this identifier.
+    pub printed_piece: Option<PrintedPieceId>,
 }
 
 /// The steps the printed pieces' operations share.
 trait PrintedPieceSteps {
     /// The piece `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
     fn lock_piece(&mut self, id: PrintedPieceId) -> impl Future<Output = Result<PrintedPiece, Error>> + Send;
-
-    /// The version `version_id` of the piece `id`. Fails with [`Error::NotFound`] when the piece has no such version.
-    fn fetch_version(
-        &mut self,
-        id: PrintedPieceId,
-        version_id: PrintedPieceVersionId,
-    ) -> impl Future<Output = Result<Record<PrintedPieceVersion>, Error>> + Send;
 
     /// Deletes those of the files `file_ids` that no version holds any more.
     fn delete_unheld_files(&mut self, file_ids: &[FileId]) -> impl Future<Output = Result<(), Error>> + Send;
@@ -211,10 +176,37 @@ impl Identity for PrintedPieceVersion {
     type Id = PrintedPieceVersionId;
 }
 
+impl Entity for PrintedPieceVersion {
+    type New = NewPrintedPieceVersion;
+    type Patch = PrintedPieceVersionPatch;
+}
+
+impl PrintedPieceVersion {
+    /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by piece then number,
+    /// from `offset`, at most `limit`.
+    fn query<'q>(
+        filter: PrintedPieceVersionFilter,
+        ids: Option<&'q [PrintedPieceVersionId]>,
+        offset: usize,
+        limit: Option<NonZeroUsize>,
+    ) -> QueryAs<'q, Postgres, Record<Self>, sqlx::postgres::PgArguments> {
+        sqlx::query_as(
+            "SELECT * FROM printed_piece_versions \
+             WHERE ($1::bigint IS NULL OR printed_piece_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             ORDER BY printed_piece_id, number LIMIT $3 OFFSET $4",
+        )
+        .bind(filter.printed_piece)
+        .bind(ids)
+        .bind(limit.map(|limit| limit.get().to_sql()))
+        .bind(offset.to_sql())
+    }
+}
+
 impl FromRow<'_, PgRow> for PrintedPieceMetadata {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
         Ok(Self {
             current_version: PrintedPieceVersion {
+                printed_piece_id: row.try_get("id")?,
                 number: row.try_get("current_number")?,
                 description: row.try_get("current_description")?,
                 file_id: row.try_get("current_file_id")?,
@@ -380,36 +372,105 @@ impl<C: Connection> Repository<PrintedPiece> for C {
     }
 }
 
-impl<C: Connection> PrintedPieceRepository for C {
-    async fn versions(&mut self, id: PrintedPieceId) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
-        let versions: Vec<Record<PrintedPieceVersion>> =
-            sqlx::query_as("SELECT * FROM printed_piece_versions WHERE printed_piece_id = $1 ORDER BY number")
-                .bind(id)
-                .fetch_all(self.executor())
-                .await?;
+impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
+    /// The files of the versions of the piece `id`, each once; none when it does not exist.
+    pub async fn files(self, id: PrintedPieceId) -> Result<Vec<Record<File>>, Error> {
+        let records = sqlx::query_as(
+            "SELECT * FROM files WHERE id IN \
+             (SELECT file_id FROM printed_piece_versions WHERE printed_piece_id = $1) ORDER BY name, id",
+        )
+        .bind(id)
+        .fetch_all(self.connection.executor())
+        .await?;
 
-        if versions.is_empty() {
-            return Err(Error::NotFound);
-        }
+        Ok(records)
+    }
+}
 
-        Ok(versions)
+impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
+    /// The version `id` of the piece `printed_piece_id`. Fails with [`Error::NotFound`] when the piece has no such
+    /// version.
+    pub async fn fetch_of_piece(
+        self,
+        printed_piece_id: PrintedPieceId,
+        id: PrintedPieceVersionId,
+    ) -> Result<Record<PrintedPieceVersion>, Error> {
+        let filter = PrintedPieceVersionFilter {
+            printed_piece: Some(printed_piece_id),
+        };
+
+        PrintedPieceVersion::query(filter, Some(&[id]), 0, None)
+            .fetch_optional(self.connection.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+}
+
+impl<C: Connection> ReadOnlyRepository<PrintedPieceVersion> for C {
+    type Filter = PrintedPieceVersionFilter;
+
+    async fn find(&mut self, filter: PrintedPieceVersionFilter) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
+        Ok(PrintedPieceVersion::query(filter, None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
     }
 
-    async fn add_version(
+    async fn fetch_by_id(&mut self, id: PrintedPieceVersionId) -> Result<Record<PrintedPieceVersion>, Error> {
+        PrintedPieceVersion::query(PrintedPieceVersionFilter::default(), Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[PrintedPieceVersionId]) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
+        Ok(
+            PrintedPieceVersion::query(PrintedPieceVersionFilter::default(), Some(ids), 0, None)
+                .fetch_all(self.executor())
+                .await?,
+        )
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM printed_piece_versions")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(
         &mut self,
-        id: PrintedPieceId,
-        new: NewPrintedPieceVersion,
-    ) -> Result<Record<PrintedPieceVersion>, Error> {
+        offset: usize,
+        size: NonZeroUsize,
+    ) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
+        Ok(
+            PrintedPieceVersion::query(PrintedPieceVersionFilter::default(), None, offset, Some(size))
+                .fetch_all(self.executor())
+                .await?,
+        )
+    }
+}
+
+impl<C: Connection> Repository<PrintedPieceVersion> for C {
+    /// Adds to the piece a version numbered one more than its highest, and makes it current. Fails with
+    /// [`Error::NotFound`] when the piece does not exist or the version to copy is none of its own.
+    async fn insert(&mut self, new: &NewPrintedPieceVersion) -> Result<Record<PrintedPieceVersion>, Error> {
         let mut transaction = self.begin().await?;
-        transaction.lock_piece(id).await?;
+        transaction.lock_piece(new.printed_piece_id).await?;
 
         let source = match new.copy_from {
-            Some(source_id) => Some(transaction.fetch_version(id, source_id).await?.data),
+            Some(source_id) => Some(
+                transaction
+                    .repository::<PrintedPieceVersion>()
+                    .fetch_of_piece(new.printed_piece_id, source_id)
+                    .await?
+                    .data,
+            ),
             None => None,
         };
 
         let file_id = match source.as_ref().and_then(|source| source.file_id) {
-            Some(source_file_id) => Some(transaction.copy(source_file_id).await?.id),
+            Some(source_file_id) => Some(transaction.repository::<File>().copy(source_file_id).await?.id),
             None => None,
         };
 
@@ -417,14 +478,14 @@ impl<C: Connection> PrintedPieceRepository for C {
             "INSERT INTO printed_piece_versions (printed_piece_id, number, description, file_id) \
              SELECT $1, max(number) + 1, $2, $3 FROM printed_piece_versions WHERE printed_piece_id = $1 RETURNING *",
         )
-        .bind(id)
+        .bind(new.printed_piece_id)
         .bind(source.and_then(|source| source.description))
         .bind(file_id)
         .fetch_one(transaction.executor())
         .await?;
 
         sqlx::query("UPDATE printed_pieces SET current_version_id = $2 WHERE id = $1")
-            .bind(id)
+            .bind(new.printed_piece_id)
             .bind(record.id)
             .execute(transaction.executor())
             .await?;
@@ -434,21 +495,26 @@ impl<C: Connection> PrintedPieceRepository for C {
         Ok(record)
     }
 
-    async fn update_version(
+    /// Changes the version as [`Repository::update`] does, deleting the file it held when it gives it up and no other
+    /// version holds it. Fails with [`Error::ForeignKeyViolation`] when the file does not exist.
+    async fn update(
         &mut self,
-        id: PrintedPieceId,
-        version_id: PrintedPieceVersionId,
+        id: PrintedPieceVersionId,
         patch: PrintedPieceVersionPatch,
     ) -> Result<Record<PrintedPieceVersion>, Error> {
         let mut transaction = self.begin().await?;
-        let stored = transaction.fetch_version(id, version_id).await?.data;
+
+        let stored: PrintedPieceVersion =
+            sqlx::query_as("SELECT * FROM printed_piece_versions WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::NotFound)?;
 
         let record = sqlx::query_as(
-            "UPDATE printed_piece_versions SET description = $3, file_id = $4 \
-             WHERE printed_piece_id = $1 AND id = $2 RETURNING *",
+            "UPDATE printed_piece_versions SET description = $2, file_id = $3 WHERE id = $1 RETURNING *",
         )
         .bind(id)
-        .bind(version_id)
         .bind(patch.description.unwrap_or(stored.description))
         .bind(patch.file_id.unwrap_or(stored.file_id))
         .fetch_one(transaction.executor())
@@ -460,35 +526,39 @@ impl<C: Connection> PrintedPieceRepository for C {
         Ok(record)
     }
 
-    async fn delete_version(&mut self, id: PrintedPieceId, version_id: PrintedPieceVersionId) -> Result<(), Error> {
+    /// Deletes the version for good, with its file when no other version holds it. When it was current, the piece's
+    /// highest remaining version becomes current; when it was the last, the piece is deleted.
+    async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
-        let piece = transaction.lock_piece(id).await?;
-        let stored = transaction.fetch_version(id, version_id).await?.data;
+        let stored = ReadOnlyRepository::<PrintedPieceVersion>::fetch_by_id(&mut transaction, id)
+            .await?
+            .data;
+        let piece = transaction.lock_piece(stored.printed_piece_id).await?;
 
         sqlx::query("DELETE FROM printed_piece_versions WHERE id = $1")
-            .bind(version_id)
+            .bind(id)
             .execute(transaction.executor())
             .await?;
 
-        if piece.current_version_id == version_id {
+        if piece.current_version_id == id {
             let highest_version_id: Option<PrintedPieceVersionId> = sqlx::query_scalar(
                 "SELECT id FROM printed_piece_versions WHERE printed_piece_id = $1 ORDER BY number DESC LIMIT 1",
             )
-            .bind(id)
+            .bind(stored.printed_piece_id)
             .fetch_optional(transaction.executor())
             .await?;
 
             match highest_version_id {
                 Some(highest_version_id) => {
                     sqlx::query("UPDATE printed_pieces SET current_version_id = $2 WHERE id = $1")
-                        .bind(id)
+                        .bind(stored.printed_piece_id)
                         .bind(highest_version_id)
                         .execute(transaction.executor())
                         .await?;
                 }
                 None => {
                     sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
-                        .bind(id)
+                        .bind(stored.printed_piece_id)
                         .execute(transaction.executor())
                         .await?;
                 }
@@ -506,19 +576,6 @@ impl<C: Connection> PrintedPieceSteps for C {
     async fn lock_piece(&mut self, id: PrintedPieceId) -> Result<PrintedPiece, Error> {
         sqlx::query_as("SELECT * FROM printed_pieces WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_version(
-        &mut self,
-        id: PrintedPieceId,
-        version_id: PrintedPieceVersionId,
-    ) -> Result<Record<PrintedPieceVersion>, Error> {
-        sqlx::query_as("SELECT * FROM printed_piece_versions WHERE printed_piece_id = $1 AND id = $2")
-            .bind(id)
-            .bind(version_id)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)

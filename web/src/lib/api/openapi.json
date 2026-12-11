@@ -4554,6 +4554,7 @@
             "type": "object",
             "description": "A version of a printed piece's model.",
             "required": [
+              "printed_piece_id",
               "number"
             ],
             "properties": {
@@ -4584,6 +4585,10 @@
                 "format": "int32",
                 "description": "1 for the piece's first version, then one more than its highest.",
                 "minimum": 1
+              },
+              "printed_piece_id": {
+                "$ref": "#/components/schemas/PrintedPieceId",
+                "description": "The piece it is a version of."
               }
             }
           },
