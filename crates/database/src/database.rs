@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::{
     Error, Handle, IsolationLevel, MIGRATOR,
-    handle::{Repository, Singleton, View},
+    handle::{AsRepository, AsSingleton, AsView},
 };
 
 /// How the connection pool behaves.
@@ -97,17 +97,17 @@ impl Database {
 
 impl<I> Database<I> {
     /// The repository of the values of type `T`, read through this handle and written when they are entities.
-    pub fn repository<T>(&mut self) -> Handle<'_, Self, T, Repository> {
+    pub fn repository<T>(&mut self) -> Handle<'_, Self, T, AsRepository> {
         Handle::new(self)
     }
 
     /// The view of the values of type `T`, read through this handle.
-    pub fn view<T>(&mut self) -> Handle<'_, Self, T, View> {
+    pub fn view<T>(&mut self) -> Handle<'_, Self, T, AsView> {
         Handle::new(self)
     }
 
     /// The value of type `T` stored at most once, read and written through this handle.
-    pub fn singleton<T>(&mut self) -> Handle<'_, Self, T, Singleton> {
+    pub fn singleton<T>(&mut self) -> Handle<'_, Self, T, AsSingleton> {
         Handle::new(self)
     }
 }

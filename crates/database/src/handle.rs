@@ -3,20 +3,21 @@
 use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository, Record, Transaction,
+    Connection, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository, Record, Repository,
+    Singleton, Transaction, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
-pub enum Repository {}
+pub enum AsRepository {}
 
 /// Access to the values of type `T` through their view.
-pub enum View {}
+pub enum AsView {}
 
 /// Access to the value of type `T` stored at most once.
-pub enum Singleton {}
+pub enum AsSingleton {}
 
-/// A connection narrowed to the values of type `T`, with the access `K` gives to them: [`Repository`], [`View`] or
-/// [`Singleton`].
+/// A connection narrowed to the values of type `T`, with the access `K` gives to them: [`AsRepository`], [`AsView`]
+/// or [`AsSingleton`].
 pub struct Handle<'a, C, T, K> {
     connection: &'a mut C,
     access: PhantomData<fn() -> (T, K)>,
@@ -32,7 +33,7 @@ impl<'a, C, T, K> Handle<'a, C, T, K> {
     }
 }
 
-impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, Repository> {
+impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, AsRepository> {
     /// See [`ReadOnlyRepository::find`].
     pub fn find(self, filter: C::Filter) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send {
         self.connection.find(filter)
@@ -79,23 +80,23 @@ impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, Repository> {
     }
 }
 
-impl<C: crate::Repository<E>, E: Entity> Handle<'_, C, E, Repository> {
-    /// See [`crate::Repository::insert`].
+impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
+    /// See [`Repository::insert`].
     pub fn insert(self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send {
         self.connection.insert(new)
     }
 
-    /// See [`crate::Repository::update`].
+    /// See [`Repository::update`].
     pub fn update(self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send {
         self.connection.update(id, patch)
     }
 
-    /// See [`crate::Repository::delete`].
+    /// See [`Repository::delete`].
     pub fn delete(self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send {
         self.connection.delete(id)
     }
 
-    /// See [`crate::Repository::insert_then_expand`].
+    /// See [`Repository::insert_then_expand`].
     pub fn insert_then_expand(self, new: &E::New) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
     where
         C: Connection,
@@ -103,12 +104,12 @@ impl<C: crate::Repository<E>, E: Entity> Handle<'_, C, E, Repository> {
         E::New: Sync,
         E::Id: Send,
         E::Metadata: Send,
-        for<'t> Transaction<'t>: crate::Repository<E> + ReadOnlyRepository<Expanded<E>>,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     {
         self.connection.insert_then_expand(new)
     }
 
-    /// See [`crate::Repository::update_then_expand`].
+    /// See [`Repository::update_then_expand`].
     pub fn update_then_expand(
         self,
         id: E::Id,
@@ -120,36 +121,36 @@ impl<C: crate::Repository<E>, E: Entity> Handle<'_, C, E, Repository> {
         E::Id: Clone + Send,
         E::Patch: Send,
         E::Metadata: Send,
-        for<'t> Transaction<'t>: crate::Repository<E> + ReadOnlyRepository<Expanded<E>>,
+        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     {
         self.connection.update_then_expand(id, patch)
     }
 }
 
-impl<C: crate::View<T>, T> Handle<'_, C, T, View> {
-    /// See [`crate::View::find`].
+impl<C: View<T>, T> Handle<'_, C, T, AsView> {
+    /// See [`View::find`].
     pub fn find(self, filter: C::Filter) -> impl Future<Output = Result<Vec<T>, Error>> + Send {
         self.connection.find(filter)
     }
 
-    /// See [`crate::View::fetch_all`].
+    /// See [`View::fetch_all`].
     pub fn fetch_all(self) -> impl Future<Output = Result<Vec<T>, Error>> + Send {
         self.connection.fetch_all()
     }
 }
 
-impl<C: crate::Singleton<T>, T> Handle<'_, C, T, Singleton> {
-    /// See [`crate::Singleton::fetch`].
+impl<C: Singleton<T>, T> Handle<'_, C, T, AsSingleton> {
+    /// See [`Singleton::fetch`].
     pub fn fetch(self) -> impl Future<Output = Result<T, Error>> + Send {
         self.connection.fetch()
     }
 
-    /// See [`crate::Singleton::update`].
+    /// See [`Singleton::update`].
     pub fn update(self, patch: C::Patch) -> impl Future<Output = Result<T, Error>> + Send {
         self.connection.update(patch)
     }
 
-    /// See [`crate::Singleton::insert_if_new`].
+    /// See [`Singleton::insert_if_new`].
     pub fn insert_if_new(self, value: &T) -> impl Future<Output = Result<(), Error>> + Send {
         self.connection.insert_if_new(value)
     }
