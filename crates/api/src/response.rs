@@ -150,9 +150,6 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::UniqueViolation { constraint } if constraint.ends_with("_code_key") => {
                 return Self::code_taken();
             }
-            DatabaseError::UniqueViolation { constraint } if constraint == "printed_piece_versions_file_id_key" => {
-                return Self::invalid_input().with_context("another version holds this file");
-            }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
             DatabaseError::ForeignKeyViolation { constraint } if constraint == "offers_material_unit_fkey" => {
                 return Self::unit_in_use();

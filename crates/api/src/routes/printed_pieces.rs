@@ -1,29 +1,57 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, Page, PageQuery, ReadOnlyRepository, Record, Repository,
+    Connection, Database, Expanded, Page, PageQuery, ReadOnlyRepository, Record, Repository,
     models::{
-        File, FileId, NewPrintedPiece, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceRepository,
-        PrintedPieceVersion,
+        File, FileFilter, FileRepository, NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId,
+        PrintedPiecePatch, PrintedPieceRepository, PrintedPieceVersion, PrintedPieceVersionId,
+        PrintedPieceVersionPatch,
     },
+    types::NonBlank,
 };
 use axum::{extract::State, http::StatusCode};
-use serde::Deserialize;
+use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
 
-type PrintedPieceRecord = Record<PrintedPiece>;
-type PrintedPiecePage = Page<Record<PrintedPiece>>;
+type PrintedPieceVersionRecord = Record<PrintedPieceVersion>;
+type PrintedPiecePage = Page<PrintedPieceResponse>;
 
-/// A version to add to a printed piece.
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct NewPrintedPieceVersion {
-    /// Its file, received beforehand, which no other version holds.
-    file_id: FileId,
+/// A printed piece with its current version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PrintedPieceResponse {
+    pub id: PrintedPieceId,
+    /// Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`.
+    pub reference: NonBlank,
+    /// The version shown and printed, one of the piece's own.
+    pub current_version: PrintedPieceVersionRecord,
 }
 
-/// Lists every printed piece, or a page of them with how many there are, ordered by reference.
+impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
+    fn from(piece: Record<Expanded<PrintedPiece>>) -> Self {
+        Self {
+            id: piece.id,
+            reference: piece.data.entity.reference,
+            current_version: Record {
+                id: piece.data.entity.current_version_id,
+                data: piece.data.metadata.current_version,
+            },
+        }
+    }
+}
+
+impl PrintedPieceResponse {
+    /// The piece `id` as stored. Fails with not found when it does not exist.
+    async fn read(database: &mut impl Connection, id: PrintedPieceId) -> Result<Self, ErrorResponse> {
+        Ok(ReadOnlyRepository::<Expanded<PrintedPiece>>::fetch_by_id(database, id)
+            .await?
+            .into())
+    }
+}
+
+/// Lists every printed piece with its current version, or a page of them with how many there are, ordered by
+/// reference.
 #[utoipa::path(
     get,
     path = "/api/printed-pieces",
@@ -36,54 +64,61 @@ pub struct NewPrintedPieceVersion {
     ),
 )]
 pub async fn list_printed_pieces(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<PrintedPiecePage>, ErrorResponse> {
-    crud::list::<PrintedPiece>(database, query).await
+    let pieces = ReadOnlyRepository::<Expanded<PrintedPiece>>::fetch_page(&mut database, query).await?;
+
+    Ok(Json(pieces.map(PrintedPieceResponse::from)))
 }
 
-/// Creates a printed piece, with a file received beforehand as its version 1, which is current, when given; without
-/// it, the piece has no version yet.
+/// Creates a printed piece with its version 1, which is current, holding the description and the file received
+/// beforehand when given.
 #[utoipa::path(
     post,
     path = "/api/printed-pieces",
     tag = "printed pieces",
     request_body = NewPrintedPiece,
     responses(
-        (status = CREATED, description = "The created printed piece", body = PrintedPieceRecord),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the file does not exist (`unknown_reference`), or another version holds it (`invalid_input`)", body = ErrorResponse),
+        (status = CREATED, description = "The created printed piece", body = PrintedPieceResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another printed piece has this reference", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn create_printed_piece(
-    database: State<Database>,
-    new: Json<NewPrintedPiece>,
-) -> Result<(StatusCode, Json<PrintedPieceRecord>), ErrorResponse> {
-    crud::create::<PrintedPiece>(database, new).await
+    State(mut database): State<Database>,
+    Json(new): Json<NewPrintedPiece>,
+) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
+    let record = Repository::<PrintedPiece>::insert(&mut database, &new).await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(PrintedPieceResponse::read(&mut database, record.id).await?),
+    ))
 }
 
-/// Reads a printed piece.
+/// Reads a printed piece with its current version.
 #[utoipa::path(
     get,
     path = "/api/printed-pieces/{id}",
     tag = "printed pieces",
     params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
-        (status = OK, description = "The printed piece", body = PrintedPieceRecord),
+        (status = OK, description = "The printed piece", body = PrintedPieceResponse),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_printed_piece(
-    database: State<Database>,
-    id: Path<PrintedPieceId>,
-) -> Result<Json<PrintedPieceRecord>, ErrorResponse> {
-    crud::get::<PrintedPiece>(database, id).await
+    State(mut database): State<Database>,
+    Path(id): Path<PrintedPieceId>,
+) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
+    Ok(Json(PrintedPieceResponse::read(&mut database, id).await?))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the description. A current version given
-/// makes that version current. An empty JSON object changes nothing and answers the printed piece as it is.
+/// Changes the fields the body holds and keeps the others: the reference, and the current version, one of the
+/// piece's own. An empty JSON object changes nothing and answers the printed piece as it is.
 #[utoipa::path(
     patch,
     path = "/api/printed-pieces/{id}",
@@ -91,7 +126,7 @@ pub async fn get_printed_piece(
     params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     request_body = PrintedPiecePatch,
     responses(
-        (status = OK, description = "The printed piece as saved", body = PrintedPieceRecord),
+        (status = OK, description = "The printed piece as saved", body = PrintedPieceResponse),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the current version is none of the piece's (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another printed piece has this reference", body = ErrorResponse),
@@ -99,14 +134,16 @@ pub async fn get_printed_piece(
     ),
 )]
 pub async fn update_printed_piece(
-    database: State<Database>,
-    id: Path<PrintedPieceId>,
-    patch: Json<PrintedPiecePatch>,
-) -> Result<Json<PrintedPieceRecord>, ErrorResponse> {
-    crud::update::<PrintedPiece>(database, id, patch).await
+    State(mut database): State<Database>,
+    Path(id): Path<PrintedPieceId>,
+    Json(patch): Json<PrintedPiecePatch>,
+) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
+    Repository::<PrintedPiece>::update(&mut database, id, patch).await?;
+
+    Ok(Json(PrintedPieceResponse::read(&mut database, id).await?))
 }
 
-/// Deletes a printed piece for good, with its versions and their files.
+/// Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one.
 #[utoipa::path(
     delete,
     path = "/api/printed-pieces/{id}",
@@ -124,25 +161,26 @@ pub async fn delete_printed_piece(
     Path(id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
     let mut transaction = database.begin().await?;
-    let versions = PrintedPieceRepository::versions(&mut transaction, id).await?;
-    let file_ids: Vec<FileId> = versions.iter().map(|version| version.file_id).collect();
-    let deleted = ReadOnlyRepository::<File>::fetch_many(&mut transaction, &file_ids).await?;
+    let piece_files = ReadOnlyRepository::<File>::find(&mut transaction, FileFilter::PrintedPiece(id)).await?;
 
     Repository::<PrintedPiece>::delete(&mut transaction, id).await?;
+
+    let unkept_contents = transaction.unkept_contents(&piece_files).await?;
+
     transaction.commit().await?;
-    files.discard(&deleted).await;
+    files.discard(&unkept_contents).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the versions of a printed piece, from the first; none when it has no version yet.
+/// Lists the versions of a printed piece, from the first.
 #[utoipa::path(
     get,
     path = "/api/printed-pieces/{id}/versions",
     tag = "printed pieces",
     params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
-        (status = OK, description = "The versions, from the first, none when the piece has no version yet", body = Vec<PrintedPieceVersion>),
+        (status = OK, description = "The versions, from the first", body = Vec<PrintedPieceVersionRecord>),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -150,13 +188,12 @@ pub async fn delete_printed_piece(
 pub async fn list_printed_piece_versions(
     State(mut database): State<Database>,
     Path(id): Path<PrintedPieceId>,
-) -> Result<Json<Vec<PrintedPieceVersion>>, ErrorResponse> {
-    Ok(Json(PrintedPieceRepository::versions(&mut database, id).await?))
+) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
+    Ok(Json(database.versions(id).await?))
 }
 
-/// Adds a version holding a file received beforehand, numbered after the piece's last one or 1 for its first, and
-/// makes it current.
-/// Older versions keep their files.
+/// Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
+/// it current. A copied file is a copy sharing its content, which either can replace without changing the other.
 #[utoipa::path(
     post,
     path = "/api/printed-pieces/{id}/versions",
@@ -164,9 +201,9 @@ pub async fn list_printed_piece_versions(
     params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     request_body = NewPrintedPieceVersion,
     responses(
-        (status = CREATED, description = "The added version, now current", body = PrintedPieceVersion),
-        (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the file does not exist (`unknown_reference`), or another version holds it (`invalid_input`)", body = ErrorResponse),
+        (status = CREATED, description = "The added version, now current", body = PrintedPieceVersionRecord),
+        (status = NOT_FOUND, description = "No printed piece has this identifier, or the version to copy is none of its own", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -174,10 +211,68 @@ pub async fn add_printed_piece_version(
     State(mut database): State<Database>,
     Path(id): Path<PrintedPieceId>,
     Json(new): Json<NewPrintedPieceVersion>,
-) -> Result<(StatusCode, Json<PrintedPieceVersion>), ErrorResponse> {
-    let version = PrintedPieceRepository::add_version(&mut database, id, new.file_id).await?;
+) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
+    Ok((StatusCode::CREATED, Json(database.add_version(id, new).await?)))
+}
 
-    Ok((StatusCode::CREATED, Json(version)))
+/// Changes the fields the body holds and keeps the others; `null` clears the description or the file.
+#[utoipa::path(
+    patch,
+    path = "/api/printed-pieces/{id}/versions/{version_id}",
+    tag = "printed pieces",
+    params(
+        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+    ),
+    request_body = PrintedPieceVersionPatch,
+    responses(
+        (status = OK, description = "The version as saved", body = PrintedPieceVersionRecord),
+        (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_printed_piece_version(
+    State(mut database): State<Database>,
+    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Json(patch): Json<PrintedPieceVersionPatch>,
+) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
+    Ok(Json(database.update_version(id, version_id, patch).await?))
+}
+
+/// Deletes a version for good, with its file unless another version holds it. When it was current, the piece's
+/// highest remaining version becomes current; when it was the last, the piece is deleted.
+#[utoipa::path(
+    delete,
+    path = "/api/printed-pieces/{id}/versions/{version_id}",
+    tag = "printed pieces",
+    params(
+        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The version is deleted"),
+        (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_printed_piece_version(
+    State(mut database): State<Database>,
+    State(files): State<Files>,
+    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    let mut transaction = database.begin().await?;
+    let version_files =
+        ReadOnlyRepository::<File>::find(&mut transaction, FileFilter::PrintedPieceVersion(id, version_id)).await?;
+
+    transaction.delete_version(id, version_id).await?;
+
+    let unkept_contents = transaction.unkept_contents(&version_files).await?;
+
+    transaction.commit().await?;
+    files.discard(&unkept_contents).await;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -202,65 +297,113 @@ mod tests {
         file["id"].clone()
     }
 
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_piece_keeps_every_version_and_deleting_it_deletes_their_files(pool: PgPool) {
-        let app = TestApp::new(pool);
-        let first = upload(&app, "ONDRA-SOCLE-M.3mf", MODEL).await;
-
-        let (status, piece) = app
-            .json(
-                "POST",
-                "/api/printed-pieces",
-                &json!({ "reference": "ONDRA-SOCLE-M", "file_id": first }),
-            )
-            .await;
+    /// Creates the piece `new`, checking it is created, and returns it.
+    async fn create(app: &TestApp, new: &Value) -> Value {
+        let (status, piece) = app.json("POST", "/api/printed-pieces", new).await;
 
         assert_eq!(status, StatusCode::CREATED, "{piece}");
-        assert_eq!(piece["current_version"], 1);
-        assert_eq!(piece["description"], Value::Null);
 
-        let uri = format!("/api/printed-pieces/{}", piece["id"]);
-        let second = upload(&app, "ONDRA-SOCLE-M v2.3mf", b"second").await;
+        piece
+    }
 
-        let (status, version) = app
-            .json("POST", &format!("{uri}/versions"), &json!({ "file_id": second }))
-            .await;
+    /// Adds to the piece at `uri` the version `new`, checking it is added, and returns it.
+    async fn add_version(app: &TestApp, uri: &str, new: &Value) -> Value {
+        let (status, version) = app.json("POST", &format!("{uri}/versions"), new).await;
 
         assert_eq!(status, StatusCode::CREATED, "{version}");
-        assert_eq!(version, json!({ "number": 2, "file_id": second }));
+
+        version
+    }
+
+    /// The number of contents the storage keeps.
+    fn stored_contents(app: &TestApp) -> usize {
+        fs::read_dir(app.storage_dir()).unwrap().count()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_piece_keeps_every_version_and_a_copy_shares_its_file_until_replaced(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let file = upload(&app, "ONDRA-SOCLE-M.3mf", MODEL).await;
+
+        let piece = create(
+            &app,
+            &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle", "file_id": file }),
+        )
+        .await;
+
+        let first = piece["current_version"].clone();
+
+        assert_eq!(piece["reference"], "ONDRA-SOCLE-M");
+        assert_eq!(
+            (&first["number"], &first["description"], &first["file_id"]),
+            (&json!(1), &json!("Socle"), &file)
+        );
+
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let blank = add_version(&app, &uri, &json!({})).await;
+
+        assert_eq!(
+            (&blank["number"], &blank["description"], &blank["file_id"]),
+            (&json!(2), &Value::Null, &Value::Null),
+            "a new version starts blank"
+        );
+
+        let copy = add_version(&app, &uri, &json!({ "copy_from": first["id"] })).await;
+        let copied_file = copy["file_id"].clone();
+
+        assert_eq!((&copy["number"], &copy["description"]), (&json!(3), &json!("Socle")));
+        assert_ne!(copied_file, file, "the copy holds a file of its own");
 
         let (_, piece) = app.get(&uri).await;
 
-        assert_eq!(piece["current_version"], 2, "a new version makes itself current");
+        assert_eq!(piece["current_version"], copy, "a new version makes itself current");
 
-        let (status, piece) = app.json("PATCH", &uri, &json!({ "current_version": 1 })).await;
+        let (status, _, content) = app.download(&format!("/api/files/{copied_file}/content")).await;
 
-        assert_eq!(status, StatusCode::OK, "{piece}");
-        assert_eq!(piece["current_version"], 1);
-
-        let (status, versions) = app.get(&format!("{uri}/versions")).await;
-
-        assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            versions,
-            json!([{ "number": 1, "file_id": first }, { "number": 2, "file_id": second }])
+            (status, content.as_slice()),
+            (StatusCode::OK, MODEL),
+            "the copy shares the content"
         );
-
-        let (status, _, content) = app.download(&format!("/api/files/{first}/content")).await;
-
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(content, MODEL, "the first version's file is unchanged");
+        assert_eq!(stored_contents(&app), 1, "nothing is stored twice");
 
         let (status, _) = app
             .upload(
                 "PUT",
-                &format!("/api/files/{second}/content"),
+                &format!("/api/files/{copied_file}/content"),
                 "corrected.3mf",
                 b"fixed",
             )
             .await;
 
-        assert_eq!(status, StatusCode::OK, "any version's file can be corrected");
+        assert_eq!(status, StatusCode::OK);
+
+        let (_, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+
+        assert_eq!(content, MODEL, "replacing the copy leaves version 1 unchanged");
+
+        let (status, piece) = app
+            .json("PATCH", &uri, &json!({ "current_version_id": first["id"] }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{piece}");
+        assert_eq!(piece["current_version"], first);
+
+        let (status, version) = app
+            .json(
+                "PATCH",
+                &format!("{uri}/versions/{}", blank["id"]),
+                &json!({ "description": "À imprimer à l'envers", "file_id": file }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{version}");
+        assert_eq!(version["file_id"], file, "two versions may hold the same file");
+
+        let (status, versions) = app.get(&format!("{uri}/versions")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(versions, json!([first, version, copy]), "the versions, from the first");
 
         let (status, _) = app.delete(&uri).await;
 
@@ -269,86 +412,78 @@ mod tests {
         for gone in [
             uri.clone(),
             format!("{uri}/versions"),
-            format!("/api/files/{first}"),
-            format!("/api/files/{second}"),
+            format!("/api/files/{file}"),
+            format!("/api/files/{copied_file}"),
         ] {
             let (status, _) = app.get(&gone).await;
 
             assert_eq!(status, StatusCode::NOT_FOUND, "{gone}");
         }
 
-        assert_eq!(
-            fs::read_dir(app.storage_dir()).unwrap().count(),
-            0,
-            "the versions' contents are deleted"
-        );
+        assert_eq!(stored_contents(&app), 0, "the versions' contents are deleted");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_piece_has_no_current_version_until_its_first_version_is_added(pool: PgPool) {
+    async fn deleting_versions_moves_the_current_one_and_frees_their_numbers(pool: PgPool) {
         let app = TestApp::new(pool);
-
-        let (status, piece) = app
-            .json(
-                "POST",
-                "/api/printed-pieces",
-                &json!({ "reference": "ONDRA-SOCLE-L", "description": "Socle, grande taille" }),
-            )
-            .await;
-
-        assert_eq!(status, StatusCode::CREATED, "{piece}");
-        assert_eq!(piece["current_version"], Value::Null);
-
-        let uri = format!("/api/printed-pieces/{}", piece["id"]);
-        let (status, versions) = app.get(&format!("{uri}/versions")).await;
-
-        assert_eq!((status, versions), (StatusCode::OK, json!([])));
-
-        let (status, body) = app.json("PATCH", &uri, &json!({ "current_version": 1 })).await;
-
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::UNPROCESSABLE_ENTITY, Some("unknown_reference")),
-            "no version to make current"
-        );
-
         let file = upload(&app, "ONDRA-SOCLE-L.3mf", MODEL).await;
+        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-L", "file_id": file })).await;
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let first = piece["current_version"].clone();
+        let second = add_version(&app, &uri, &json!({ "copy_from": first["id"] })).await;
+        let third = add_version(&app, &uri, &json!({})).await;
 
-        let (status, version) = app
-            .json("POST", &format!("{uri}/versions"), &json!({ "file_id": file }))
-            .await;
+        let (status, _) = app.delete(&format!("{uri}/versions/{}", third["id"])).await;
 
-        assert_eq!(status, StatusCode::CREATED, "{version}");
-        assert_eq!(version, json!({ "number": 1, "file_id": file }));
+        assert_eq!(status, StatusCode::NO_CONTENT);
 
         let (_, piece) = app.get(&uri).await;
 
-        assert_eq!(piece["current_version"], 1, "the first version becomes current");
+        assert_eq!(
+            piece["current_version"], second,
+            "the highest remaining version becomes current"
+        );
 
-        let (status, _) = app.delete(&uri).await;
+        let again = add_version(&app, &uri, &json!({})).await;
+
+        assert_eq!(again["number"], 3, "a deleted number is given again");
+
+        let (status, _) = app.delete(&format!("{uri}/versions/{}", first["id"])).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
-        assert_eq!(fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+        assert_eq!(stored_contents(&app), 1, "the copy still keeps the content");
+
+        let (status, _, content) = app.download(&format!("/api/files/{}/content", second["file_id"])).await;
+
+        assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
+
+        for version in [&second, &again] {
+            let (status, _) = app.delete(&format!("{uri}/versions/{}", version["id"])).await;
+
+            assert_eq!(status, StatusCode::NO_CONTENT);
+        }
+
+        let (status, _) = app.get(&uri).await;
+
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "deleting the last version deletes the piece"
+        );
+        assert_eq!(stored_contents(&app), 0);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_piece_refuses_a_taken_reference_a_missing_or_shared_file_and_a_version_it_lacks(pool: PgPool) {
+    async fn a_piece_refuses_a_taken_reference_a_missing_file_and_another_piece_s_version(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = upload(&app, "socle.3mf", MODEL).await;
-
-        let (_, piece) = app
-            .json(
-                "POST",
-                "/api/printed-pieces",
-                &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle", "file_id": file }),
-            )
-            .await;
+        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle" })).await;
+        let other = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR" })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
-        let other = upload(&app, "abat-jour.3mf", b"abat-jour").await;
+        let other_version = &other["current_version"]["id"];
 
         for (new, status, code) in [
             (
-                json!({ "reference": "ONDRA-SOCLE-M", "file_id": other }),
+                json!({ "reference": "ONDRA-SOCLE-M" }),
                 StatusCode::CONFLICT,
                 "name_taken",
             ),
@@ -357,32 +492,61 @@ mod tests {
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "unknown_reference",
             ),
-            (
-                json!({ "reference": "ONDRA-SOCLE-L", "file_id": file }),
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "invalid_input",
-            ),
         ] {
             let (actual, body) = app.json("POST", "/api/printed-pieces", &new).await;
 
             assert_eq!((actual, body["code"].as_str()), (status, Some(code)), "{new}");
         }
 
+        for (patch, status, code) in [
+            (
+                json!({ "reference": "ONDRA-ABAT-JOUR" }),
+                StatusCode::CONFLICT,
+                "name_taken",
+            ),
+            (
+                json!({ "current_version_id": other_version }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "unknown_reference",
+            ),
+        ] {
+            let (actual, body) = app.json("PATCH", &uri, &patch).await;
+
+            assert_eq!((actual, body["code"].as_str()), (status, Some(code)), "{patch}");
+        }
+
         let (status, body) = app
-            .json("POST", &format!("{uri}/versions"), &json!({ "file_id": file }))
+            .json(
+                "POST",
+                &format!("{uri}/versions"),
+                &json!({ "copy_from": other_version }),
+            )
             .await;
 
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_input"))
-        );
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 
-        let (status, body) = app.json("PATCH", &uri, &json!({ "current_version": 2 })).await;
+        let (status, body) = app
+            .json(
+                "PATCH",
+                &format!("{uri}/versions/{}", piece["current_version"]["id"]),
+                &json!({ "file_id": 0 }),
+            )
+            .await;
 
         assert_eq!(
             (status, body["code"].as_str()),
             (StatusCode::UNPROCESSABLE_ENTITY, Some("unknown_reference"))
         );
+
+        for (method, version_uri) in [
+            ("PATCH", format!("{uri}/versions/{other_version}")),
+            ("DELETE", format!("{uri}/versions/{other_version}")),
+            ("PATCH", "/api/printed-pieces/0/versions/0".to_owned()),
+        ] {
+            let (status, _) = app.json(method, &version_uri, &json!({})).await;
+
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {version_uri}");
+        }
 
         let (_, read) = app.get(&uri).await;
 
@@ -394,9 +558,7 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
         }
 
-        let (status, _) = app
-            .json("POST", "/api/printed-pieces/0/versions", &json!({ "file_id": other }))
-            .await;
+        let (status, _) = app.json("POST", "/api/printed-pieces/0/versions", &json!({})).await;
 
         assert_eq!(status, StatusCode::NOT_FOUND);
 

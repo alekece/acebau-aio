@@ -3,9 +3,9 @@
 
 use acebau_database::{
     Connection, Database, Entity, ReadOnlyRepository, Record, Repository,
-    models::{File, FileId, FilePatch},
+    models::{File, FileId, FilePatch, FileRepository},
 };
-use acebau_storage::{Storage, StorageKey};
+use acebau_storage::{Error as StorageError, Storage, StorageKey};
 use acebau_unit::{DataSize, Decimal};
 use time::OffsetDateTime;
 
@@ -26,7 +26,7 @@ pub struct Files {
 impl Files {
     /// The files whose metadata `database` holds, kept and received as `config` says. Fails when the storage
     /// cannot be opened.
-    pub fn open(database: Database, config: &FilesConfig) -> Result<Self, acebau_storage::Error> {
+    pub fn open(database: Database, config: &FilesConfig) -> Result<Self, StorageError> {
         Ok(Self {
             database,
             storage: Storage::open(&config.storage_dir)?,
@@ -62,8 +62,8 @@ impl Files {
         Ok(record)
     }
 
-    /// Replaces the file `id` with `file`, then deletes the content it replaced. Fails with not found when the
-    /// file does not exist.
+    /// Replaces the file `id` with `file`, then deletes the content it replaced unless a copy of the file keeps it.
+    /// Fails with not found when the file does not exist.
     pub async fn replace(&mut self, id: FileId, file: ReceivedFile) -> Result<Record<File>, ErrorResponse> {
         let key = StorageKey::generate();
         let patch = FilePatch {
@@ -74,32 +74,26 @@ impl Files {
         };
 
         let mut transaction = self.database.begin().await?;
-        let old_key = ReadOnlyRepository::<File>::fetch_by_id(&mut transaction, id)
-            .await?
-            .data
-            .storage_key;
-
+        let replaced_file = ReadOnlyRepository::<File>::fetch_by_id(&mut transaction, id).await?;
         let record = Repository::<File>::update(&mut transaction, id, patch).await?;
+        let unkept_contents = transaction.unkept_contents(&[replaced_file]).await?;
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;
-
-        if let Err(error) = self.storage.delete(&old_key.parse()?).await {
-            tracing::warn!(%error, "cannot delete replaced content");
-        }
+        self.discard(&unkept_contents).await;
 
         Ok(record)
     }
 
-    /// Deletes the contents of `files`, whose metadata is already deleted; a content that cannot be deleted stays in
-    /// the storage, unreachable.
-    pub async fn discard(&self, files: &[Record<File>]) {
-        for file in files {
-            let deleted: Result<(), acebau_storage::Error> =
-                async { self.storage.delete(&file.data.storage_key.parse()?).await }.await;
+    /// Deletes the contents stored under `storage_keys`, which no file keeps any more; a content that cannot be
+    /// deleted stays in the storage, unreachable.
+    pub async fn discard(&self, storage_keys: &[String]) {
+        for storage_key in storage_keys {
+            let content_deletion: Result<(), StorageError> =
+                async { self.storage.delete(&storage_key.parse()?).await }.await;
 
-            if let Err(error) = deleted {
-                tracing::warn!(%error, "cannot delete a deleted file's content");
+            if let Err(error) = content_deletion {
+                tracing::warn!(%error, "cannot delete a content no file keeps");
             }
         }
     }
