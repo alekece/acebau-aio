@@ -1,5 +1,6 @@
 //! Every route of the API, one module per resource.
 
+pub mod attributes;
 pub mod crud;
 pub mod environments;
 pub mod files;
@@ -30,6 +31,21 @@ impl Default for Routes {
         Self(
             OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
+                .routes(routes!(attributes::list_attributes, attributes::create_attribute))
+                .routes(routes!(
+                    attributes::get_attribute,
+                    attributes::update_attribute,
+                    attributes::delete_attribute
+                ))
+                .routes(routes!(
+                    attributes::list_attribute_values,
+                    attributes::create_attribute_value
+                ))
+                .routes(routes!(
+                    attributes::get_attribute_value,
+                    attributes::update_attribute_value,
+                    attributes::delete_attribute_value
+                ))
                 .routes(routes!(
                     environments::list_environments,
                     environments::create_environment

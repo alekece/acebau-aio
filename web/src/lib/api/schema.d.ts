@@ -4,6 +4,86 @@
  */
 
 export interface paths {
+	'/api/attributes': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every attribute, or a page of them with how many there are, ordered by name. */
+		get: operations['list_attributes'];
+		put?: never;
+		/** Creates an attribute, without values. */
+		post: operations['create_attribute'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/attributes/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads an attribute. */
+		get: operations['get_attribute'];
+		put?: never;
+		post?: never;
+		/** Deletes an attribute and its values for good. */
+		delete: operations['delete_attribute'];
+		options?: never;
+		head?: never;
+		/**
+		 * Renames an attribute, wherever it is used; its kind is kept. An empty JSON object changes nothing and answers the
+		 *     attribute as it is.
+		 */
+		patch: operations['update_attribute'];
+		trace?: never;
+	};
+	'/api/attributes/{id}/values': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists an attribute's values, in their order. */
+		get: operations['list_attribute_values'];
+		put?: never;
+		/** Adds a value after an attribute's other values. */
+		post: operations['create_attribute_value'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/attributes/{id}/values/{value_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a value of an attribute. */
+		get: operations['get_attribute_value'];
+		put?: never;
+		post?: never;
+		/** Deletes a value of an attribute for good. */
+		delete: operations['delete_attribute_value'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others: a rename reaches wherever the value is used, and `null`
+		 *     clears the shade. An empty JSON object changes nothing and answers the value as it is.
+		 */
+		patch: operations['update_attribute_value'];
+		trace?: never;
+	};
 	'/api/environments': {
 		parameters: {
 			query?: never;
@@ -383,6 +463,78 @@ export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
 		/**
+		 * @description An attribute products take their options from, such as Couleur. Products point to it, so renaming it renames it
+		 *     wherever it is used.
+		 */
+		Attribute: {
+			/** @description Set when the attribute is created, and kept. */
+			kind: components['schemas']['AttributeKind'];
+			/** @description Unique among attributes. */
+			name: components['schemas']['NonBlank'];
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of an attribute.
+		 */
+		AttributeId: number;
+		/**
+		 * @description What the values of an attribute are.
+		 * @enum {string}
+		 */
+		AttributeKind: 'text' | 'colour';
+		/** @description The fields of an attribute that a client may change. */
+		AttributePatch: {
+			/** @description Unique among attributes. */
+			name?: components['schemas']['NonBlank'];
+		};
+		/** @description An attribute with how many items use it, counted each time it is read. */
+		AttributeResponse: {
+			id: components['schemas']['AttributeId'];
+			/** @description Set when the attribute is created, and kept. */
+			kind: components['schemas']['AttributeKind'];
+			/** @description Unique among attributes. */
+			name: components['schemas']['NonBlank'];
+			/**
+			 * Format: int64
+			 * @description How many items use it.
+			 */
+			uses: number;
+		};
+		AttributeResponsePage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['AttributeResponse'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of an attribute value, which no value of another attribute shares.
+		 */
+		AttributeValueId: number;
+		/** @description The fields of an attribute value that a client may change. */
+		AttributeValuePatch: {
+			/** @description Its code for SKUs, unique among its attribute's values. */
+			code?: components['schemas']['Code'];
+			/** @description Unique among its attribute's values. */
+			name?: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+		};
+		/** @description An attribute value with how many items use it, counted each time it is read. */
+		AttributeValueResponse: {
+			/** @description Its code for SKUs, unique among its attribute's values. */
+			code: components['schemas']['Code'];
+			id: components['schemas']['AttributeValueId'];
+			/** @description Unique among its attribute's values. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+			/**
+			 * Format: int64
+			 * @description How many items use it.
+			 */
+			uses: number;
+		};
+		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
@@ -721,6 +873,13 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialUnit: 'piece' | 'metre' | 'gram';
+		/** @description What a client sends to add a value to an attribute. */
+		NewAttributeValueRequest: {
+			code?: components['schemas']['Code'] | null;
+			/** @description Unique among its attribute's values. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+		};
 		/** @description What a client sends to add a value to a list. */
 		NewListValue: {
 			code?: components['schemas']['Code'] | null;
@@ -871,6 +1030,12 @@ export interface components {
 			table_rows_per_page?: components['schemas']['Positive_i32'];
 		};
 		/**
+		 * @description The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims
+		 *     its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must
+		 *     already be in lowercase.
+		 */
+		Shade: string;
+		/**
 		 * @description Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its
 		 *     margins.
 		 * @enum {string}
@@ -928,6 +1093,496 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	list_attributes: {
+		parameters: {
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The attributes or a page of them, ordered by name, with how many there are */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeResponsePage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_attribute: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Attribute'];
+			};
+		};
+		responses: {
+			/** @description The created attribute */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeResponse'];
+				};
+			};
+			/** @description Another attribute has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a blank name */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_attribute: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The attribute */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeResponse'];
+				};
+			};
+			/** @description No attribute has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_attribute: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The attribute and its values are deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No attribute has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_attribute: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AttributePatch'];
+			};
+		};
+		responses: {
+			/** @description The attribute as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeResponse'];
+				};
+			};
+			/** @description No attribute has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another attribute has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a blank name */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_attribute_values: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The attribute's values, in their order */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeValueResponse'][];
+				};
+			};
+			/** @description No attribute has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_attribute_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewAttributeValueRequest'];
+			};
+		};
+		responses: {
+			/** @description The created value */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeValueResponse'];
+				};
+			};
+			/** @description No attribute has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another value of the attribute has this name (`name_taken`) or this code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a shade for a text attribute or a name without a letter to make a code from */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_attribute_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+				/** @description The value's identifier */
+				value_id: components['schemas']['AttributeValueId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The value */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeValueResponse'];
+				};
+			};
+			/** @description The attribute has no value with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_attribute_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+				/** @description The value's identifier */
+				value_id: components['schemas']['AttributeValueId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The value is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The attribute has no value with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_attribute_value: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The attribute's identifier */
+				id: components['schemas']['AttributeId'];
+				/** @description The value's identifier */
+				value_id: components['schemas']['AttributeValueId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AttributeValuePatch'];
+			};
+		};
+		responses: {
+			/** @description The value as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AttributeValueResponse'];
+				};
+			};
+			/** @description The attribute has no value with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another value of the attribute has this name (`name_taken`) or this code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a shade for a text attribute */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_environments: {
 		parameters: {
 			query?: {

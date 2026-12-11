@@ -10,6 +10,640 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/attributes": {
+      "get": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Lists every attribute, or a page of them with how many there are, ordered by name.",
+        "operationId": "list_attributes",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attributes or a page of them, ordered by name, with how many there are",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributeResponsePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, or an offset comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Creates an attribute, without values.",
+        "operationId": "create_attribute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Attribute"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created attribute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributeResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another attribute has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a blank name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attributes/{id}": {
+      "get": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Reads an attribute.",
+        "operationId": "get_attribute",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attribute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No attribute has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Deletes an attribute and its values for good.",
+        "operationId": "delete_attribute",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The attribute and its values are deleted"
+          },
+          "404": {
+            "description": "No attribute has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Renames an attribute, wherever it is used; its kind is kept. An empty JSON object changes nothing and answers the\nattribute as it is.",
+        "operationId": "update_attribute",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttributePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The attribute as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No attribute has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another attribute has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a blank name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attributes/{id}/values": {
+      "get": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Lists an attribute's values, in their order.",
+        "operationId": "list_attribute_values",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attribute's values, in their order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AttributeValueResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No attribute has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Adds a value after an attribute's other values.",
+        "operationId": "create_attribute_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAttributeValueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributeValueResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No attribute has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another value of the attribute has this name (`name_taken`) or this code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a shade for a text attribute or a name without a letter to make a code from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attributes/{id}/values/{value_id}": {
+      "get": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Reads a value of an attribute.",
+        "operationId": "get_attribute_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          },
+          {
+            "name": "value_id",
+            "in": "path",
+            "description": "The value's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeValueId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributeValueResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The attribute has no value with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Deletes a value of an attribute for good.",
+        "operationId": "delete_attribute_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          },
+          {
+            "name": "value_id",
+            "in": "path",
+            "description": "The value's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeValueId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The value is deleted"
+          },
+          "404": {
+            "description": "The attribute has no value with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "attributes"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others: a rename reaches wherever the value is used, and `null`\nclears the shade. An empty JSON object changes nothing and answers the value as it is.",
+        "operationId": "update_attribute_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The attribute's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeId"
+            }
+          },
+          {
+            "name": "value_id",
+            "in": "path",
+            "description": "The value's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AttributeValueId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttributeValuePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The value as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributeValueResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The attribute has no value with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another value of the attribute has this name (`name_taken`) or this code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a shade for a text attribute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/environments": {
       "get": {
         "tags": [
@@ -2310,6 +2944,171 @@
   },
   "components": {
     "schemas": {
+      "Attribute": {
+        "type": "object",
+        "description": "An attribute products take their options from, such as Couleur. Products point to it, so renaming it renames it\nwherever it is used.",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AttributeKind",
+            "description": "Set when the attribute is created, and kept."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among attributes."
+          }
+        }
+      },
+      "AttributeId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an attribute."
+      },
+      "AttributeKind": {
+        "type": "string",
+        "description": "What the values of an attribute are.",
+        "enum": [
+          "text",
+          "colour"
+        ]
+      },
+      "AttributePatch": {
+        "type": "object",
+        "description": "The fields of an attribute that a client may change.",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among attributes."
+          }
+        }
+      },
+      "AttributeResponse": {
+        "type": "object",
+        "description": "An attribute with how many items use it, counted each time it is read.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "uses"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/AttributeId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AttributeKind",
+            "description": "Set when the attribute is created, and kept."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among attributes."
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items use it.",
+            "minimum": 0
+          }
+        }
+      },
+      "AttributeResponsePage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttributeResponse"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
+      "AttributeValueId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an attribute value, which no value of another attribute shares."
+      },
+      "AttributeValuePatch": {
+        "type": "object",
+        "description": "The fields of an attribute value that a client may change.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Code",
+            "description": "Its code for SKUs, unique among its attribute's values."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among its attribute's values."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "Its colour, only for a value of a colour attribute; `null` clears it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AttributeValueResponse": {
+        "type": "object",
+        "description": "An attribute value with how many items use it, counted each time it is read.",
+        "required": [
+          "id",
+          "name",
+          "code",
+          "uses"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Code",
+            "description": "Its code for SKUs, unique among its attribute's values."
+          },
+          "id": {
+            "$ref": "#/components/schemas/AttributeValueId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among its attribute's values."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "Its colour, only for a value of a colour attribute."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items use it.",
+            "minimum": 0
+          }
+        }
+      },
       "Code": {
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
@@ -3275,6 +4074,41 @@
           "gram"
         ]
       },
+      "NewAttributeValueRequest": {
+        "type": "object",
+        "description": "What a client sends to add a value to an attribute.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique among its attribute's values; when left out, made of the first two letters of each\nword of its name in capitals, with a number when another value of the attribute already has it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among its attribute's values."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "Its colour, only for a value of a colour attribute."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewListValue": {
         "type": "object",
         "description": "What a client sends to add a value to a list.",
@@ -3570,6 +4404,10 @@
           }
         },
         "additionalProperties": false
+      },
+      "Shade": {
+        "type": "string",
+        "description": "The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims\nits surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must\nalready be in lowercase."
       },
       "ShownCost": {
         "type": "string",
