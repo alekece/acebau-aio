@@ -12,7 +12,7 @@ pub struct PositiveError;
 #[sqlx(transparent, no_pg_array)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct Positive<T>(T);
+pub struct Positive<T>(pub(crate) T);
 
 impl<T: PartialOrd + Default> Positive<T> {
     pub fn new(quantity: T) -> Result<Self, PositiveError> {

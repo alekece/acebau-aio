@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use acebau_database::Database;
+use acebau_database::{Database, models::SettingsRepository};
 use axum::{Router, extract::FromRef};
 use tokio::{
     net::TcpListener,
@@ -12,18 +12,17 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, config::MachineSettings, routes::Routes};
+use crate::{ApiConfig, Error, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database and the settings of the machines' figures.
+/// What the routes share: the database.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
-    pub(crate) settings: MachineSettings,
 }
 
 /// An API ready to serve requests.
@@ -36,15 +35,18 @@ impl Api {
     /// Prepares everything the API needs and starts listening.
     pub async fn init(config: ApiConfig) -> Result<Self, Error> {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
-        let database = Database::connect_with(&database_url, config.database.into()).await?;
-        let settings = config.machine_settings();
+        let mut database = Database::connect_with(&database_url, config.database.into()).await?;
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        Ok(Self::new(listener, ApiState { database, settings }))
+        if let Some(settings) = config.initial_settings() {
+            database.initialize_settings(&settings).await?;
+        }
+
+        Ok(Self::new(listener, ApiState { database }))
     }
 
     /// An API serving `state` on `listener`.
@@ -81,8 +83,6 @@ impl Api {
 mod tests {
     use std::error::Error;
 
-    use acebau_database::models::{LifetimeWarning, OverheadFactor};
-
     use super::*;
     use crate::DatabaseConfig;
 
@@ -93,8 +93,8 @@ mod tests {
             port: 0,
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
-            overhead_factor: OverheadFactor::default(),
-            lifetime_warning: LifetimeWarning::default(),
+            overhead_factor: None,
+            lifetime_warning: None,
         };
 
         let Err(error) = Api::init(config).await else {

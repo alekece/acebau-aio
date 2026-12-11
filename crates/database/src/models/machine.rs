@@ -1,7 +1,5 @@
 //! Machines, their PostgreSQL storage and their figures, such as what an hour of printing on each costs.
 
-mod settings;
-
 use std::num::{NonZeroU32, NonZeroUsize};
 
 use acebau_unit::{
@@ -17,11 +15,10 @@ use sqlx::{
 use struct_patch::Patch;
 use time::Date;
 
-pub use self::settings::{LifetimeWarning, OverheadFactor, SettingError};
 use crate::{
     Apply, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     Validated,
-    models::{Environment, EnvironmentId, MachineModel, MachineModelId},
+    models::{CostFactor, Environment, EnvironmentId, LifetimeWarning, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -92,7 +89,7 @@ impl Expanded<Machine> {
     /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact,
     /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
     /// divisor is 0.
-    pub fn hourly_cost(&self, overhead_factor: OverheadFactor) -> Result<PricePerTime, InexactError> {
+    pub fn hourly_cost(&self, overhead_factor: CostFactor) -> Result<PricePerTime, InexactError> {
         let Self {
             entity: machine,
             metadata:
@@ -477,7 +474,7 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
-    use crate::{Database, PageQuery, types::Percentage};
+    use crate::{Database, PageQuery, models::Settings, types::Percentage};
 
     /// A machine bought `price` € with `parts` € of parts, having printed `printed` hours.
     fn machine(price: u32, parts: u32, printed: u32) -> Machine {
@@ -540,7 +537,7 @@ mod tests {
         let bambi = machine(549, 45, 0);
         let p1s = machine_model(110, 21_900, 55);
         let lorient = environment(dec!(0.21), dec!(0.35), 450);
-        let overhead = OverheadFactor::default();
+        let overhead = Settings::default().overhead_factor;
 
         let shared = expanded(bambi.clone(), p1s.clone(), lorient.clone(), 2)
             .hourly_cost(overhead)
@@ -564,7 +561,7 @@ mod tests {
     #[test]
     fn hourly_cost_applies_the_overhead_to_the_machine_but_not_the_fixed_costs() {
         let model = machine_model(100, 8760, 0);
-        let overhead = OverheadFactor::new(dec!(2)).unwrap();
+        let overhead = CostFactor::new(dec!(2)).unwrap();
 
         // 0.1 kW × 0.2 + 8760 / 8760 + 0, doubled.
         assert_eq!(
@@ -589,7 +586,7 @@ mod tests {
         let mut bambi = machine(8760, 0, 0);
         let mut model = machine_model(100, 8760, 0);
         let mut place = environment(dec!(0.2), dec!(1), 0);
-        let overhead = OverheadFactor::new(dec!(2)).unwrap();
+        let overhead = CostFactor::new(dec!(2)).unwrap();
 
         bambi.additional_parts = None;
         model.maintenance_cost = None;
@@ -610,13 +607,16 @@ mod tests {
 
         let costly = expanded(costly, model, environment(dec!(0.21), dec!(0.35), 450), 1);
 
-        assert_eq!(costly.hourly_cost(OverheadFactor::default()), Err(InexactError));
+        assert_eq!(
+            costly.hourly_cost(Settings::default().overhead_factor),
+            Err(InexactError)
+        );
         assert_eq!(costly.lifetime_used(), Ok(Fraction::default()));
     }
 
     #[test]
     fn lifetime_used_is_the_printed_hours_over_the_lifetime_and_can_pass_1() {
-        let warning = LifetimeWarning::default();
+        let warning = Settings::default().lifetime_warning;
         let printed = |hours, lifetime| {
             expanded(
                 machine(0, 0, hours),
