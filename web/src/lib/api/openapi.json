@@ -307,6 +307,334 @@
         }
       }
     },
+    "/api/filaments": {
+      "get": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Lists every filament, or a page of them with how many there are, ordered by brand, type and colour.",
+        "operationId": "list_filaments",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The filaments or a page of them, ordered by brand, type and colour, with how many there are",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentRecordPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, or an offset comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Creates a filament.",
+        "operationId": "create_filament",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Filament"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created filament",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another filament has this brand, type and colour (`name_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/filaments/choices": {
+      "get": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Gives the brands, types and colours filaments already use, each colour with its shade, for a field to pick from.",
+        "operationId": "get_filament_choices",
+        "responses": {
+          "200": {
+            "description": "The brands, types and colours used, each in alphabetical order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentChoices"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/filaments/{id}": {
+      "get": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Reads a filament.",
+        "operationId": "get_filament",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The filament",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No filament has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Deletes a filament for good.",
+        "operationId": "delete_filament",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The filament is deleted"
+          },
+          "404": {
+            "description": "No filament has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object\nchanges nothing and answers the filament as it is.",
+        "operationId": "update_filament",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilamentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The filament as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No filament has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another filament has this brand, type and colour (`name_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -2177,6 +2505,200 @@
           }
         }
       },
+      "Filament": {
+        "type": "object",
+        "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, type and colour.",
+        "required": [
+          "brand",
+          "type",
+          "colour",
+          "shade"
+        ],
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Such as Elegoo."
+          },
+          "colour": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "The name of the colour, such as Café."
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shade": {
+            "$ref": "#/components/schemas/Shade",
+            "description": "The colour it shows."
+          },
+          "type": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "The range of the brand, such as PLA Matte."
+          }
+        }
+      },
+      "FilamentChoices": {
+        "type": "object",
+        "description": "The brands, types and colours filaments already use, each in alphabetical order, for a field to pick from.",
+        "required": [
+          "brands",
+          "types",
+          "colours"
+        ],
+        "properties": {
+          "brands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          "colours": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilamentColour"
+            },
+            "description": "Each colour name with each shade it shows."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          }
+        }
+      },
+      "FilamentColour": {
+        "type": "object",
+        "description": "A colour name a filament uses, with the shade it shows.",
+        "required": [
+          "name",
+          "shade"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "shade": {
+            "$ref": "#/components/schemas/Shade"
+          }
+        }
+      },
+      "FilamentId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a filament."
+      },
+      "FilamentPatch": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "colour": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shade": {
+            "$ref": "#/components/schemas/Shade"
+          },
+          "type": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        }
+      },
+      "FilamentRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, type and colour.",
+            "required": [
+              "brand",
+              "type",
+              "colour",
+              "shade"
+            ],
+            "properties": {
+              "brand": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Such as Elegoo."
+              },
+              "colour": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The name of the colour, such as Café."
+              },
+              "note": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "shade": {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The colour it shows."
+              },
+              "type": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The range of the brand, such as PLA Matte."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/FilamentId"
+              }
+            }
+          }
+        ]
+      },
+      "FilamentRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilamentRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
       "Fraction": {
         "type": "string",
         "format": "decimal",
@@ -2962,6 +3484,11 @@
         "examples": [
           "0.5"
         ]
+      },
+      "Shade": {
+        "type": "string",
+        "description": "The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal, such as `#6f4e37`. Building or\ndeserializing one trims its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from\nthe database must already be in lowercase.",
+        "example": "#6f4e37"
       },
       "Supplier": {
         "type": "object",

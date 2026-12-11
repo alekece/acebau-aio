@@ -6,6 +6,7 @@ mod non_negative;
 mod percentage;
 mod phone_number;
 mod positive;
+mod shade;
 mod string;
 
 pub use crate::types::{
@@ -15,5 +16,6 @@ pub use crate::types::{
     percentage::{Percentage, PercentageError},
     phone_number::{PhoneNumber, PhoneNumberError},
     positive::{Positive, PositiveError},
+    shade::{Shade, ShadeError},
     string::{NonBlank, NonBlankError},
 };
