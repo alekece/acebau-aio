@@ -1,10 +1,13 @@
-use std::{future::Future, time::Duration};
+use std::{future::Future, marker::PhantomData, time::Duration};
 
 use deranged::RangedU32;
 use sqlx::{Connection as _, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
-use crate::{Error, IsolationLevel, MIGRATOR, RepositoryRef, SingletonRef, ViewRef};
+use crate::{
+    Error, Handle, IsolationLevel, MIGRATOR,
+    handle::{Repository, Singleton, View},
+};
 
 /// How the connection pool behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,18 +97,27 @@ impl Database {
 
 impl<I> Database<I> {
     /// The repository of the values of type `T`, read through this handle and written when they are entities.
-    pub fn repository<T>(&mut self) -> RepositoryRef<'_, Self, T> {
-        RepositoryRef::new(self)
+    pub fn repository<T>(&mut self) -> Handle<'_, Self, T, Repository> {
+        Handle {
+            connection: self,
+            access: PhantomData,
+        }
     }
 
     /// The view of the values of type `T`, read through this handle.
-    pub fn view<T>(&mut self) -> ViewRef<'_, Self, T> {
-        ViewRef::new(self)
+    pub fn view<T>(&mut self) -> Handle<'_, Self, T, View> {
+        Handle {
+            connection: self,
+            access: PhantomData,
+        }
     }
 
     /// The value of type `T` stored at most once, read and written through this handle.
-    pub fn singleton<T>(&mut self) -> SingletonRef<'_, Self, T> {
-        SingletonRef::new(self)
+    pub fn singleton<T>(&mut self) -> Handle<'_, Self, T, Singleton> {
+        Handle {
+            connection: self,
+            access: PhantomData,
+        }
     }
 }
 

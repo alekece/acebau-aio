@@ -8,6 +8,7 @@ mod database;
 mod entity;
 mod error;
 mod expand;
+pub mod handle;
 mod isolation;
 pub mod models;
 mod page;
@@ -24,10 +25,11 @@ pub use crate::{
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expand::{Expandable, Expanded},
+    handle::Handle,
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
-    repository::{ReadOnlyRepository, Repository, RepositoryRef, Singleton, SingletonRef, View, ViewRef},
+    repository::{ReadOnlyRepository, Repository, Singleton, View},
     sql::TryFromSql,
 };
 
