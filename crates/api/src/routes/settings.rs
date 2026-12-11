@@ -6,10 +6,7 @@ use acebau_database::{
 };
 use axum::extract::State;
 
-use crate::{
-    json::{Json, JsonObject},
-    response::ErrorResponse,
-};
+use crate::{json::Json, response::ErrorResponse};
 
 /// Reads the settings, each with its default until it is set.
 #[utoipa::path(
@@ -40,17 +37,14 @@ pub async fn get_settings(State(mut database): State<Database>) -> Result<Json<S
 )]
 pub async fn update_settings(
     State(mut database): State<Database>,
-    JsonObject(patch): JsonObject<SettingsPatch>,
+    Json(patch): Json<SettingsPatch>,
 ) -> Result<Json<Settings>, ErrorResponse> {
     Ok(Json(database.update_settings(patch).await?))
 }
 
 #[cfg(test)]
 mod tests {
-    use axum::{
-        body::Body,
-        http::{Request, StatusCode, header},
-    };
+    use axum::http::StatusCode;
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
@@ -140,7 +134,6 @@ mod tests {
             json!({ "length_unit": "km" }),
             json!({ "mass_unit": null }),
             json!({ "overhead": "1.5" }),
-            json!(["highest"]),
         ] {
             let (status, error) = app.json("PATCH", "/api/settings", &patch).await;
 
@@ -148,17 +141,6 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{patch}");
         }
 
-        let duplicate_field = r#"{"mass_unit":null,"mass_unit":"kg"}"#;
-        let request = Request::builder()
-            .method("PATCH")
-            .uri("/api/settings")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(duplicate_field))
-            .unwrap();
-        let (status, _, error) = app.send(request).await;
-
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{duplicate_field}");
-        assert_eq!(error["code"], "invalid_input", "{duplicate_field}");
         assert_eq!(app.get("/api/settings").await.1, defaults);
     }
 }

@@ -10,6 +10,7 @@ const messages: Record<ErrorCode, () => string> = {
 	unknown_reference: m.error_unknown_reference,
 	name_taken: m.error_name_taken,
 	code_taken: m.error_code_taken,
+	unit_in_use: m.error_unit_in_use,
 	not_found: m.error_not_found,
 	method_not_allowed: m.error_method_not_allowed,
 	unavailable: m.error_unavailable

@@ -7,9 +7,10 @@ Closes #
 
 <!-- What changed and why. For a refactor, why behavior stays the same. -->
 
-## Testing
+## Verification
 
-<!-- Actual commands or steps, observed results, and anything relevant you could not verify. -->
+<!-- What you checked beyond the checks CI runs on this PR, such as a tool run by hand, or "CI covers it".
+Add what you could not verify, and what a simplify or security pass changed or found. -->
 
 ## Risk
 

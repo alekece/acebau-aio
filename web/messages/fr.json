@@ -267,6 +267,7 @@
 	"error_invalid_input": "Une valeur est manquante ou invalide ; corrigez-la puis réessayez.",
 	"error_name_taken": "Ce nom est déjà utilisé ; choisissez-en un autre.",
 	"error_code_taken": "Ce code est déjà utilisé dans cette liste ; choisissez-en un autre.",
+	"error_unit_in_use": "Ce matériau a des offres comptées dans son unité ; son unité ne peut pas changer.",
 	"error_unknown_reference": "Le modèle ou l'environnement choisi n'existe plus ; rechargez la page puis réessayez.",
 	"error_not_found": "Cet élément n'existe plus.",
 	"error_method_not_allowed": "L'application ne correspond plus à l'API ; rechargez la page.",

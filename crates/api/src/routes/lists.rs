@@ -13,11 +13,11 @@ use serde::Serialize;
 
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
-type ListValuePage = Page<ListValueReport>;
+type ListValuePage = Page<ListValueResponse>;
 
 /// A list value with how many items use it, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct ListValueReport {
+pub struct ListValueResponse {
     pub id: ListValueId,
     /// Unique within its list.
     pub name: NonBlank,
@@ -27,7 +27,7 @@ pub struct ListValueReport {
     pub uses: u64,
 }
 
-impl<L: List> From<Record<Expanded<ListValue<L>>>> for ListValueReport {
+impl<L: List> From<Record<Expanded<ListValue<L>>>> for ListValueResponse {
     fn from(record: Record<Expanded<ListValue<L>>>) -> Self {
         Self {
             id: ListValueId::new(record.id.get()),
@@ -38,8 +38,8 @@ impl<L: List> From<Record<Expanded<ListValue<L>>>> for ListValueReport {
     }
 }
 
-/// The operations on the values of the list `L`, answered as reports.
-impl ListValueReport {
+/// The operations on the values of the list `L`, answered as responses.
+impl ListValueResponse {
     async fn page<L: List>(database: &mut Database, query: PageQuery) -> Result<ListValuePage, ErrorResponse> {
         Ok(
             ReadOnlyRepository::<Expanded<ListValue<L>>>::fetch_page(database, query)
@@ -116,10 +116,10 @@ pub async fn list_list_values(
     let database = &mut database;
 
     let list_values = match kind {
-        ListKind::Collection => ListValueReport::page::<Collections>(database, query).await,
-        ListKind::ProductCategory => ListValueReport::page::<ProductCategories>(database, query).await,
-        ListKind::MaterialCategory => ListValueReport::page::<MaterialCategories>(database, query).await,
-        ListKind::FileType => ListValueReport::page::<FileTypes>(database, query).await,
+        ListKind::Collection => ListValueResponse::page::<Collections>(database, query).await,
+        ListKind::ProductCategory => ListValueResponse::page::<ProductCategories>(database, query).await,
+        ListKind::MaterialCategory => ListValueResponse::page::<MaterialCategories>(database, query).await,
+        ListKind::FileType => ListValueResponse::page::<FileTypes>(database, query).await,
     }?;
 
     Ok(Json(list_values))
@@ -134,7 +134,7 @@ pub async fn list_list_values(
     params(("kind" = ListKind, Path, description = "The list")),
     request_body = NewListValue,
     responses(
-        (status = CREATED, description = "The created list value", body = ListValueReport),
+        (status = CREATED, description = "The created list value", body = ListValueResponse),
         (status = NOT_FOUND, description = "No list has this kind", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, a list without codes is given one, or no code can be made from the name", body = ErrorResponse),
         (status = CONFLICT, description = "Another value of the list has this name (`name_taken`) or code (`code_taken`)", body = ErrorResponse),
@@ -145,14 +145,14 @@ pub async fn create_list_value(
     State(mut database): State<Database>,
     Path(kind): Path<ListKind>,
     Json(new): Json<NewListValue>,
-) -> Result<(StatusCode, Json<ListValueReport>), ErrorResponse> {
+) -> Result<(StatusCode, Json<ListValueResponse>), ErrorResponse> {
     let database = &mut database;
 
     let list_value = match kind {
-        ListKind::Collection => ListValueReport::create::<Collections>(database, new).await,
-        ListKind::ProductCategory => ListValueReport::create::<ProductCategories>(database, new).await,
-        ListKind::MaterialCategory => ListValueReport::create::<MaterialCategories>(database, new).await,
-        ListKind::FileType => ListValueReport::create::<FileTypes>(database, new).await,
+        ListKind::Collection => ListValueResponse::create::<Collections>(database, new).await,
+        ListKind::ProductCategory => ListValueResponse::create::<ProductCategories>(database, new).await,
+        ListKind::MaterialCategory => ListValueResponse::create::<MaterialCategories>(database, new).await,
+        ListKind::FileType => ListValueResponse::create::<FileTypes>(database, new).await,
     }?;
 
     Ok((StatusCode::CREATED, Json(list_value)))
@@ -168,7 +168,7 @@ pub async fn create_list_value(
         ("id" = ListValueId, Path, description = "The value's identifier"),
     ),
     responses(
-        (status = OK, description = "The list value", body = ListValueReport),
+        (status = OK, description = "The list value", body = ListValueResponse),
         (status = NOT_FOUND, description = "No list has this kind, or no value of the list has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -176,14 +176,14 @@ pub async fn create_list_value(
 pub async fn get_list_value(
     State(mut database): State<Database>,
     Path((kind, id)): Path<(ListKind, i64)>,
-) -> Result<Json<ListValueReport>, ErrorResponse> {
+) -> Result<Json<ListValueResponse>, ErrorResponse> {
     let database = &mut database;
 
     let list_value = match kind {
-        ListKind::Collection => ListValueReport::read::<Collections>(database, id).await,
-        ListKind::ProductCategory => ListValueReport::read::<ProductCategories>(database, id).await,
-        ListKind::MaterialCategory => ListValueReport::read::<MaterialCategories>(database, id).await,
-        ListKind::FileType => ListValueReport::read::<FileTypes>(database, id).await,
+        ListKind::Collection => ListValueResponse::read::<Collections>(database, id).await,
+        ListKind::ProductCategory => ListValueResponse::read::<ProductCategories>(database, id).await,
+        ListKind::MaterialCategory => ListValueResponse::read::<MaterialCategories>(database, id).await,
+        ListKind::FileType => ListValueResponse::read::<FileTypes>(database, id).await,
     }?;
 
     Ok(Json(list_value))
@@ -201,7 +201,7 @@ pub async fn get_list_value(
     ),
     request_body = ListValuePatch,
     responses(
-        (status = OK, description = "The list value as saved", body = ListValueReport),
+        (status = OK, description = "The list value as saved", body = ListValueResponse),
         (status = NOT_FOUND, description = "No list has this kind, or no value of the list has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or a list without codes is given one", body = ErrorResponse),
         (status = CONFLICT, description = "Another value of the list has this name (`name_taken`) or code (`code_taken`)", body = ErrorResponse),
@@ -212,14 +212,14 @@ pub async fn update_list_value(
     State(mut database): State<Database>,
     Path((kind, id)): Path<(ListKind, i64)>,
     Json(patch): Json<ListValuePatch>,
-) -> Result<Json<ListValueReport>, ErrorResponse> {
+) -> Result<Json<ListValueResponse>, ErrorResponse> {
     let database = &mut database;
 
     let list_value = match kind {
-        ListKind::Collection => ListValueReport::update::<Collections>(database, id, patch).await,
-        ListKind::ProductCategory => ListValueReport::update::<ProductCategories>(database, id, patch).await,
-        ListKind::MaterialCategory => ListValueReport::update::<MaterialCategories>(database, id, patch).await,
-        ListKind::FileType => ListValueReport::update::<FileTypes>(database, id, patch).await,
+        ListKind::Collection => ListValueResponse::update::<Collections>(database, id, patch).await,
+        ListKind::ProductCategory => ListValueResponse::update::<ProductCategories>(database, id, patch).await,
+        ListKind::MaterialCategory => ListValueResponse::update::<MaterialCategories>(database, id, patch).await,
+        ListKind::FileType => ListValueResponse::update::<FileTypes>(database, id, patch).await,
     }?;
 
     Ok(Json(list_value))
@@ -247,10 +247,10 @@ pub async fn delete_list_value(
     let database = &mut database;
 
     match kind {
-        ListKind::Collection => ListValueReport::delete::<Collections>(database, id).await,
-        ListKind::ProductCategory => ListValueReport::delete::<ProductCategories>(database, id).await,
-        ListKind::MaterialCategory => ListValueReport::delete::<MaterialCategories>(database, id).await,
-        ListKind::FileType => ListValueReport::delete::<FileTypes>(database, id).await,
+        ListKind::Collection => ListValueResponse::delete::<Collections>(database, id).await,
+        ListKind::ProductCategory => ListValueResponse::delete::<ProductCategories>(database, id).await,
+        ListKind::MaterialCategory => ListValueResponse::delete::<MaterialCategories>(database, id).await,
+        ListKind::FileType => ListValueResponse::delete::<FileTypes>(database, id).await,
     }?;
 
     Ok(StatusCode::NO_CONTENT)
@@ -279,10 +279,10 @@ pub async fn list_list_value_uses(
     let database = &mut database;
 
     let uses = match kind {
-        ListKind::Collection => ListValueReport::uses::<Collections>(database, id).await,
-        ListKind::ProductCategory => ListValueReport::uses::<ProductCategories>(database, id).await,
-        ListKind::MaterialCategory => ListValueReport::uses::<MaterialCategories>(database, id).await,
-        ListKind::FileType => ListValueReport::uses::<FileTypes>(database, id).await,
+        ListKind::Collection => ListValueResponse::uses::<Collections>(database, id).await,
+        ListKind::ProductCategory => ListValueResponse::uses::<ProductCategories>(database, id).await,
+        ListKind::MaterialCategory => ListValueResponse::uses::<MaterialCategories>(database, id).await,
+        ListKind::FileType => ListValueResponse::uses::<FileTypes>(database, id).await,
     }?;
 
     Ok(Json(uses))

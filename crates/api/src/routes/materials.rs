@@ -83,7 +83,7 @@ pub async fn get_material(
         (status = OK, description = "The material as saved", body = MaterialRecord),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)", body = ErrorResponse),
-        (status = CONFLICT, description = "Another material has this name", body = ErrorResponse),
+        (status = CONFLICT, description = "Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -398,5 +398,32 @@ mod tests {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}");
             assert_eq!(error["code"], "invalid_input", "{patch}");
         }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn the_unit_of_a_material_with_offers_cannot_change(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
+        let uri = format!("/api/materials/{}", cable["id"]);
+
+        sqlx::query(
+            "WITH supplier AS (INSERT INTO suppliers (name) VALUES ('Leroy Merlin') RETURNING id) \
+             INSERT INTO offers (material_id, material_unit, supplier_id, lot_price, quantity_per_lot) \
+             SELECT $1, 'metre', id, 12.90, 10 FROM supplier",
+        )
+        .bind(cable["id"].as_i64())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (status, error) = app.json("PATCH", &uri, &json!({ "unit": "piece" })).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "unit_in_use");
+        assert_eq!(app.get(&uri).await.1["unit"], "metre");
+
+        let (status, renamed) = app.json("PATCH", &uri, &json!({ "name": "Câble tressé" })).await;
+
+        assert_eq!(status, StatusCode::OK, "other fields still change: {renamed}");
     }
 }

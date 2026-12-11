@@ -16,7 +16,6 @@ dependencies = [
  "derive_more",
  "eyre",
  "http-body-util",
- "mime",
  "serde",
  "serde_json",
  "sqlx",
