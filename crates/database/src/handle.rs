@@ -2,6 +2,8 @@
 
 use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 
+use derive_more::{Deref, DerefMut};
+
 use crate::{
     Connection, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository, Record, Repository,
     Singleton, Transaction, View,
@@ -18,7 +20,10 @@ pub enum AsSingleton {}
 
 /// A connection narrowed to the values of type `T`, with the access `K` gives to them: [`AsRepository`], [`AsView`]
 /// or [`AsSingleton`].
+#[derive(Deref, DerefMut)]
 pub struct Handle<'a, C, T, K> {
+    #[deref]
+    #[deref_mut]
     connection: &'a mut C,
     access: PhantomData<fn() -> (T, K)>,
 }

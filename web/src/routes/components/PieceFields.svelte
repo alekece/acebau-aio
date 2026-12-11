@@ -6,21 +6,24 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import type { Piece } from './example.svelte.js';
+	import type { PieceForm } from './pieces.js';
 
 	let {
 		wide = false,
 		piece = $bindable(),
 		creating = false,
-		fill = false
+		fill = false,
+		onfile
 	}: {
 		/** Puts the short fields side by side. */
 		wide?: boolean;
-		piece: Piece;
-		/** Asks for the 3MF file of the first version. */
+		piece: PieceForm;
+		/** Offers to choose the 3MF file of the first version, which can also come later. */
 		creating?: boolean;
 		/** Lets the description grow to the height of its card. */
 		fill?: boolean;
+		/** Receives the file chosen for the first version. */
+		onfile?: (file: File) => void;
 	} = $props();
 </script>
 
@@ -41,13 +44,13 @@
 	</Field.Field>
 	{#if creating}
 		<Field.Field>
-			<HintedLabel for="piece-file" required label={m.piece_file()} hint={m.piece_file_hint()} />
+			<HintedLabel for="piece-file" label={m.piece_file()} hint={m.piece_file_hint()} />
 			<FileDrop
 				id="piece-file"
 				accept=".3mf"
-				required
 				label={m.file_drop()}
 				hint={m.file_formats_3mf()}
+				{onfile}
 			/>
 		</Field.Field>
 	{/if}

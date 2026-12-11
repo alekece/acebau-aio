@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BoxIcon from '@lucide/svelte/icons/box';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import { untrack } from 'svelte';
@@ -34,27 +35,34 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import {
-		bestProfile,
+		bestOf,
 		blank,
 		duration,
 		filamentName,
 		filaments,
 		materials,
 		models,
-		pieces,
-		profilesOf,
+		printedProfiles,
+		setPrintedProfiles,
 		units,
 		type ExampleKind,
 		type Filament,
 		type Item,
 		type Kind,
 		type Material,
-		type Piece,
 		type Profile
 	} from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
 	import MaterialFields from './MaterialFields.svelte';
 	import PieceFields from './PieceFields.svelte';
+	import {
+		attachFile,
+		listPieces,
+		pieceDescription,
+		pieceForm,
+		type PieceDraft,
+		type PrintedPiece
+	} from './pieces.js';
 	import ProfileFields from './ProfileFields.svelte';
 	import SupplierFields from './SupplierFields.svelte';
 	import {
@@ -74,7 +82,7 @@
 	});
 	const gram = new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'gram' });
 
-	const lists: Record<ExampleKind, Item[]> = { pieces, materials, filaments };
+	const lists: Record<ExampleKind, Item[]> = { materials, filaments };
 
 	const addLabels: Record<Kind, () => string> = {
 		pieces: m.piece_add,
@@ -91,7 +99,7 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Kind; copy: boolean } | null>(null);
-	let draft = $state<Item | SupplierForm>(blank('pieces'));
+	let draft = $state<Item | SupplierForm | PieceDraft>(blank('materials'));
 	let draftInvalid = $state(false);
 	let deletion = $state<{
 		title: string;
@@ -100,7 +108,7 @@
 		remove: () => unknown;
 	} | null>(null);
 	let deleting = $state(false);
-	let profiled = $state<Piece | null>(null);
+	let profiled = $state<PrintedPiece | null>(null);
 	let profile = $state<Profile>({
 		model: '',
 		nozzle: '',
@@ -110,15 +118,16 @@
 		quality: 3
 	});
 
+	const pieces = new ApiList(listPieces);
 	const suppliers = new ApiList(listSuppliers);
 
 	const views = {
-		pieces: new TableView(() => pieces, {
+		pieces: new TableView(() => pieces.items, {
 			reference: (piece) => piece.reference,
-			version: (piece) => piece.current,
+			version: (piece) => piece.current_version.number,
 			profiles: (piece) => profilesOf(piece).length,
-			time: (piece) => Number(bestProfile(piece)?.minutes ?? Infinity),
-			filament: (piece) => Number(bestProfile(piece)?.grams ?? Infinity)
+			time: (piece) => Number(bestOf(profilesOf(piece))?.minutes ?? Infinity),
+			filament: (piece) => Number(bestOf(profilesOf(piece))?.grams ?? Infinity)
 		}),
 		materials: new TableView(() => materials, {
 			name: (material) => material.name,
@@ -156,16 +165,18 @@
 		);
 	}
 
-	/** The supplier's own page, where all its fields are edited, found by its identifier. */
-	function supplierPage(supplier: Supplier) {
-		return resolve('/components/[kind]/[index]', {
-			kind: 'suppliers',
-			index: String(supplier.id)
-		});
+	/** The page of the piece or supplier from the API, where all its fields are edited, found by its identifier. */
+	function recordPage(kind: 'pieces' | 'suppliers', record: { id: number }) {
+		return resolve('/components/[kind]/[index]', { kind, index: String(record.id) });
 	}
 
-	function openSupplier(supplier: Supplier) {
-		void goto(supplierPage(supplier));
+	function openRecord(kind: 'pieces' | 'suppliers', record: { id: number }) {
+		void goto(recordPage(kind, record));
+	}
+
+	/** The profiles of the piece's current version. */
+	function profilesOf(piece: PrintedPiece) {
+		return printedProfiles(piece.current_version.id);
 	}
 
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
@@ -174,22 +185,25 @@
 		throw error;
 	}
 
-	/** Lists the suppliers again, showing why the list failed without failing the action that asked for it. */
-	function reloadSuppliers() {
-		return suppliers
+	/** Lists the items again, showing why the list failed without failing the action that asked for it. */
+	function reload(list: ApiList<{ id: number }>) {
+		return list
 			.load()
 			.catch(failed)
 			.catch(() => {});
 	}
 
-	// Lists the suppliers again in the background once a save ends, by this page or one left since.
+	// Lists the pieces and suppliers again in the background once a save ends, by this page or one left since.
 	$effect(() => {
 		void savesEnded();
-		untrack(() => void reloadSuppliers());
+		untrack(() => {
+			void reload(pieces);
+			void reload(suppliers);
+		});
 	});
 
 	/** Adds the first profile of a piece from the list, without opening the piece. */
-	function startProfile(piece: Piece) {
+	function startProfile(piece: PrintedPiece) {
 		profiled = piece;
 		profile = {
 			model: models[0],
@@ -206,12 +220,13 @@
 		const added = $state.snapshot(profile);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
-		if (piece) profilesOf(piece).push(added);
+		if (piece) setPrintedProfiles(piece.current_version.id, [...profilesOf(piece), added]);
 		setTimeout(() => (profiled = null), 500);
 	}
 
 	function startCreating(kind: Kind) {
-		draft = kind === 'suppliers' ? supplierForm({ name: '' }) : blank(kind);
+		if (kind === 'pieces') draft = { reference: '', description: '', file: null };
+		else draft = kind === 'suppliers' ? supplierForm({ name: '' }) : blank(kind);
 		draftInvalid = false;
 		creating = { kind, copy: false };
 	}
@@ -223,12 +238,19 @@
 		creating = { kind: 'suppliers', copy: true };
 	}
 
+	/** Prefills the dialog with the piece's reference and current description; the copy starts without a file. */
+	function startDuplicatingPiece(piece: PrintedPiece) {
+		const form = pieceForm(piece.reference, piece.current_version);
+
+		draft = { ...form, reference: m.copy_of({ name: form.reference }), file: null };
+		creating = { kind: 'pieces', copy: true };
+	}
+
 	/** Prefills the dialog with the item's fields, so the copy can be adjusted or cancelled before it exists. */
 	function startDuplicating(kind: ExampleKind, item: Item) {
 		const copy = structuredClone<Item>($state.snapshot(item));
 
-		if ('reference' in copy) copy.reference = m.copy_of({ name: copy.reference });
-		else if ('color' in copy) copy.color = m.copy_of({ name: copy.color });
+		if ('color' in copy) copy.color = m.copy_of({ name: copy.color });
 		else copy.name = m.copy_of({ name: copy.name });
 
 		draft = copy;
@@ -245,7 +267,26 @@
 			const created = await ApiError.unwrap(api.POST('/api/suppliers', { body })).catch(failed);
 
 			creating = null;
-			openSupplier(created);
+			openRecord('suppliers', created);
+
+			return;
+		}
+
+		if (kind === 'pieces') {
+			const { file, ...form } = item as PieceDraft;
+			const body = { reference: form.reference, description: pieceDescription(form) };
+			const created = await ApiError.unwrap(api.POST('/api/printed-pieces', { body })).catch(
+				failed
+			);
+
+			// The piece exists by then: a file it refuses can be dropped again on its page.
+			if (file) {
+				await attachFile(created.id, created.current_version.id, file).catch((error: unknown) =>
+					toast.error(ApiError.message(error))
+				);
+			}
+			creating = null;
+			openRecord('pieces', created);
 
 			return;
 		}
@@ -278,13 +319,24 @@
 		};
 	}
 
+	/** Deletes the piece for good, with its versions and their files, then lists what remains. */
+	async function deletePiece(piece: PrintedPiece) {
+		const request = api.DELETE('/api/printed-pieces/{id}', {
+			params: { path: { id: piece.id } }
+		});
+
+		await ApiError.unwrap(request).catch(failed);
+		pieces.deleted(piece.id);
+		await reload(pieces);
+	}
+
 	/** Deletes the supplier for good, then lists what remains. */
 	async function deleteSupplier(supplier: Supplier) {
 		const request = api.DELETE('/api/suppliers/{id}', { params: { path: { id: supplier.id } } });
 
 		await ApiError.unwrap(request).catch(failed);
 		suppliers.deleted(supplier.id);
-		await reloadSuppliers();
+		await reload(suppliers);
 	}
 </script>
 
@@ -351,19 +403,21 @@
 						{#each views.pieces.rows as piece (piece)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) => isRowClick(event) && open('pieces', piece)}
+								onclick={(event: MouseEvent) => isRowClick(event) && openRecord('pieces', piece)}
 							>
 								<Table.Cell class="font-mono text-xs">
-									<RowLink href={pageOf('pieces', piece)}>{piece.reference}</RowLink>
+									<RowLink href={recordPage('pieces', piece)}>{piece.reference}</RowLink>
 								</Table.Cell>
-								<Table.Cell><Badge variant="secondary">v{piece.current}</Badge></Table.Cell>
+								<Table.Cell>
+									<Badge variant="secondary">v{piece.current_version.number}</Badge>
+								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{profilesOf(piece).length}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{@const best = bestProfile(piece)}
+									{@const best = bestOf(profilesOf(piece))}
 									{best ? duration(Number(best.minutes)) : '—'}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{@const best = bestProfile(piece)}
+									{@const best = bestOf(profilesOf(piece))}
 									{best ? gram.format(Number(best.grams)) : '—'}
 								</Table.Cell>
 								<Table.Cell>
@@ -374,16 +428,18 @@
 													label: m.piece_no_profile_short(),
 													onclick: () => startProfile(piece)
 												}}
-										onduplicate={() => startDuplicating('pieces', piece)}
+										onduplicate={() => startDuplicatingPiece(piece)}
 										ondelete={() =>
 											askDeletion({
 												title: m.delete_title({ name: piece.reference }),
 												description: m.piece_delete_description(),
-												remove: without(pieces, piece)
+												remove: () => deletePiece(piece)
 											})}
 									/>
 								</Table.Cell>
 							</Table.Row>
+						{:else}
+							<EmptyRow columns={6} icon={BoxIcon} label={m.piece_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -536,10 +592,11 @@
 						{#each views.suppliers.rows as supplier (supplier.id)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) => isRowClick(event) && openSupplier(supplier)}
+								onclick={(event: MouseEvent) =>
+									isRowClick(event) && openRecord('suppliers', supplier)}
 							>
 								<Table.Cell>
-									<RowLink href={supplierPage(supplier)}>{supplier.name}</RowLink>
+									<RowLink href={recordPage('suppliers', supplier)}>{supplier.name}</RowLink>
 								</Table.Cell>
 								<Table.Cell class="max-w-48 truncate">{supplier.website || '—'}</Table.Cell>
 								<Table.Cell class="max-w-56 truncate">{supplier.email || '—'}</Table.Cell>
@@ -584,7 +641,11 @@
 		</Dialog.Header>
 		<Field.Group>
 			{#if creating?.kind === 'pieces'}
-				<PieceFields bind:piece={draft as Piece} creating={!creating.copy} />
+				<PieceFields
+					bind:piece={draft as PieceDraft}
+					creating={!creating.copy}
+					onfile={(file: File) => ((draft as PieceDraft).file = file)}
+				/>
 			{:else if creating?.kind === 'materials'}
 				<MaterialFields bind:material={draft as Material} onchange={() => {}} />
 			{:else if creating?.kind === 'filaments'}
