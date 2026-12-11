@@ -3,8 +3,8 @@
 use acebau_database::{
     Database, Entity, Expanded, Page, PageQuery, ReadOnlyRepository, Record, Repository, View,
     models::{
-        Collections, FileTypes, List, ListKind, ListSummary, ListValue, ListValueId, ListValuePatch, ListValueUse,
-        MaterialCategories, NewListValue, ProductCategories,
+        Collections, FilamentKinds, FileTypes, List, ListKind, ListSummary, ListValue, ListValueId, ListValuePatch,
+        ListValueUse, MaterialCategories, NewListValue, ProductCategories,
     },
     types::{Code, NonBlank},
 };
@@ -119,6 +119,7 @@ pub async fn list_list_values(
         ListKind::Collection => ListValueResponse::page::<Collections>(database, query).await,
         ListKind::ProductCategory => ListValueResponse::page::<ProductCategories>(database, query).await,
         ListKind::MaterialCategory => ListValueResponse::page::<MaterialCategories>(database, query).await,
+        ListKind::FilamentKind => ListValueResponse::page::<FilamentKinds>(database, query).await,
         ListKind::FileType => ListValueResponse::page::<FileTypes>(database, query).await,
     }?;
 
@@ -152,6 +153,7 @@ pub async fn create_list_value(
         ListKind::Collection => ListValueResponse::create::<Collections>(database, new).await,
         ListKind::ProductCategory => ListValueResponse::create::<ProductCategories>(database, new).await,
         ListKind::MaterialCategory => ListValueResponse::create::<MaterialCategories>(database, new).await,
+        ListKind::FilamentKind => ListValueResponse::create::<FilamentKinds>(database, new).await,
         ListKind::FileType => ListValueResponse::create::<FileTypes>(database, new).await,
     }?;
 
@@ -183,6 +185,7 @@ pub async fn get_list_value(
         ListKind::Collection => ListValueResponse::read::<Collections>(database, id).await,
         ListKind::ProductCategory => ListValueResponse::read::<ProductCategories>(database, id).await,
         ListKind::MaterialCategory => ListValueResponse::read::<MaterialCategories>(database, id).await,
+        ListKind::FilamentKind => ListValueResponse::read::<FilamentKinds>(database, id).await,
         ListKind::FileType => ListValueResponse::read::<FileTypes>(database, id).await,
     }?;
 
@@ -219,6 +222,7 @@ pub async fn update_list_value(
         ListKind::Collection => ListValueResponse::update::<Collections>(database, id, patch).await,
         ListKind::ProductCategory => ListValueResponse::update::<ProductCategories>(database, id, patch).await,
         ListKind::MaterialCategory => ListValueResponse::update::<MaterialCategories>(database, id, patch).await,
+        ListKind::FilamentKind => ListValueResponse::update::<FilamentKinds>(database, id, patch).await,
         ListKind::FileType => ListValueResponse::update::<FileTypes>(database, id, patch).await,
     }?;
 
@@ -250,6 +254,7 @@ pub async fn delete_list_value(
         ListKind::Collection => ListValueResponse::delete::<Collections>(database, id).await,
         ListKind::ProductCategory => ListValueResponse::delete::<ProductCategories>(database, id).await,
         ListKind::MaterialCategory => ListValueResponse::delete::<MaterialCategories>(database, id).await,
+        ListKind::FilamentKind => ListValueResponse::delete::<FilamentKinds>(database, id).await,
         ListKind::FileType => ListValueResponse::delete::<FileTypes>(database, id).await,
     }?;
 
@@ -282,6 +287,7 @@ pub async fn list_list_value_uses(
         ListKind::Collection => ListValueResponse::uses::<Collections>(database, id).await,
         ListKind::ProductCategory => ListValueResponse::uses::<ProductCategories>(database, id).await,
         ListKind::MaterialCategory => ListValueResponse::uses::<MaterialCategories>(database, id).await,
+        ListKind::FilamentKind => ListValueResponse::uses::<FilamentKinds>(database, id).await,
         ListKind::FileType => ListValueResponse::uses::<FileTypes>(database, id).await,
     }?;
 
@@ -338,6 +344,7 @@ mod tests {
                 { "kind": "collection", "size": 1 },
                 { "kind": "product_category", "size": 0 },
                 { "kind": "material_category", "size": 2 },
+                { "kind": "filament_kind", "size": 9 },
                 { "kind": "file_type", "size": 0 },
             ])
         );
@@ -562,7 +569,7 @@ mod tests {
         let app = TestApp::new(pool);
         let lumen = create(&app, "collection", "Lumen").await;
 
-        for kind in ["product_category", "material_category", "file_type"] {
+        for kind in ["product_category", "material_category", "filament_kind", "file_type"] {
             let uri = format!("/api/lists/{kind}/{}", lumen["id"]);
             let (status, error) = app.get(&uri).await;
 

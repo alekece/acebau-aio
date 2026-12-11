@@ -2,7 +2,7 @@
 
 use std::{cmp::Ordering, num::NonZeroUsize};
 
-use acebau_unit::{Decimal, Exact, Price};
+use acebau_unit::{Decimal, Exact, Mass, Price};
 use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 use thiserror::Error;
@@ -23,8 +23,9 @@ pub struct OfferId(pub i64);
 /// Why an offer breaks a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum OfferError {
-    #[error("a filament offer must be a lot of 1000 g")]
-    FilamentLotIsNotOneKilogram,
+    /// The item offered comes only in lots of a fixed quantity, which the offer's quantity per lot is not.
+    #[error("the item offered does not come in lots of this quantity")]
+    InvalidQuantityPerLot,
 }
 
 /// The item an offer sells.
@@ -85,6 +86,14 @@ pub struct OfferPriceFilter {
 }
 
 impl OfferItem {
+    /// The quantity every lot of the item holds, when the item imposes one: a filament comes in spools of 1 kg.
+    pub fn fixed_quantity_per_lot(self) -> Option<Mass> {
+        match self {
+            Self::Material(_) => None,
+            Self::Filament(_) => Some(Mass::from_kilograms(1)),
+        }
+    }
+
     pub fn material_id(self) -> Option<MaterialId> {
         match self {
             Self::Material(id) => Some(id),
@@ -125,8 +134,11 @@ impl Entity for Offer {
     type Patch = OfferPatch;
 
     fn validate(self) -> Result<Validated<Self>, Error> {
-        if matches!(self.item, OfferItem::Filament(_)) && self.quantity_per_lot.get() != Decimal::from(1000) {
-            return Err(OfferError::FilamentLotIsNotOneKilogram.into());
+        // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
+        if let Some(fixed) = self.item.fixed_quantity_per_lot()
+            && Mass::new(self.quantity_per_lot.get()) != fixed
+        {
+            return Err(OfferError::InvalidQuantityPerLot.into());
         }
 
         Ok(Validated::new(self))
@@ -517,18 +529,17 @@ mod tests {
 
         store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
         sqlx::query(
-            "INSERT INTO filaments (brand, type, colour, shade) VALUES ('Elegoo', 'PLA Matte', 'Café', '#6f4e37')",
+            "INSERT INTO filaments (brand, kind_id, colour, shade) \
+             SELECT 'Elegoo', id, 'Café', '#6f4e37' FROM filament_kinds WHERE name = 'PLA Matte'",
         )
         .execute(database.executor())
         .await
         .unwrap();
 
-        let invalid_shade = sqlx::query(
-            "INSERT INTO filaments (brand, type, colour, shade) \
-             VALUES ('Elegoo', 'PLA Matte', 'Blanc', '#FFFFFF')",
-        )
-        .execute(database.executor())
-        .await;
+        let invalid_shade =
+            sqlx::query("INSERT INTO filaments (brand, colour, shade) VALUES ('Elegoo', 'Blanc', '#FFFFFF')")
+                .execute(database.executor())
+                .await;
 
         assert!(invalid_shade.is_err(), "a shade is lowercase #rrggbb");
 

@@ -1,8 +1,8 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Database, Page, PageQuery, Record, Validated,
-    models::{Filament, FilamentChoices, FilamentId, FilamentPatch, FilamentRepository},
+    Database, Page, PageQuery, Record, View,
+    models::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
 };
 use axum::{extract::State, http::StatusCode};
 
@@ -11,14 +11,14 @@ use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, route
 type FilamentRecord = Record<Filament>;
 type FilamentPage = Page<Record<Filament>>;
 
-/// Lists every filament, or a page of them with how many there are, ordered by brand, type and colour.
+/// Lists every filament, or a page of them with how many there are, ordered by brand, kind and colour.
 #[utoipa::path(
     get,
     path = "/api/filaments",
     tag = "filaments",
     params(PageQuery),
     responses(
-        (status = OK, description = "The filaments or a page of them, ordered by brand, type and colour, with how many there are", body = FilamentPage),
+        (status = OK, description = "The filaments or a page of them, ordered by brand, kind and colour, with how many there are", body = FilamentPage),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -35,35 +35,51 @@ pub async fn list_filaments(
     post,
     path = "/api/filaments",
     tag = "filaments",
-    request_body = Filament,
+    request_body = NewFilament,
     responses(
         (status = CREATED, description = "The created filament", body = FilamentRecord),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb", body = ErrorResponse),
-        (status = CONFLICT, description = "Another filament has this brand, type and colour (`name_taken`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another filament has this brand, kind and colour (`name_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn create_filament(
     database: State<Database>,
-    entity: Json<Validated<Filament>>,
+    new: Json<NewFilament>,
 ) -> Result<(StatusCode, Json<FilamentRecord>), ErrorResponse> {
-    crud::create::<Filament>(database, entity).await
+    crud::create::<Filament>(database, new).await
 }
 
-/// Gives the brands, types and colours filaments already use, each colour with its shade, for a field to pick from.
+/// Lists the brands filaments already use, for a field to pick from.
 #[utoipa::path(
     get,
-    path = "/api/filaments/choices",
+    path = "/api/filaments/brands",
     tag = "filaments",
     responses(
-        (status = OK, description = "The brands, types and colours used, each in alphabetical order", body = FilamentChoices),
+        (status = OK, description = "The brands used, in alphabetical order", body = Vec<FilamentBrand>),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_filament_choices(
+pub async fn list_filament_brands(
     State(mut database): State<Database>,
-) -> Result<Json<FilamentChoices>, ErrorResponse> {
-    Ok(Json(database.choices().await?))
+) -> Result<Json<Vec<FilamentBrand>>, ErrorResponse> {
+    Ok(Json(View::<FilamentBrand>::find(&mut database, ()).await?))
+}
+
+/// Lists the colour names filaments already use, each with every shade it shows, for a field to pick from.
+#[utoipa::path(
+    get,
+    path = "/api/filaments/colours",
+    tag = "filaments",
+    responses(
+        (status = OK, description = "The colour names used with their shades, in alphabetical order", body = Vec<FilamentColour>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_filament_colours(
+    State(mut database): State<Database>,
+) -> Result<Json<Vec<FilamentColour>>, ErrorResponse> {
+    Ok(Json(View::<FilamentColour>::find(&mut database, ()).await?))
 }
 
 /// Reads a filament.
@@ -96,8 +112,8 @@ pub async fn get_filament(
     responses(
         (status = OK, description = "The filament as saved", body = FilamentRecord),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb", body = ErrorResponse),
-        (status = CONFLICT, description = "Another filament has this brand, type and colour (`name_taken`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another filament has this brand, kind and colour (`name_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -142,21 +158,41 @@ mod tests {
         created
     }
 
+    /// The identifier of the filament kind `name`.
+    async fn filament_kind(app: &TestApp, name: &str) -> Value {
+        let (status, kinds) = app.get("/api/lists/filament_kind").await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        kinds["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|kind| kind["name"] == name)
+            .map(|kind| kind["id"].clone())
+            .unwrap_or_else(|| panic!("no filament kind {name}"))
+    }
+
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn filaments_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let app = TestApp::new(pool);
-        let cafe = json!({ "brand": " Elegoo ", "type": "PLA Matte", "colour": "Café", "shade": "#6F4E37" });
+        let pla_matte = filament_kind(&app, "PLA Matte").await;
+        let cafe =
+            json!({ "brand": " Elegoo ", "kind": { "name": "PLA Matte" }, "colour": "Café", "shade": "#6F4E37" });
         let created = create(&app, cafe).await;
 
         assert_eq!(created["brand"], "Elegoo");
-        assert_eq!(created["type"], "PLA Matte");
+        assert_eq!(
+            created["kind_id"], pla_matte,
+            "a kind given by name is found in the list"
+        );
         assert_eq!(created["colour"], "Café");
         assert_eq!(created["shade"], "#6f4e37");
         assert_eq!(created["note"], Value::Null);
 
         create(
             &app,
-            json!({ "brand": "Bambu Lab", "type": "PLA Basic", "colour": "Blanc", "shade": "#ffffff" }),
+            json!({ "brand": "Bambu Lab", "kind": { "id": pla_matte }, "colour": "Blanc", "shade": "#ffffff" }),
         )
         .await;
 
@@ -173,11 +209,20 @@ mod tests {
 
         let uri = format!("/api/filaments/{}", created["id"]);
         let (status, updated) = app
-            .json("PATCH", &uri, &json!({ "shade": "#5c4033", "note": "Bobine carton" }))
+            .json(
+                "PATCH",
+                &uri,
+                &json!({ "kind": { "name": "PLA Galaxy" }, "shade": "#5c4033", "note": "Bobine carton" }),
+            )
             .await;
 
         assert_eq!(status, StatusCode::OK, "{updated}");
         assert_eq!(updated["colour"], "Café", "fields left out keep their value");
+        assert_eq!(
+            updated["kind_id"],
+            filament_kind(&app, "PLA Galaxy").await,
+            "a new kind joins the list"
+        );
         assert_eq!(updated["shade"], "#5c4033");
         assert_eq!(updated["note"], "Bobine carton");
 
@@ -202,14 +247,42 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn the_choices_give_the_brands_types_and_colours_used_each_colour_with_its_shade(pool: PgPool) {
+    async fn a_filament_kind_lists_its_filaments_and_its_deletion_empties_their_kind(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (status, choices) = app.get("/api/filaments/choices").await;
+        let petg = filament_kind(&app, "PETG").await;
+        let created = create(
+            &app,
+            json!({ "brand": "Elegoo", "kind": { "id": petg }, "colour": "Café", "shade": "#6f4e37" }),
+        )
+        .await;
+        let kind_uri = format!("/api/lists/filament_kind/{petg}");
+        let (status, uses) = app.get(&format!("{kind_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(choices, json!({ "brands": [], "types": [], "colours": [] }));
+        assert_eq!(
+            uses,
+            json!([{ "item": "filament", "item_id": created["id"], "name": "Elegoo Café" }])
+        );
 
-        for (brand, r#type, colour, shade) in [
+        assert_eq!(app.delete(&kind_uri).await.0, StatusCode::NO_CONTENT);
+
+        let (_, read) = app.get(&format!("/api/filaments/{}", created["id"])).await;
+
+        assert_eq!(read["kind_id"], Value::Null);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn the_brands_and_colours_used_are_listed_each_colour_with_its_shades(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for uri in ["/api/filaments/brands", "/api/filaments/colours"] {
+            let (status, used) = app.get(uri).await;
+
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(used, json!([]), "{uri}");
+        }
+
+        for (brand, kind, colour, shade) in [
             ("Elegoo", "PLA Matte", "Café", "#6f4e37"),
             ("Elegoo", "PLA Matte", "Blanc", "#ffffff"),
             ("Bambu Lab", "PLA Matte", "Blanc", "#ffffff"),
@@ -217,39 +290,42 @@ mod tests {
         ] {
             create(
                 &app,
-                json!({ "brand": brand, "type": r#type, "colour": colour, "shade": shade }),
+                json!({ "brand": brand, "kind": { "name": kind }, "colour": colour, "shade": shade }),
             )
             .await;
         }
 
-        let (status, choices) = app.get("/api/filaments/choices").await;
+        let (status, brands) = app.get("/api/filaments/brands").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(brands, json!([{ "name": "Bambu Lab" }, { "name": "Elegoo" }]));
+
+        let (status, colours) = app.get("/api/filaments/colours").await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            choices,
-            json!({
-                "brands": ["Bambu Lab", "Elegoo"],
-                "types": ["PETG", "PLA Matte"],
-                "colours": [
-                    { "name": "Blanc", "shade": "#f5f5f5" },
-                    { "name": "Blanc", "shade": "#ffffff" },
-                    { "name": "Café", "shade": "#6f4e37" },
-                ],
-            })
+            colours,
+            json!([
+                { "name": "Blanc", "shade": "#f5f5f5" },
+                { "name": "Blanc", "shade": "#ffffff" },
+                { "name": "Café", "shade": "#6f4e37" },
+            ])
         );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_filaments_are_rejected(pool: PgPool) {
         let app = TestApp::new(pool);
+        let pla = json!({ "name": "PLA" });
 
         for body in [
-            json!({ "brand": "Elegoo", "type": "PLA Matte", "colour": "Café" }),
-            json!({ "brand": " ", "type": "PLA Matte", "colour": "Café", "shade": "#6f4e37" }),
+            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café" }),
+            json!({ "brand": " ", "kind": pla, "colour": "Café", "shade": "#6f4e37" }),
             json!({ "brand": "Elegoo", "colour": "Café", "shade": "#6f4e37" }),
-            json!({ "brand": "Elegoo", "type": "PLA Matte", "colour": "Café", "shade": "café" }),
-            json!({ "brand": "Elegoo", "type": "PLA Matte", "colour": "Café", "shade": "#6f4e3" }),
-            json!({ "brand": "Elegoo", "type": "PLA Matte", "colour": "Café", "shade": "#6f4e37", "note": "" }),
+            json!({ "brand": "Elegoo", "kind": "PLA", "colour": "Café", "shade": "#6f4e37" }),
+            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "café" }),
+            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "#6f4e3" }),
+            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "#6f4e37", "note": "" }),
         ] {
             let (status, error) = app.json("POST", "/api/filaments", &body).await;
 
@@ -257,7 +333,21 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{body}");
         }
 
-        let cafe = json!({ "brand": "Elegoo", "type": "PLA Matte", "colour": "Café", "shade": "#6f4e37" });
+        let (_, wood) = app
+            .json("POST", "/api/lists/material_category", &json!({ "name": "Bois" }))
+            .await;
+        let (status, error) = app
+            .json(
+                "POST",
+                "/api/filaments",
+                &json!({ "brand": "Elegoo", "kind": { "id": wood["id"] }, "colour": "Café", "shade": "#6f4e37" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "unknown_reference", "a kind must be a filament kind");
+
+        let cafe = json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "#6f4e37" });
         let created = create(&app, cafe.clone()).await;
         let (status, error) = app.json("POST", "/api/filaments", &cafe).await;
 
@@ -268,7 +358,8 @@ mod tests {
 
         for patch in [
             json!({ "shade": null }),
-            json!({ "type": " " }),
+            json!({ "kind": null }),
+            json!({ "brand": " " }),
             json!({ "shade": "#fff" }),
         ] {
             let (status, error) = app.json("PATCH", &uri, &patch).await;

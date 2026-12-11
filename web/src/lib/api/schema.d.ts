@@ -51,7 +51,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists every filament, or a page of them with how many there are, ordered by brand, type and colour. */
+		/** Lists every filament, or a page of them with how many there are, ordered by brand, kind and colour. */
 		get: operations['list_filaments'];
 		put?: never;
 		/** Creates a filament. */
@@ -62,15 +62,32 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/filaments/choices': {
+	'/api/filaments/brands': {
 		parameters: {
 			query?: never;
 			header?: never;
 			path?: never;
 			cookie?: never;
 		};
-		/** Gives the brands, types and colours filaments already use, each colour with its shade, for a field to pick from. */
-		get: operations['get_filament_choices'];
+		/** Lists the brands filaments already use, for a field to pick from. */
+		get: operations['list_filament_brands'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/filaments/colours': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the colour names filaments already use, each with every shade it shows, for a field to pick from. */
+		get: operations['list_filament_colours'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -442,26 +459,11 @@ export interface components {
 			/** @description Details for developers, sent by debug builds only. */
 			context?: string[];
 		};
-		/** @description One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, type and colour. */
-		Filament: {
-			/** @description Such as Elegoo. */
-			brand: components['schemas']['NonBlank'];
-			/** @description The name of the colour, such as Café. */
-			colour: components['schemas']['NonBlank'];
-			note?: components['schemas']['NonBlank'] | null;
-			/** @description The colour it shows. */
-			shade: components['schemas']['Shade'];
-			/** @description The range of the brand, such as PLA Matte. */
-			type: components['schemas']['NonBlank'];
+		/** @description A brand filaments already use, for a field to pick from. */
+		FilamentBrand: {
+			name: components['schemas']['NonBlank'];
 		};
-		/** @description The brands, types and colours filaments already use, each in alphabetical order, for a field to pick from. */
-		FilamentChoices: {
-			brands: components['schemas']['NonBlank'][];
-			/** @description Each colour name with each shade it shows. */
-			colours: components['schemas']['FilamentColour'][];
-			types: components['schemas']['NonBlank'][];
-		};
-		/** @description A colour name a filament uses, with the shade it shows. */
+		/** @description A colour name filaments already use, with a shade it shows, for a field to pick from. */
 		FilamentColour: {
 			name: components['schemas']['NonBlank'];
 			shade: components['schemas']['Shade'];
@@ -471,23 +473,24 @@ export interface components {
 		 * @description The identifier of a filament.
 		 */
 		FilamentId: number;
+		/** @description The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one. */
 		FilamentPatch: {
 			brand?: components['schemas']['NonBlank'];
 			colour?: components['schemas']['NonBlank'];
+			/** @description Its kind, as [`NewFilament::kind`] gives it. */
+			kind?: components['schemas']['ListValueRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade?: components['schemas']['Shade'];
-			type?: components['schemas']['NonBlank'];
 		};
 		FilamentRecord: {
 			/** @description Such as Elegoo. */
 			brand: components['schemas']['NonBlank'];
 			/** @description The name of the colour, such as Café. */
 			colour: components['schemas']['NonBlank'];
+			kind_id?: components['schemas']['ListValueId'] | null;
 			note?: components['schemas']['NonBlank'] | null;
 			/** @description The colour it shows. */
 			shade: components['schemas']['Shade'];
-			/** @description The range of the brand, such as PLA Matte. */
-			type: components['schemas']['NonBlank'];
 		} & {
 			id: components['schemas']['FilamentId'];
 		};
@@ -513,7 +516,8 @@ export interface components {
 		 * @description A list fields pick from; there is no other.
 		 * @enum {string}
 		 */
-		ListKind: 'collection' | 'product_category' | 'material_category' | 'file_type';
+		ListKind:
+			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
 		/** @description A list with how many values it holds. */
 		ListSummary: {
 			kind: components['schemas']['ListKind'];
@@ -719,6 +723,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialUnit: 'piece' | 'metre' | 'gram';
+		/** @description A filament to create. */
+		NewFilament: {
+			brand: components['schemas']['NonBlank'];
+			colour: components['schemas']['NonBlank'];
+			/** @description Its kind, a value of the filament kinds list, which gains a value given by a name it lacks. */
+			kind: components['schemas']['ListValueRef'];
+			note?: components['schemas']['NonBlank'] | null;
+			shade: components['schemas']['Shade'];
+		};
 		/** @description What a client sends to add a value to a list. */
 		NewListValue: {
 			code?: components['schemas']['Code'] | null;
@@ -1109,7 +1122,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The filaments or a page of them, ordered by brand, type and colour, with how many there are */
+			/** @description The filaments or a page of them, ordered by brand, kind and colour, with how many there are */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -1147,7 +1160,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Filament'];
+				'application/json': components['schemas']['NewFilament'];
 			};
 		};
 		responses: {
@@ -1160,7 +1173,7 @@ export interface operations {
 					'application/json': components['schemas']['FilamentRecord'];
 				};
 			};
-			/** @description Another filament has this brand, type and colour (`name_taken`) */
+			/** @description Another filament has this brand, kind and colour (`name_taken`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -1169,7 +1182,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb */
+			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -1189,7 +1202,7 @@ export interface operations {
 			};
 		};
 	};
-	get_filament_choices: {
+	list_filament_brands: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -1198,13 +1211,42 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The brands, types and colours used, each in alphabetical order */
+			/** @description The brands used, in alphabetical order */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['FilamentChoices'];
+					'application/json': components['schemas']['FilamentBrand'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_filament_colours: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The colour names used with their shades, in alphabetical order */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentColour'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -1332,7 +1374,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another filament has this brand, type and colour (`name_taken`) */
+			/** @description Another filament has this brand, kind and colour (`name_taken`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -1341,7 +1383,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb */
+			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

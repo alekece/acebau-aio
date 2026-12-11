@@ -15,10 +15,10 @@ mod supplier;
 
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
-    filament::{Filament, FilamentChoices, FilamentColour, FilamentId, FilamentPatch, FilamentRepository},
+    filament::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
     list::{
-        AnyList, Collections, FileTypes, List, ListKind, ListSummary, ListValue, ListValueError, ListValueId,
-        ListValueMetadata, ListValuePatch, ListValueRef, ListValueUse, MaterialCategories, NewListValue,
+        AnyList, Collections, FilamentKinds, FileTypes, List, ListKind, ListSummary, ListValue, ListValueError,
+        ListValueId, ListValueMetadata, ListValuePatch, ListValueRef, ListValueUse, MaterialCategories, NewListValue,
         ProductCategories,
     },
     machine::{

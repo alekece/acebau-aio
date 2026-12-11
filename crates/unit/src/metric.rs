@@ -1,6 +1,7 @@
 mod energy;
 mod fraction;
 mod length;
+mod mass;
 mod period;
 mod power;
 mod price;
@@ -14,6 +15,7 @@ pub use self::{
     energy::{Energy, EnergyUnit},
     fraction::{Fraction, FractionUnit},
     length::{Length, LengthUnit},
+    mass::{Mass, MassUnit},
     period::{Period, PeriodUnit},
     power::{Power, PowerUnit},
     price::{Price, PriceUnit},
@@ -278,8 +280,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Metric, ParseError,
-        Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
+        Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Mass, MassUnit, Metric,
+        ParseError, Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
     };
 
     /// Checks that `text` reads as a metric of `U` that displays as `text`.
@@ -332,6 +334,7 @@ mod tests {
         assert_eq!(" 1.5h ".parse::<Time>().unwrap(), Time::new(5400));
         assert_eq!("1.5 kWh".parse::<Energy>().unwrap(), Energy::new(1500));
         assert_eq!("0.2 mm".parse::<Length>().unwrap(), Length::new(200));
+        assert_eq!("1 kg".parse::<Mass>().unwrap(), Mass::from_grams(1000));
         assert_eq!("1 yr".parse::<Period>().unwrap(), Period::from_months(12));
         assert_eq!("0.35".parse::<Fraction>().unwrap(), Fraction::new(dec!(0.35)));
 
@@ -340,6 +343,7 @@ mod tests {
         assert_round_trip::<EnergyUnit>("1.50 kWh");
         assert_round_trip::<PowerUnit>("110 W");
         assert_round_trip::<LengthUnit>("400 µm");
+        assert_round_trip::<MassUnit>("250 g");
         assert_round_trip::<PriceUnit>("-12.40 €");
         assert_round_trip::<PeriodUnit>("3 mo");
         assert_round_trip::<FractionUnit>("0.35");

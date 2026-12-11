@@ -312,7 +312,7 @@
         "tags": [
           "filaments"
         ],
-        "summary": "Lists every filament, or a page of them with how many there are, ordered by brand, type and colour.",
+        "summary": "Lists every filament, or a page of them with how many there are, ordered by brand, kind and colour.",
         "operationId": "list_filaments",
         "parameters": [
           {
@@ -338,7 +338,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The filaments or a page of them, ordered by brand, type and colour, with how many there are",
+            "description": "The filaments or a page of them, ordered by brand, kind and colour, with how many there are",
             "content": {
               "application/json": {
                 "schema": {
@@ -379,7 +379,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Filament"
+                "$ref": "#/components/schemas/NewFilament"
               }
             }
           },
@@ -397,7 +397,7 @@
             }
           },
           "409": {
-            "description": "Another filament has this brand, type and colour (`name_taken`)",
+            "description": "Another filament has this brand, kind and colour (`name_taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -407,7 +407,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb",
+            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -429,20 +429,57 @@
         }
       }
     },
-    "/api/filaments/choices": {
+    "/api/filaments/brands": {
       "get": {
         "tags": [
           "filaments"
         ],
-        "summary": "Gives the brands, types and colours filaments already use, each colour with its shade, for a field to pick from.",
-        "operationId": "get_filament_choices",
+        "summary": "Lists the brands filaments already use, for a field to pick from.",
+        "operationId": "list_filament_brands",
         "responses": {
           "200": {
-            "description": "The brands, types and colours used, each in alphabetical order",
+            "description": "The brands used, in alphabetical order",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilamentChoices"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilamentBrand"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/filaments/colours": {
+      "get": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Lists the colour names filaments already use, each with every shade it shows, for a field to pick from.",
+        "operationId": "list_filament_colours",
+        "responses": {
+          "200": {
+            "description": "The colour names used with their shades, in alphabetical order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilamentColour"
+                  }
                 }
               }
             }
@@ -603,7 +640,7 @@
             }
           },
           "409": {
-            "description": "Another filament has this brand, type and colour (`name_taken`)",
+            "description": "Another filament has this brand, kind and colour (`name_taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -613,7 +650,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb",
+            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2505,77 +2542,21 @@
           }
         }
       },
-      "Filament": {
+      "FilamentBrand": {
         "type": "object",
-        "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, type and colour.",
+        "description": "A brand filaments already use, for a field to pick from.",
         "required": [
-          "brand",
-          "type",
-          "colour",
-          "shade"
+          "name"
         ],
         "properties": {
-          "brand": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Such as Elegoo."
-          },
-          "colour": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "The name of the colour, such as Café."
-          },
-          "note": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NonBlank"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "shade": {
-            "$ref": "#/components/schemas/Shade",
-            "description": "The colour it shows."
-          },
-          "type": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "The range of the brand, such as PLA Matte."
-          }
-        }
-      },
-      "FilamentChoices": {
-        "type": "object",
-        "description": "The brands, types and colours filaments already use, each in alphabetical order, for a field to pick from.",
-        "required": [
-          "brands",
-          "types",
-          "colours"
-        ],
-        "properties": {
-          "brands": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NonBlank"
-            }
-          },
-          "colours": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FilamentColour"
-            },
-            "description": "Each colour name with each shade it shows."
-          },
-          "types": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NonBlank"
-            }
+          "name": {
+            "$ref": "#/components/schemas/NonBlank"
           }
         }
       },
       "FilamentColour": {
         "type": "object",
-        "description": "A colour name a filament uses, with the shade it shows.",
+        "description": "A colour name filaments already use, with a shade it shows, for a field to pick from.",
         "required": [
           "name",
           "shade"
@@ -2596,12 +2577,17 @@
       },
       "FilamentPatch": {
         "type": "object",
+        "description": "The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one.",
         "properties": {
           "brand": {
             "$ref": "#/components/schemas/NonBlank"
           },
           "colour": {
             "$ref": "#/components/schemas/NonBlank"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListValueRef",
+            "description": "Its kind, as [`NewFilament::kind`] gives it."
           },
           "note": {
             "oneOf": [
@@ -2615,9 +2601,6 @@
           },
           "shade": {
             "$ref": "#/components/schemas/Shade"
-          },
-          "type": {
-            "$ref": "#/components/schemas/NonBlank"
           }
         }
       },
@@ -2625,10 +2608,9 @@
         "allOf": [
           {
             "type": "object",
-            "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, type and colour.",
+            "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour.",
             "required": [
               "brand",
-              "type",
               "colour",
               "shade"
             ],
@@ -2641,10 +2623,22 @@
                 "$ref": "#/components/schemas/NonBlank",
                 "description": "The name of the colour, such as Café."
               },
+              "kind_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ListValueId",
+                    "description": "A value of the filament kinds list, such as PLA Matte; deleting the value empties it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "note": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/NonBlank"
+                    "$ref": "#/components/schemas/NonBlank",
+                    "description": "A short practical detail."
                   },
                   {
                     "type": "null"
@@ -2654,10 +2648,6 @@
               "shade": {
                 "$ref": "#/components/schemas/Shade",
                 "description": "The colour it shows."
-              },
-              "type": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "The range of the brand, such as PLA Matte."
               }
             }
           },
@@ -2723,6 +2713,7 @@
           "collection",
           "product_category",
           "material_category",
+          "filament_kind",
           "file_type"
         ]
       },
@@ -3335,6 +3326,41 @@
           "metre",
           "gram"
         ]
+      },
+      "NewFilament": {
+        "type": "object",
+        "description": "A filament to create.",
+        "required": [
+          "brand",
+          "kind",
+          "colour",
+          "shade"
+        ],
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "colour": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ListValueRef",
+            "description": "Its kind, a value of the filament kinds list, which gains a value given by a name it lacks."
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shade": {
+            "$ref": "#/components/schemas/Shade"
+          }
+        }
       },
       "NewListValue": {
         "type": "object",
