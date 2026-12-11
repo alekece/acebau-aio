@@ -2,7 +2,6 @@ use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
     Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
-    Validated,
 };
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
@@ -79,7 +78,7 @@ pub trait View<T> {
 pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would duplicate a unique value, such as a
     /// name, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
-    fn insert(&mut self, entity: &Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
+    fn insert(&mut self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates
     /// of other fields are kept. Fails with [`Error::NotFound`] when it does not exist, [`Error::InvalidValue`] when
@@ -91,20 +90,18 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
 
     /// Stores a new record and reads it back expanded; nothing is stored when it cannot be read. Fails as
     /// [`Repository::insert`] does.
-    fn insert_then_expand(
-        &mut self,
-        entity: &Validated<E>,
-    ) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
+    fn insert_then_expand(&mut self, new: &E::New) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
     where
         Self: Executor,
-        E: Expandable + Send + Sync,
+        E: Expandable + Send,
+        E::New: Sync,
         E::Id: Send,
         E::Metadata: Send,
         for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     {
         async move {
             let mut transaction = self.begin().await?;
-            let id = Repository::<E>::insert(&mut transaction, entity).await?.id;
+            let id = Repository::<E>::insert(&mut transaction, new).await?.id;
             let expanded = ReadOnlyRepository::<Expanded<E>>::fetch_by_id(&mut transaction, id).await?;
 
             transaction.commit().await?;

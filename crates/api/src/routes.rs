@@ -6,6 +6,7 @@ pub mod health;
 pub mod list_values;
 pub mod machine_models;
 pub mod machines;
+pub mod materials;
 pub mod suppliers;
 
 use axum::{Router, routing::get};
@@ -57,6 +58,12 @@ impl Default for Routes {
                     machines::get_machine,
                     machines::update_machine,
                     machines::delete_machine
+                ))
+                .routes(routes!(materials::list_materials, materials::create_material))
+                .routes(routes!(
+                    materials::get_material,
+                    materials::update_material,
+                    materials::delete_material
                 ))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(

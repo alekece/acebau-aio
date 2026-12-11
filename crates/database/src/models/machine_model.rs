@@ -61,6 +61,7 @@ impl Identity for MachineModel {
 }
 
 impl Entity for MachineModel {
+    type New = Validated<Self>;
     type Patch = MachineModelPatch;
 }
 

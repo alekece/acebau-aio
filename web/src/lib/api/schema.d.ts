@@ -204,6 +204,50 @@ export interface paths {
 		patch: operations['update_machine'];
 		trace?: never;
 	};
+	'/api/materials': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every material, or a page of them with how many there are, ordered by name. */
+		get: operations['list_materials'];
+		put?: never;
+		/**
+		 * Creates a material. Its category is a material category given by its identifier, or by its name, which the list gains
+		 *     with the material when it lacks it.
+		 */
+		post: operations['create_material'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/materials/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a material. */
+		get: operations['get_material'];
+		put?: never;
+		post?: never;
+		/** Deletes a material for good. */
+		delete: operations['delete_material'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
+		 *     the material categories list lacks joins it with the change. An empty JSON object changes nothing and answers the material as it
+		 *     is.
+		 */
+		patch: operations['update_material'];
+		trace?: never;
+	};
 	'/api/suppliers': {
 		parameters: {
 			query?: never;
@@ -356,6 +400,19 @@ export interface components {
 			code?: components['schemas']['Code'];
 			name?: components['schemas']['NonBlank'];
 		};
+		/**
+		 * @description A value a field takes from a list: an existing one by its identifier, or one by its name, added to the list when
+		 *     it has none.
+		 */
+		ListValueRef:
+			| {
+					/** @description The value with this identifier, which must belong to the field's list. */
+					id: components['schemas']['ListValueId'];
+			  }
+			| {
+					/** @description The value of the field's list with this name. */
+					name: components['schemas']['NonBlank'];
+			  };
 		/** @description A list value with how many items use it, counted each time it is read. */
 		ListValueReport: components['schemas']['ListValue'] & {
 			id: components['schemas']['ListValueId'];
@@ -477,6 +534,55 @@ export interface components {
 		 * @enum {string}
 		 */
 		MachineState: 'available' | 'maintenance' | 'broken';
+		/**
+		 * Format: int64
+		 * @description The identifier of a material.
+		 */
+		MaterialId: number;
+		/**
+		 * @description What a material is used for. A new material is a component.
+		 * @enum {string}
+		 */
+		MaterialKind: 'component' | 'packaging';
+		MaterialPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['MaterialRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
+		/** @description The fields of a material to change; a field left out keeps its value, and `null` clears an optional one. */
+		MaterialPatch: {
+			category?: components['schemas']['ListValueRef'] | null;
+			kind?: components['schemas']['MaterialKind'];
+			name?: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			unit?: components['schemas']['MaterialUnit'];
+		};
+		MaterialRecord: {
+			category_id?: components['schemas']['ListValueId'] | null;
+			kind: components['schemas']['MaterialKind'];
+			/** @description Unique among materials. */
+			name: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			unit: components['schemas']['MaterialUnit'];
+		} & {
+			id: components['schemas']['MaterialId'];
+		};
+		/**
+		 * @description How a product uses a material.
+		 * @enum {string}
+		 */
+		MaterialUnit: 'piece' | 'metre' | 'gram';
+		/** @description A material to create. */
+		NewMaterial: {
+			category?: components['schemas']['ListValueRef'] | null;
+			kind?: components['schemas']['MaterialKind'];
+			/** @description Unique among materials. */
+			name: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			unit: components['schemas']['MaterialUnit'];
+		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
 		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -1590,6 +1696,243 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, or the machine model or the environment does not exist */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_materials: {
+		parameters: {
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The materials or a page of them, ordered by name, with how many there are */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MaterialPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_material: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewMaterial'];
+			};
+		};
+		responses: {
+			/** @description The created material */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MaterialRecord'];
+				};
+			};
+			/** @description Another material has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_material: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The material */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MaterialRecord'];
+				};
+			};
+			/** @description No material has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_material: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The material is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No material has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_material: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MaterialPatch'];
+			};
+		};
+		responses: {
+			/** @description The material as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MaterialRecord'];
+				};
+			};
+			/** @description No material has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another material has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

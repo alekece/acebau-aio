@@ -17,9 +17,12 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
 - `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and configuration. It is the only crate
   that knows HTTP.
 - `acebau-database`: the data model and its persistence. Each entity has a typed identifier, so identifiers of
-  different tables never mix, and a generated patch type; a stored value is read with its identifier beside its
-  flattened data. Field types enforce their own invariants, and an entity checks the rules spanning its fields
-  before it can be persisted, so the API rejects an invalid body when extracting it. It also holds the migrations.
+  different tables never mix, a type that creates it and a patch type: usually the entity itself and a generated
+  patch, or types of their own when a client may give a referenced value by name, which the write resolves in its
+  transaction. A stored value is read with its identifier beside its flattened data. A rule the schema can hold,
+  such as a field taking the values of one list only, is held by the schema. Field types enforce their own
+  invariants, and an entity checks the rules spanning its fields before it can be persisted, so the API rejects an
+  invalid body when extracting it. It also holds the migrations.
   Repositories are written once for both the connection pool and a transaction; an operation of several steps runs
   in a transaction, which becomes a savepoint inside a caller's. Reads are separate from writes: an entity is read
   alone or expanded with what is read beside it, such as a machine with its model and environment, while writes

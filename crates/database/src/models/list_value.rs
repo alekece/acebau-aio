@@ -100,6 +100,18 @@ pub struct ListValueUseFilter {
     pub list_value_id: Option<ListValueId>,
 }
 
+/// A value a field takes from a list: an existing one by its identifier, or one by its name, added to the list when
+/// it has none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum ListValueRef {
+    /// The value with this identifier, which must belong to the field's list.
+    Id(ListValueId),
+    /// The value of the field's list with this name.
+    Name(NonBlank),
+}
+
 /// A value of a list, such as the collection Lumen. Items point to it, so renaming it renames it wherever it is used.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -134,6 +146,7 @@ pub struct ListValue {
     pub code: Option<Code>,
 }
 
+/// The values of the lists, with what items naming one need.
 impl ListValue {
     /// This value, coded from its name among the codes `taken` when its list gives codes and it has none. Fails with
     /// [`crate::types::CodeError::Unabbreviable`] when its name cannot make a code.
@@ -151,6 +164,43 @@ impl ListValue {
     }
 }
 
+impl ListValueRef {
+    /// The identifier of the value this refers to in the list `kind`, a value given by name being added to the list
+    /// first, coded, when it has none. Fails as [`Repository::insert`] does.
+    pub async fn id(&self, kind: ListKind, database: &mut impl Executor) -> Result<ListValueId, Error> {
+        let name = match self {
+            Self::Id(id) => return Ok(*id),
+            Self::Name(name) => name,
+        };
+
+        let mut transaction = database.begin().await?;
+
+        let id = sqlx::query_scalar("SELECT id FROM list_values WHERE kind = $1 AND name = $2")
+            .bind(kind)
+            .bind(name)
+            .fetch_optional(transaction.executor())
+            .await?;
+
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let list_value = ListValue {
+                    kind,
+                    name: name.clone(),
+                    code: None,
+                }
+                .validate()?;
+
+                Repository::<ListValue>::insert(&mut transaction, &list_value).await?.id
+            }
+        };
+
+        transaction.commit().await?;
+
+        Ok(id)
+    }
+}
+
 impl Identity for ListValue {
     type Id = ListValueId;
 }
@@ -160,6 +210,7 @@ impl Expandable for ListValue {
 }
 
 impl Entity for ListValue {
+    type New = Validated<Self>;
     type Patch = ListValuePatch;
 
     /// Rejects a code in a list that gives none.
@@ -175,7 +226,7 @@ impl Entity for ListValue {
 impl Expanded<ListValue> {
     /// The query reading, in their natural order, the list values `filter` keeps, only those of `ids` when set, and
     /// at most `size` of them from the `offset`-th when set, with their uses.
-    // No table points to list values yet; each one that does adds its count to `uses`.
+    // Each table pointing to list values adds its count to `uses`.
     fn query<'q>(
         filter: ListValueFilter,
         ids: Option<&'q [ListValueId]>,
@@ -184,7 +235,7 @@ impl Expanded<ListValue> {
     ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT list_values.*, \
-             0::bigint AS uses \
+             (SELECT count(*) FROM materials WHERE materials.category_id = list_values.id) AS uses \
              FROM list_values \
              WHERE ($1::list_kind IS NULL OR kind = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              ORDER BY kind, name LIMIT $3 OFFSET $4",
@@ -359,9 +410,18 @@ impl<D: Executor> Repository<ListValue> for D {
 impl<D: Executor> View<ListValueUse> for D {
     type Filter = ListValueUseFilter;
 
-    // No table points to list values yet; each one that does adds its items here.
-    async fn find(&mut self, _filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
-        Ok(Vec::new())
+    // Each table pointing to list values adds its items here.
+    async fn find(&mut self, filter: ListValueUseFilter) -> Result<Vec<ListValueUse>, Error> {
+        let uses = sqlx::query_as(
+            "SELECT 'material' AS item, id AS item_id, name FROM materials \
+             WHERE category_id IS NOT NULL AND ($1::bigint IS NULL OR category_id = $1) \
+             ORDER BY item, name",
+        )
+        .bind(filter.list_value_id)
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(uses)
     }
 }
 

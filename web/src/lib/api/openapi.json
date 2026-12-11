@@ -1270,6 +1270,303 @@
         }
       }
     },
+    "/api/materials": {
+      "get": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Lists every material, or a page of them with how many there are, ordered by name.",
+        "operationId": "list_materials",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The materials or a page of them, ordered by name, with how many there are",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, or an offset comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Creates a material. Its category is a material category given by its identifier, or by its name, which the list gains\nwith the material when it lacks it.",
+        "operationId": "create_material",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMaterial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created material",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another material has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/materials/{id}": {
+      "get": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Reads a material.",
+        "operationId": "get_material",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The material",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No material has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Deletes a material for good.",
+        "operationId": "delete_material",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The material is deleted"
+          },
+          "404": {
+            "description": "No material has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name\nthe material categories list lacks joins it with the change. An empty JSON object changes nothing and answers the material as it\nis.",
+        "operationId": "update_material",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaterialPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The material as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No material has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another material has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/suppliers": {
       "get": {
         "tags": [
@@ -1833,6 +2130,37 @@
           }
         }
       },
+      "ListValueRef": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The value with this identifier, which must belong to the field's list.",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ListValueId",
+                "description": "The value with this identifier, which must belong to the field's list."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The value of the field's list with this name.",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The value of the field's list with this name."
+              }
+            }
+          }
+        ],
+        "description": "A value a field takes from a list: an existing one by its identifier, or one by its name, added to the list when\nit has none."
+      },
       "ListValueReport": {
         "allOf": [
           {
@@ -2198,6 +2526,188 @@
           "maintenance",
           "broken"
         ]
+      },
+      "MaterialId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a material."
+      },
+      "MaterialKind": {
+        "type": "string",
+        "description": "What a material is used for. A new material is a component.",
+        "enum": [
+          "component",
+          "packaging"
+        ]
+      },
+      "MaterialPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
+      "MaterialPatch": {
+        "type": "object",
+        "description": "The fields of a material to change; a field left out keeps its value, and `null` clears an optional one.",
+        "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListValueRef",
+                "description": "Its category, as [`NewMaterial::category`] gives it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MaterialKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MaterialUnit"
+          }
+        }
+      },
+      "MaterialRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A supply that goes into a product, such as an E14 socket or a shipping box.",
+            "required": [
+              "name",
+              "unit",
+              "kind"
+            ],
+            "properties": {
+              "category_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ListValueId",
+                    "description": "A value of the material categories list; deleting the value empties it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "$ref": "#/components/schemas/MaterialKind"
+              },
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Unique among materials."
+              },
+              "note": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank",
+                    "description": "A short practical detail, such as a compatibility."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "$ref": "#/components/schemas/MaterialUnit"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/MaterialId"
+              }
+            }
+          }
+        ]
+      },
+      "MaterialUnit": {
+        "type": "string",
+        "description": "How a product uses a material.",
+        "enum": [
+          "piece",
+          "metre",
+          "gram"
+        ]
+      },
+      "NewMaterial": {
+        "type": "object",
+        "description": "A material to create.",
+        "required": [
+          "name",
+          "unit"
+        ],
+        "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListValueRef",
+                "description": "Its category, a value of the material categories list, which gains a value given by a name it lacks."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MaterialKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among materials."
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MaterialUnit"
+          }
+        }
       },
       "NonBlank": {
         "type": "string",

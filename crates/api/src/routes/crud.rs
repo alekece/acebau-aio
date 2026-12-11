@@ -1,8 +1,6 @@
 //! Generic handlers for plain-record CRUD routes.
 
-use acebau_database::{
-    Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, Validated,
-};
+use acebau_database::{Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -25,14 +23,15 @@ where
 /// Creates a record.
 pub async fn create<E>(
     State(mut database): State<Database>,
-    Json(entity): Json<Validated<E>>,
+    Json(new): Json<E::New>,
 ) -> Result<(StatusCode, Json<Record<E>>), ErrorResponse>
 where
     E: Entity + Send + Serialize,
     E::Id: Send,
+    E::New: DeserializeOwned + Send + Sync,
     Database: Repository<E>,
 {
-    let record = Repository::<E>::insert(&mut database, &entity).await?;
+    let record = Repository::<E>::insert(&mut database, &new).await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
