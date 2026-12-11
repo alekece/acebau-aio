@@ -656,7 +656,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Referential>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<Referential>::count(self).await
+        self.repository::<Referential>().count().await
     }
 
     async fn fetch_scan(
@@ -799,7 +799,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Entry>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<Entry>::count(self).await
+        self.repository::<Entry>().count().await
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Expanded<Entry>>>, Error> {

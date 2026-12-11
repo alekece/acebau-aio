@@ -2,7 +2,7 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Database, Entity, Expanded, Record,
+    Connection, Database, Entity, Expanded, Record,
     models::{
         Entry, EntryFilter, EntryId, EntryPatch, EntryUse, NewEntry, Referential, ReferentialId, ReferentialKind,
         ReferentialPatch, ReferentialShape,

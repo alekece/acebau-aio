@@ -65,6 +65,30 @@ pub trait Connection: Send + for<'e> Executor<'e> {
     /// does. Fails with [`Error::IsolationLevel`] when the current transaction runs at a weaker level than
     /// `isolation`.
     fn begin_with(&mut self, isolation: IsolationLevel) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
+
+    /// The repository of the values of type `T`, read through this connection and written when they are entities.
+    fn repository<T>(&mut self) -> Handle<'_, Self, T, AsRepository>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
+
+    /// The view of the values of type `T`, read through this connection.
+    fn view<T>(&mut self) -> Handle<'_, Self, T, AsView>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
+
+    /// The value of type `T` stored at most once, read and written through this connection.
+    fn singleton<T>(&mut self) -> Handle<'_, Self, T, AsSingleton>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
 }
 
 impl Database {
@@ -92,23 +116,6 @@ impl Database {
         sqlx::query("SELECT 1").execute(&self.inner).await?;
 
         Ok(())
-    }
-}
-
-impl<I> Database<I> {
-    /// The repository of the values of type `T`, read through this handle and written when they are entities.
-    pub fn repository<T>(&mut self) -> Handle<'_, Self, T, AsRepository> {
-        Handle::new(self)
-    }
-
-    /// The view of the values of type `T`, read through this handle.
-    pub fn view<T>(&mut self) -> Handle<'_, Self, T, AsView> {
-        Handle::new(self)
-    }
-
-    /// The value of type `T` stored at most once, read and written through this handle.
-    pub fn singleton<T>(&mut self) -> Handle<'_, Self, T, AsSingleton> {
-        Handle::new(self)
     }
 }
 
@@ -201,7 +208,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Entity, PageQuery, ReadOnlyRepository, Repository,
+        Entity, PageQuery,
         models::{Environment, EnvironmentId, EnvironmentPatch, FilamentBrand, Settings},
         types::{NonBlank, NonNegative, Percentage},
     };
@@ -228,7 +235,9 @@ mod tests {
         let mut transaction = database.begin().await.unwrap();
         let lorient = environment("Lorient").validate().unwrap();
 
-        let id = Repository::<Environment>::insert(&mut transaction, &lorient)
+        let id = transaction
+            .repository::<Environment>()
+            .insert(&lorient)
             .await
             .unwrap()
             .id;
@@ -238,17 +247,13 @@ mod tests {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()
         };
-        let updated = Repository::<Environment>::update(&mut transaction, id, patch)
-            .await
-            .unwrap();
+        let updated = transaction.repository::<Environment>().update(id, patch).await.unwrap();
 
         assert_eq!(updated.data.name, NonBlank::new("Brest").unwrap());
 
         transaction.rollback().await.unwrap();
 
-        let environments = ReadOnlyRepository::<Environment>::fetch_all(&mut database)
-            .await
-            .unwrap();
+        let environments = database.repository::<Environment>().fetch_all().await.unwrap();
 
         assert!(environments.is_empty());
     }
@@ -265,11 +270,11 @@ mod tests {
             async move {
                 let mut transaction = database.begin().await?;
 
-                Repository::<Environment>::insert(&mut transaction, &lorient).await?;
+                transaction.repository::<Environment>().insert(&lorient).await?;
 
                 let mut savepoint = transaction.begin().await?;
 
-                Repository::<Environment>::insert(&mut savepoint, &brest).await?;
+                savepoint.repository::<Environment>().insert(&brest).await?;
                 savepoint.commit().await?;
                 transaction.commit().await
             }
@@ -277,9 +282,7 @@ mod tests {
 
         task.await.unwrap();
 
-        let environments = ReadOnlyRepository::<Environment>::fetch_all(&mut database)
-            .await
-            .unwrap();
+        let environments = database.repository::<Environment>().fetch_all().await.unwrap();
 
         assert_eq!(
             environments
@@ -337,18 +340,11 @@ mod tests {
         for name in ["Lorient", "Brest", "Vannes"] {
             let entity = environment(name).validate().unwrap();
 
-            ids.push(
-                Repository::<Environment>::insert(&mut database, &entity)
-                    .await
-                    .unwrap()
-                    .id,
-            );
+            ids.push(database.repository::<Environment>().insert(&entity).await.unwrap().id);
         }
 
         let wanted = [ids[2], ids[0], ids[2], EnvironmentId(0)];
-        let read = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &wanted)
-            .await
-            .unwrap();
+        let read = database.repository::<Environment>().fetch_many(&wanted).await.unwrap();
 
         assert_eq!(
             read.iter().map(|record| record.id).collect::<Vec<_>>(),
@@ -415,7 +411,7 @@ mod tests {
             offset: 0,
         };
 
-        let refused = ReadOnlyRepository::<Environment>::fetch_page(&mut read_committed, page).await;
+        let refused = read_committed.repository::<Environment>().fetch_page(page).await;
 
         assert!(matches!(
             refused,
@@ -432,21 +428,22 @@ mod tests {
         let lorient = environment("Lorient").validate().unwrap();
         let brest = environment("Brest").validate().unwrap();
 
-        Repository::<Environment>::insert(&mut database, &lorient)
-            .await
-            .unwrap();
+        database.repository::<Environment>().insert(&lorient).await.unwrap();
 
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
-        let total = ReadOnlyRepository::<Environment>::count(&mut transaction)
-            .await
-            .unwrap();
+        let total = transaction.repository::<Environment>().count().await.unwrap();
 
-        Repository::<Environment>::insert(&mut Database::from(pool), &brest)
+        Database::from(pool)
+            .repository::<Environment>()
+            .insert(&brest)
             .await
             .unwrap();
 
         let size = NonZeroUsize::new(10).unwrap();
-        let records = ReadOnlyRepository::<Environment>::fetch_scan(&mut transaction, 0, size)
+
+        let records = transaction
+            .repository::<Environment>()
+            .fetch_scan(0, size)
             .await
             .unwrap();
 
