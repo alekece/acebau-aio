@@ -1,6 +1,7 @@
 # Spelling checks run by `typos`, which only knows English.
 
 [files]
+ignore-hidden = false
 # The French translations.
 extend-exclude = ["web/messages/fr.json"]
 

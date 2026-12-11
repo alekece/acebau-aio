@@ -16,11 +16,11 @@ allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0", "Zlib"]
 multiple-versions = "deny"
 # Duplicates that only upstream releases can remove; drop each entry once its crates agree on one version.
 skip = [
-    { crate = "darling:<0.24", reason = "clap-config-fallback-derive is behind serde_with_macros" },
-    { crate = "darling_core:<0.24", reason = "clap-config-fallback-derive is behind serde_with_macros" },
-    { crate = "darling_macro:<0.24", reason = "clap-config-fallback-derive is behind serde_with_macros" },
-    { crate = "hashbrown:<0.17", reason = "sqlx-core's hashlink is behind its indexmap" },
-    { crate = "syn:<3", reason = "the ecosystem is moving from syn 2 to syn 3" },
+    { crate = "darling:0.21", reason = "clap-config-fallback-derive is behind serde_with_macros" },
+    { crate = "darling_core:0.21", reason = "clap-config-fallback-derive is behind serde_with_macros" },
+    { crate = "darling_macro:0.21", reason = "clap-config-fallback-derive is behind serde_with_macros" },
+    { crate = "hashbrown:0.16", reason = "sqlx-core's hashlink is behind its indexmap" },
+    { crate = "syn:2", reason = "the ecosystem is moving from syn 2 to syn 3" },
 ]
 
 [sources]
