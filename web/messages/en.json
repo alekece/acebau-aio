@@ -131,6 +131,7 @@
 	"supplier_site": "Website",
 	"supplier_email": "Email",
 	"supplier_phone": "Phone",
+	"supplier_none": "No supplier yet",
 	"supplier_delete_description": "The supplier is deleted for good.",
 	"supplier_delete_cascade_description": "The supplier is deleted for good, along with its offers on:",
 	"per_kilogram": "/kg",
