@@ -2,6 +2,7 @@
 
 pub mod crud;
 pub mod environments;
+pub mod filaments;
 pub mod files;
 pub mod health;
 pub mod lists;
@@ -38,6 +39,14 @@ impl Default for Routes {
                     environments::get_environment,
                     environments::update_environment,
                     environments::delete_environment
+                ))
+                .routes(routes!(filaments::list_filaments, filaments::create_filament))
+                .routes(routes!(filaments::list_filament_brands))
+                .routes(routes!(filaments::list_filament_colours))
+                .routes(routes!(
+                    filaments::get_filament,
+                    filaments::update_filament,
+                    filaments::delete_filament
                 ))
                 .routes(routes!(lists::list_lists))
                 .routes(routes!(lists::list_list_values, lists::create_list_value))
