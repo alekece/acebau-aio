@@ -13,6 +13,8 @@ use serde::Serialize;
 
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
+type ListValuePage = Page<ListValueReport>;
+
 /// A list value with how many items use it, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct ListValueReport {
@@ -37,34 +39,13 @@ impl<L: List> From<Record<Expanded<ListValue<L>>>> for ListValueReport {
     }
 }
 
-/// Values of a list, ordered by name, with how many values the list holds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct ListValuePage {
-    pub records: Vec<ListValueReport>,
-    /// How many values the whole list holds.
-    pub total: usize,
-    /// The offset of the following page; absent on the last page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next: Option<usize>,
-}
-
-impl<L: List> From<Page<Expanded<ListValue<L>>>> for ListValuePage {
-    fn from(page: Page<Expanded<ListValue<L>>>) -> Self {
-        Self {
-            records: page.records.into_iter().map(ListValueReport::from).collect(),
-            total: page.total,
-            next: page.next,
-        }
-    }
-}
-
 /// The operations on the values of the list `L`, answered as reports.
 impl ListValueReport {
     async fn page<L: List>(database: &mut Database, query: PageQuery) -> Result<ListValuePage, ErrorResponse> {
         Ok(
             ReadOnlyRepository::<Expanded<ListValue<L>>>::fetch_page(database, query)
                 .await?
-                .into(),
+                .map(Self::from),
         )
     }
 

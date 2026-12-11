@@ -45,7 +45,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentPage"
+                  "$ref": "#/components/schemas/EnvironmentRecordPage"
                 }
               }
             }
@@ -409,7 +409,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListValuePage"
+                  "$ref": "#/components/schemas/ListValueReportPage"
                 }
               }
             }
@@ -828,7 +828,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineModelPage"
+                  "$ref": "#/components/schemas/MachineModelRecordPage"
                 }
               }
             }
@@ -1423,7 +1423,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MaterialPage"
+                  "$ref": "#/components/schemas/MaterialRecordPage"
                 }
               }
             }
@@ -1720,7 +1720,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SupplierPage"
+                  "$ref": "#/components/schemas/SupplierRecordPage"
                 }
               }
             }
@@ -2037,31 +2037,6 @@
         "format": "int64",
         "description": "The identifier of an environment."
       },
-      "EnvironmentPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EnvironmentRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "EnvironmentPatch": {
         "type": "object",
         "properties": {
@@ -2143,6 +2118,31 @@
             }
           }
         ]
+      },
+      "EnvironmentRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "ErrorCode": {
         "type": "string",
@@ -2227,35 +2227,6 @@
         "format": "int64",
         "description": "The identifier of a list value within its list."
       },
-      "ListValuePage": {
-        "type": "object",
-        "description": "Values of a list, ordered by name, with how many values the list holds.",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ListValueReport"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "ListValuePatch": {
         "type": "object",
         "description": "The fields of a list value that a client may change.",
@@ -2332,6 +2303,31 @@
             "type": "integer",
             "format": "int64",
             "description": "How many items use it.",
+            "minimum": 0
+          }
+        }
+      },
+      "ListValueReportPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListValueReport"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
             "minimum": 0
           }
         }
@@ -2471,31 +2467,6 @@
         "format": "int64",
         "description": "The identifier of a model."
       },
-      "MachineModelPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MachineModelRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "MachineModelPatch": {
         "type": "object",
         "properties": {
@@ -2576,6 +2547,31 @@
             }
           }
         ]
+      },
+      "MachineModelRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineModelRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "MachinePatch": {
         "type": "object",
@@ -2689,31 +2685,6 @@
           "packaging"
         ]
       },
-      "MaterialPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MaterialRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "MaterialPatch": {
         "type": "object",
         "description": "The fields of a material to change; a field left out keeps its value, and `null` clears an optional one.",
@@ -2807,6 +2778,31 @@
             }
           }
         ]
+      },
+      "MaterialRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "MaterialUnit": {
         "type": "string",
@@ -3026,31 +3022,6 @@
         "format": "int64",
         "description": "The identifier of a supplier."
       },
-      "SupplierPage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SupplierRecord"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
       "SupplierPatch": {
         "type": "object",
         "properties": {
@@ -3168,6 +3139,31 @@
             }
           }
         ]
+      },
+      "SupplierRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       }
     }
   }

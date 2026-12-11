@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode};
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type MaterialRecord = Record<Material>;
-type MaterialPage = Page<Material>;
+type MaterialPage = Page<Record<Material>>;
 
 /// Lists every material, or a page of them with how many there are, ordered by name.
 #[utoipa::path(

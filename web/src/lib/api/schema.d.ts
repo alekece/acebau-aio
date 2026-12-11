@@ -337,13 +337,6 @@ export interface components {
 		 * @description The identifier of an environment.
 		 */
 		EnvironmentId: number;
-		EnvironmentPage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number;
-			records: components['schemas']['EnvironmentRecord'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
 		EnvironmentPatch: {
 			electricity_price?: components['schemas']['NonNegative_PricePerEnergy'];
 			fixed_costs?: components['schemas']['NonNegative_PricePerPeriod'] | null;
@@ -364,6 +357,13 @@ export interface components {
 			usage: components['schemas']['Percentage'];
 		} & {
 			id: components['schemas']['EnvironmentId'];
+		};
+		EnvironmentRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['EnvironmentRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		/**
 		 * @description What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks
@@ -414,14 +414,6 @@ export interface components {
 		 * @description The identifier of a list value within its list.
 		 */
 		ListValueId: number;
-		/** @description Values of a list, ordered by name, with how many values the list holds. */
-		ListValuePage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number | null;
-			records: components['schemas']['ListValueReport'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
 		/** @description The fields of a list value that a client may change. */
 		ListValuePatch: {
 			/** @description Its code for SKUs, unique within its list, in a list that gives codes. */
@@ -453,6 +445,13 @@ export interface components {
 			 * @description How many items use it.
 			 */
 			uses: number;
+		};
+		ListValueReportPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['ListValueReport'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		/** @description An item using a list value, such as a material of a material category. */
 		ListValueUse: {
@@ -514,13 +513,6 @@ export interface components {
 		 * @description The identifier of a model.
 		 */
 		MachineModelId: number;
-		MachineModelPage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number;
-			records: components['schemas']['MachineModelRecord'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
 		MachineModelPatch: {
 			average_lifetime?: components['schemas']['Positive_Time'];
 			brand?: components['schemas']['NonBlank'];
@@ -540,6 +532,13 @@ export interface components {
 			power_consumption: components['schemas']['Positive_Power'];
 		} & {
 			id: components['schemas']['MachineModelId'];
+		};
+		MachineModelRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['MachineModelRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		MachinePatch: {
 			additional_parts?: components['schemas']['NonNegative_Price'] | null;
@@ -576,13 +575,6 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialKind: 'component' | 'packaging';
-		MaterialPage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number;
-			records: components['schemas']['MaterialRecord'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
 		/** @description The fields of a material to change; a field left out keeps its value, and `null` clears an optional one. */
 		MaterialPatch: {
 			category?: components['schemas']['ListValueRef'] | null;
@@ -600,6 +592,13 @@ export interface components {
 			unit: components['schemas']['MaterialUnit'];
 		} & {
 			id: components['schemas']['MaterialId'];
+		};
+		MaterialRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['MaterialRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		/**
 		 * @description How a product uses a material.
@@ -706,13 +705,6 @@ export interface components {
 		 * @description The identifier of a supplier.
 		 */
 		SupplierId: number;
-		SupplierPage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number;
-			records: components['schemas']['SupplierRecord'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
 		SupplierPatch: {
 			email?: components['schemas']['Email'] | null;
 			name?: components['schemas']['NonBlank'];
@@ -729,6 +721,13 @@ export interface components {
 			website?: components['schemas']['NonBlank'] | null;
 		} & {
 			id: components['schemas']['SupplierId'];
+		};
+		SupplierRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['SupplierRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 	};
 	responses: never;
@@ -759,7 +758,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['EnvironmentPage'];
+					'application/json': components['schemas']['EnvironmentRecordPage'];
 				};
 			};
 			/** @description A query parameter is malformed, or an offset comes without a limit */
@@ -1055,7 +1054,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ListValuePage'];
+					'application/json': components['schemas']['ListValueReportPage'];
 				};
 			};
 			/** @description No list has this kind */
@@ -1362,7 +1361,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MachineModelPage'];
+					'application/json': components['schemas']['MachineModelRecordPage'];
 				};
 			};
 			/** @description A query parameter is malformed, or an offset comes without a limit */
@@ -1836,7 +1835,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialPage'];
+					'application/json': components['schemas']['MaterialRecordPage'];
 				};
 			};
 			/** @description A query parameter is malformed, or an offset comes without a limit */
@@ -2073,7 +2072,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['SupplierPage'];
+					'application/json': components['schemas']['SupplierRecordPage'];
 				};
 			};
 			/** @description A query parameter is malformed, or an offset comes without a limit */
