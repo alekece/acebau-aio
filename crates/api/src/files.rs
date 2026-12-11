@@ -74,7 +74,7 @@ impl Files {
         };
 
         let mut transaction = self.database.begin().await?;
-        let replaced_file = ReadOnlyRepository::<File>::fetch_by_id(&mut transaction, id).await?;
+        let replaced_file = transaction.repository::<File>().fetch_by_id(id).await?;
         let record = Repository::<File>::update(&mut transaction, id, patch).await?;
         let unkept_contents = transaction.unkept_contents(&[replaced_file]).await?;
 

@@ -1,7 +1,7 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, Expanded, Page, PageQuery, ReadOnlyRepository, Record, Repository,
+    Connection, Database, Expanded, Page, PageQuery, Record,
     models::{
         File, FileFilter, FileRepository, NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId,
         PrintedPiecePatch, PrintedPieceRepository, PrintedPieceVersion, PrintedPieceVersionId,
@@ -41,15 +41,6 @@ impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
     }
 }
 
-impl PrintedPieceResponse {
-    /// The piece `id` as stored. Fails with not found when it does not exist.
-    async fn read(database: &mut impl Connection, id: PrintedPieceId) -> Result<Self, ErrorResponse> {
-        Ok(ReadOnlyRepository::<Expanded<PrintedPiece>>::fetch_by_id(database, id)
-            .await?
-            .into())
-    }
-}
-
 /// Lists every printed piece with its current version, or a page of them with how many there are, ordered by
 /// reference.
 #[utoipa::path(
@@ -67,7 +58,10 @@ pub async fn list_printed_pieces(
     State(mut database): State<Database>,
     Query(query): Query<PageQuery>,
 ) -> Result<Json<PrintedPiecePage>, ErrorResponse> {
-    let pieces = ReadOnlyRepository::<Expanded<PrintedPiece>>::fetch_page(&mut database, query).await?;
+    let pieces = database
+        .repository::<Expanded<PrintedPiece>>()
+        .fetch_page(query)
+        .await?;
 
     Ok(Json(pieces.map(PrintedPieceResponse::from)))
 }
@@ -90,12 +84,9 @@ pub async fn create_printed_piece(
     State(mut database): State<Database>,
     Json(new): Json<NewPrintedPiece>,
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
-    let record = Repository::<PrintedPiece>::insert(&mut database, &new).await?;
+    let piece = database.repository::<PrintedPiece>().insert_then_expand(&new).await?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(PrintedPieceResponse::read(&mut database, record.id).await?),
-    ))
+    Ok((StatusCode::CREATED, Json(piece.into())))
 }
 
 /// Reads a printed piece with its current version.
@@ -114,7 +105,9 @@ pub async fn get_printed_piece(
     State(mut database): State<Database>,
     Path(id): Path<PrintedPieceId>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    Ok(Json(PrintedPieceResponse::read(&mut database, id).await?))
+    let piece = database.repository::<Expanded<PrintedPiece>>().fetch_by_id(id).await?;
+
+    Ok(Json(piece.into()))
 }
 
 /// Changes the fields the body holds and keeps the others: the reference, and the current version, one of the
@@ -138,9 +131,12 @@ pub async fn update_printed_piece(
     Path(id): Path<PrintedPieceId>,
     Json(patch): Json<PrintedPiecePatch>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    Repository::<PrintedPiece>::update(&mut database, id, patch).await?;
+    let piece = database
+        .repository::<PrintedPiece>()
+        .update_then_expand(id, patch)
+        .await?;
 
-    Ok(Json(PrintedPieceResponse::read(&mut database, id).await?))
+    Ok(Json(piece.into()))
 }
 
 /// Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one.
@@ -161,9 +157,12 @@ pub async fn delete_printed_piece(
     Path(id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
     let mut transaction = database.begin().await?;
-    let piece_files = ReadOnlyRepository::<File>::find(&mut transaction, FileFilter::PrintedPiece(id)).await?;
+    let piece_files = transaction
+        .repository::<File>()
+        .find(FileFilter::PrintedPiece(id))
+        .await?;
 
-    Repository::<PrintedPiece>::delete(&mut transaction, id).await?;
+    transaction.repository::<PrintedPiece>().delete(id).await?;
 
     let unkept_contents = transaction.unkept_contents(&piece_files).await?;
 
@@ -262,8 +261,10 @@ pub async fn delete_printed_piece_version(
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     let mut transaction = database.begin().await?;
-    let version_files =
-        ReadOnlyRepository::<File>::find(&mut transaction, FileFilter::PrintedPieceVersion(id, version_id)).await?;
+    let version_files = transaction
+        .repository::<File>()
+        .find(FileFilter::PrintedPieceVersion(id, version_id))
+        .await?;
 
     transaction.delete_version(id, version_id).await?;
 

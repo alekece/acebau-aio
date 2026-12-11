@@ -1838,7 +1838,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Lists every printed piece, or a page of them with how many there are, ordered by reference.",
+        "summary": "Lists every printed piece with its current version, or a page of them with how many there are, ordered by\nreference.",
         "operationId": "list_printed_pieces",
         "parameters": [
           {
@@ -1868,7 +1868,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PrintedPieceRecordPage"
+                  "$ref": "#/components/schemas/PrintedPieceResponsePage"
                 }
               }
             }
@@ -1899,7 +1899,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Creates a printed piece, with a file received beforehand as its version 1, which is current, when given; without\nit, the piece has no version yet.",
+        "summary": "Creates a printed piece with its version 1, which is current, holding the description and the file received\nbeforehand when given.",
         "operationId": "create_printed_piece",
         "requestBody": {
           "content": {
@@ -1917,7 +1917,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PrintedPieceRecord"
+                  "$ref": "#/components/schemas/PrintedPieceResponse"
                 }
               }
             }
@@ -1933,7 +1933,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, the file does not exist (`unknown_reference`), or another version holds it (`invalid_input`)",
+            "description": "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1960,7 +1960,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Reads a printed piece.",
+        "summary": "Reads a printed piece with its current version.",
         "operationId": "get_printed_piece",
         "parameters": [
           {
@@ -1979,7 +1979,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PrintedPieceRecord"
+                  "$ref": "#/components/schemas/PrintedPieceResponse"
                 }
               }
             }
@@ -2010,7 +2010,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Deletes a printed piece for good, with its versions and their files.",
+        "summary": "Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one.",
         "operationId": "delete_printed_piece",
         "parameters": [
           {
@@ -2053,7 +2053,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description. A current version given\nmakes that version current. An empty JSON object changes nothing and answers the printed piece as it is.",
+        "summary": "Changes the fields the body holds and keeps the others: the reference, and the current version, one of the\npiece's own. An empty JSON object changes nothing and answers the printed piece as it is.",
         "operationId": "update_printed_piece",
         "parameters": [
           {
@@ -2082,7 +2082,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PrintedPieceRecord"
+                  "$ref": "#/components/schemas/PrintedPieceResponse"
                 }
               }
             }
@@ -2135,7 +2135,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Lists the versions of a printed piece, from the first; none when it has no version yet.",
+        "summary": "Lists the versions of a printed piece, from the first.",
         "operationId": "list_printed_piece_versions",
         "parameters": [
           {
@@ -2150,13 +2150,13 @@
         ],
         "responses": {
           "200": {
-            "description": "The versions, from the first, none when the piece has no version yet",
+            "description": "The versions, from the first",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/PrintedPieceVersion"
+                    "$ref": "#/components/schemas/PrintedPieceVersionRecord"
                   }
                 }
               }
@@ -2188,7 +2188,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Adds a version holding a file received beforehand, numbered after the piece's last one or 1 for its first, and\nmakes it current.\nOlder versions keep their files.",
+        "summary": "Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes\nit current. A copied file is a copy sharing its content, which either can replace without changing the other.",
         "operationId": "add_printed_piece_version",
         "parameters": [
           {
@@ -2217,13 +2217,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PrintedPieceVersion"
+                  "$ref": "#/components/schemas/PrintedPieceVersionRecord"
                 }
               }
             }
           },
           "404": {
-            "description": "No printed piece has this identifier",
+            "description": "No printed piece has this identifier, or the version to copy is none of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -2233,7 +2233,140 @@
             }
           },
           "422": {
-            "description": "The body is malformed, the file does not exist (`unknown_reference`), or another version holds it (`invalid_input`)",
+            "description": "The body is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/printed-pieces/{id}/versions/{version_id}": {
+      "delete": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Deletes a version for good, with its file unless another version holds it. When it was current, the piece's\nhighest remaining version becomes current; when it was the last, the piece is deleted.",
+        "operationId": "delete_printed_piece_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The version is deleted"
+          },
+          "404": {
+            "description": "The printed piece has no version with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description or the file.",
+        "operationId": "update_printed_piece_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintedPieceVersionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The version as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintedPieceVersionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The printed piece has no version with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4124,7 +4257,7 @@
       },
       "NewPrintedPiece": {
         "type": "object",
-        "description": "A printed piece to create, with or without the file of its first version.",
+        "description": "A printed piece to create, with its version 1, which is current.",
         "required": [
           "reference"
         ],
@@ -4132,7 +4265,8 @@
           "description": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The description of version 1."
               },
               {
                 "type": "null"
@@ -4143,7 +4277,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/FileId",
-                "description": "The file of version 1, which no other version holds; without it, the piece has no version yet."
+                "description": "The file of version 1, when it has one."
               },
               {
                 "type": "null"
@@ -4158,14 +4292,18 @@
       },
       "NewPrintedPieceVersion": {
         "type": "object",
-        "description": "A version to add to a printed piece.",
-        "required": [
-          "file_id"
-        ],
+        "description": "A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.",
         "properties": {
-          "file_id": {
-            "$ref": "#/components/schemas/FileId",
-            "description": "Its file, received beforehand, which no other version holds."
+          "copy_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintedPieceVersionId",
+                "description": "The version of the same piece to copy: its description, and its file as a copy sharing its content. Without\nit, the version starts blank."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4321,77 +4459,40 @@
       },
       "PrintedPiecePatch": {
         "type": "object",
-        "description": "The fields of a printed piece to change; a field left out keeps its value, and `null` clears the description.",
+        "description": "The fields of a printed piece to change; a field left out keeps its value.",
         "properties": {
-          "current_version": {
-            "type": "integer",
-            "format": "int32",
-            "description": "The number of one of the piece's versions, which becomes current.",
-            "minimum": 1
-          },
-          "description": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NonBlank"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "current_version_id": {
+            "$ref": "#/components/schemas/PrintedPieceVersionId",
+            "description": "One of the piece's versions, which becomes current."
           },
           "reference": {
             "$ref": "#/components/schemas/NonBlank"
           }
         }
       },
-      "PrintedPieceRecord": {
-        "allOf": [
-          {
-            "type": "object",
-            "description": "A piece printed in 3D, kept with every version of its 3MF model so an old piece can be printed again.",
-            "required": [
-              "reference"
-            ],
-            "properties": {
-              "current_version": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int32",
-                "description": "The number of the version shown and printed, one of the piece's own; none until the piece has a version.",
-                "minimum": 1
-              },
-              "description": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/NonBlank"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "reference": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`."
-              }
-            }
+      "PrintedPieceResponse": {
+        "type": "object",
+        "description": "A printed piece with its current version.",
+        "required": [
+          "id",
+          "reference",
+          "current_version"
+        ],
+        "properties": {
+          "current_version": {
+            "$ref": "#/components/schemas/PrintedPieceVersionRecord",
+            "description": "The version shown and printed, one of the piece's own."
           },
-          {
-            "type": "object",
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/PrintedPieceId"
-              }
-            }
+          "id": {
+            "$ref": "#/components/schemas/PrintedPieceId"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`."
           }
-        ]
+        }
       },
-      "PrintedPieceRecordPage": {
+      "PrintedPieceResponsePage": {
         "type": "object",
         "required": [
           "records",
@@ -4406,7 +4507,7 @@
           "records": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PrintedPieceRecord"
+              "$ref": "#/components/schemas/PrintedPieceResponse"
             }
           },
           "total": {
@@ -4416,25 +4517,88 @@
           }
         }
       },
-      "PrintedPieceVersion": {
+      "PrintedPieceVersionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a version of a printed piece."
+      },
+      "PrintedPieceVersionPatch": {
         "type": "object",
-        "description": "A version of a printed piece's 3MF model.",
-        "required": [
-          "number",
-          "file_id"
-        ],
+        "description": "The fields of a version to change; a field left out keeps its value, and `null` clears it.",
         "properties": {
-          "file_id": {
-            "$ref": "#/components/schemas/FileId",
-            "description": "Its file, which no other version holds."
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "number": {
-            "type": "integer",
-            "format": "int32",
-            "description": "1 for the first version, then one more than the piece's last.",
-            "minimum": 1
+          "file_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
+      },
+      "PrintedPieceVersionRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A version of a printed piece's model.",
+            "required": [
+              "number"
+            ],
+            "properties": {
+              "description": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank",
+                    "description": "Notes that hold for this version, such as how to lay it on the plate."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "Its 3MF model, when it has one."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "number": {
+                "type": "integer",
+                "format": "int32",
+                "description": "1 for the piece's first version, then one more than its highest.",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId"
+              }
+            }
+          }
+        ]
       },
       "Settings": {
         "type": "object",

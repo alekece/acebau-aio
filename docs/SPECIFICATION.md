@@ -166,23 +166,28 @@ as the interface describes.
 
 - A printed piece is known by a unique reference made of the product, the piece and the size, such as
   `ONDRA-SOCLE-L`, written in the monospaced font of references and SKUs. Each size is its own piece, with its own
-  file, versions and profiles; searching `ONDRA-SOCLE` finds every size.
+  versions; searching `ONDRA-SOCLE` finds every size.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
 - A piece without any profile shows a warning among its row's actions; clicking it adds a profile in a dialog.
-- Creating asks for the reference, an optional description and an optional 3MF file, which becomes the first
-  version. A piece without a version has no current version yet.
-- A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
-  customer's lamp. A version is added with its file at any time, at creation or later, and makes itself current.
-  The piece's page shows the current version and its file first: choosing another version makes it current at
-  once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for instance a small
-  printing defect; a real change is a new version.
+- Creating asks for the reference, an optional description and an optional 3MF file, and makes the piece with its
+  version 1, which is current.
+- A piece keeps every **version** of its model, so an old piece can be reprinted, for instance to repair a customer's
+  lamp. Each version has its own description, for notes such as printing it upside down, its own 3MF file when it
+  has one, and its own profiles. The piece's page shows the current version first: choosing another version makes it
+  current at once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for
+  instance a small printing defect; a real change is a new version.
+- **New version** adds the version numbered after the piece's highest and makes it current. It starts blank, or
+  « Copier à partir de » copies a chosen version but for its number: its description, file and profiles. A copied
+  file is not uploaded again, and replacing it leaves the version it came from unchanged.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
-  profile for its model and nozzle; among available machines, the best rated profile wins. A new version offers,
-  ticked by default, to start from the previous version's profiles. The profiles are a table edited in place.
-- Deleting a piece deletes its versions, their files and contents, and their profiles.
+  profile for its model and nozzle; among available machines, the best rated profile wins. The profiles are a table
+  edited in place.
+- Deleting a version, after a confirmation, deletes its file and profiles; when it was current, the highest remaining
+  version becomes current, and deleting the last version deletes the piece. Deleting a piece deletes its versions,
+  their files and their profiles.
 
 ### Materials
 
