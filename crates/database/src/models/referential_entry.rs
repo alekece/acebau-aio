@@ -149,8 +149,9 @@ pub enum ReferentialEntryShape {
 
 impl ReferentialEntryShape {
     /// What an entry of a referential of shape `shape` holds with `code` and `shade`. Fails with
-    /// [`ReferentialEntryError::UnexpectedCode`] for a code in a plain referential, [`ReferentialEntryError::MissingCode`] without a code
-    /// in another one, and [`ReferentialEntryError::UnexpectedShade`] for a shade outside a colour referential.
+    /// [`ReferentialEntryError::UnexpectedCode`] for a code in a plain referential,
+    /// [`ReferentialEntryError::MissingCode`] without a code in another one, and
+    /// [`ReferentialEntryError::UnexpectedShade`] for a shade outside a colour referential.
     pub fn new(
         shape: ReferentialShape,
         code: Option<Code>,
