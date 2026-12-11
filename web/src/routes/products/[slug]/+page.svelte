@@ -55,7 +55,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
-	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
+	import { TableView } from '#lib/table-view.svelte.js';
 
 	import {
 		blankVariant,
@@ -158,7 +158,7 @@
 			direct: (variant) => (version ? marginsOf(version, variant).direct : 0),
 			reseller: (variant) => (version ? marginsOf(version, variant).reseller : 0)
 		},
-		NESTED_PAGE_SIZE
+		'table'
 	);
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
