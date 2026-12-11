@@ -6,6 +6,11 @@ import-schema:
     type: choice
     options: [check, review]
     required: true
+  allowed-files:
+    type: array
+    items:
+      type: string
+    required: true
 engine:
   id: copilot
   model: claude-opus-5.5
@@ -59,6 +64,7 @@ jobs:
             for (const { type, fields = {} } of records) {
               assert(!(type === 'log' && fields.level === 'ERROR'), `cargo-deny failed: ${fields.message}`);
               if (type !== 'diagnostic') continue;
+              assert.notEqual(fields.code, 'index-failure', 'cargo-deny could not read the registry index');
               const ignore = fields.labels?.[0]?.span;
               let id, status;
               if (fields.severity === 'error') {
@@ -134,7 +140,7 @@ safe-outputs:
     draft: false
     fallback-as-issue: false
     max: 1
-    allowed-files: [Cargo.lock, Cargo.toml, "crates/*/Cargo.toml", deny.toml]
+    allowed-files: ${{ github.aw.import-inputs.allowed-files }}
   create-issue:
     labels: [rustsec, needs-attention]
     max: 3

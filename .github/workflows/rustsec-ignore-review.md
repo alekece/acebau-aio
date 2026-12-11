@@ -12,6 +12,7 @@ imports:
   - uses: shared/rustsec.md
     with:
       mode: review
+      allowed-files: [Cargo.lock, Cargo.toml, "crates/*/Cargo.toml", deny.toml]
 concurrency:
   group: rustsec
   queue: max
