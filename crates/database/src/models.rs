@@ -14,6 +14,7 @@ mod material;
 mod offer;
 mod printed_piece;
 mod referential;
+mod referential_entry;
 mod settings;
 mod supplier;
 
@@ -30,10 +31,13 @@ pub use crate::models::{
         PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     referential::{
-        AnyReferential, Builtin, BuiltinReferential, Collections, Entry, EntryError, EntryFilter, EntryId,
-        EntryMetadata, EntryPatch, EntryRef, EntryShape, EntryUse, FilamentKinds, FileTypes, MaterialCategories,
-        NewEntry, ProductCategories, Referential, ReferentialError, ReferentialId, ReferentialKind,
-        ReferentialMetadata, ReferentialPatch, ReferentialShape,
+        Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
+        Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata, ReferentialPatch,
+        ReferentialShape,
+    },
+    referential_entry::{
+        AnyReferential, Entry, EntryError, EntryFilter, EntryId, EntryMetadata, EntryPatch, EntryRef, EntryShape,
+        EntryUse, NewEntry,
     },
     settings::{
         CostFactor, LifetimeWarning, PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit,

@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    models::{EntryId, EntryRef, MaterialCategories},
+    models::{Entry, EntryId, EntryRef, MaterialCategories},
     types::NonBlank,
 };
 
@@ -71,7 +71,7 @@ pub struct NewMaterial {
     pub name: NonBlank,
     /// Its category, an entry of the material categories, which gain an entry given by a name they lack.
     #[cfg_attr(feature = "serde", serde(default))]
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::referential::schema::EntryRef>))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::referential_entry::schema::EntryRef>))]
     pub category: Option<EntryRef<MaterialCategories>>,
     pub unit: MaterialUnit,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -95,7 +95,7 @@ pub struct MaterialPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = true, value_type = Option<crate::models::referential::schema::EntryRef>)
+        schema(nullable = true, value_type = Option<crate::models::referential_entry::schema::EntryRef>)
     )]
     pub category: Option<Option<EntryRef<MaterialCategories>>>,
     #[cfg_attr(
@@ -147,7 +147,7 @@ impl Material {
         database: &mut impl Connection,
     ) -> Result<Option<EntryId<MaterialCategories>>, Error> {
         Ok(match category {
-            Some(category) => Some(category.id(database).await?),
+            Some(category) => Some(database.repository::<Entry>().resolve(category).await?),
             None => None,
         })
     }

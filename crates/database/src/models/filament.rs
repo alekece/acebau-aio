@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, View,
-    models::{EntryId, EntryRef, FilamentKinds},
+    models::{Entry, EntryId, EntryRef, FilamentKinds},
     types::{NonBlank, Shade},
 };
 
@@ -44,7 +44,7 @@ pub struct Filament {
 pub struct NewFilament {
     pub brand: NonBlank,
     /// Its kind, an entry of the filament kinds, which gain an entry given by a name they lack.
-    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::referential::schema::EntryRef))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::referential_entry::schema::EntryRef))]
     pub kind: EntryRef<FilamentKinds>,
     pub colour: NonBlank,
     pub shade: Shade,
@@ -70,7 +70,7 @@ pub struct FilamentPatch {
     )]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = false, value_type = Option<crate::models::referential::schema::EntryRef>)
+        schema(nullable = false, value_type = Option<crate::models::referential_entry::schema::EntryRef>)
     )]
     pub kind: Option<EntryRef<FilamentKinds>>,
     #[cfg_attr(
@@ -177,7 +177,7 @@ impl<C: Connection> Repository<Filament> for C {
 
         let filament = Filament {
             brand: new.brand.clone(),
-            kind_id: Some(new.kind.id(&mut transaction).await?),
+            kind_id: Some(transaction.repository::<Entry>().resolve(&new.kind).await?),
             colour: new.colour.clone(),
             shade: new.shade.clone(),
             note: new.note.clone(),
@@ -218,7 +218,7 @@ impl<C: Connection> Repository<Filament> for C {
         let stored = record.data;
 
         let kind_id = match patch.kind {
-            Some(kind) => Some(kind.id(&mut transaction).await?),
+            Some(kind) => Some(transaction.repository::<Entry>().resolve(&kind).await?),
             None => stored.kind_id,
         };
 

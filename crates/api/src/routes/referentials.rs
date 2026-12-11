@@ -74,24 +74,6 @@ impl From<Record<Expanded<Entry>>> for EntryResponse {
     }
 }
 
-/// The entry of a referential, as read from the referential's path.
-impl EntryResponse {
-    /// The entry `id` of the referential `referential`. Fails with not found when the referential has no such entry.
-    async fn read(
-        database: &mut Database,
-        referential: ReferentialId,
-        id: EntryId,
-    ) -> Result<Record<Expanded<Entry>>, ErrorResponse> {
-        let entry = database.repository::<Expanded<Entry>>().fetch_by_id(id).await?;
-
-        if entry.data.entity.referential_id != referential {
-            return Err(ErrorResponse::not_found());
-        }
-
-        Ok(entry)
-    }
-}
-
 /// What a client sends to add an entry to a referential.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
 pub struct NewEntryRequest {
@@ -304,7 +286,7 @@ pub async fn get_entry(
     State(mut database): State<Database>,
     Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
 ) -> Result<Json<EntryResponse>, ErrorResponse> {
-    let record = EntryResponse::read(&mut database, id, entry_id).await?;
+    let record = database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
 
     Ok(Json(record.into()))
 }
@@ -333,7 +315,7 @@ pub async fn update_entry(
     Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
     Json(patch): Json<EntryPatch>,
 ) -> Result<Json<EntryResponse>, ErrorResponse> {
-    EntryResponse::read(&mut database, id, entry_id).await?;
+    database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
 
     let record = database
         .repository::<Entry>()
@@ -362,7 +344,7 @@ pub async fn delete_entry(
     State(mut database): State<Database>,
     Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    EntryResponse::read(&mut database, id, entry_id).await?;
+    database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
     database.repository::<Entry>().delete(entry_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
@@ -387,9 +369,9 @@ pub async fn list_entry_uses(
     State(mut database): State<Database>,
     Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
 ) -> Result<Json<Vec<EntryUse>>, ErrorResponse> {
-    EntryResponse::read(&mut database, id, entry_id).await?;
+    database.repository::<Expanded<Entry>>().fetch_of(id, entry_id).await?;
 
-    Ok(Json(entry_id.uses(&mut database).await?))
+    Ok(Json(database.repository::<Entry>().uses(entry_id).await?))
 }
 
 #[cfg(test)]
