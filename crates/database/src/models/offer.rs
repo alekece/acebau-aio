@@ -9,8 +9,8 @@ use thiserror::Error;
 use time::Date;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction,
-    Validated, View,
+    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Transaction, Validated, View,
     models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
     types::{NonBlank, NonNegative, Positive},
 };
@@ -195,7 +195,7 @@ impl Ord for UnitPrice {
     }
 }
 
-impl<D: Executor> ReadOnlyRepository<Offer> for D {
+impl<C: Connection> ReadOnlyRepository<Offer> for C {
     type Filter = OfferFilter;
 
     async fn find(&mut self, filter: OfferFilter) -> Result<Vec<Record<Offer>>, Error> {
@@ -250,7 +250,7 @@ impl<D: Executor> ReadOnlyRepository<Offer> for D {
     }
 }
 
-impl<D: Executor> Repository<Offer> for D {
+impl<C: Connection> Repository<Offer> for C {
     /// Stores a new offer, starting its price history. Fails with [`Error::ForeignKeyViolation`] when its item or
     /// supplier does not exist.
     async fn insert(&mut self, entity: &Validated<Offer>) -> Result<Record<Offer>, Error> {
@@ -352,7 +352,7 @@ impl<D: Executor> Repository<Offer> for D {
     }
 }
 
-impl<D: Executor> View<OfferPrice> for D {
+impl<C: Connection> View<OfferPrice> for C {
     type Filter = OfferPriceFilter;
 
     /// The price history entries `filter` keeps, by offer, oldest first.

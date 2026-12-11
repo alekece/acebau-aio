@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 use thiserror::Error;
 
-use crate::{Apply, Error, Executor, Singleton, types::Positive};
+use crate::{Apply, Connection, Error, Executor, Singleton, types::Positive};
 
 /// Why a setting cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -270,7 +270,7 @@ impl Default for Settings {
     }
 }
 
-impl<D: Executor> Singleton<Settings> for D {
+impl<C: Connection> Singleton<Settings> for C {
     type Patch = SettingsPatch;
 
     async fn fetch(&mut self) -> Result<Settings, Error> {
@@ -282,9 +282,9 @@ impl<D: Executor> Singleton<Settings> for D {
     }
 
     async fn update(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
-        Singleton::<Settings>::insert_if_new(self, &Settings::default()).await?;
-
         let mut transaction = self.begin().await?;
+
+        transaction.insert_if_new(&Settings::default()).await?;
 
         let stored: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
             .fetch_one(transaction.executor())

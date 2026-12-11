@@ -2,7 +2,7 @@
 //! storage.
 
 use acebau_database::{
-    Database, Entity, ReadOnlyRepository, Record, Repository,
+    Connection, Database, Entity, ReadOnlyRepository, Record, Repository,
     models::{File, FileId, FilePatch},
 };
 use acebau_storage::{Storage, StorageKey};
@@ -53,9 +53,13 @@ impl Files {
         }
         .validate()?;
 
-        self.storage.keep(file.content, &key).await?;
+        let mut transaction = self.database.begin().await?;
+        let record = Repository::<File>::insert(&mut transaction, &new).await?;
 
-        Ok(Repository::<File>::insert(&mut self.database, &new).await?)
+        self.storage.keep(file.content, &key).await?;
+        transaction.commit().await?;
+
+        Ok(record)
     }
 
     /// Replaces the file `id` with `file`, then deletes the content it replaced. Fails with not found when the
@@ -69,11 +73,16 @@ impl Files {
             storage_key: Some(key.to_string()),
         };
 
-        let old_key = self.get(id).await?.data.storage_key;
+        let mut transaction = self.database.begin().await?;
+        let old_key = ReadOnlyRepository::<File>::fetch_by_id(&mut transaction, id)
+            .await?
+            .data
+            .storage_key;
+
+        let record = Repository::<File>::update(&mut transaction, id, patch).await?;
 
         self.storage.keep(file.content, &key).await?;
-
-        let record = Repository::<File>::update(&mut self.database, id, patch).await?;
+        transaction.commit().await?;
 
         if let Err(error) = self.storage.delete(&old_key.parse()?).await {
             tracing::warn!(%error, "cannot delete replaced content");

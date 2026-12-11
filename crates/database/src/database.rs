@@ -1,7 +1,7 @@
 use std::{future::Future, time::Duration};
 
 use deranged::RangedU32;
-use sqlx::{Connection, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
+use sqlx::{Connection as _, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
 use crate::{Error, IsolationLevel, MIGRATOR};
@@ -43,21 +43,22 @@ pub struct IsolatedTransaction<'a> {
     isolation_level: IsolationLevel,
 }
 
-/// A handle that runs queries, on the pool or in a transaction.
-pub trait Executor: Send {
+/// Lends what runs one query, for as long as `'e`: the pool or the transaction's connection.
+pub trait Executor<'e> {
     /// What runs one query.
-    type Executor<'e>: sqlx::PgExecutor<'e>
-    where
-        Self: 'e;
+    type Executor: sqlx::PgExecutor<'e>;
 
     /// Lends what runs the next query.
-    fn executor(&mut self) -> Self::Executor<'_>;
+    fn executor(&'e mut self) -> Self::Executor;
+}
 
+/// A connection to the database, over the pool or in a transaction, that runs queries and begins transactions.
+pub trait Connection: Send + for<'e> Executor<'e> {
     /// Begins a transaction at read committed, or a savepoint inside the current transaction, at its level:
     /// committing the savepoint then keeps its changes only once the enclosing transaction commits.
     fn begin(&mut self) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
 
-    /// Begins a transaction at `isolation`, or a savepoint inside the current transaction, as [`Executor::begin`]
+    /// Begins a transaction at `isolation`, or a savepoint inside the current transaction, as [`Connection::begin`]
     /// does. Fails with [`Error::IsolationLevel`] when the current transaction runs at a weaker level than
     /// `isolation`.
     fn begin_with(&mut self, isolation: IsolationLevel) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
@@ -97,13 +98,15 @@ impl From<PgPool> for Database {
     }
 }
 
-impl Executor for Database {
-    type Executor<'e> = &'e PgPool;
+impl<'e> Executor<'e> for Database {
+    type Executor = &'e PgPool;
 
-    fn executor(&mut self) -> &PgPool {
+    fn executor(&'e mut self) -> &'e PgPool {
         &self.inner
     }
+}
 
+impl Connection for Database {
     async fn begin(&mut self) -> Result<Transaction<'_>, Error> {
         self.begin_with(IsolationLevel::default()).await
     }
@@ -135,16 +138,15 @@ impl Transaction<'_> {
     }
 }
 
-impl Executor for Transaction<'_> {
-    type Executor<'e>
-        = &'e mut PgConnection
-    where
-        Self: 'e;
+impl<'e> Executor<'e> for Transaction<'_> {
+    type Executor = &'e mut PgConnection;
 
-    fn executor(&mut self) -> &mut PgConnection {
+    fn executor(&'e mut self) -> &'e mut PgConnection {
         &mut self.inner.inner
     }
+}
 
+impl Connection for Transaction<'_> {
     async fn begin(&mut self) -> Result<Transaction<'_>, Error> {
         let isolation_level = self.isolation_level();
 
@@ -183,6 +185,11 @@ mod tests {
         models::{Environment, EnvironmentId, EnvironmentPatch},
         types::{NonBlank, NonNegative, Percentage},
     };
+
+    /// `future`, which must be `Send`, as an API handler's or a spawned task's is.
+    fn send<F: Future + Send>(future: F) -> F {
+        future
+    }
 
     /// A valid environment named `name`.
     fn environment(name: &str) -> Environment {
@@ -224,6 +231,43 @@ mod tests {
             .unwrap();
 
         assert!(environments.is_empty());
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_future_that_must_be_send_writes_through_a_transaction_and_its_savepoint(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let lorient = environment("Lorient").validate().unwrap();
+        let brest = environment("Brest").validate().unwrap();
+
+        let task = send({
+            let mut database = database.clone();
+
+            async move {
+                let mut transaction = database.begin().await?;
+
+                Repository::<Environment>::insert(&mut transaction, &lorient).await?;
+
+                let mut savepoint = transaction.begin().await?;
+
+                Repository::<Environment>::insert(&mut savepoint, &brest).await?;
+                savepoint.commit().await?;
+                transaction.commit().await
+            }
+        });
+
+        task.await.unwrap();
+
+        let environments = ReadOnlyRepository::<Environment>::fetch_all(&mut database)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            environments
+                .iter()
+                .map(|record| record.data.name.clone())
+                .collect::<Vec<_>>(),
+            [NonBlank::new("Brest").unwrap(), NonBlank::new("Lorient").unwrap()]
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

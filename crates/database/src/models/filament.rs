@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, View,
+    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, View,
     models::{FilamentKinds, ListValueId, ListValueRef},
     types::{NonBlank, Shade},
 };
@@ -135,7 +135,7 @@ impl Filament {
     }
 }
 
-impl<D: Executor> ReadOnlyRepository<Filament> for D {
+impl<C: Connection> ReadOnlyRepository<Filament> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Filament>>, Error> {
@@ -168,7 +168,7 @@ impl<D: Executor> ReadOnlyRepository<Filament> for D {
     }
 }
 
-impl<D: Executor> Repository<Filament> for D {
+impl<C: Connection> Repository<Filament> for C {
     /// Stores a new filament, adding a kind given by name to the filament kinds list when it lacks it. Fails with
     /// [`Error::UniqueViolation`] when another filament has its brand, kind and colour, and
     /// [`Error::ForeignKeyViolation`] when its kind is no filament kind.
@@ -263,7 +263,7 @@ impl<D: Executor> Repository<Filament> for D {
     }
 }
 
-impl<D: Executor> View<FilamentBrand> for D {
+impl<C: Connection> View<FilamentBrand> for C {
     type Filter = ();
 
     /// The brands filaments use, in alphabetical order.
@@ -276,7 +276,7 @@ impl<D: Executor> View<FilamentBrand> for D {
     }
 }
 
-impl<D: Executor> View<FilamentColour> for D {
+impl<C: Connection> View<FilamentColour> for C {
     type Filter = ();
 
     /// The colour names filaments use, each with every shade it shows, in alphabetical order.

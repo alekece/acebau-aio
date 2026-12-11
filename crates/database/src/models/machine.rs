@@ -16,8 +16,8 @@ use struct_patch::Patch;
 use time::Date;
 
 use crate::{
-    Apply, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated,
+    Apply, Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Validated,
     models::{CostFactor, Environment, EnvironmentId, LifetimeWarning, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Positive},
 };
@@ -290,7 +290,7 @@ impl Entity for Machine {
     type Patch = MachinePatch;
 }
 
-impl<D: Executor> ReadOnlyRepository<Machine> for D {
+impl<C: Connection> ReadOnlyRepository<Machine> for C {
     type Filter = MachineFilter;
 
     async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<Machine>>, Error> {
@@ -343,7 +343,7 @@ impl<D: Executor> ReadOnlyRepository<Machine> for D {
     }
 }
 
-impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
+impl<C: Connection> ReadOnlyRepository<Expanded<Machine>> for C {
     type Filter = MachineFilter;
 
     async fn find(&mut self, filter: MachineFilter) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
@@ -378,7 +378,7 @@ impl<D: Executor> ReadOnlyRepository<Expanded<Machine>> for D {
     }
 }
 
-impl<D: Executor> Repository<Machine> for D {
+impl<C: Connection> Repository<Machine> for C {
     async fn insert(&mut self, entity: &Validated<Machine>) -> Result<Record<Machine>, Error> {
         let machine: &Machine = entity;
 

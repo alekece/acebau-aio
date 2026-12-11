@@ -9,7 +9,7 @@ use struct_patch::Patch;
 use time::OffsetDateTime;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     types::FileName,
 };
 
@@ -48,7 +48,7 @@ impl Entity for File {
     type Patch = FilePatch;
 }
 
-impl<D: Executor> ReadOnlyRepository<File> for D {
+impl<C: Connection> ReadOnlyRepository<File> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<File>>, Error> {
@@ -95,7 +95,7 @@ impl<D: Executor> ReadOnlyRepository<File> for D {
     }
 }
 
-impl<D: Executor> Repository<File> for D {
+impl<C: Connection> Repository<File> for C {
     async fn insert(&mut self, file: &Validated<File>) -> Result<Record<File>, Error> {
         let record =
             sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key) VALUES ($1, $2, $3, $4) RETURNING *")

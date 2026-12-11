@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     models::{ListValueId, ListValueRef, MaterialCategories},
     types::NonBlank,
 };
@@ -143,7 +143,7 @@ impl Material {
     /// The identifier of the material category `category` refers to, added to the list when given by a name it lacks.
     async fn category_id(
         category: Option<&ListValueRef<MaterialCategories>>,
-        database: &mut impl Executor,
+        database: &mut impl Connection,
     ) -> Result<Option<ListValueId<MaterialCategories>>, Error> {
         Ok(match category {
             Some(category) => Some(category.id(database).await?),
@@ -152,7 +152,7 @@ impl Material {
     }
 }
 
-impl<D: Executor> ReadOnlyRepository<Material> for D {
+impl<C: Connection> ReadOnlyRepository<Material> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Material>>, Error> {
@@ -185,7 +185,7 @@ impl<D: Executor> ReadOnlyRepository<Material> for D {
     }
 }
 
-impl<D: Executor> Repository<Material> for D {
+impl<C: Connection> Repository<Material> for C {
     /// Stores a new material, adding a category given by name to the material categories list when it lacks it.
     /// Fails with [`Error::UniqueViolation`] when another material has its name, and [`Error::ForeignKeyViolation`]
     /// when its category is no material category.
