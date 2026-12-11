@@ -18,8 +18,18 @@ pub enum Singleton {}
 /// A connection narrowed to the values of type `T`, with the access `K` gives to them: [`Repository`], [`View`] or
 /// [`Singleton`].
 pub struct Handle<'a, C, T, K> {
-    pub(crate) connection: &'a mut C,
-    pub(crate) access: PhantomData<fn() -> (T, K)>,
+    connection: &'a mut C,
+    access: PhantomData<fn() -> (T, K)>,
+}
+
+impl<'a, C, T, K> Handle<'a, C, T, K> {
+    /// `connection` narrowed to the values of type `T`, with the access `K` gives to them.
+    pub(crate) fn new(connection: &'a mut C) -> Self {
+        Self {
+            connection,
+            access: PhantomData,
+        }
+    }
 }
 
 impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, Repository> {

@@ -1,4 +1,4 @@
-use std::{future::Future, marker::PhantomData, time::Duration};
+use std::{future::Future, time::Duration};
 
 use deranged::RangedU32;
 use sqlx::{Connection as _, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
@@ -98,26 +98,17 @@ impl Database {
 impl<I> Database<I> {
     /// The repository of the values of type `T`, read through this handle and written when they are entities.
     pub fn repository<T>(&mut self) -> Handle<'_, Self, T, Repository> {
-        Handle {
-            connection: self,
-            access: PhantomData,
-        }
+        Handle::new(self)
     }
 
     /// The view of the values of type `T`, read through this handle.
     pub fn view<T>(&mut self) -> Handle<'_, Self, T, View> {
-        Handle {
-            connection: self,
-            access: PhantomData,
-        }
+        Handle::new(self)
     }
 
     /// The value of type `T` stored at most once, read and written through this handle.
     pub fn singleton<T>(&mut self) -> Handle<'_, Self, T, Singleton> {
-        Handle {
-            connection: self,
-            access: PhantomData,
-        }
+        Handle::new(self)
     }
 }
 
