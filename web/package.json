@@ -21,7 +21,7 @@
 		"verify": "pnpm format:check && pnpm lint && pnpm check:colors && pnpm check && pnpm build && pnpm test:e2e && pnpm gen:api && git diff --exit-code -- src/lib/api/schema.d.ts",
 		"openapi": "cargo run -q --bin acebau-api -- openapi > src/lib/api/openapi.json.new && mv src/lib/api/openapi.json.new src/lib/api/openapi.json && pnpm gen:api",
 		"paraglide": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --strategy localStorage baseLocale --output-structure message-modules --silent",
-		"check:colors": "! grep -rnE '\\b(bg|text|border|ring|fill|stroke|from|to|via|outline|shadow|decoration)-(white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(-[0-9]+)?\\b|#[0-9a-fA-F]{3,8}\\b|oklch\\(' src --include=*.svelte --include=*.ts"
+		"check:colors": "! grep -rnE '\\b(bg|text|border|ring|fill|stroke|from|to|via|outline|shadow|decoration)-(white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(-[0-9]+)?\\b|#[0-9a-fA-F]{3,8}\\b|oklch\\(' src --include=*.svelte --include=*.ts --exclude=schema.d.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

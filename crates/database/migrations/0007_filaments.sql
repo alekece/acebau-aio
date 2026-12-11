@@ -5,7 +5,7 @@ CREATE TABLE filaments (
     brand text NOT NULL,
     type text NOT NULL,
     colour text NOT NULL,
-    shade text NOT NULL,
+    shade text NOT NULL CHECK (shade ~ '^#[0-9a-f]{6}$'),
     note text,
     UNIQUE (brand, type, colour)
 );

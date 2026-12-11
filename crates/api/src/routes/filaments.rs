@@ -116,7 +116,7 @@ pub async fn update_filament(
     tag = "filaments",
     params(("id" = FilamentId, Path, description = "The filament's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The filament is deleted"),
+        (status = NO_CONTENT, description = "The filament is deleted with its offers and their price history"),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

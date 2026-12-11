@@ -5,6 +5,7 @@ use std::{cmp::Ordering, num::NonZeroUsize};
 use acebau_unit::{Decimal, Exact, Price};
 use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
+use thiserror::Error;
 use time::Date;
 
 use crate::{
@@ -18,6 +19,13 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
 pub struct OfferId(pub i64);
+
+/// Why an offer breaks a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum OfferError {
+    #[error("a filament offer must be a lot of 1000 g")]
+    FilamentLotIsNotOneKilogram,
+}
 
 /// The item an offer sells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -115,6 +123,14 @@ impl Identity for Offer {
 impl Entity for Offer {
     type New = Validated<Self>;
     type Patch = OfferPatch;
+
+    fn validate(self) -> Result<Validated<Self>, Error> {
+        if matches!(self.item, OfferItem::Filament(_)) && self.quantity_per_lot.get() != Decimal::from(1000) {
+            return Err(OfferError::FilamentLotIsNotOneKilogram.into());
+        }
+
+        Ok(Validated::new(self))
+    }
 }
 
 impl Offer {
@@ -411,6 +427,23 @@ mod tests {
         assert!(offer(dec!(1), dec!(3)).unit_price() < offer(dec!(0.34), dec!(1)).unit_price());
     }
 
+    #[test]
+    fn a_filament_offer_is_a_lot_of_one_kilogram() {
+        let material = offer(dec!(19.99), dec!(500));
+        let spool = Offer {
+            item: OfferItem::Filament(FilamentId(1)),
+            ..offer(dec!(19.99), dec!(1000))
+        };
+        let short_spool = Offer {
+            quantity_per_lot: Positive::new(dec!(500)).unwrap(),
+            ..spool.clone()
+        };
+
+        assert!(material.validate().is_ok());
+        assert!(spool.validate().is_ok());
+        assert!(matches!(short_spool.validate(), Err(Error::InvalidValue(_))));
+    }
+
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_change_of_lot_price_or_quantity_adds_to_the_price_history(pool: PgPool) {
         let mut database = Database::from(pool);
@@ -490,14 +523,51 @@ mod tests {
         .await
         .unwrap();
 
+        let invalid_shade = sqlx::query(
+            "INSERT INTO filaments (brand, type, colour, shade) \
+             VALUES ('Elegoo', 'PLA Matte', 'Blanc', '#FFFFFF')",
+        )
+        .execute(database.executor())
+        .await;
+
+        assert!(invalid_shade.is_err(), "a shade is lowercase #rrggbb");
+
         let spool = Offer {
             item: OfferItem::Filament(FilamentId(1)),
             ..offer(dec!(19.99), dec!(1000))
         };
+
+        let short_spool = sqlx::query(
+            "INSERT INTO offers (filament_id, supplier_id, lot_price, quantity_per_lot) \
+             VALUES (1, 1, 10, 500)",
+        )
+        .execute(database.executor())
+        .await;
+
+        assert!(short_spool.is_err(), "a filament offer is a lot of 1000 g");
+
         let id = Repository::<Offer>::insert(&mut database, &spool.clone().validate().unwrap())
             .await
             .unwrap()
             .id;
+        let short_lot = OfferPatch {
+            quantity_per_lot: Some(Positive::new(dec!(500)).unwrap()),
+            ..OfferPatch::default()
+        };
+
+        assert!(matches!(
+            Repository::<Offer>::update(&mut database, id, short_lot).await,
+            Err(Error::InvalidValue(_))
+        ));
+        assert!(
+            sqlx::query("UPDATE offers SET quantity_per_lot = 500 WHERE id = $1")
+                .bind(id)
+                .execute(database.executor())
+                .await
+                .is_err(),
+            "a stored filament offer stays a lot of 1000 g"
+        );
+
         let filter = OfferFilter {
             filament_id: Some(FilamentId(1)),
             ..OfferFilter::default()

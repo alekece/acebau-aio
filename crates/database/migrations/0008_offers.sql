@@ -12,7 +12,10 @@ CREATE TABLE offers (
     brand text,
     link text,
     lot_price numeric NOT NULL CHECK (lot_price >= 0),
-    quantity_per_lot numeric NOT NULL CHECK (quantity_per_lot > 0),
+    quantity_per_lot numeric NOT NULL CHECK (
+        quantity_per_lot > 0
+        AND (filament_id IS NULL OR quantity_per_lot = 1000)
+    ),
     CONSTRAINT offers_material_unit_fkey FOREIGN KEY (material_id, material_unit) REFERENCES materials (id, unit)
         ON DELETE CASCADE,
     CHECK (

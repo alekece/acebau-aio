@@ -1272,7 +1272,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The filament is deleted */
+			/** @description The filament is deleted with its offers and their price history */
 			204: {
 				headers: {
 					[name: string]: unknown;
