@@ -3,7 +3,7 @@ use std::{fs, io, path::PathBuf};
 use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 
-use crate::{StorageError, StorageKey};
+use crate::{Error, StorageKey};
 
 /// Where content is kept: a directory holding each content whole, under the key it was given.
 #[derive(Debug, Clone)]
@@ -20,12 +20,12 @@ pub struct Upload {
 }
 
 impl Storage {
-    /// The storage in `directory`, created when missing. Fails with [`StorageError::Open`] when it cannot be
+    /// The storage in `directory`, created when missing. Fails with [`Error::Open`] when it cannot be
     /// created.
-    pub fn open(directory: impl Into<PathBuf>) -> Result<Self, StorageError> {
+    pub fn open(directory: impl Into<PathBuf>) -> Result<Self, Error> {
         let directory = directory.into();
 
-        fs::create_dir_all(&directory).map_err(|source| StorageError::Open {
+        fs::create_dir_all(&directory).map_err(|source| Error::Open {
             path: directory.clone(),
             source,
         })?;
@@ -33,8 +33,8 @@ impl Storage {
         Ok(Self { directory })
     }
 
-    /// Begins receiving content. Fails with [`StorageError::Io`] when the storage cannot be written.
-    pub fn upload(&self) -> Result<Upload, StorageError> {
+    /// Begins receiving content. Fails with [`Error::Io`] when the storage cannot be written.
+    pub fn upload(&self) -> Result<Upload, Error> {
         let content = NamedTempFile::new_in(&self.directory)?;
         let writer = content.as_file().try_clone()?;
 
@@ -45,39 +45,33 @@ impl Storage {
         })
     }
 
-    /// Keeps received content whole, written through to the disk, under a new key. Fails with
-    /// [`StorageError::Io`] when it cannot be written.
-    pub async fn keep(&self, upload: Upload) -> Result<StorageKey, StorageError> {
-        let mut content = upload.finish().await?;
-
-        let key = loop {
-            let key = StorageKey::generate();
-
-            match content.persist_noclobber(self.directory.join(&key)) {
-                Ok(_) => break key,
-                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => content = error.file,
-                Err(error) => return Err(error.error.into()),
-            }
-        };
+    /// Keeps received content whole, written through to the disk, under `key`. Fails with [`Error::Io`] when it
+    /// cannot be written, including when content is already kept under `key`.
+    pub async fn keep(&self, upload: Upload, key: &StorageKey) -> Result<(), Error> {
+        upload
+            .finish()
+            .await?
+            .persist_noclobber(self.directory.join(key))
+            .map_err(|error| error.error)?;
 
         tokio::fs::File::open(&self.directory).await?.sync_all().await?;
 
-        Ok(key)
+        Ok(())
     }
 
-    /// The content kept under `key`. Fails with [`StorageError::NotFound`] when none is, and
-    /// [`StorageError::Io`] when it cannot be read.
-    pub async fn read(&self, key: &StorageKey) -> Result<tokio::fs::File, StorageError> {
+    /// The content kept under `key`. Fails with [`Error::NotFound`] when none is, and
+    /// [`Error::Io`] when it cannot be read.
+    pub async fn read(&self, key: &StorageKey) -> Result<tokio::fs::File, Error> {
         tokio::fs::File::open(self.directory.join(key))
             .await
             .map_err(|error| match error.kind() {
-                io::ErrorKind::NotFound => StorageError::NotFound(key.clone()),
+                io::ErrorKind::NotFound => Error::NotFound(key.clone()),
                 _ => error.into(),
             })
     }
 
-    /// Deletes the content kept under `key`, if any. Fails with [`StorageError::Io`] when it cannot be deleted.
-    pub async fn delete(&self, key: &StorageKey) -> Result<(), StorageError> {
+    /// Deletes the content kept under `key`, if any. Fails with [`Error::Io`] when it cannot be deleted.
+    pub async fn delete(&self, key: &StorageKey) -> Result<(), Error> {
         match tokio::fs::remove_file(self.directory.join(key)).await {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
             _ => Ok(()),
@@ -86,8 +80,8 @@ impl Storage {
 }
 
 impl Upload {
-    /// Appends `chunk` to the content received so far. Fails with [`StorageError::Io`] when it cannot be written.
-    pub async fn write(&mut self, chunk: &[u8]) -> Result<(), StorageError> {
+    /// Appends `chunk` to the content received so far. Fails with [`Error::Io`] when it cannot be written.
+    pub async fn write(&mut self, chunk: &[u8]) -> Result<(), Error> {
         self.writer.write_all(chunk).await?;
         self.size += chunk.len() as u64;
 
@@ -100,7 +94,7 @@ impl Upload {
     }
 
     /// The content received, written through to the disk.
-    async fn finish(mut self) -> Result<NamedTempFile, StorageError> {
+    async fn finish(mut self) -> Result<NamedTempFile, Error> {
         self.writer.flush().await?;
         self.writer.sync_all().await?;
 
@@ -123,8 +117,10 @@ mod tests {
         let mut upload = storage.upload().unwrap();
         upload.write(b"PK\x03\x04").await.unwrap();
         upload.write(b"\xff3D").await.unwrap();
-        let key = storage.keep(upload).await.unwrap();
-        let other_key = storage.keep(storage.upload().unwrap()).await.unwrap();
+        let key = StorageKey::generate();
+        storage.keep(upload, &key).await.unwrap();
+        let other_key = StorageKey::generate();
+        storage.keep(storage.upload().unwrap(), &other_key).await.unwrap();
 
         let mut content = Vec::new();
         storage
@@ -142,7 +138,7 @@ mod tests {
         storage.delete(&key).await.unwrap();
         storage.delete(&key).await.unwrap();
 
-        assert!(matches!(storage.read(&key).await, Err(StorageError::NotFound(_))));
+        assert!(matches!(storage.read(&key).await, Err(Error::NotFound(_))));
         assert!(storage.read(&other_key).await.is_ok());
     }
 

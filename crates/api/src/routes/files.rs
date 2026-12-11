@@ -2,7 +2,7 @@
 //! metadata and the storage their content.
 
 use acebau_database::{
-    Database, ReadOnlyRepository, Record,
+    Record,
     models::{File, FileId},
     types::FileName,
 };
@@ -122,9 +122,9 @@ pub async fn upload_file(
     State(mut files): State<Files>,
     form: Multipart,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
-    let received = files.receive(form).await?;
+    let file = files.receive(form).await?;
 
-    Ok((StatusCode::CREATED, Json(files.create(received).await?)))
+    Ok((StatusCode::CREATED, Json(files.create(file).await?)))
 }
 
 /// Reads a file's name, size and date added.
@@ -140,10 +140,10 @@ pub async fn upload_file(
     ),
 )]
 pub async fn get_file(
-    State(mut database): State<Database>,
+    State(mut files): State<Files>,
     Path(id): Path<FileId>,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
-    Ok(Json(ReadOnlyRepository::<File>::fetch_by_id(&mut database, id).await?))
+    Ok(Json(files.get(id).await?))
 }
 
 /// Downloads a file's content, named as the file.
@@ -190,9 +190,9 @@ pub async fn replace_file(
     Path(id): Path<FileId>,
     form: Multipart,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
-    let received = files.receive(form).await?;
+    let file = files.receive(form).await?;
 
-    Ok(Json(files.replace(id, received).await?))
+    Ok(Json(files.replace(id, file).await?))
 }
 
 #[cfg(test)]

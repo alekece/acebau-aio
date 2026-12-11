@@ -15,7 +15,7 @@ mod supplier;
 
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
-    file::{File, FileId, FileRepository},
+    file::{File, FileId, FilePatch},
     list::{
         AnyList, Collections, FileTypes, List, ListKind, ListSummary, ListValue, ListValueError, ListValueId,
         ListValueMetadata, ListValuePatch, ListValueRef, ListValueUse, MaterialCategories, NewListValue,

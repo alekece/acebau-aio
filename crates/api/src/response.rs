@@ -5,7 +5,7 @@
 //! details.
 
 use acebau_database::Error as DatabaseError;
-use acebau_storage::StorageError;
+use acebau_storage::Error as StorageError;
 use axum::{
     extract::{
         multipart::{MultipartError, MultipartRejection},

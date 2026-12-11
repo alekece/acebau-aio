@@ -16,7 +16,7 @@ mod time;
 
 pub use crate::{
     api::Api,
-    config::{ApiConfig, DataSizeSetting, DatabaseConfig, FilesConfig},
+    config::{ApiConfig, DatabaseConfig, FilesConfig},
     error::Error,
     routes::Routes,
 };

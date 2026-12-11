@@ -42,7 +42,11 @@ impl TestApp {
         .unwrap();
 
         Self {
-            router: Routes::default().into_router(ApiState { database, settings }, files),
+            router: Routes::default().into_router(ApiState {
+                database,
+                settings,
+                files,
+            }),
             storage_dir,
         }
     }

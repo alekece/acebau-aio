@@ -6,7 +6,7 @@ use crate::StorageKey;
 
 /// A storage operation that failed.
 #[derive(Debug, ThisError)]
-pub enum StorageError {
+pub enum Error {
     /// The storage's directory cannot be created or opened.
     #[error("cannot open the storage directory {}", path.display())]
     Open {

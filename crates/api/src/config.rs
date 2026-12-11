@@ -1,15 +1,13 @@
-use std::{net::IpAddr, path::PathBuf, str::FromStr};
+use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::{
     DatabaseOptions,
     models::{LifetimeWarning, OverheadFactor},
 };
-use acebau_unit::{DataSize, ParseError};
+use acebau_unit::DataSize;
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
-use derive_more::{Deref, Display};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::time::RangedDuration;
 
@@ -65,35 +63,9 @@ pub struct FilesConfig {
     #[arg(long, env = "ACEBAU_STORAGE_DIR")]
     pub storage_dir: PathBuf,
 
-    /// The largest file the API receives, with its unit, such as `256 MiB` (the default) or `1 GiB`.
+    /// The largest file the API receives, 256 MiB by default.
     #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "256 MiB")]
-    pub max_file_size: DataSizeSetting,
-}
-
-/// A data size written with its unit, such as `256 MiB`, in every source of settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deref, Display)]
-pub struct DataSizeSetting(DataSize);
-
-impl FromStr for DataSizeSetting {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        text.parse().map(Self).map_err(|error: ParseError| error.to_string())
-    }
-}
-
-impl<'de> Deserialize<'de> for DataSizeSetting {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer)?
-            .parse()
-            .map_err(serde::de::Error::custom)
-    }
-}
-
-impl Serialize for DataSizeSetting {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
+    pub max_file_size: DataSize,
 }
 
 /// The settings every machine's figures are calculated with.

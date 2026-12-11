@@ -19,11 +19,12 @@ use crate::{ApiConfig, Error, config::MachineSettings, files::Files, routes::Rou
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 pub(crate) struct ApiDoc;
 
-/// What the routes share, except the file routes: the database and the settings of the machines' figures.
+/// What the routes share: the database, the settings of the machines' figures and the files.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
     pub(crate) settings: MachineSettings,
+    pub(crate) files: Files,
 }
 
 /// An API ready to serve requests.
@@ -46,14 +47,21 @@ impl Api {
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        Ok(Self::new(listener, ApiState { database, settings }, files))
+        Ok(Self::new(
+            listener,
+            ApiState {
+                database,
+                settings,
+                files,
+            },
+        ))
     }
 
-    /// An API serving `state` and `files` on `listener`.
-    fn new(listener: TcpListener, state: ApiState, files: Files) -> Self {
+    /// An API serving `state` on `listener`.
+    fn new(listener: TcpListener, state: ApiState) -> Self {
         Self {
             listener,
-            router: Routes::default().into_router(state, files),
+            router: Routes::default().into_router(state),
         }
     }
 

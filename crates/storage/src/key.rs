@@ -1,15 +1,16 @@
 use std::{fmt, path::Path, str::FromStr};
 
-use crate::StorageError;
+use crate::Error;
 
-/// The opaque key content is kept under, given by the storage when it keeps it.
+/// The opaque key content is kept under.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StorageKey(String);
 
 impl StorageKey {
     const LENGTH: usize = 32;
 
-    pub(crate) fn generate() -> Self {
+    /// A new key, unlike any other in practice.
+    pub fn generate() -> Self {
         Self(format!("{:032x}", fastrand::u128(..)))
     }
 
@@ -24,15 +25,15 @@ impl fmt::Display for StorageKey {
     }
 }
 
-/// A key the storage gave. Fails with [`StorageError::InvalidKey`] for any other text.
+/// A key [`StorageKey::generate`] gave. Fails with [`Error::InvalidKey`] for any other text.
 impl FromStr for StorageKey {
-    type Err = StorageError;
+    type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let given = text.len() == Self::LENGTH && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
 
         if !given {
-            return Err(StorageError::InvalidKey);
+            return Err(Error::InvalidKey);
         }
 
         Ok(Self(text.to_owned()))

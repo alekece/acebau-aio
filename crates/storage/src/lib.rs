@@ -5,7 +5,7 @@ mod key;
 mod storage;
 
 pub use self::{
-    error::StorageError,
+    error::Error,
     key::StorageKey,
     storage::{Storage, Upload},
 };

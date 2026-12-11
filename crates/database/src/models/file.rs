@@ -5,10 +5,13 @@ use std::num::NonZeroUsize;
 use acebau_unit::DataSize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Row};
+use struct_patch::Patch;
 use time::OffsetDateTime;
 
-use crate::{Error, Executor, Identity, ReadOnlyRepository, Record, SqlCompat, types::FileName};
+use crate::{
+    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    types::FileName,
+};
 
 /// The identifier of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -18,9 +21,10 @@ use crate::{Error, Executor, Identity, ReadOnlyRepository, Record, SqlCompat, ty
 pub struct FileId(pub i64);
 
 /// A file, such as a piece's 3MF model, as last received.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[patch(attribute(derive(Debug, Default)))]
 pub struct File {
     /// The name it was received with, and is downloaded with.
     pub name: FileName,
@@ -35,30 +39,13 @@ pub struct File {
     pub storage_key: String,
 }
 
-/// The operations writing files.
-pub trait FileRepository: ReadOnlyRepository<File> {
-    /// Saves a file named `name`, of `size`, whose content is kept under `storage_key`, as added now.
-    fn insert_file(
-        &mut self,
-        name: &FileName,
-        size: DataSize,
-        storage_key: &str,
-    ) -> impl Future<Output = Result<Record<File>, Error>> + Send;
-
-    /// Replaces the file `id` with one named `name`, of `size`, whose content is kept under `storage_key`, added
-    /// now. Returns it with the storage key of the content it replaced. Fails with [`Error::NotFound`] when it does
-    /// not exist.
-    fn replace_file(
-        &mut self,
-        id: FileId,
-        name: &FileName,
-        size: DataSize,
-        storage_key: &str,
-    ) -> impl Future<Output = Result<(Record<File>, String), Error>> + Send;
-}
-
 impl Identity for File {
     type Id = FileId;
+}
+
+impl Entity for File {
+    type New = Validated<Self>;
+    type Patch = FilePatch;
 }
 
 impl<D: Executor> ReadOnlyRepository<File> for D {
@@ -108,39 +95,57 @@ impl<D: Executor> ReadOnlyRepository<File> for D {
     }
 }
 
-impl<D: Executor> FileRepository for D {
-    async fn insert_file(&mut self, name: &FileName, size: DataSize, storage_key: &str) -> Result<Record<File>, Error> {
-        let record = sqlx::query_as("INSERT INTO files (name, size, storage_key) VALUES ($1, $2, $3) RETURNING *")
-            .bind(name)
-            .bind(size)
-            .bind(storage_key)
-            .fetch_one(self.executor())
-            .await?;
+impl<D: Executor> Repository<File> for D {
+    async fn insert(&mut self, file: &Validated<File>) -> Result<Record<File>, Error> {
+        let record =
+            sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key) VALUES ($1, $2, $3, $4) RETURNING *")
+                .bind(&file.name)
+                .bind(file.size)
+                .bind(file.added_at)
+                .bind(&file.storage_key)
+                .fetch_one(self.executor())
+                .await?;
 
         Ok(record)
     }
 
-    async fn replace_file(
-        &mut self,
-        id: FileId,
-        name: &FileName,
-        size: DataSize,
-        storage_key: &str,
-    ) -> Result<(Record<File>, String), Error> {
-        let row = sqlx::query(
-            "UPDATE files SET name = $2, size = $3, storage_key = $4, added_at = now() \
-             FROM (SELECT id, storage_key FROM files WHERE id = $1 FOR UPDATE) AS replaced \
-             WHERE files.id = replaced.id \
-             RETURNING files.*, replaced.storage_key AS replaced_storage_key",
+    async fn update(&mut self, id: FileId, patch: FilePatch) -> Result<Record<File>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let record: Record<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let file = patch.apply(record.data).validate()?;
+
+        let record = sqlx::query_as(
+            "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
         )
         .bind(id)
-        .bind(name)
-        .bind(size)
-        .bind(storage_key)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
+        .bind(&file.name)
+        .bind(file.size)
+        .bind(file.added_at)
+        .bind(&file.storage_key)
+        .fetch_one(transaction.executor())
+        .await?;
 
-        Ok((Record::from_row(&row)?, row.try_get("replaced_storage_key")?))
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    async fn delete(&mut self, id: FileId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM files WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
     }
 }
