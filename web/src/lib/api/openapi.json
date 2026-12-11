@@ -1833,6 +1833,303 @@
         }
       }
     },
+    "/api/products": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists every product, or a page of them with how many there are, ordered by category, collection then name.",
+        "operationId": "list_products",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The products or a page of them, ordered by category, collection then name, with how many there are",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductRecordPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, or an offset comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Creates a product. Its category and its collection are terms given by their identifier, or by their name, which\nthe vocabulary gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,\nnumbered from 2 when another product already has them.",
+        "operationId": "create_product",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProduct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created product",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another product took the same code at the same time (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Reads a product.",
+        "operationId": "get_product",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The product",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Deletes a product for good.",
+        "operationId": "delete_product",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The product is deleted"
+          },
+          "404": {
+            "description": "No product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a\ncollection given by a name its vocabulary lacks joins it with the change. A renamed product keeps its code, and a\nproduct given its first name gets one. An empty JSON object changes nothing and answers the product as it is.",
+        "operationId": "update_product",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The product as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another product took the same code at the same time (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "tags": [
@@ -3700,6 +3997,35 @@
           }
         }
       },
+      "NewProduct": {
+        "type": "object",
+        "description": "A product to create.",
+        "required": [
+          "category",
+          "collection"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/TermRef",
+            "description": "Its category, a term of the product categories vocabulary, which gains a term given by a name it lacks."
+          },
+          "collection": {
+            "$ref": "#/components/schemas/TermRef",
+            "description": "Its collection, a term of the collections vocabulary, which gains a term given by a name it lacks."
+          },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Its own name, which gets a code: its first three letters in capitals, numbered when another product has them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewTerm": {
         "type": "object",
         "description": "What a client sends to add a term to a vocabulary.",
@@ -3844,6 +4170,126 @@
         "examples": [
           "0.5"
         ]
+      },
+      "ProductId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a product."
+      },
+      "ProductPatch": {
+        "type": "object",
+        "description": "The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code.",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/TermRef",
+            "description": "Its category, as [`NewProduct::category`] gives it."
+          },
+          "collection": {
+            "$ref": "#/components/schemas/TermRef",
+            "description": "Its collection, as [`NewProduct::collection`] gives it."
+          },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Its own name. A renamed product keeps its code; a product given its first name gets one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ProductRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».",
+            "properties": {
+              "category_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TermId",
+                    "description": "A term of the product categories vocabulary, such as Lampe; deleting the term empties it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "code": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Code",
+                    "description": "The code SKUs use for the name, unique among products; present exactly when the name is."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "collection_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TermId",
+                    "description": "A term of the collections vocabulary, such as Ondra; deleting the term empties it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank",
+                    "description": "What tells the product apart from the others of its category and collection, such as Mira."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ProductId"
+              }
+            }
+          }
+        ]
+      },
+      "ProductRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "Settings": {
         "type": "object",
