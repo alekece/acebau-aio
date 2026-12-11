@@ -1048,7 +1048,7 @@ export interface operations {
 					'application/json': components['schemas']['FileRecord'];
 				};
 			};
-			/** @description The file is larger than 256 MiB */
+			/** @description The file is larger than 256 MiB, or the multipart request is larger than 257 MiB */
 			413: {
 				headers: {
 					[name: string]: unknown;
@@ -1193,7 +1193,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The file is larger than 256 MiB */
+			/** @description The file is larger than 256 MiB, or the multipart request is larger than 257 MiB */
 			413: {
 				headers: {
 					[name: string]: unknown;

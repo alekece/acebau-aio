@@ -77,7 +77,7 @@ impl Default for Routes {
                     OpenApiRouter::new()
                         .routes(routes!(files::upload_file))
                         .routes(routes!(files::download_file, files::replace_file))
-                        .layer(DefaultBodyLimit::max(files::MAX_FILE_SIZE)),
+                        .layer(DefaultBodyLimit::max(files::MAX_MULTIPART_BODY_SIZE)),
                 ),
         )
     }

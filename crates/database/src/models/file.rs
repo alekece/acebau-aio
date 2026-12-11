@@ -142,7 +142,7 @@ impl FileStorage {
             .fetch_one(transaction.executor())
             .await?;
 
-        self.keep(content, stored.record.id, stored.revision)?;
+        self.keep(content, stored.record.id, stored.revision).await?;
         transaction.commit().await?;
 
         Ok(stored.record)
@@ -168,7 +168,7 @@ impl FileStorage {
         .await?
         .ok_or(Error::NotFound)?;
 
-        self.keep(content, id, stored.revision)?;
+        self.keep(content, id, stored.revision).await?;
         transaction.commit().await?;
 
         // Content no file refers to any more only takes space: failing to delete it loses nothing.
@@ -179,14 +179,18 @@ impl FileStorage {
 
     /// The file `id` and its content. Fails with [`Error::NotFound`] when it does not exist, and
     /// [`Error::Storage`] when its content cannot be read.
-    pub async fn read<D: Executor>(&self, database: &mut D, id: FileId) -> Result<(Record<File>, Vec<u8>), Error> {
+    pub async fn read<D: Executor>(
+        &self,
+        database: &mut D,
+        id: FileId,
+    ) -> Result<(Record<File>, tokio::fs::File), Error> {
         let stored: StoredFile = sqlx::query_as("SELECT * FROM files WHERE id = $1")
             .bind(id)
             .fetch_optional(database.executor())
             .await?
             .ok_or(Error::NotFound)?;
 
-        let content = tokio::fs::read(self.content_path(id, stored.revision))
+        let content = tokio::fs::File::open(self.content_path(id, stored.revision))
             .await
             .map_err(Error::Storage)?;
 
@@ -195,10 +199,13 @@ impl FileStorage {
 
     /// Moves received `content` to where the `revision` of the file `id` lies, over any content an unsaved
     /// replacement left there.
-    fn keep(&self, content: NamedTempFile, id: FileId, revision: i64) -> Result<(), Error> {
+    async fn keep(&self, content: NamedTempFile, id: FileId, revision: i64) -> Result<(), Error> {
         content
             .persist(self.content_path(id, revision))
             .map_err(|error| Error::Storage(error.error))?;
+
+        let directory = tokio::fs::File::open(&self.directory).await.map_err(Error::Storage)?;
+        directory.sync_all().await.map_err(Error::Storage)?;
 
         Ok(())
     }

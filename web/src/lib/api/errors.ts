@@ -12,7 +12,8 @@ const messages: Record<ErrorCode, () => string> = {
 	code_taken: m.error_code_taken,
 	not_found: m.error_not_found,
 	method_not_allowed: m.error_method_not_allowed,
-	unavailable: m.error_unavailable
+	unavailable: m.error_unavailable,
+	file_too_large: m.error_file_too_large
 };
 
 /** A failed API request, with the error code the API answered, if it answered at all. */

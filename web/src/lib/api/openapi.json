@@ -336,7 +336,7 @@
             }
           },
           "413": {
-            "description": "The file is larger than 256 MiB",
+            "description": "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB",
             "content": {
               "application/json": {
                 "schema": {
@@ -520,7 +520,7 @@
             }
           },
           "413": {
-            "description": "The file is larger than 256 MiB",
+            "description": "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB",
             "content": {
               "application/json": {
                 "schema": {

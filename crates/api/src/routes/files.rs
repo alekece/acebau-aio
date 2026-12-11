@@ -6,11 +6,13 @@ use acebau_database::{
     types::FileName,
 };
 use axum::{
+    body::Body,
     extract::State,
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use tokio_util::io::ReaderStream;
 use utoipa::{
     PartialSchema, ToSchema,
     openapi::{
@@ -25,6 +27,12 @@ type FileRecord = Record<File>;
 
 /// The largest file the API receives: 256 MiB.
 pub const MAX_FILE_SIZE: usize = 256 * 1024 * 1024;
+
+/// Space in addition to the file for multipart headers, boundaries and other ignored fields.
+const MULTIPART_OVERHEAD: usize = 1024 * 1024;
+
+/// The largest multipart request body the API accepts.
+pub const MAX_MULTIPART_BODY_SIZE: usize = MAX_FILE_SIZE + MULTIPART_OVERHEAD;
 
 /// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
 const ATTR_CHAR_ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
@@ -53,7 +61,7 @@ pub struct FileForm {
 /// A file's content, downloaded with its name.
 pub struct FileContent {
     name: FileName,
-    content: Vec<u8>,
+    content: tokio::fs::File,
 }
 
 impl FileContent {
@@ -101,7 +109,7 @@ impl IntoResponse for FileContent {
             (header::CONTENT_DISPOSITION, self.content_disposition()),
         ];
 
-        (headers, self.content).into_response()
+        (headers, Body::from_stream(ReaderStream::new(self.content))).into_response()
     }
 }
 
@@ -114,7 +122,7 @@ impl IntoResponse for FileContent {
     responses(
         (status = CREATED, description = "The received file", body = FileRecord),
         (status = UNPROCESSABLE_ENTITY, description = "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character", body = ErrorResponse),
-        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than 256 MiB", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database or the files directory cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -184,7 +192,7 @@ pub async fn download_file(
         (status = OK, description = "The file as replaced", body = FileRecord),
         (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character", body = ErrorResponse),
-        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than 256 MiB", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database or the files directory cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -203,7 +211,10 @@ pub async fn replace_file(
 mod tests {
     use std::fs;
 
-    use axum::http::{StatusCode, header};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
     use serde_json::json;
     use sqlx::PgPool;
 
@@ -310,5 +321,31 @@ mod tests {
             0,
             "nothing refused is left on disk"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_incomplete_replacement_keeps_the_previous_file(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, file) = app.upload("POST", "/api/files", "socle.3mf", MODEL).await;
+        let boundary = "acebau-test-boundary";
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; \
+             filename=\"replacement.3mf\"\r\n\r\nreplacement without a closing boundary"
+        );
+        let request = Request::builder()
+            .method("PUT")
+            .uri(format!("/api/files/{}/content", file["id"]))
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+
+        let (status, _, _) = app.send(request).await;
+        let (_, _, content) = app.download(&format!("/api/files/{}/content", file["id"])).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(content, MODEL);
     }
 }
