@@ -156,8 +156,7 @@ safe-outputs:
   issue does not block a pull request that now fixes its advisory: the pull request closes it.
 - Open at most one pull request. Its title is a plain sentence naming the exact advisory IDs it resolves, such as
   `upgrade h2 to resolve RUSTSEC-2024-0332`. Its body follows `.github/PULL_REQUEST_TEMPLATE/fix.md`, with
-  `Closes #n` for each issue it resolves, each command you ran with its result, and a note that CI may need to be
-  started by hand, since pull requests opened by this workflow don't trigger it.
+  `Closes #n` for each issue it resolves and each command you ran with its result.
 - Prefer a targeted `cargo update -p name --precise version`. Raise a dependency's version requirement in
   `Cargo.toml` or `crates/*/Cargo.toml` only when no lockfile update can resolve the advisory. Never edit source
   code, add a dependency or add an advisory ignore.
