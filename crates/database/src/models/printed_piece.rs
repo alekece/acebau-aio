@@ -527,7 +527,8 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     }
 
     /// Deletes the version for good, with its file when no other version holds it. When it was current, the piece's
-    /// highest remaining version becomes current; when it was the last, the piece is deleted.
+    /// highest remaining version becomes current; when it was the last, the piece is deleted. Fails with
+    /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
         let printed_piece_id = ReadOnlyRepository::<PrintedPieceVersion>::fetch_by_id(&mut transaction, id)
@@ -536,7 +537,6 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             .printed_piece_id;
         let piece = transaction.lock_piece(printed_piece_id).await?;
 
-        // Read again once the piece is locked, so a concurrent deletion of the same version is seen.
         let stored: PrintedPieceVersion =
             sqlx::query_as("DELETE FROM printed_piece_versions WHERE id = $1 RETURNING *")
                 .bind(id)
