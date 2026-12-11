@@ -2398,19 +2398,72 @@
         }
       },
       "ErrorCode": {
-        "type": "string",
-        "description": "What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks\nevery client that knows it.",
-        "enum": [
-          "not_found",
-          "method_not_allowed",
-          "unavailable",
-          "invalid_input",
-          "unknown_reference",
-          "name_taken",
-          "code_taken",
-          "unit_in_use",
-          "file_too_large"
-        ]
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "The requested route or record does not exist.",
+            "enum": [
+              "not_found"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The route exists but does not accept the request's method.",
+            "enum": [
+              "method_not_allowed"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The API cannot serve requests for now; trying again later may work.",
+            "enum": [
+              "unavailable"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The request's body or query is malformed or one of its values breaks a rule.",
+            "enum": [
+              "invalid_input"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The request refers to a record that does not exist.",
+            "enum": [
+              "unknown_reference"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "Another record of the same kind already has this name; for a model, this brand and name.",
+            "enum": [
+              "name_taken"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "Another value of the same list already has this code.",
+            "enum": [
+              "code_taken"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The record's unit cannot change while quantities elsewhere are counted in it.",
+            "enum": [
+              "unit_in_use"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The file sent is larger than the API accepts.",
+            "enum": [
+              "file_too_large"
+            ]
+          }
+        ],
+        "description": "What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks every client that knows it."
       },
       "ErrorResponse": {
         "type": "object",

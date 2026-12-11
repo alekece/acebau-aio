@@ -15,13 +15,17 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
-use utoipa::ToSchema;
+use strum::{EnumMessage, VariantArray};
+use utoipa::{
+    PartialSchema, ToSchema,
+    openapi::{ObjectBuilder, OneOfBuilder, RefOr, Schema, Type},
+};
 
 use crate::json::Json;
 
 /// What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks
 /// every client that knows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumMessage, VariantArray)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     /// The requested route or record does not exist.
@@ -43,6 +47,27 @@ pub enum ErrorCode {
     /// The file sent is larger than the API accepts.
     FileTooLarge,
 }
+
+impl PartialSchema for ErrorCode {
+    fn schema() -> RefOr<Schema> {
+        let schema = Self::VARIANTS.iter().fold(OneOfBuilder::new(), |schema, code| {
+            schema.item(
+                ObjectBuilder::new()
+                    .schema_type(Type::String)
+                    .enum_values(serde_json::to_value(code).ok().map(|name| [name]))
+                    .description(code.get_documentation()),
+            )
+        });
+        schema
+            .description(Some(
+                "What went wrong, as a stable name a client maps to a translated message. Names are frozen: \
+                 renaming one breaks every client that knows it.",
+            ))
+            .into()
+    }
+}
+
+impl ToSchema for ErrorCode {}
 
 /// A failed request, as the client receives it.
 #[derive(Debug, Serialize, ToSchema)]
@@ -185,5 +210,28 @@ impl From<MultipartError> for ErrorResponse {
 impl From<PathRejection> for ErrorResponse {
     fn from(_rejection: PathRejection) -> Self {
         Self::not_found().with_context("the path parameter could not be read")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_error_code_is_described_under_the_name_clients_receive() {
+        let schema = serde_json::to_value(ErrorCode::schema()).unwrap();
+
+        for code in ErrorCode::VARIANTS {
+            let name = serde_json::to_value(code).unwrap();
+
+            let described = schema["oneOf"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["enum"][0] == name)
+                .unwrap_or_else(|| panic!("{name} is not in the schema"));
+
+            assert!(described["description"].as_str().is_some_and(|text| !text.is_empty()));
+        }
     }
 }
