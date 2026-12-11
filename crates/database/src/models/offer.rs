@@ -103,13 +103,6 @@ impl Record<Offer> {
     }
 }
 
-impl UnitPrice {
-    /// The lot price multiplied by `quantity_per_lot`.
-    fn scaled_lot_price(self, quantity_per_lot: Positive<Decimal>) -> Exact<Price> {
-        Exact::from(self.lot_price.get()).scaled(quantity_per_lot.get())
-    }
-}
-
 impl PartialEq for UnitPrice {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other) == Ordering::Equal
@@ -126,8 +119,9 @@ impl PartialOrd for UnitPrice {
 
 impl Ord for UnitPrice {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.scaled_lot_price(other.quantity_per_lot)
-            .cmp(&other.scaled_lot_price(self.quantity_per_lot))
+        Exact::from(self.lot_price.get())
+            .scaled(other.quantity_per_lot.get())
+            .cmp(&Exact::from(other.lot_price.get()).scaled(self.quantity_per_lot.get()))
     }
 }
 
