@@ -84,6 +84,11 @@ impl Default for Routes {
                     products::update_product,
                     products::delete_product
                 ))
+                .routes(routes!(
+                    products::list_product_versions,
+                    products::create_product_version
+                ))
+                .routes(routes!(products::get_product_version, products::update_product_version))
                 .routes(routes!(settings::get_settings, settings::update_settings))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(
