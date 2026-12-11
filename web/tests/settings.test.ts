@@ -141,6 +141,7 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await addAttributeValue(page, 'Bleu ciel');
 	await expect(attributeValue(page, 1).getByLabel('Code')).toHaveValue('BLCI');
 	await expect(attributes(page)).toContainText('Couleur · 2 valeurs');
+	expect(api.referentials[0].entries.map((entry) => entry.shade)).toEqual([null, null]);
 
 	await attributeValue(page, 0).getByLabel('Couleur de la valeur').fill('#8b5a2b');
 	await expect.poll(() => api.referentials[0].entries[0].shade).toBe('#8b5a2b');
@@ -152,8 +153,18 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	expect(api.referentials[0].entries.map((entry) => entry.name)).toEqual(['Café']);
 	await expect(attributeValue(page, 0).getByLabel('Couleur de la valeur')).toHaveValue('#8b5a2b');
 
+	await attributeValue(page, 0).getByRole('button', { name: 'Effacer la couleur' }).click();
+	await expect.poll(() => api.referentials[0].entries[0].shade).toBeNull();
+	await expect(
+		attributeValue(page, 0).getByRole('button', { name: 'Effacer la couleur' })
+	).toBeHidden();
+
 	await attributes(page).getByRole('button', { name: 'Supprimer' }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Café');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(attributes(page)).not.toContainText('Couleur');
 	expect(api.referentials).toEqual([]);

@@ -2,7 +2,7 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Database, Entity, Expanded, ReadOnlyRepository, Record, Repository,
+    Database, Entity, Expanded, Record,
     models::{
         Entry, EntryFilter, EntryId, EntryPatch, EntryUse, NewEntry, Referential, ReferentialId, ReferentialKind,
         ReferentialPatch, ReferentialShape,
@@ -82,7 +82,7 @@ impl EntryResponse {
         referential: ReferentialId,
         id: EntryId,
     ) -> Result<Record<Expanded<Entry>>, ErrorResponse> {
-        let entry = ReadOnlyRepository::<Expanded<Entry>>::fetch_by_id(database, id).await?;
+        let entry = database.repository::<Expanded<Entry>>().fetch_by_id(id).await?;
 
         if entry.data.entity.referential_id != referential {
             return Err(ErrorResponse::not_found());
@@ -121,7 +121,7 @@ pub struct NewEntryRequest {
 pub async fn list_referentials(
     State(mut database): State<Database>,
 ) -> Result<Json<Vec<ReferentialResponse>>, ErrorResponse> {
-    let referentials = ReadOnlyRepository::<Expanded<Referential>>::fetch_all(&mut database).await?;
+    let referentials = database.repository::<Expanded<Referential>>().fetch_all().await?;
 
     Ok(Json(referentials.into_iter().map(ReferentialResponse::from).collect()))
 }
@@ -149,7 +149,10 @@ pub async fn create_referential(
     }
     .validate()?;
 
-    let record = Repository::<Referential>::insert_then_expand(&mut database, &referential).await?;
+    let record = database
+        .repository::<Referential>()
+        .insert_then_expand(&referential)
+        .await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -170,7 +173,7 @@ pub async fn get_referential(
     State(mut database): State<Database>,
     Path(id): Path<ReferentialId>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
-    let record = ReadOnlyRepository::<Expanded<Referential>>::fetch_by_id(&mut database, id).await?;
+    let record = database.repository::<Expanded<Referential>>().fetch_by_id(id).await?;
 
     Ok(Json(record.into()))
 }
@@ -196,7 +199,10 @@ pub async fn update_referential(
     Path(id): Path<ReferentialId>,
     Json(patch): Json<ReferentialPatch>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
-    let record = Repository::<Referential>::update_then_expand(&mut database, id, patch).await?;
+    let record = database
+        .repository::<Referential>()
+        .update_then_expand(id, patch)
+        .await?;
 
     Ok(Json(record.into()))
 }
@@ -237,12 +243,12 @@ pub async fn list_entries(
     State(mut database): State<Database>,
     Path(id): Path<ReferentialId>,
 ) -> Result<Json<Vec<EntryResponse>>, ErrorResponse> {
-    ReadOnlyRepository::<Referential>::fetch_by_id(&mut database, id).await?;
+    database.repository::<Referential>().fetch_by_id(id).await?;
 
     let filter = EntryFilter {
         referential_id: Some(id),
     };
-    let entries = ReadOnlyRepository::<Expanded<Entry>>::find(&mut database, filter).await?;
+    let entries = database.repository::<Expanded<Entry>>().find(filter).await?;
 
     Ok(Json(entries.into_iter().map(EntryResponse::from).collect()))
 }
@@ -274,7 +280,7 @@ pub async fn create_entry(
         shade: request.shade,
     };
 
-    let record = Repository::<Entry>::insert_then_expand(&mut database, &new).await?;
+    let record = database.repository::<Entry>().insert_then_expand(&new).await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -329,7 +335,10 @@ pub async fn update_entry(
 ) -> Result<Json<EntryResponse>, ErrorResponse> {
     EntryResponse::read(&mut database, id, entry_id).await?;
 
-    let record = Repository::<Entry>::update_then_expand(&mut database, entry_id, patch).await?;
+    let record = database
+        .repository::<Entry>()
+        .update_then_expand(entry_id, patch)
+        .await?;
 
     Ok(Json(record.into()))
 }
@@ -354,7 +363,7 @@ pub async fn delete_entry(
     Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     EntryResponse::read(&mut database, id, entry_id).await?;
-    Repository::<Entry>::delete(&mut database, entry_id).await?;
+    database.repository::<Entry>().delete(entry_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

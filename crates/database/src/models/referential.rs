@@ -590,7 +590,7 @@ impl<R: Builtin> EntryRef<R> {
                     shade: None,
                 };
 
-                EntryId::new(Repository::<Entry>::insert(&mut transaction, &new).await?.id.get())
+                EntryId::new(transaction.repository::<Entry>().insert(&new).await?.id.get())
             }
         };
 

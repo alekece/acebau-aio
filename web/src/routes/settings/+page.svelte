@@ -3,6 +3,7 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -156,14 +157,16 @@
 	/** The name typed for an attribute, by attribute, until it is saved; a refusal shows its reason beside it. */
 	let attributeEdits = $state<Record<number, string>>({});
 	let attributeErrors = $state<Record<number, string>>({});
-	/** The fields changed in an attribute's values, by value, until they are saved, the shade as `#rrggbb`. */
+	/** The fields changed in an attribute's values, by value, until they are saved, the shade as `#rrggbb` or `null` once
+	 * cleared. */
 	let attributeValueEdits = $state<
-		Record<number, { name?: string; code?: string; shade?: string }>
+		Record<number, { name?: string; code?: string; shade?: string | null }>
 	>({});
 	let attributeValueErrors = $state<
 		Record<number, { field: 'name' | 'code' | 'shade'; message: string }>
 	>({});
-	let newValue = $state<{ name: string; code: string; colour: string } | null>(null);
+	/** A value being added; its colour stays `null` until one is picked. */
+	let newValue = $state<{ name: string; code: string; colour: string | null } | null>(null);
 	/** Why the API refused the new value, until it is closed. */
 	let newValueError = $state<string>();
 	let deletion = $state<{
@@ -391,12 +394,14 @@
 		);
 	}
 
-	/** Deletes the attribute and its values once confirmed. */
-	function askAttributeDeletion(attribute: UserReferential) {
+	/** Deletes the attribute and its values once confirmed, listing the values. */
+	async function askAttributeDeletion(attribute: UserReferential) {
+		const values = await listEntries(attribute.id).catch(failed);
+
 		askDeletion({
 			title: m.delete_title({ name: attribute.name }),
 			description: m.settings_option_delete_description(),
-			affected: [],
+			affected: values.map((value) => value.name),
 			remove: async () => {
 				await deleteReferential(attribute.id).catch(failed);
 				referentials.deleted(attribute.id);
@@ -447,7 +452,7 @@
 			await addEntry(attribute.id, {
 				name: newValue.name,
 				code: code === '' ? null : code,
-				shade: attribute.shape === 'colour' ? rgbToShade(newValue.colour) : null
+				shade: attribute.shape === 'colour' && newValue.colour ? rgbToShade(newValue.colour) : null
 			});
 		} catch (error) {
 			newValueError = ApiError.message(error);
@@ -951,7 +956,7 @@
 			<Table.Header>
 				<Table.Row>
 					{#if attribute.shape === 'colour'}
-						<Table.Head class="w-20">{m.option_kind_color()}</Table.Head>
+						<Table.Head class="w-28">{m.option_kind_color()}</Table.Head>
 					{/if}
 					<Table.Head>{m.option_value()}</Table.Head>
 					<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
@@ -966,6 +971,7 @@
 					{@const id = `attribute-value-${value.id}`}
 					{@const edits = attributeValueEdits[value.id]}
 					{@const error = attributeValueErrors[value.id]}
+					{@const shade = edits?.shade === undefined ? value.shade : edits.shade}
 					<Table.Row class={editableRow}>
 						{#if attribute.shape === 'colour'}
 							<Table.Cell>
@@ -974,19 +980,28 @@
 									class="flex flex-col gap-1"
 									onchange={() => saveAttributeValue(attribute, value, 'shade')}
 								>
-									<ColorInput
-										id={`${id}-shade`}
-										label={m.option_value_color()}
-										bind:value={
-											() => {
-												const shade = edits?.shade ?? value.shade;
-
-												return shade ? shadeToRgb(shade) : DEFAULT_COLOUR;
-											},
-											(rgb) =>
-												(attributeValueEdits[value.id] = { ...edits, shade: rgbToShade(rgb) })
-										}
-									/>
+									<div class="flex items-center gap-1">
+										<ColorInput
+											id={`${id}-shade`}
+											label={m.option_value_color()}
+											bind:value={
+												() => (shade ? shadeToRgb(shade) : DEFAULT_COLOUR),
+												(rgb) =>
+													(attributeValueEdits[value.id] = { ...edits, shade: rgbToShade(rgb) })
+											}
+										/>
+										{#if shade}
+											<IconButton
+												label={m.option_value_color_clear()}
+												onclick={() => {
+													attributeValueEdits[value.id] = { ...edits, shade: null };
+													saveAttributeValue(attribute, value, 'shade');
+												}}
+											>
+												<XIcon />
+											</IconButton>
+										{/if}
+									</div>
 									{#if error?.field === 'shade'}
 										<p class="text-xs text-destructive">{error.message}</p>
 									{/if}
@@ -1036,7 +1051,7 @@
 								<ColorInput
 									id="attribute-value-new-shade"
 									label={m.option_value_color()}
-									bind:value={value.colour}
+									bind:value={() => value.colour ?? DEFAULT_COLOUR, (rgb) => (value.colour = rgb)}
 								/>
 							</Table.Cell>
 						{/if}
@@ -1074,7 +1089,7 @@
 					<AddRow
 						columns={attribute.shape === 'colour' ? 5 : 4}
 						label={m.option_value_add()}
-						onclick={() => (newValue = { name: '', code: '', colour: DEFAULT_COLOUR })}
+						onclick={() => (newValue = { name: '', code: '', colour: null })}
 					/>
 				{/if}
 			</Table.Body>
