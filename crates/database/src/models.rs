@@ -26,7 +26,7 @@ pub use crate::models::{
     offer::{Offer, OfferFilter, OfferId, OfferPatch, OfferPrice, OfferPriceFilter, UnitPrice},
     settings::{
         CostFactor, LifetimeWarning, PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit,
-        SettingError, Settings, SettingsPatch, SettingsRepository, ShownCost, TargetMargin,
+        SettingError, Settings, SettingsPatch, ShownCost, TargetMargin,
     },
     supplier::{Supplier, SupplierId, SupplierPatch},
 };

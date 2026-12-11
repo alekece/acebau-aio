@@ -1,8 +1,8 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, Expanded, ReadOnlyRepository, Record, Repository, Validated,
-    models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings, SettingsRepository},
+    Database, Expanded, ReadOnlyRepository, Record, Repository, Singleton, Validated,
+    models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings},
 };
 use acebau_unit::{Fraction, PricePerTime};
 use axum::{extract::State, http::StatusCode};
@@ -56,7 +56,7 @@ pub async fn list_machines(
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineResponse>>, ErrorResponse> {
     let machines = ReadOnlyRepository::<Expanded<Machine>>::find(&mut database, filter).await?;
-    let settings = database.fetch_settings().await?;
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
 
     Ok(Json(
         machines
@@ -83,7 +83,7 @@ pub async fn create_machine(
     State(mut database): State<Database>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineResponse>), ErrorResponse> {
-    let settings = database.fetch_settings().await?;
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
     let machine = Repository::<Machine>::insert_then_expand(&mut database, &entity).await?;
 
     Ok((StatusCode::CREATED, Json(MachineResponse::new(machine, &settings))))
@@ -106,7 +106,7 @@ pub async fn get_machine(
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
     let machine = ReadOnlyRepository::<Expanded<Machine>>::fetch_by_id(&mut database, id).await?;
-    let settings = database.fetch_settings().await?;
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
 }
@@ -132,7 +132,7 @@ pub async fn update_machine(
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
-    let settings = database.fetch_settings().await?;
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
     let machine = Repository::<Machine>::update_then_expand(&mut database, id, patch).await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))

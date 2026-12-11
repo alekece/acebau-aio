@@ -1,22 +1,15 @@
 //! The settings shared by every screen and the MCP server, and their PostgreSQL storage.
 
-use std::{future::Future, str::FromStr};
+use std::str::FromStr;
 
 use acebau_unit::{Decimal, Fraction};
 use derive_more::Display;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::Query};
 use struct_patch::Patch;
 use thiserror::Error;
 
-use crate::{Apply, Error, Executor, types::Positive};
-
-/// Every stored setting, in the order the queries bind them.
-const COLUMNS: &str = "shown_cost, loss_factor, overhead_factor, direct_target_margin, reseller_target_margin, \
-                       lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, power_unit, \
-                       duration_unit";
-const VALUES: &str = "$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12";
+use crate::{Apply, Error, Executor, Singleton, types::Positive};
 
 /// Why a setting cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -257,32 +250,6 @@ pub struct Settings {
     pub duration_unit: PreferredDurationUnit,
 }
 
-impl Settings {
-    /// `sql` with these settings bound in the order of [`COLUMNS`].
-    fn bind_to(&self, sql: String) -> Query<'_, Postgres, PgArguments> {
-        sqlx::query(AssertSqlSafe(sql))
-            .bind(self.shown_cost)
-            .bind(self.loss_factor)
-            .bind(self.overhead_factor)
-            .bind(self.direct_target_margin)
-            .bind(self.reseller_target_margin)
-            .bind(self.lifetime_warning)
-            .bind(self.list_rows_per_page)
-            .bind(self.table_rows_per_page)
-            .bind(self.length_unit)
-            .bind(self.mass_unit)
-            .bind(self.power_unit)
-            .bind(self.duration_unit)
-    }
-
-    /// The query storing these settings when none is stored yet.
-    fn insert_unless_stored(&self) -> Query<'_, Postgres, PgArguments> {
-        self.bind_to(format!(
-            "INSERT INTO settings ({COLUMNS}) VALUES ({VALUES}) ON CONFLICT (id) DO NOTHING"
-        ))
-    }
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -302,21 +269,10 @@ impl Default for Settings {
     }
 }
 
-/// The stored settings, read and changed.
-pub trait SettingsRepository {
-    /// The settings, with its default for each one never set.
-    fn fetch_settings(&mut self) -> impl Future<Output = Result<Settings, Error>> + Send;
+impl<D: Executor> Singleton<Settings> for D {
+    type Patch = SettingsPatch;
 
-    /// Changes the settings `patch` holds and keeps the others, atomically: concurrent changes of other settings are
-    /// kept. Answers the settings as stored.
-    fn update_settings(&mut self, patch: SettingsPatch) -> impl Future<Output = Result<Settings, Error>> + Send;
-
-    /// Stores `settings` when no setting has been set yet, and otherwise keeps the stored ones.
-    fn initialize_settings(&mut self, settings: &Settings) -> impl Future<Output = Result<(), Error>> + Send;
-}
-
-impl<D: Executor> SettingsRepository for D {
-    async fn fetch_settings(&mut self) -> Result<Settings, Error> {
+    async fn fetch(&mut self) -> Result<Settings, Error> {
         let stored = sqlx::query_as("SELECT * FROM settings")
             .fetch_optional(self.executor())
             .await?;
@@ -324,33 +280,83 @@ impl<D: Executor> SettingsRepository for D {
         Ok(stored.unwrap_or_default())
     }
 
-    async fn update_settings(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
+    async fn update(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
         if patch == SettingsPatch::default() {
-            return self.fetch_settings().await;
+            return Singleton::<Settings>::fetch(self).await;
         }
 
-        let defaults = Settings::default();
         let mut transaction = self.begin().await?;
 
-        defaults.insert_unless_stored().execute(transaction.executor()).await?;
-
-        let stored: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
-            .fetch_one(transaction.executor())
-            .await?;
-
-        let settings = patch.apply(stored);
-
-        settings
-            .bind_to(format!("UPDATE settings SET ({COLUMNS}) = ROW({VALUES})"))
+        // Serializes the changes, including the first one, which has no row to lock yet.
+        sqlx::query("LOCK TABLE settings IN SHARE ROW EXCLUSIVE MODE")
             .execute(transaction.executor())
             .await?;
+
+        let stored: Option<Settings> = sqlx::query_as("SELECT * FROM settings")
+            .fetch_optional(transaction.executor())
+            .await?;
+        let settings = patch.apply(stored.unwrap_or_default());
+
+        sqlx::query(
+            "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
+             reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
+             power_unit, duration_unit) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             ON CONFLICT (id) DO UPDATE SET \
+             shown_cost = $1, \
+             loss_factor = $2, \
+             overhead_factor = $3, \
+             direct_target_margin = $4, \
+             reseller_target_margin = $5, \
+             lifetime_warning = $6, \
+             list_rows_per_page = $7, \
+             table_rows_per_page = $8, \
+             length_unit = $9, \
+             mass_unit = $10, \
+             power_unit = $11, \
+             duration_unit = $12",
+        )
+        .bind(settings.shown_cost)
+        .bind(settings.loss_factor)
+        .bind(settings.overhead_factor)
+        .bind(settings.direct_target_margin)
+        .bind(settings.reseller_target_margin)
+        .bind(settings.lifetime_warning)
+        .bind(settings.list_rows_per_page)
+        .bind(settings.table_rows_per_page)
+        .bind(settings.length_unit)
+        .bind(settings.mass_unit)
+        .bind(settings.power_unit)
+        .bind(settings.duration_unit)
+        .execute(transaction.executor())
+        .await?;
         transaction.commit().await?;
 
         Ok(settings)
     }
 
-    async fn initialize_settings(&mut self, settings: &Settings) -> Result<(), Error> {
-        settings.insert_unless_stored().execute(self.executor()).await?;
+    async fn initialize(&mut self, settings: &Settings) -> Result<(), Error> {
+        sqlx::query(
+            "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
+             reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
+             power_unit, duration_unit) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(settings.shown_cost)
+        .bind(settings.loss_factor)
+        .bind(settings.overhead_factor)
+        .bind(settings.direct_target_margin)
+        .bind(settings.reseller_target_margin)
+        .bind(settings.lifetime_warning)
+        .bind(settings.list_rows_per_page)
+        .bind(settings.table_rows_per_page)
+        .bind(settings.length_unit)
+        .bind(settings.mass_unit)
+        .bind(settings.power_unit)
+        .bind(settings.duration_unit)
+        .execute(self.executor())
+        .await?;
 
         Ok(())
     }
@@ -388,7 +394,10 @@ mod tests {
     async fn settings_keep_their_defaults_until_set_then_keep_what_is_set(pool: PgPool) {
         let mut database = Database::from(pool);
 
-        assert_eq!(database.fetch_settings().await.unwrap(), Settings::default());
+        assert_eq!(
+            Singleton::<Settings>::fetch(&mut database).await.unwrap(),
+            Settings::default()
+        );
 
         let first = SettingsPatch {
             overhead_factor: Some("1.5".parse().unwrap()),
@@ -399,9 +408,9 @@ mod tests {
             ..SettingsPatch::default()
         };
 
-        database.update_settings(first).await.unwrap();
+        Singleton::<Settings>::update(&mut database, first).await.unwrap();
 
-        let changed = database.update_settings(second).await.unwrap();
+        let changed = Singleton::<Settings>::update(&mut database, second).await.unwrap();
 
         assert_eq!(
             changed,
@@ -411,12 +420,14 @@ mod tests {
                 ..Settings::default()
             }
         );
-        assert_eq!(database.fetch_settings().await.unwrap(), changed);
+        assert_eq!(Singleton::<Settings>::fetch(&mut database).await.unwrap(), changed);
 
-        database.initialize_settings(&Settings::default()).await.unwrap();
+        Singleton::<Settings>::initialize(&mut database, &Settings::default())
+            .await
+            .unwrap();
 
         assert_eq!(
-            database.fetch_settings().await.unwrap(),
+            Singleton::<Settings>::fetch(&mut database).await.unwrap(),
             changed,
             "settings already set are kept"
         );
@@ -427,7 +438,9 @@ mod tests {
         let mut database = Database::from(pool);
 
         assert_eq!(
-            database.update_settings(SettingsPatch::default()).await.unwrap(),
+            Singleton::<Settings>::update(&mut database, SettingsPatch::default())
+                .await
+                .unwrap(),
             Settings::default()
         );
 
@@ -435,8 +448,10 @@ mod tests {
             overhead_factor: "1.5".parse().unwrap(),
             ..Settings::default()
         };
-        database.initialize_settings(&configured).await.unwrap();
+        Singleton::<Settings>::initialize(&mut database, &configured)
+            .await
+            .unwrap();
 
-        assert_eq!(database.fetch_settings().await.unwrap(), configured);
+        assert_eq!(Singleton::<Settings>::fetch(&mut database).await.unwrap(), configured);
     }
 }

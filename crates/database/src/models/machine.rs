@@ -107,21 +107,18 @@ impl Expanded<Machine> {
             TimeUnit::Hour,
             PeriodUnit::Year,
         ))
-        .scaled(environment.usage.get().value());
+        .scaled(environment.usage.value());
 
-        let electricity = Exact::from(environment.electricity_price.get())
-            .over(Exact::from(machine_model.power_consumption.get()).during(hour.clone()))
+        let electricity = Exact::from(*environment.electricity_price)
+            .over(Exact::from(*machine_model.power_consumption).during(hour.clone()))
             .checked_per(hour)?;
 
-        let additional_parts = machine.additional_parts.map(|parts| parts.get()).unwrap_or_default();
-        let maintenance_cost = machine_model
-            .maintenance_cost
-            .map(|cost| cost.get())
-            .unwrap_or_default();
-        let fixed_costs = environment.fixed_costs.map(|costs| costs.get()).unwrap_or_default();
-        let purchase = Exact::from(machine.purchase_price.get()) + Exact::from(additional_parts);
+        let additional_parts = machine.additional_parts.map(|parts| *parts).unwrap_or_default();
+        let maintenance_cost = machine_model.maintenance_cost.map(|cost| *cost).unwrap_or_default();
+        let fixed_costs = environment.fixed_costs.map(|costs| *costs).unwrap_or_default();
+        let purchase = Exact::from(*machine.purchase_price) + Exact::from(additional_parts);
 
-        let amortization = purchase.checked_per(Exact::from(machine_model.average_lifetime.get()))?
+        let amortization = purchase.checked_per(Exact::from(*machine_model.average_lifetime))?
             + Exact::from(maintenance_cost).checked_per(expected_hours.clone())?;
 
         let shared_hours = expected_hours.scaled(Decimal::from(machines_in_environment.get()));
@@ -133,16 +130,16 @@ impl Expanded<Machine> {
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal
     /// places when a decimal cannot hold it; fails when it is too large for a decimal.
     pub fn lifetime_used(&self) -> Result<Fraction, InexactError> {
-        Exact::from(self.entity.printed_time.get())
-            .checked_fraction_of(Exact::from(self.metadata.machine_model.average_lifetime.get()))?
+        Exact::from(*self.entity.printed_time)
+            .checked_fraction_of(Exact::from(*self.metadata.machine_model.average_lifetime))?
             .carried()
     }
 
     /// How much of its machine model's average lifetime it has printed: ageing from the `warning` share, worn out from
     /// the whole of it.
     pub fn lifetime_status(&self, warning: LifetimeWarning) -> LifetimeStatus {
-        let printed = Exact::from(self.entity.printed_time.get());
-        let lifetime = Exact::from(self.metadata.machine_model.average_lifetime.get());
+        let printed = Exact::from(*self.entity.printed_time);
+        let lifetime = Exact::from(*self.metadata.machine_model.average_lifetime);
 
         if printed >= lifetime {
             LifetimeStatus::WornOut

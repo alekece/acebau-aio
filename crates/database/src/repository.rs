@@ -65,6 +65,22 @@ pub trait ReadOnlyRepository<T: Identity> {
     }
 }
 
+/// The value of type `T` stored at most once, such as the settings.
+pub trait Singleton<T> {
+    /// The fields that a client may change.
+    type Patch: Send;
+
+    /// The stored value, or its default when none is stored yet.
+    fn fetch(&mut self) -> impl Future<Output = Result<T, Error>> + Send;
+
+    /// Changes the fields `patch` holds and keeps the others, atomically: concurrent changes of other fields are
+    /// kept. Answers the value as stored; an empty patch stores nothing.
+    fn update(&mut self, patch: Self::Patch) -> impl Future<Output = Result<T, Error>> + Send;
+
+    /// Stores `value` when none is stored yet, and otherwise keeps the stored one.
+    fn initialize(&mut self, value: &T) -> impl Future<Output = Result<(), Error>> + Send;
+}
+
 /// The values of type `T` that have no identity of their own, read only.
 pub trait View<T> {
     /// What narrows down the values to find; its default keeps every value.
