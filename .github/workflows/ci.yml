@@ -88,7 +88,10 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov,cargo-nextest
-      - run: cargo llvm-cov nextest --workspace --locked --lcov --output-path lcov.info
+      - run: cargo llvm-cov nextest --workspace --locked --no-report
+      - name: Generate Rust coverage report
+        continue-on-error: true
+        run: cargo llvm-cov report --lcov --output-path lcov.info
       # Coverage is informative: a failed upload never fails the tests.
       - uses: codecov/codecov-action@v7
         with:
