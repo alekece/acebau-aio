@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use acebau_database::{Database, models::FileStorage};
+use acebau_database::Database;
+use acebau_storage::Storage;
+use acebau_unit::DataSize;
 use axum::{
     Router,
     body::Body,
@@ -14,12 +16,12 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{api::ApiState, config::MachineSettings, routes::Routes};
+use crate::{api::ApiState, config::MachineSettings, multipart::MultipartOptions, routes::Routes};
 
-/// The API's router, answering requests in process, with its files in a directory of its own.
+/// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
     router: Router,
-    files_directory: TempDir,
+    storage_directory: TempDir,
 }
 
 impl TestApp {
@@ -30,21 +32,24 @@ impl TestApp {
 
     /// The API over the database of `pool`, calculating the machines' figures with `settings`.
     pub fn with_settings(pool: PgPool, settings: MachineSettings) -> Self {
-        let files_directory = TempDir::new().unwrap();
+        let storage_directory = TempDir::new().unwrap();
 
         Self {
             router: Routes::default().into_router(ApiState {
                 database: Database::from(pool),
-                files: FileStorage::open(files_directory.path()).unwrap(),
+                storage: Storage::open(storage_directory.path()).unwrap(),
+                multipart: MultipartOptions {
+                    limit: DataSize::from_bytes(1024),
+                },
                 settings,
             }),
-            files_directory,
+            storage_directory,
         }
     }
 
-    /// The directory the API keeps its files in.
-    pub fn files_directory(&self) -> &Path {
-        self.files_directory.path()
+    /// The directory the API keeps the content of files in.
+    pub fn storage_directory(&self) -> &Path {
+        self.storage_directory.path()
     }
 
     /// The API over a database it never connects to, for requests that do not reach it.

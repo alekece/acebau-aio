@@ -78,7 +78,8 @@ impl Default for Routes {
                     OpenApiRouter::new()
                         .routes(routes!(files::upload_file))
                         .routes(routes!(files::download_file, files::replace_file))
-                        .layer(DefaultBodyLimit::max(files::MAX_MULTIPART_BODY_SIZE)),
+                        // The form limits its own body, after the largest file the API receives.
+                        .layer(DefaultBodyLimit::disable()),
                 ),
         )
     }

@@ -7,6 +7,7 @@ name = "acebau-api"
 version = "0.1.0"
 dependencies = [
  "acebau-database",
+ "acebau-storage",
  "acebau-unit",
  "axum",
  "clap",
@@ -48,12 +49,20 @@ dependencies = [
  "serde_with",
  "sqlx",
  "struct-patch",
- "tempfile",
  "thiserror",
  "time",
- "tokio",
  "url",
  "utoipa",
+]
+
+[[package]]
+name = "acebau-storage"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

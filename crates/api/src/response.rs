@@ -5,6 +5,7 @@
 //! details.
 
 use acebau_database::Error as DatabaseError;
+use acebau_storage::StorageError;
 use axum::{
     extract::{
         multipart::{MultipartError, MultipartRejection},
@@ -136,6 +137,15 @@ impl From<DatabaseError> for ErrorResponse {
         tracing::error!(%error, "database operation failed");
 
         Self::unavailable().with_context("the database operation failed")
+    }
+}
+
+/// Stored content that cannot be reached.
+impl From<StorageError> for ErrorResponse {
+    fn from(error: StorageError) -> Self {
+        tracing::error!(%error, "storage operation failed");
+
+        Self::unavailable().with_context("the storage operation failed")
     }
 }
 

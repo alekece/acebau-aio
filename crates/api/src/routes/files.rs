@@ -1,10 +1,13 @@
-//! Files kept on disk, such as the 3MF models of printed pieces: received, read and replaced whole.
+//! Files, such as the 3MF models of printed pieces: received, read and replaced whole. The database holds their
+//! metadata and the storage their content.
 
 use acebau_database::{
-    Database, ReadOnlyRepository, Record,
-    models::{File, FileId, FileStorage},
+    Database, Executor as _, ReadOnlyRepository, Record,
+    models::{File, FileId, FileRepository, NewFile},
     types::FileName,
 };
+use acebau_storage::{Storage, StorageKey};
+use acebau_unit::{DataSize, Decimal};
 use axum::{
     body::Body,
     extract::State,
@@ -21,18 +24,14 @@ use utoipa::{
     },
 };
 
-use crate::{json::Json, multipart::Multipart, path::Path, response::ErrorResponse};
+use crate::{
+    json::Json,
+    multipart::{Multipart, MultipartOptions, ReceivedFile},
+    path::Path,
+    response::ErrorResponse,
+};
 
 type FileRecord = Record<File>;
-
-/// The largest file the API receives: 256 MiB.
-pub const MAX_FILE_SIZE: usize = 256 * 1024 * 1024;
-
-/// Space in addition to the file for multipart headers, boundaries and other ignored fields.
-const MULTIPART_OVERHEAD: usize = 1024 * 1024;
-
-/// The largest multipart request body the API accepts.
-pub const MAX_MULTIPART_BODY_SIZE: usize = MAX_FILE_SIZE + MULTIPART_OVERHEAD;
 
 /// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
 const ATTR_CHAR_ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
@@ -122,17 +121,19 @@ impl IntoResponse for FileContent {
     responses(
         (status = CREATED, description = "The received file", body = FileRecord),
         (status = UNPROCESSABLE_ENTITY, description = "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character", body = ErrorResponse),
-        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database or the files directory cannot be reached", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than the configured maximum file size, 256 MiB by default, or the rest of the form is larger than 1 MiB", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn upload_file(
     State(mut database): State<Database>,
-    State(files): State<FileStorage>,
+    State(storage): State<Storage>,
+    State(options): State<MultipartOptions>,
     form: Multipart,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
-    let upload = form.receive_file(&files).await?;
-    let record = files.store(&mut database, upload).await?;
+    let received = form.receive(&storage, options).await?;
+
+    let (record, _) = save(&mut database, &storage, received, None).await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -165,18 +166,19 @@ pub async fn get_file(
     responses(
         (status = OK, description = "The file's content, as an attachment with its name", content_type = "application/octet-stream", body = FileContent),
         (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database or the files directory cannot be reached", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn download_file(
     State(mut database): State<Database>,
-    State(files): State<FileStorage>,
+    State(storage): State<Storage>,
     Path(id): Path<FileId>,
 ) -> Result<FileContent, ErrorResponse> {
-    let (record, content) = files.read(&mut database, id).await?;
+    let stored = database.fetch_stored(id).await?;
+    let content = storage.read(&stored.storage_key.parse()?).await?;
 
     Ok(FileContent {
-        name: record.data.name,
+        name: stored.record.data.name,
         content,
     })
 }
@@ -192,19 +194,75 @@ pub async fn download_file(
         (status = OK, description = "The file as replaced", body = FileRecord),
         (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character", body = ErrorResponse),
-        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database or the files directory cannot be reached", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than the configured maximum file size, 256 MiB by default, or the rest of the form is larger than 1 MiB", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn replace_file(
     State(mut database): State<Database>,
-    State(files): State<FileStorage>,
+    State(storage): State<Storage>,
+    State(options): State<MultipartOptions>,
     Path(id): Path<FileId>,
     form: Multipart,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
-    let upload = form.receive_file(&files).await?;
+    let received = form.receive(&storage, options).await?;
 
-    Ok(Json(files.replace(&mut database, id, upload).await?))
+    let (record, replaced_key) = save(&mut database, &storage, received, Some(id)).await?;
+
+    if let Some(replaced_key) = replaced_key {
+        let replaced_key: StorageKey = replaced_key.parse()?;
+
+        if let Err(error) = storage.delete(&replaced_key).await {
+            tracing::warn!(%error, "cannot delete replaced content");
+        }
+    }
+
+    Ok(Json(record))
+}
+
+/// Keeps a received file's content in `storage`, then saves its metadata, as a new file or in place of the file
+/// `replacing`, in a transaction committed last. Returns the saved file and the key of the content it replaced.
+/// When the metadata cannot be written, the content is deleted; when the commit fails, it is left, since the
+/// metadata may still have been saved.
+async fn save(
+    database: &mut Database,
+    storage: &Storage,
+    received: ReceivedFile,
+    replacing: Option<FileId>,
+) -> Result<(FileRecord, Option<String>), ErrorResponse> {
+    let mut transaction = database.begin().await?;
+    let size = DataSize::from_bytes(Decimal::from(received.content.size()));
+    let storage_key = storage.keep(received.content).await?;
+
+    let new = NewFile {
+        name: received.name,
+        size,
+        storage_key: storage_key.to_string(),
+    };
+
+    let written = match replacing {
+        None => transaction.insert_stored(&new).await.map(|record| (record, None)),
+        Some(id) => transaction
+            .replace_stored(id, &new)
+            .await
+            .map(|replaced| (replaced.record, Some(replaced.storage_key))),
+    };
+
+    let saved = match written {
+        Ok(saved) => saved,
+        Err(error) => {
+            // Content no file refers to only takes space: failing to delete it loses nothing.
+            if let Err(error) = storage.delete(&storage_key).await {
+                tracing::warn!(%error, "cannot delete unsaved content");
+            }
+
+            return Err(error.into());
+        }
+    };
+
+    transaction.commit().await?;
+
+    Ok(saved)
 }
 
 #[cfg(test)]
@@ -283,7 +341,7 @@ mod tests {
         assert_eq!(content, b"abat-jour", "replacing a file never touches another");
         assert_eq!(read, abat_jour);
         assert_eq!(
-            fs::read_dir(app.files_directory()).unwrap().count(),
+            fs::read_dir(app.storage_directory()).unwrap().count(),
             2,
             "the replaced content is deleted and nothing else is left"
         );
@@ -312,12 +370,21 @@ mod tests {
             assert_eq!(body["code"], "invalid_input", "{name:?}");
         }
 
+        let (status, body) = app.upload("POST", "/api/files", "socle.3mf", &[0; 1025]).await;
+
+        assert_eq!(
+            status,
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "larger than the configured maximum"
+        );
+        assert_eq!(body["code"], "file_too_large");
+
         let (status, body) = app.json("POST", "/api/files", &json!({ "file": "socle" })).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["code"], "invalid_input");
         assert_eq!(
-            fs::read_dir(app.files_directory()).unwrap().count(),
+            fs::read_dir(app.storage_directory()).unwrap().count(),
             0,
             "nothing refused is left on disk"
         );

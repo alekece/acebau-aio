@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 acebau-database = { path = "crates/database" }
+acebau-storage = { path = "crates/storage" }
 acebau-unit = { path = "crates/unit" }
 derive_more = { version = "2.1.1", features = ["deref", "display"] }
 deranged = "0.5.9"

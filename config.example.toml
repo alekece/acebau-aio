@@ -5,8 +5,10 @@
 host = "127.0.0.1"
 port = 8080
 database_url = "postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau"
-# Where files, such as the 3MF models of printed pieces, are kept; relative to the working directory.
-files_directory = "files"
+# Where the content of files, such as the 3MF models of printed pieces, is kept; relative to the working directory.
+storage_directory = "storage"
+# The largest file received, in bytes.
+max_file_size = "268435456"
 
 [command.serve.database]
 max_connections = 10

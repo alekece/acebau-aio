@@ -32,7 +32,7 @@ This keeps the existing database volume.
 To develop, you also need Rust and Node 24 with pnpm. Copy `config.example.toml` to `config.toml` and start the
 database:
 
-If `config.toml` predates file storage, add the required `files_directory` key from `config.example.toml` under
+If `config.toml` predates file storage, add the required `storage_directory` key from `config.example.toml` under
 `[command.serve]` rather than overwriting your existing settings.
 
 ```sh

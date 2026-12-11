@@ -1,6 +1,7 @@
-use std::{io, net::SocketAddr, path::PathBuf};
+use std::{io, net::SocketAddr};
 
 use acebau_database::Error as DatabaseError;
+use acebau_storage::StorageError;
 use thiserror::Error as ThisError;
 
 /// The API failed to start or stopped on an error.
@@ -11,12 +12,8 @@ pub enum Error {
     DatabaseUrl(#[source] url::ParseError),
     #[error("database error")]
     Database(#[from] DatabaseError),
-    #[error("cannot open the files directory {}", path.display())]
-    FilesDirectory {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("storage error")]
+    Storage(#[from] StorageError),
     #[error("cannot listen on {address}")]
     Bind {
         address: SocketAddr,

@@ -336,7 +336,7 @@
             }
           },
           "413": {
-            "description": "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB",
+            "description": "The file is larger than the configured maximum file size, 256 MiB by default, or the rest of the form is larger than 1 MiB",
             "content": {
               "application/json": {
                 "schema": {
@@ -356,7 +356,7 @@
             }
           },
           "503": {
-            "description": "The database or the files directory cannot be reached",
+            "description": "The database or the storage cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -460,7 +460,7 @@
             }
           },
           "503": {
-            "description": "The database or the files directory cannot be reached",
+            "description": "The database or the storage cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -520,7 +520,7 @@
             }
           },
           "413": {
-            "description": "The file is larger than 256 MiB, or the multipart request is larger than 257 MiB",
+            "description": "The file is larger than the configured maximum file size, 256 MiB by default, or the rest of the form is larger than 1 MiB",
             "content": {
               "application/json": {
                 "schema": {
@@ -540,7 +540,7 @@
             }
           },
           "503": {
-            "description": "The database or the files directory cannot be reached",
+            "description": "The database or the storage cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -2462,7 +2462,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A file kept on disk, such as a piece's 3MF model, as last received.",
+            "description": "A file, such as a piece's 3MF model, as last received.",
             "required": [
               "name",
               "size",

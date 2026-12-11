@@ -24,7 +24,7 @@ services:
     environment:
       ACEBAU_DATABASE_URL: postgres://acebau:acebau-local-only@database:5432/acebau
     volumes:
-      - files:/var/lib/acebau/files
+      - storage:/var/lib/acebau/storage
     depends_on:
       database:
         condition: service_healthy
@@ -38,4 +38,4 @@ services:
 
 volumes:
   database:
-  files:
+  storage:

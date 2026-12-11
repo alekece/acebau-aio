@@ -4,11 +4,12 @@ use acebau_database::{
     DatabaseOptions,
     models::{LifetimeWarning, OverheadFactor},
 };
+use acebau_unit::DataSize;
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
 
-use crate::time::RangedDuration;
+use crate::{multipart::MultipartOptions, time::RangedDuration};
 
 /// How the API listens, where it finds its database and files, and the settings of its calculations.
 // Not `Debug`: the database URL may hold a password.
@@ -32,9 +33,15 @@ pub struct ApiConfig {
     #[config(no_flatten)]
     pub database: DatabaseConfig,
 
-    /// The directory files, such as the 3MF models of printed pieces, are kept in; created when missing.
-    #[arg(long, env = "ACEBAU_FILES_DIRECTORY")]
-    pub files_directory: PathBuf,
+    /// The directory the content of files, such as the 3MF models of printed pieces, is kept in; created when
+    /// missing.
+    #[arg(long, env = "ACEBAU_STORAGE_DIRECTORY")]
+    pub storage_directory: PathBuf,
+
+    /// The largest file the API receives: 256 MiB by default. Written in bytes, with the `B` symbol in a flag or an
+    /// environment variable, such as `268435456 B`.
+    #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "268435456 B")]
+    pub max_file_size: DataSize,
 
     /// What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
     #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR", default_value_t)]
@@ -51,6 +58,13 @@ impl ApiConfig {
         MachineSettings {
             overhead_factor: self.overhead_factor,
             lifetime_warning: self.lifetime_warning,
+        }
+    }
+
+    /// How files are received.
+    pub(crate) fn multipart_options(&self) -> MultipartOptions {
+        MultipartOptions {
+            limit: self.max_file_size,
         }
     }
 }

@@ -1086,7 +1086,7 @@ export interface operations {
 					'application/json': components['schemas']['FileRecord'];
 				};
 			};
-			/** @description The file is larger than 256 MiB, or the multipart request is larger than 257 MiB */
+			/** @description The file is larger than the configured maximum file size, 256 MiB by default, or the rest of the form is larger than 1 MiB */
 			413: {
 				headers: {
 					[name: string]: unknown;
@@ -1104,7 +1104,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The database or the files directory cannot be reached */
+			/** @description The database or the storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -1186,7 +1186,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The database or the files directory cannot be reached */
+			/** @description The database or the storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -1231,7 +1231,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The file is larger than 256 MiB, or the multipart request is larger than 257 MiB */
+			/** @description The file is larger than the configured maximum file size, 256 MiB by default, or the rest of the form is larger than 1 MiB */
 			413: {
 				headers: {
 					[name: string]: unknown;
@@ -1249,7 +1249,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The database or the files directory cannot be reached */
+			/** @description The database or the storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;

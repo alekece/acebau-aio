@@ -10,7 +10,7 @@ lcov.info
 config.toml
 
 # Files the local API keeps, as set in `config.example.toml`
-/files/
+/storage/
 
 # Local development
 .worktrees/

@@ -1,5 +1,3 @@
-use std::io;
-
 use thiserror::Error as ThisError;
 
 use crate::{
@@ -33,9 +31,6 @@ pub enum Error {
         required: IsolationLevel,
         actual: IsolationLevel,
     },
-    /// A stored file's content cannot be written or read.
-    #[error("cannot write or read a stored file")]
-    Storage(#[source] io::Error),
     /// Any other failed query, or a stored value its type refuses.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),

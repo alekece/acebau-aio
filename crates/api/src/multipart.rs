@@ -1,77 +1,90 @@
 //! Files read from multipart form bodies.
 
-use acebau_database::{
-    Error as DatabaseError,
-    models::{FileStorage, Upload},
-    types::FileName,
+use acebau_database::{Error as DatabaseError, types::FileName};
+use acebau_storage::{Storage, Upload};
+use acebau_unit::{DataSize, Decimal};
+use axum::{
+    body::Body,
+    extract::{FromRequest, Request},
 };
-use axum::extract::{FromRequest, Request};
+use http_body_util::Limited;
 
 use crate::response::ErrorResponse;
 
-/// A multipart form body; one that is not a multipart form is rejected as invalid input.
-pub struct Multipart(axum::extract::Multipart);
+/// Room in a form, beyond its file, for multipart headers, boundaries and other fields: 1 MiB.
+const FORM_OVERHEAD: usize = 1024 * 1024;
+
+/// A multipart form body, read once a route says how.
+pub struct Multipart(Request);
+
+/// How a multipart form is read.
+#[derive(Debug, Clone, Copy)]
+pub struct MultipartOptions {
+    /// The largest file the form may hold.
+    pub limit: DataSize,
+}
+
+/// A file received from a form, with its name.
+#[derive(Debug)]
+pub struct ReceivedFile {
+    pub name: FileName,
+    pub content: Upload,
+}
 
 impl Multipart {
     /// The form field a file is sent in.
     const FILE_FIELD: &str = "file";
 
     /// Receives the file sent in the form's `file` field, with its name, into `storage`. Fails as invalid input
-    /// when the form has no such field or its name is not a valid file name, and as too large when it exceeds the
-    /// route's limit.
-    pub async fn receive_file(self, storage: &FileStorage) -> Result<Upload, ErrorResponse> {
-        self.receive_file_with_limit(storage, crate::routes::files::MAX_FILE_SIZE)
-            .await
-    }
+    /// when the body is not a complete multipart form with such a field or its name is not a valid file name, and
+    /// as too large when the file exceeds the options' limit or the rest of the form takes more than 1 MiB.
+    pub async fn receive(self, storage: &Storage, options: MultipartOptions) -> Result<ReceivedFile, ErrorResponse> {
+        let body_limit = usize::try_from(options.limit.value().trunc())
+            .unwrap_or(usize::MAX)
+            .saturating_add(FORM_OVERHEAD);
 
-    async fn receive_file_with_limit(
-        mut self,
-        storage: &FileStorage,
-        max_file_size: usize,
-    ) -> Result<Upload, ErrorResponse> {
-        let mut upload = None;
+        let request = self.0.map(|body| Body::new(Limited::new(body, body_limit)));
+        let mut form = axum::extract::Multipart::from_request(request, &()).await?;
+        let mut received = None;
 
-        while let Some(mut field) = self.0.next_field().await? {
-            let receives_file = field.name() == Some(Self::FILE_FIELD) && upload.is_none();
+        while let Some(mut field) = form.next_field().await? {
+            let receives_file = field.name() == Some(Self::FILE_FIELD) && received.is_none();
 
-            if receives_file {
-                let name = field
-                    .file_name()
-                    .ok_or_else(|| ErrorResponse::invalid_input().with_context("the file has no name"))?;
+            if !receives_file {
+                while field.chunk().await?.is_some() {}
 
-                upload = Some(storage.upload(FileName::new(name).map_err(DatabaseError::from)?)?);
+                continue;
             }
 
-            let mut size: usize = 0;
+            let name = field
+                .file_name()
+                .ok_or_else(|| ErrorResponse::invalid_input().with_context("the file has no name"))?;
+
+            let name = FileName::new(name).map_err(DatabaseError::from)?;
+            let mut content = storage.upload()?;
 
             while let Some(chunk) = field.chunk().await? {
-                if receives_file {
-                    size = size
-                        .checked_add(chunk.len())
-                        .ok_or_else(ErrorResponse::file_too_large)?;
+                let size = content.size().saturating_add(chunk.len() as u64);
 
-                    if size > max_file_size {
-                        return Err(ErrorResponse::file_too_large());
-                    }
-
-                    upload
-                        .as_mut()
-                        .ok_or_else(ErrorResponse::file_too_large)?
-                        .write(&chunk)
-                        .await?;
+                if DataSize::from_bytes(Decimal::from(size)) > options.limit {
+                    return Err(ErrorResponse::file_too_large());
                 }
+
+                content.write(&chunk).await?;
             }
+
+            received = Some(ReceivedFile { name, content });
         }
 
-        upload.ok_or_else(|| ErrorResponse::invalid_input().with_context("the form has no file field"))
+        received.ok_or_else(|| ErrorResponse::invalid_input().with_context("the form has no file field"))
     }
 }
 
 impl<S: Send + Sync> FromRequest<S> for Multipart {
     type Rejection = ErrorResponse;
 
-    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
-        Ok(Self(axum::extract::Multipart::from_request(request, state).await?))
+    async fn from_request(request: Request, _state: &S) -> Result<Self, ErrorResponse> {
+        Ok(Self(request))
     }
 }
 
@@ -85,20 +98,19 @@ mod tests {
     #[tokio::test]
     async fn a_file_at_the_limit_is_accepted_without_counting_multipart_headers() {
         let directory = TempDir::new().unwrap();
-        let storage = FileStorage::open(directory.path()).unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let options = MultipartOptions {
+            limit: DataSize::from_bytes(4),
+        };
         let at_limit = form(Body::from(multipart_body(b"1234")));
         let multipart = Multipart::from_request(at_limit, &()).await.unwrap();
 
-        assert!(multipart.receive_file_with_limit(&storage, 4).await.is_ok());
+        assert!(multipart.receive(&storage, options).await.is_ok());
 
         let over_limit = form(Body::from(multipart_body(b"12345")));
         let multipart = Multipart::from_request(over_limit, &()).await.unwrap();
 
-        let response = multipart
-            .receive_file_with_limit(&storage, 4)
-            .await
-            .unwrap_err()
-            .into_response();
+        let response = multipart.receive(&storage, options).await.unwrap_err().into_response();
 
         assert_eq!(response.status(), axum::http::StatusCode::PAYLOAD_TOO_LARGE);
     }
