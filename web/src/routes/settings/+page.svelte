@@ -104,6 +104,7 @@
 		collection: m.settings_type_collection,
 		product_category: m.settings_type_product_category,
 		material_category: m.settings_type_material_category,
+		filament_kind: m.settings_type_filament_kind,
 		file_type: m.settings_type_file_kind
 	};
 

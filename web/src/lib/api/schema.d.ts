@@ -124,6 +124,80 @@ export interface paths {
 		patch: operations['update_environment'];
 		trace?: never;
 	};
+	'/api/filaments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every filament, or a page of them with how many there are, ordered by brand, kind and colour. */
+		get: operations['list_filaments'];
+		put?: never;
+		/** Creates a filament. */
+		post: operations['create_filament'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/filaments/brands': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the brands filaments already use, for a field to pick from. */
+		get: operations['list_filament_brands'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/filaments/colours': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the colour names filaments already use, each with every shade it shows, for a field to pick from. */
+		get: operations['list_filament_colours'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/filaments/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a filament. */
+		get: operations['get_filament'];
+		put?: never;
+		post?: never;
+		/** Deletes a filament for good. */
+		delete: operations['delete_filament'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object
+		 *     changes nothing and answers the filament as it is.
+		 */
+		patch: operations['update_filament'];
+		trace?: never;
+	};
 	'/api/files': {
 		parameters: {
 			query?: never;
@@ -618,6 +692,48 @@ export interface components {
 			/** @description Details for developers, sent by debug builds only. */
 			context?: string[];
 		};
+		/** @description A brand filaments already use, for a field to pick from. */
+		FilamentBrand: {
+			name: components['schemas']['NonBlank'];
+		};
+		/** @description A colour name filaments already use, with a shade it shows, for a field to pick from. */
+		FilamentColour: {
+			name: components['schemas']['NonBlank'];
+			shade: components['schemas']['Shade'];
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a filament.
+		 */
+		FilamentId: number;
+		/** @description The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one. */
+		FilamentPatch: {
+			brand?: components['schemas']['NonBlank'];
+			colour?: components['schemas']['NonBlank'];
+			/** @description Its kind, as [`NewFilament::kind`] gives it. */
+			kind?: components['schemas']['ListValueRef'];
+			note?: components['schemas']['NonBlank'] | null;
+			shade?: components['schemas']['Shade'];
+		};
+		FilamentRecord: {
+			/** @description Such as Elegoo. */
+			brand: components['schemas']['NonBlank'];
+			/** @description The name of the colour, such as Café. */
+			colour: components['schemas']['NonBlank'];
+			kind_id?: components['schemas']['ListValueId'] | null;
+			note?: components['schemas']['NonBlank'] | null;
+			/** @description The colour it shows. */
+			shade: components['schemas']['Shade'];
+		} & {
+			id: components['schemas']['FilamentId'];
+		};
+		FilamentRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['FilamentRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		FileContent: string;
 		/** @description A multipart form holding one file. */
 		FileForm: {
@@ -667,7 +783,8 @@ export interface components {
 		 * @description A list fields pick from; there is no other.
 		 * @enum {string}
 		 */
-		ListKind: 'collection' | 'product_category' | 'material_category' | 'file_type';
+		ListKind:
+			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
 		/** @description A list with how many values it holds. */
 		ListSummary: {
 			kind: components['schemas']['ListKind'];
@@ -879,6 +996,15 @@ export interface components {
 			/** @description Unique among its attribute's values. */
 			name: components['schemas']['NonBlank'];
 			shade?: components['schemas']['Shade'] | null;
+		};
+		/** @description A filament to create. */
+		NewFilament: {
+			brand: components['schemas']['NonBlank'];
+			colour: components['schemas']['NonBlank'];
+			/** @description Its kind, a value of the filament kinds list, which gains a value given by a name it lacks. */
+			kind: components['schemas']['ListValueRef'];
+			note?: components['schemas']['NonBlank'] | null;
+			shade: components['schemas']['Shade'];
 		};
 		/** @description What a client sends to add a value to a list. */
 		NewListValue: {
@@ -1801,6 +1927,301 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed or a value breaks a rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_filaments: {
+		parameters: {
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The filaments or a page of them, ordered by brand, kind and colour, with how many there are */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentRecordPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_filament: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewFilament'];
+			};
+		};
+		responses: {
+			/** @description The created filament */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentRecord'];
+				};
+			};
+			/** @description Another filament has this brand, kind and colour (`name_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_filament_brands: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The brands used, in alphabetical order */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentBrand'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_filament_colours: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The colour names used with their shades, in alphabetical order */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentColour'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_filament: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				id: components['schemas']['FilamentId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The filament */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentRecord'];
+				};
+			};
+			/** @description No filament has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_filament: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				id: components['schemas']['FilamentId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The filament is deleted with its offers and their price history */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No filament has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_filament: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				id: components['schemas']['FilamentId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FilamentPatch'];
+			};
+		};
+		responses: {
+			/** @description The filament as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentRecord'];
+				};
+			};
+			/** @description No filament has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another filament has this brand, kind and colour (`name_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

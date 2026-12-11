@@ -1,6 +1,6 @@
 //! Generic handlers for plain-record CRUD routes.
 
-use acebau_database::{Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction};
+use acebau_database::{Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, View};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -18,6 +18,15 @@ where
     for<'t> Transaction<'t>: ReadOnlyRepository<E>,
 {
     Ok(Json(ReadOnlyRepository::<E>::fetch_page(&mut database, query).await?))
+}
+
+/// Lists every value of a view, in its natural order.
+pub async fn view<T>(State(mut database): State<Database>) -> Result<Json<Vec<T>>, ErrorResponse>
+where
+    T: Serialize,
+    Database: View<T>,
+{
+    Ok(Json(View::<T>::fetch_all(&mut database).await?))
 }
 
 /// Creates a record.
