@@ -65,7 +65,7 @@ pub trait ReadOnlyRepository<T: Identity> {
     }
 }
 
-/// The value of type `T` stored at most once, such as the settings.
+/// The value of type `T` stored at most once.
 pub trait Singleton<T> {
     /// The fields that a client may change.
     type Patch: Send;
@@ -74,7 +74,7 @@ pub trait Singleton<T> {
     fn fetch(&mut self) -> impl Future<Output = Result<T, Error>> + Send;
 
     /// Changes the fields `patch` holds and keeps the others, atomically: concurrent changes of other fields are
-    /// kept. Answers the value as stored; an empty patch stores nothing.
+    /// kept. Answers the value as stored.
     fn update(&mut self, patch: Self::Patch) -> impl Future<Output = Result<T, Error>> + Send;
 
     /// Stores `value` when none is stored yet, and otherwise keeps the stored one.

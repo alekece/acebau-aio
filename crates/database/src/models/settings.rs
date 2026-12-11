@@ -251,6 +251,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
+    #[expect(clippy::expect_used, reason = "the default rows per page are positive")]
     fn default() -> Self {
         Self {
             shown_cost: ShownCost::default(),
@@ -259,8 +260,8 @@ impl Default for Settings {
             direct_target_margin: TargetMargin(Fraction::new(Decimal::new(7, 1))),
             reseller_target_margin: TargetMargin(Fraction::new(Decimal::new(45, 2))),
             lifetime_warning: LifetimeWarning(Fraction::new(Decimal::new(8, 1))),
-            list_rows_per_page: Positive(15),
-            table_rows_per_page: Positive(10),
+            list_rows_per_page: Positive::new(15).expect("15 is positive"),
+            table_rows_per_page: Positive::new(10).expect("10 is positive"),
             length_unit: PreferredLengthUnit::default(),
             mass_unit: PreferredMassUnit::default(),
             power_unit: PreferredPowerUnit::default(),
@@ -281,35 +282,9 @@ impl<D: Executor> Singleton<Settings> for D {
     }
 
     async fn update(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
-        if patch == SettingsPatch::default() {
-            return Singleton::<Settings>::fetch(self).await;
-        }
-
         let mut transaction = self.begin().await?;
 
-        let defaults = Settings::default();
-
-        sqlx::query(
-            "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
-             reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
-             power_unit, duration_unit) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
-             ON CONFLICT (id) DO NOTHING",
-        )
-        .bind(defaults.shown_cost)
-        .bind(defaults.loss_factor)
-        .bind(defaults.overhead_factor)
-        .bind(defaults.direct_target_margin)
-        .bind(defaults.reseller_target_margin)
-        .bind(defaults.lifetime_warning)
-        .bind(defaults.list_rows_per_page)
-        .bind(defaults.table_rows_per_page)
-        .bind(defaults.length_unit)
-        .bind(defaults.mass_unit)
-        .bind(defaults.power_unit)
-        .bind(defaults.duration_unit)
-        .execute(transaction.executor())
-        .await?;
+        insert_unless_stored(transaction.executor(), &Settings::default()).await?;
 
         let stored: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
             .fetch_one(transaction.executor())
@@ -351,30 +326,35 @@ impl<D: Executor> Singleton<Settings> for D {
     }
 
     async fn initialize(&mut self, settings: &Settings) -> Result<(), Error> {
-        sqlx::query(
-            "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
-             reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
-             power_unit, duration_unit) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
-             ON CONFLICT (id) DO NOTHING",
-        )
-        .bind(settings.shown_cost)
-        .bind(settings.loss_factor)
-        .bind(settings.overhead_factor)
-        .bind(settings.direct_target_margin)
-        .bind(settings.reseller_target_margin)
-        .bind(settings.lifetime_warning)
-        .bind(settings.list_rows_per_page)
-        .bind(settings.table_rows_per_page)
-        .bind(settings.length_unit)
-        .bind(settings.mass_unit)
-        .bind(settings.power_unit)
-        .bind(settings.duration_unit)
-        .execute(self.executor())
-        .await?;
-
-        Ok(())
+        insert_unless_stored(self.executor(), settings).await
     }
+}
+
+/// Stores `settings` when none is stored yet, and otherwise keeps the stored ones.
+async fn insert_unless_stored(executor: impl sqlx::PgExecutor<'_>, settings: &Settings) -> Result<(), Error> {
+    sqlx::query(
+        "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
+         reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
+         power_unit, duration_unit) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(settings.shown_cost)
+    .bind(settings.loss_factor)
+    .bind(settings.overhead_factor)
+    .bind(settings.direct_target_margin)
+    .bind(settings.reseller_target_margin)
+    .bind(settings.lifetime_warning)
+    .bind(settings.list_rows_per_page)
+    .bind(settings.table_rows_per_page)
+    .bind(settings.length_unit)
+    .bind(settings.mass_unit)
+    .bind(settings.power_unit)
+    .bind(settings.duration_unit)
+    .execute(executor)
+    .await?;
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -446,27 +426,5 @@ mod tests {
             changed,
             "settings already set are kept"
         );
-    }
-
-    #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn an_empty_settings_patch_does_not_store_defaults(pool: PgPool) {
-        let mut database = Database::from(pool);
-
-        assert_eq!(
-            Singleton::<Settings>::update(&mut database, SettingsPatch::default())
-                .await
-                .unwrap(),
-            Settings::default()
-        );
-
-        let configured = Settings {
-            overhead_factor: "1.5".parse().unwrap(),
-            ..Settings::default()
-        };
-        Singleton::<Settings>::initialize(&mut database, &configured)
-            .await
-            .unwrap();
-
-        assert_eq!(Singleton::<Settings>::fetch(&mut database).await.unwrap(), configured);
     }
 }
