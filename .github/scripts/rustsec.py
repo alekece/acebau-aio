@@ -168,12 +168,21 @@ def upgrade_targets(graphs, members):
 
 
 def direct_dependencies(graphs, members):
-    """The affected packages that workspace members depend on directly."""
-    return sorted({
-        graph["Krate"]["name"]
-        for graph in graphs
-        if any(parent["Krate"]["name"] in members for parent in graph.get("parents", []))
-    })
+    """The packages on affected dependency paths that workspace members depend on directly."""
+    targets = set()
+
+    def walk(node):
+        name = node["Krate"]["name"]
+        for parent in node.get("parents", []):
+            if parent["Krate"]["name"] in members:
+                targets.add(name)
+            else:
+                walk(parent)
+
+    for graph in graphs:
+        walk(graph)
+
+    return sorted(targets)
 
 
 def workspace_members():
@@ -344,19 +353,28 @@ def without_requirements(manifest):
 
 
 def changed_requirements(before, after):
-    """The dependency names whose version requirements changed."""
+    """The package names of dependency declarations whose version requirements changed."""
     def requirements(manifest):
         result = {}
-        for table in [manifest, manifest.get("workspace", {}), *manifest.get("target", {}).values()]:
+        tables = [
+            (("root",), manifest),
+            (("workspace",), manifest.get("workspace", {})),
+            *((("target", target), table) for target, table in manifest.get("target", {}).items()),
+        ]
+        for path, table in tables:
             for kind in {"dependencies", "dev-dependencies", "build-dependencies"} & table.keys():
                 for name, requirement in table[kind].items():
                     version = requirement if isinstance(requirement, str) else requirement.get("version")
                     package = requirement.get("package", name) if isinstance(requirement, dict) else name
-                    result[package] = version
+                    result[(*path, kind, name)] = (package, version)
         return result
 
     original, proposed = requirements(before), requirements(after)
-    return sorted(name for name in set(original) | set(proposed) if original.get(name) != proposed.get(name))
+    return sorted({
+        (original.get(key) or proposed[key])[0]
+        for key in set(original) | set(proposed)
+        if original.get(key) != proposed.get(key)
+    })
 
 
 def check_manifest_targets(before, after, allowed):
@@ -429,6 +447,10 @@ def verify(report_path, proposal, title):
         package.rsplit("@", 1)[0]
         for id in ids
         for package in report["findings"][id].get("packages", [])
+    } | {
+        target
+        for id in ids
+        for target in report["findings"][id].get("manifest_targets", [])
     }
     for path in manifests:
         original = tomllib.loads(subprocess.check_output(["git", "show", f"{base}:{path}"], text=True))

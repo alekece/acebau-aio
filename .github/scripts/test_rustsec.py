@@ -87,7 +87,11 @@ name = "acebau-api"
 
 [dependencies]
 h2 = "0.3"
+h2-alias = { package = "h2", version = "0.3" }
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+h2 = "0.3"
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = "0.29"
@@ -111,11 +115,20 @@ nix = "0.29"
     def test_rejects_unrelated_requirement_changes(self):
         original = rustsec.tomllib.loads(self.MANIFEST)
         unrelated = rustsec.tomllib.loads(self.MANIFEST.replace('"1"', '"2"'))
+        allowed_in_one_table = rustsec.tomllib.loads(self.MANIFEST.replace(
+            '[dev-dependencies]\nh2 = "0.3"', '[dev-dependencies]\nh2 = "0.4"',
+        ))
+        unrelated_duplicate = rustsec.tomllib.loads(self.MANIFEST.replace(
+            '[dev-dependencies]\nh2 = "0.3"', '[dev-dependencies]\nh2 = "0.3"\nserde = "2"',
+        ))
 
         rustsec.check_manifest_targets(original, rustsec.tomllib.loads(self.MANIFEST.replace('"0.3"', '"0.4"')),
                                        {"h2"})
+        rustsec.check_manifest_targets(original, allowed_in_one_table, {"h2"})
         with self.assertRaisesRegex(ValueError, "outside its advisory"):
             rustsec.check_manifest_targets(original, unrelated, {"h2"})
+        with self.assertRaisesRegex(ValueError, "outside its advisory"):
+            rustsec.check_manifest_targets(original, unrelated_duplicate, {"h2"})
 
 
 class SelectionTest(unittest.TestCase):
@@ -192,6 +205,34 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(report["candidate_ids"], [TRACKED, IGNORED])
         self.assertEqual(report["findings"][IGNORED]["status"], "upgradable")
         self.assertEqual(report["findings"][IGNORED]["manifest_targets"], ["h2"])
+
+    def test_review_selects_transitive_parent_manifest_upgrade(self):
+        graph = {
+            "Krate": {"name": "h2", "version": "0.3.26"},
+            "parents": [{
+                "Krate": {"name": "hyper", "version": "0.14.0"},
+                "parents": [{
+                    "Krate": {"name": "reqwest", "version": "0.11.0"},
+                    "parents": [{"Krate": {"name": "acebau-api", "version": "0.1.0"}}],
+                }],
+            }],
+        }
+        findings = rustsec.read_findings([
+            advisory(IGNORED, graphs=[graph], notes=["Solution: Upgrade to >=0.4.0"]),
+            summary(1),
+        ], 1)
+        with mock.patch.multiple(
+            rustsec,
+            POLICY=mock.Mock(exists=mock.Mock(return_value=True), read_text=mock.Mock(return_value=POLICY)),
+            probe=mock.Mock(return_value=findings),
+            find_fix=mock.Mock(return_value=None),
+            workspace_members=mock.Mock(return_value={"acebau-api"}),
+        ), rustsec.tempfile.TemporaryDirectory() as directory:
+            report = rustsec.review([], directory)
+
+        self.assertEqual(report["candidate_ids"], [TRACKED, IGNORED])
+        self.assertEqual(report["findings"][IGNORED]["status"], "upgradable")
+        self.assertEqual(report["findings"][IGNORED]["manifest_targets"], ["reqwest"])
 
 
 class LockfileTest(unittest.TestCase):
