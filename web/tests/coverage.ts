@@ -26,8 +26,12 @@ function compileUntested(entry: { url: string; source: string; sourceMap?: unkno
 				sourceMap: true
 			}
 		});
+		entry.sourceMap = {
+			...JSON.parse(sourceMapText!),
+			sources: [filename],
+			sourcesContent: [entry.source]
+		};
 		entry.source = outputText;
-		entry.sourceMap = JSON.parse(sourceMapText!) as object;
 	}
 	return Promise.resolve();
 }
@@ -49,9 +53,13 @@ export const coverageOptions: CoverageReportOptions = {
 export const test = base.extend<{ coverage: void }>({
 	coverage: [
 		async ({ page }, use) => {
-			await page.coverage.startJSCoverage({ resetOnNavigation: false });
-			await use();
 			// Coverage is informative: failing to record it never fails a test.
+			const recording = await page.coverage.startJSCoverage({ resetOnNavigation: false }).then(
+				() => true,
+				(error) => (console.warn('Could not start recording the web coverage', error), false)
+			);
+			await use();
+			if (!recording) return;
 			try {
 				await new CoverageReport(coverageOptions).add(await page.coverage.stopJSCoverage());
 			} catch (error) {

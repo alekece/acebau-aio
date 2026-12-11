@@ -136,6 +136,19 @@ jobs:
       - run: docker build .
       - run: docker build web
 
+  coverage:
+    name: Coverage without code changes
+    needs: changes
+    if: needs.changes.outputs.code == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Tells Codecov this commit changes no tested code, so it still comments on the pull request.
+      - uses: codecov/codecov-action@v7
+        with:
+          run_command: empty-upload
+          token: ${{ secrets.CODECOV_TOKEN }}
+
   required-checks:
     name: Required checks
     if: always()
