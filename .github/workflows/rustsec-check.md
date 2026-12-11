@@ -30,6 +30,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny@0.18.9
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - name: Test the scan helper
         run: python3 -m unittest discover -s .github/scripts
       - name: Scan the dependencies

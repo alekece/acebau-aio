@@ -30,6 +30,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny@0.18.9
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - name: Test the scan helper
         run: python3 -m unittest discover -s .github/scripts
       - name: Scan the dependencies
@@ -58,7 +60,8 @@ safe-outputs:
 
 The weekly review found advisories that `deny.toml` ignores or an open `rustsec` issue tracks, and that now need a
 change: they are the `candidate_ids` of `/tmp/gh-aw/agent/rustsec-scan/report.json`. A candidate is `obsolete` when
-the workspace is no longer affected, or `fixable` when its `fix` command, a targeted update, resolves it.
+the workspace is no longer affected, `fixable` when its `fix` command resolves it, or `upgradable` when patched
+versions exist outside the current manifest requirement.
 
 Propose one pull request, following the rules below, that resolves the candidates and, for each ignored one,
 removes its entry from the `ignore` list of `deny.toml`, keeping every other line, comment and setting. A removed

@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest import mock
 
@@ -18,8 +19,10 @@ allow = ["MIT"]
 """
 
 
-def advisory(id, severity="error", graphs=()):
-    return {"type": "diagnostic", "fields": {"severity": severity, "advisory": {"id": id}, "graphs": list(graphs)}}
+def advisory(id, severity="error", graphs=(), notes=()):
+    return {"type": "diagnostic", "fields": {
+        "severity": severity, "advisory": {"id": id}, "graphs": list(graphs), "notes": list(notes),
+    }}
 
 
 def summary(errors):
@@ -105,6 +108,15 @@ nix = "0.29"
             with self.subTest(edited=edited):
                 self.assertNotEqual(rustsec.without_requirements(rustsec.tomllib.loads(edited)), original)
 
+    def test_rejects_unrelated_requirement_changes(self):
+        original = rustsec.tomllib.loads(self.MANIFEST)
+        unrelated = rustsec.tomllib.loads(self.MANIFEST.replace('"1"', '"2"'))
+
+        rustsec.check_manifest_targets(original, rustsec.tomllib.loads(self.MANIFEST.replace('"0.3"', '"0.4"')),
+                                       {"h2"})
+        with self.assertRaisesRegex(ValueError, "outside its advisory"):
+            rustsec.check_manifest_targets(original, unrelated, {"h2"})
+
 
 class SelectionTest(unittest.TestCase):
     def test_tracking_needs_the_label_and_the_exact_id_in_the_title(self):
@@ -159,6 +171,28 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn(proposed, report["findings"])
         self.assertNotIn(FRESH, report["findings"])
 
+    def test_review_selects_direct_dependencies_with_patched_manifest_releases(self):
+        graph = {
+            "Krate": {"name": "h2", "version": "0.3.26"},
+            "parents": [{"Krate": {"name": "acebau-api", "version": "0.1.0"}}],
+        }
+        findings = rustsec.read_findings([
+            advisory(IGNORED, graphs=[graph], notes=["Solution: Upgrade to >=0.4.0"]),
+            summary(1),
+        ], 1)
+        with mock.patch.multiple(
+            rustsec,
+            POLICY=mock.Mock(exists=mock.Mock(return_value=True), read_text=mock.Mock(return_value=POLICY)),
+            probe=mock.Mock(return_value=findings),
+            find_fix=mock.Mock(return_value=None),
+            workspace_members=mock.Mock(return_value={"acebau-api"}),
+        ), rustsec.tempfile.TemporaryDirectory() as directory:
+            report = rustsec.review([], directory)
+
+        self.assertEqual(report["candidate_ids"], [TRACKED, IGNORED])
+        self.assertEqual(report["findings"][IGNORED]["status"], "upgradable")
+        self.assertEqual(report["findings"][IGNORED]["manifest_targets"], ["h2"])
+
 
 class LockfileTest(unittest.TestCase):
     def test_only_newer_registry_versions_of_targets_count(self):
@@ -171,6 +205,20 @@ class LockfileTest(unittest.TestCase):
                      ("h2", "0.4.0", "git+https://example.invalid"), ("other", "2.0.0", rustsec.REGISTRY))
 
         self.assertEqual(rustsec.targeted_updates(before, after, {("h2", "0.3.9")}), [("h2", "0.3.9", "0.3.10")])
+
+    def test_find_fix_only_ignores_resolution_failures(self):
+        resolution = mock.Mock(
+            returncode=1, args=["cargo", "update"], stdout="",
+            stderr="error: failed to select a version for the requirement",
+        )
+        registry = mock.Mock(
+            returncode=1, args=["cargo", "update"], stdout="", stderr="error: download of config.json failed",
+        )
+        with mock.patch.object(rustsec.subprocess, "run", return_value=resolution):
+            self.assertIsNone(rustsec.find_fix(FRESH, [("h2", "0.3.26")], None))
+        with mock.patch.object(rustsec.subprocess, "run", return_value=registry):
+            with self.assertRaises(subprocess.CalledProcessError):
+                rustsec.find_fix(FRESH, [("h2", "0.3.26")], None)
 
 
 if __name__ == "__main__":

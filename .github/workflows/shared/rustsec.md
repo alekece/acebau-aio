@@ -49,6 +49,9 @@ jobs:
         if: contains(needs.agent.outputs.output_types, 'create_pull_request')
         with:
           tool: cargo-deny@0.18.9
+      - name: Install the pinned Rust toolchain
+        if: contains(needs.agent.outputs.output_types, 'create_pull_request')
+        run: rustup toolchain install
       - name: Find the proposed pull request
         id: proposal
         if: contains(needs.agent.outputs.output_types, 'create_pull_request')

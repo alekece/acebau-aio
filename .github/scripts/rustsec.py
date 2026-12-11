@@ -31,11 +31,22 @@ ADVISORY_ID = re.compile(r"\bRUSTSEC-[0-9]{4}-[0-9]{4}\b", re.ASCII)
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 MANIFEST = re.compile(r"Cargo\.toml|crates/[^/]+/Cargo\.toml")
 POLICY = Path("deny.toml")
+RESOLUTION_FAILURES = (
+    "failed to select a version",
+    "did not match any packages",
+    "no matching package",
+)
+
+
+class Findings(dict):
+    def __init__(self):
+        super().__init__()
+        self.patched_versions = {}
 
 
 def read_findings(records, exit_code):
     """Advisory ID -> the dependency graphs it affects, from cargo-deny's JSON lines."""
-    findings = {}
+    findings = Findings()
     summary = None
     errors = 0
 
@@ -68,6 +79,11 @@ def read_findings(records, exit_code):
                 raise ValueError("Invalid RustSec ID")
             graphs = findings.setdefault(id, [])
             graphs.extend(graph for graph in fields.get("graphs", []) if graph not in graphs)
+            solutions = [note.removeprefix("Solution: Upgrade to ").partition(" (try `")[0]
+                         for note in fields.get("notes", [])
+                         if note.startswith("Solution: Upgrade to ")]
+            if solutions:
+                findings.patched_versions[id] = sorted(set(findings.patched_versions.get(id, []) + solutions))
 
     if summary is None or type(summary.get("errors")) is not int:
         raise ValueError("cargo-deny did not complete its advisory scan")
@@ -151,6 +167,15 @@ def upgrade_targets(graphs, members):
     })
 
 
+def direct_dependencies(graphs, members):
+    """The affected packages that workspace members depend on directly."""
+    return sorted({
+        graph["Krate"]["name"]
+        for graph in graphs
+        if any(parent["Krate"]["name"] in members for parent in graph.get("parents", []))
+    })
+
+
 def workspace_members():
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
@@ -167,6 +192,10 @@ def find_fix(id, targets, config):
         for name, version in targets:
             result = subprocess.run(["cargo", "update", "-p", f"{name}@{version}"],
                                     capture_output=True, text=True, check=False)
+            if result.returncode and not any(message in result.stderr.lower() for message in RESOLUTION_FAILURES):
+                raise subprocess.CalledProcessError(
+                    result.returncode, result.args, output=result.stdout, stderr=result.stderr,
+                )
             if result.returncode == 0 and lockfile.read_text() != original and id not in probe(config):
                 return f"cargo update -p {name}@{version}"
 
@@ -231,7 +260,12 @@ def review(items, directory):
             finding["packages"] = packages(findings[id])
             finding["upgrade_targets"] = upgrade_targets(findings[id], members)
             finding["fix"] = find_fix(id, finding["upgrade_targets"], config)
-            finding["status"] = "fixable" if finding["fix"] else "affected"
+            patched = findings.patched_versions.get(id, []) if isinstance(findings, Findings) else []
+            manifests = direct_dependencies(findings[id], members) if patched else []
+            if patched and manifests:
+                finding["patched_versions"] = patched
+                finding["manifest_targets"] = manifests
+            finding["status"] = "fixable" if finding["fix"] else "upgradable" if manifests else "affected"
 
         report["findings"][id] = finding
         if finding["status"] != "affected":
@@ -309,6 +343,29 @@ def without_requirements(manifest):
     return manifest
 
 
+def changed_requirements(before, after):
+    """The dependency names whose version requirements changed."""
+    def requirements(manifest):
+        result = {}
+        for table in [manifest, manifest.get("workspace", {}), *manifest.get("target", {}).values()]:
+            for kind in {"dependencies", "dev-dependencies", "build-dependencies"} & table.keys():
+                for name, requirement in table[kind].items():
+                    version = requirement if isinstance(requirement, str) else requirement.get("version")
+                    package = requirement.get("package", name) if isinstance(requirement, dict) else name
+                    result[package] = version
+        return result
+
+    original, proposed = requirements(before), requirements(after)
+    return sorted(name for name in set(original) | set(proposed) if original.get(name) != proposed.get(name))
+
+
+def check_manifest_targets(before, after, allowed):
+    changed = changed_requirements(before, after)
+    unrelated = sorted(set(changed) - set(allowed))
+    if unrelated:
+        raise ValueError(f"The proposal changes dependency requirements outside its advisory: {unrelated}")
+
+
 def reproduce_lockfile(base, updates):
     """Check that one of the `cargo update` commands, run on the scanned lockfile, yields the proposed lockfile."""
     lockfile = Path("Cargo.lock")
@@ -364,10 +421,21 @@ def verify(report_path, proposal, title):
         raise ValueError("The proposal must remove the ignore of each ignored advisory its title names, and only those")
 
     manifests = sorted(path for path in changes if MANIFEST.fullmatch(path))
+    allowed = {
+        target[0]
+        for id in ids
+        for target in report["findings"][id].get("upgrade_targets", [])
+    } | {
+        package.rsplit("@", 1)[0]
+        for id in ids
+        for package in report["findings"][id].get("packages", [])
+    }
     for path in manifests:
         original = tomllib.loads(subprocess.check_output(["git", "show", f"{base}:{path}"], text=True))
-        if without_requirements(original) != without_requirements(tomllib.loads(Path(path).read_text())):
+        proposed = tomllib.loads(Path(path).read_text())
+        if without_requirements(original) != without_requirements(proposed):
             raise ValueError(f"The proposal may only change dependency version requirements in {path}")
+        check_manifest_targets(original, proposed, allowed)
 
     if manifests:
         reproduce_lockfile(base, [["--workspace"]])
