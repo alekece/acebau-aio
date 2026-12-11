@@ -686,6 +686,79 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn accessors_insert_update_and_read_expanded_machines(pool: PgPool) {
+        sqlx::raw_sql(
+            "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
+             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             VALUES ('Lorient', 0.2, 0.5, 20)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut database = Database::from(pool);
+        let new = machine(549, 45, 0).validate().unwrap();
+
+        let inserted = database.repository::<Machine>().insert_then_expand(&new).await.unwrap();
+
+        assert_eq!(inserted.entity.nickname, NonBlank::new("Bambi").unwrap());
+        assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P1S").unwrap());
+        assert_eq!(inserted.metadata.environment.name, NonBlank::new("Lorient").unwrap());
+
+        let patch = MachinePatch {
+            nickname: Some(NonBlank::new("Pool machine").unwrap()),
+            ..Default::default()
+        };
+        let updated = database
+            .repository::<Machine>()
+            .update_then_expand(inserted.id, patch)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.entity.nickname, NonBlank::new("Pool machine").unwrap());
+
+        let fetched = database
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(inserted.id)
+            .await
+            .unwrap();
+
+        assert_eq!(fetched, updated);
+
+        let mut transaction = database.begin().await.unwrap();
+        let inserted = transaction
+            .repository::<Machine>()
+            .insert_then_expand(&new)
+            .await
+            .unwrap();
+
+        assert_eq!(inserted.metadata.machines_in_environment.get(), 2);
+
+        let patch = MachinePatch {
+            nickname: Some(NonBlank::new("Transaction machine").unwrap()),
+            ..Default::default()
+        };
+        let updated = transaction
+            .repository::<Machine>()
+            .update_then_expand(inserted.id, patch)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.entity.nickname, NonBlank::new("Transaction machine").unwrap());
+
+        let fetched = transaction
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(inserted.id)
+            .await
+            .unwrap();
+
+        assert_eq!(fetched, updated);
+
+        transaction.commit().await.unwrap();
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn expanded_machines_are_read_by_their_ids_and_page_by_page(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
