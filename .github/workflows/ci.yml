@@ -37,6 +37,13 @@ jobs:
           code_files=$(git diff --no-renames --name-only "$BASE" HEAD -- . ':(exclude)*.md' ':(exclude)docs/')
           echo "code=$([[ -n "$code_files" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+  typos:
+    name: Spelling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crate-ci/typos@v1.53.0
+
   fmt:
     name: Rust format
     needs: changes
@@ -59,6 +66,18 @@ jobs:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  deny:
+    name: Rust dependencies
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Advisories have their own workflow, so that a newly published one never blocks a pull request.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources
 
   test:
     name: Rust tests
@@ -116,27 +135,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build .
-      - run: docker build web
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+      - uses: docker/build-push-action@v7
+        with:
+          context: web
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
 
   required-checks:
     name: Required checks
     if: always()
-    needs: [changes, fmt, clippy, test, web, image]
+    needs: [changes, typos, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
     steps:
       - name: Require the expected CI results
         env:
           CHANGES: ${{ needs.changes.result }}
+          TYPOS: ${{ needs.typos.result }}
           RUN_CODE: ${{ needs.changes.outputs.code }}
           RESULTS: >-
-            ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.test.result }} ${{ needs.web.result }}
-            ${{ needs.image.result }}
+            ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.deny.result }} ${{ needs.test.result }}
+            ${{ needs.web.result }} ${{ needs.image.result }}
         run: |
-          echo "Scope: $CHANGES; code checks required: $RUN_CODE; format/clippy/test/web/image: $RESULTS"
+          echo "Scope: $CHANGES; spelling: $TYPOS; code checks required: $RUN_CODE"
+          echo "format/clippy/deny/test/web/image: $RESULTS"
           test "$CHANGES" = success
+          test "$TYPOS" = success
           case "$RUN_CODE" in
-            true)  test "$RESULTS" = 'success success success success success' ;;
-            false) test "$RESULTS" = 'skipped skipped skipped skipped skipped' ;;
+            true)  test "$RESULTS" = 'success success success success success success' ;;
+            false) test "$RESULTS" = 'skipped skipped skipped skipped skipped skipped' ;;
             *) exit 1 ;;
           esac

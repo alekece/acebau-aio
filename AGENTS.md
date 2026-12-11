@@ -19,8 +19,9 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 - After changing an API route or type, run `pnpm --dir web openapi` and commit the regenerated `openapi.json` and
   `schema.d.ts`; a test and CI reject stale ones.
 
-CI's `Required checks` runs the Rust and web checks on changes outside Markdown and `docs/`, and a whitespace check
-on docs.
+CI's `Required checks` runs the Rust and web checks on changes outside Markdown and `docs/`, a whitespace check on
+docs, and `typos` everywhere. The Rust checks include `cargo deny check licenses bans sources`, configured in
+`deny.toml`; words `typos` wrongly flags, such as French text, go in `_typos.toml`.
 
 ## Principles
 

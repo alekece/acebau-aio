@@ -1,0 +1,18 @@
+# Spelling checks run by `typos`, which only knows English.
+
+[files]
+# The French translations.
+extend-exclude = ["web/messages/fr.json"]
+
+[default.extend-words]
+# French interface text quoted by tests and the specification.
+brillant = "brillant"
+copie = "copie"
+environnement = "environnement"
+environnements = "environnements"
+# Product and option codes.
+abl = "abl"
+ba = "ba"
+ond = "ond"
+# `num_rational`'s accessor for a numerator.
+numer = "numer"
