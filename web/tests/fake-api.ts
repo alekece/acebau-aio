@@ -20,6 +20,9 @@ type ListKind = components['schemas']['ListKind'];
 type NewListValue = components['schemas']['NewListValue'];
 type ListValuePatch = components['schemas']['ListValuePatch'];
 type ListValueUse = components['schemas']['ListValueUse'];
+type NewAttribute = components['schemas']['Attribute'];
+type NewAttributeValue = components['schemas']['NewAttributeValueRequest'];
+type AttributeValuePatch = components['schemas']['AttributeValuePatch'];
 
 /** A list value to start with: its name, its code in a list that gives codes, and the names of the items using it. */
 export type ListValueSeed = { name: string; code?: string; uses?: string[] };
@@ -35,6 +38,17 @@ const LIST_KINDS: ListKind[] = [
 	'file_type'
 ];
 const CODED_KINDS: ListKind[] = ['collection', 'product_category'];
+
+/** An attribute to start with: its name, its type and its values, in order. */
+export type AttributeSeed = NewAttribute & {
+	values?: Array<{ name: string; code?: string; shade?: string }>;
+};
+
+/** An attribute value as the fake API stores it. */
+type StoredAttributeValue = { id: number; name: string; code: string; shade?: string | null };
+
+/** An attribute as the fake API stores it, with its values in order. */
+type StoredAttribute = NewAttribute & { id: number; values: StoredAttributeValue[] };
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
@@ -135,12 +149,17 @@ export class FakeApi {
 	// One sequence for every list, as an identifier names a value of one list only.
 	#nextListValueId = 1;
 
+	readonly #attributes: StoredAttribute[] = [];
+	#nextAttributeId = 1;
+	#nextAttributeValueId = 1;
+
 	constructor(
 		environments: NewEnvironment[] = [],
 		models: NewModel[] = [],
 		machines: MachineSeed[] = [],
 		suppliers: NewSupplier[] = [],
-		lists: Partial<Record<ListKind, ListValueSeed[]>> = {}
+		lists: Partial<Record<ListKind, ListValueSeed[]>> = {},
+		attributes: AttributeSeed[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
@@ -151,6 +170,24 @@ export class FakeApi {
 				this.#valuesOf(kind).push({ id: this.#nextListValueId++, name, code: code ?? null, uses });
 			}
 		}
+		for (const { values = [], ...attribute } of attributes) {
+			const stored: StoredAttribute = { ...attribute, id: this.#nextAttributeId++, values: [] };
+
+			for (const { name, code, shade } of values) {
+				stored.values.push({
+					id: this.#nextAttributeValueId++,
+					name,
+					code: code ?? FakeApi.#abbreviateWords(name, stored.values),
+					shade
+				});
+			}
+			this.#attributes.push(stored);
+		}
+	}
+
+	/** The attributes, each with its values in order. */
+	get attributes() {
+		return this.#attributes;
 	}
 
 	/** The values of a list, with the names of the items using each one. */
@@ -209,6 +246,8 @@ export class FakeApi {
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/lists' || path.startsWith('/api/lists/'))
 			return this.#answerForLists(route, path);
+		if (path === '/api/attributes' || path.startsWith('/api/attributes/'))
+			return this.#answerForAttributes(route, path);
 
 		return FakeApi.#error(route, 404, 'not_found');
 	}
@@ -246,7 +285,7 @@ export class FakeApi {
 			const body = request.postDataJSON() as NewListValue;
 			const name = body.name.trim();
 			const code = coded ? (body.code?.trim() ?? FakeApi.#abbreviate(name, values)) : null;
-			const refusal = FakeApi.#listValueRefusal(values, { id: 0, name, code, uses: [] });
+			const refusal = FakeApi.#listValueRefusal(values, { id: 0, name, code });
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
@@ -299,7 +338,10 @@ export class FakeApi {
 	}
 
 	/** Why the API refuses a list value, if it does: a blank name or code, or one another value already has. */
-	static #listValueRefusal(values: StoredListValue[], value: StoredListValue) {
+	static #listValueRefusal(
+		values: Array<{ id: number; name: string; code: string | null }>,
+		value: { id: number; name: string; code: string | null }
+	) {
 		const others = values.filter((other) => other.id !== value.id);
 
 		if (value.name === '' || value.code === '') {
@@ -322,6 +364,153 @@ export class FakeApi {
 		const code = [...name]
 			.filter((character) => /\p{L}/u.test(character))
 			.slice(0, 3)
+			.join('')
+			.toUpperCase();
+		const taken = (candidate: string) => values.some((value) => value.code === candidate);
+
+		if (!taken(code)) return code;
+
+		let number = 2;
+
+		while (taken(`${code}${number}`)) number++;
+
+		return `${code}${number}`;
+	}
+
+	/** The attribute routes: the attributes, sorted by name, and each attribute's values, in order. */
+	#answerForAttributes(route: Route, path: string) {
+		const request = route.request();
+		const method = request.method();
+		const shownAttribute = ({ id, name, kind }: StoredAttribute) => ({ id, name, kind, uses: 0 });
+		const shownValue = (value: StoredAttributeValue) => ({ ...value, uses: 0 });
+		const [, id, values, valueId] =
+			/^\/api\/attributes(?:\/(\d+)(\/values)?(?:\/(\d+))?)?$/.exec(path) ?? [];
+
+		if (id === undefined) {
+			if (method === 'GET') {
+				const records = this.#attributes
+					.toSorted((a, b) => a.name.localeCompare(b.name))
+					.map(shownAttribute);
+
+				return route.fulfill({ json: { records, total: records.length } });
+			}
+
+			const body = request.postDataJSON() as NewAttribute;
+			const attribute = { ...body, name: body.name.trim(), id: 0, values: [] };
+			const refusal = FakeApi.#attributeRefusal(this.#attributes, attribute);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			attribute.id = this.#nextAttributeId++;
+			this.#attributes.push(attribute);
+
+			return route.fulfill({ status: 201, json: shownAttribute(attribute) });
+		}
+
+		const attribute = this.#attributes.find((item) => item.id === Number(id));
+
+		if (!attribute) return FakeApi.#error(route, 404, 'not_found');
+
+		if (values === undefined) {
+			if (method === 'GET') return route.fulfill({ json: shownAttribute(attribute) });
+
+			if (method === 'PATCH') {
+				const name = (request.postDataJSON() as { name: string }).name.trim();
+				const refusal = FakeApi.#attributeRefusal(this.#attributes, { ...attribute, name });
+
+				if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+				attribute.name = name;
+
+				return route.fulfill({ json: shownAttribute(attribute) });
+			}
+
+			if (method === 'DELETE') {
+				this.#attributes.splice(this.#attributes.indexOf(attribute), 1);
+
+				return route.fulfill({ status: 204 });
+			}
+
+			return FakeApi.#error(route, 405, 'method_not_allowed');
+		}
+
+		if (valueId === undefined) {
+			if (method === 'GET') return route.fulfill({ json: attribute.values.map(shownValue) });
+
+			const body = request.postDataJSON() as NewAttributeValue;
+			const name = body.name.trim();
+			const value = {
+				id: 0,
+				name,
+				code: body.code?.trim() ?? FakeApi.#abbreviateWords(name, attribute.values),
+				shade: body.shade
+			};
+			const refusal = FakeApi.#listValueRefusal(attribute.values, value);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			value.id = this.#nextAttributeValueId++;
+			attribute.values.push(value);
+
+			return route.fulfill({ status: 201, json: shownValue(value) });
+		}
+
+		const value = attribute.values.find((item) => item.id === Number(valueId));
+
+		if (!value) return FakeApi.#error(route, 404, 'not_found');
+
+		if (method === 'GET') return route.fulfill({ json: shownValue(value) });
+
+		if (method === 'PATCH') {
+			const patch = request.postDataJSON() as AttributeValuePatch;
+			const changed = {
+				...value,
+				name: patch.name?.trim() ?? value.name,
+				code: patch.code?.trim() ?? value.code,
+				shade: patch.shade === undefined ? value.shade : patch.shade
+			};
+			const refusal = FakeApi.#listValueRefusal(attribute.values, changed);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			Object.assign(value, changed);
+
+			return route.fulfill({ json: shownValue(value) });
+		}
+
+		if (method === 'DELETE') {
+			attribute.values.splice(attribute.values.indexOf(value), 1);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** Why the API refuses an attribute, if it does: a blank name, or one another attribute already has. */
+	static #attributeRefusal(attributes: StoredAttribute[], attribute: StoredAttribute) {
+		if (attribute.name === '') return { status: 422, code: 'invalid_input' as const };
+
+		if (attributes.some((other) => other.id !== attribute.id && other.name === attribute.name)) {
+			return { status: 409, code: 'name_taken' as const };
+		}
+
+		return undefined;
+	}
+
+	/**
+	 * The code the API makes from an attribute value's name: the first two letters of each word in capitals, numbered
+	 * from 2 on a clash.
+	 */
+	static #abbreviateWords(name: string, values: Array<{ code: string | null }>) {
+		const code = name
+			.split(/\s+/)
+			.map((word) =>
+				[...word]
+					.filter((character) => /\p{L}/u.test(character))
+					.slice(0, 2)
+					.join('')
+			)
 			.join('')
 			.toUpperCase();
 		const taken = (candidate: string) => values.some((value) => value.code === candidate);
