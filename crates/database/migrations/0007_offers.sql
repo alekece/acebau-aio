@@ -1,6 +1,7 @@
 -- Where to buy an item, a material, and at what price: its supplier, brand, link, lot price excluding VAT and
 -- quantity per lot in the item's unit. An offer belongs to exactly one item, through one column per kind of item.
--- Deleting its item or its supplier deletes the offer.
+-- An offer keeps its material's unit, so a material's unit cannot change while it has offers. Deleting its item or
+-- its supplier deletes the offer.
 ALTER TABLE materials ADD UNIQUE (id, unit);
 
 CREATE TABLE offers (
