@@ -386,16 +386,26 @@ mod tests {
 
         assert_eq!(piece["reference"], "ONDRA-SOCLE-M");
         assert_eq!(
-            (&first["number"], &first["description"], &first["file_id"]),
-            (&json!(1), &json!("Socle"), &file)
+            (
+                &first["printed_piece_id"],
+                &first["number"],
+                &first["description"],
+                &first["file_id"]
+            ),
+            (&piece["id"], &json!(1), &json!("Socle"), &file)
         );
 
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let blank = add_version(&app, &uri, &json!({})).await;
 
         assert_eq!(
-            (&blank["number"], &blank["description"], &blank["file_id"]),
-            (&json!(2), &Value::Null, &Value::Null),
+            (
+                &blank["printed_piece_id"],
+                &blank["number"],
+                &blank["description"],
+                &blank["file_id"]
+            ),
+            (&piece["id"], &json!(2), &Value::Null, &Value::Null),
             "a new version starts blank"
         );
 

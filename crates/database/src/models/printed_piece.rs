@@ -530,35 +530,39 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// highest remaining version becomes current; when it was the last, the piece is deleted.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
-        let stored = ReadOnlyRepository::<PrintedPieceVersion>::fetch_by_id(&mut transaction, id)
+        let printed_piece_id = ReadOnlyRepository::<PrintedPieceVersion>::fetch_by_id(&mut transaction, id)
             .await?
-            .data;
-        let piece = transaction.lock_piece(stored.printed_piece_id).await?;
+            .data
+            .printed_piece_id;
+        let piece = transaction.lock_piece(printed_piece_id).await?;
 
-        sqlx::query("DELETE FROM printed_piece_versions WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
+        // Read again once the piece is locked, so a concurrent deletion of the same version is seen.
+        let stored: PrintedPieceVersion =
+            sqlx::query_as("DELETE FROM printed_piece_versions WHERE id = $1 RETURNING *")
+                .bind(id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::NotFound)?;
 
         if piece.current_version_id == id {
             let highest_version_id: Option<PrintedPieceVersionId> = sqlx::query_scalar(
                 "SELECT id FROM printed_piece_versions WHERE printed_piece_id = $1 ORDER BY number DESC LIMIT 1",
             )
-            .bind(stored.printed_piece_id)
+            .bind(printed_piece_id)
             .fetch_optional(transaction.executor())
             .await?;
 
             match highest_version_id {
                 Some(highest_version_id) => {
                     sqlx::query("UPDATE printed_pieces SET current_version_id = $2 WHERE id = $1")
-                        .bind(stored.printed_piece_id)
+                        .bind(printed_piece_id)
                         .bind(highest_version_id)
                         .execute(transaction.executor())
                         .await?;
                 }
                 None => {
                     sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
-                        .bind(stored.printed_piece_id)
+                        .bind(printed_piece_id)
                         .execute(transaction.executor())
                         .await?;
                 }
