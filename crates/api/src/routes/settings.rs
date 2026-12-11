@@ -47,7 +47,10 @@ pub async fn update_settings(
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
@@ -145,6 +148,17 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{patch}");
         }
 
+        let duplicate_field = r#"{"mass_unit":null,"mass_unit":"kg"}"#;
+        let request = Request::builder()
+            .method("PATCH")
+            .uri("/api/settings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(duplicate_field))
+            .unwrap();
+        let (status, _, error) = app.send(request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{duplicate_field}");
+        assert_eq!(error["code"], "invalid_input", "{duplicate_field}");
         assert_eq!(app.get("/api/settings").await.1, defaults);
     }
 }
