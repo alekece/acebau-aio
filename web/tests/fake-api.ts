@@ -27,7 +27,13 @@ export type ListValueSeed = { name: string; code?: string; uses?: string[] };
 /** A list value as the fake API stores it. */
 type StoredListValue = { id: number; name: string; code: string | null; uses: string[] };
 
-const LIST_KINDS: ListKind[] = ['collection', 'product_category', 'material_category', 'file_type'];
+const LIST_KINDS: ListKind[] = [
+	'collection',
+	'product_category',
+	'material_category',
+	'filament_kind',
+	'file_type'
+];
 const CODED_KINDS: ListKind[] = ['collection', 'product_category'];
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */

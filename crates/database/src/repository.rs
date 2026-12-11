@@ -88,6 +88,11 @@ pub trait View<T> {
 
     /// The values `filter` keeps, in the type's natural order.
     fn find(&mut self, filter: Self::Filter) -> impl Future<Output = Result<Vec<T>, Error>> + Send;
+
+    /// Every value, in the type's natural order.
+    fn fetch_all(&mut self) -> impl Future<Output = Result<Vec<T>, Error>> + Send {
+        self.find(Self::Filter::default())
+    }
 }
 
 /// The stored records of type `E`, read and written.
