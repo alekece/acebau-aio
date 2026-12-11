@@ -534,6 +534,28 @@ mod tests {
 
         assert_eq!(status, StatusCode::NOT_FOUND);
 
+        let (_, ble) = app
+            .json("POST", &format!("{attribute}/values"), &json!({ "name": "Blé" }))
+            .await;
+        let ble = format!("{attribute}/values/{}", ble["id"]);
+        let (status, _) = app.delete(&ble).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let (status, _) = app.get(&ble).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let (_, values) = app.get(&format!("{attribute}/values")).await;
+        let names: Vec<_> = values
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value["name"].as_str().unwrap())
+            .collect();
+
+        assert_eq!(names, ["Moka"], "only the deleted value is gone");
+
         let (status, _) = app.delete(&attribute).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
