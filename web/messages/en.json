@@ -305,7 +305,7 @@
 	"settings_loss_rate": "Loss rate",
 	"settings_loss_rate_hint": "Share added to the filament mass, for failed prints and purges.",
 	"settings_overhead_rate": "Overhead rate",
-	"settings_overhead_rate_hint": "Share added to the machines' hourly cost, for unexpected expenses.",
+	"settings_overhead_rate_hint": "Share added to the machines' electricity and amortization, for unexpected expenses.",
 	"settings_margins": "Target margins",
 	"settings_margin_hint": "Below it, the margin shows in orange.",
 	"settings_lifetime_warning": "Lifetime warning threshold",
