@@ -325,6 +325,10 @@ impl<D: Executor> SettingsRepository for D {
     }
 
     async fn update_settings(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
+        if patch == SettingsPatch::default() {
+            return self.fetch_settings().await;
+        }
+
         let defaults = Settings::default();
         let mut transaction = self.begin().await?;
 
@@ -416,5 +420,23 @@ mod tests {
             changed,
             "settings already set are kept"
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn an_empty_settings_patch_does_not_store_defaults(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        assert_eq!(
+            database.update_settings(SettingsPatch::default()).await.unwrap(),
+            Settings::default()
+        );
+
+        let configured = Settings {
+            overhead_factor: "1.5".parse().unwrap(),
+            ..Settings::default()
+        };
+        database.initialize_settings(&configured).await.unwrap();
+
+        assert_eq!(database.fetch_settings().await.unwrap(), configured);
     }
 }

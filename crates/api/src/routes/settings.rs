@@ -6,7 +6,10 @@ use acebau_database::{
 };
 use axum::extract::State;
 
-use crate::{json::Json, response::ErrorResponse};
+use crate::{
+    json::{Json, JsonObject},
+    response::ErrorResponse,
+};
 
 /// Reads the settings, each with its default until it is set.
 #[utoipa::path(
@@ -37,7 +40,7 @@ pub async fn get_settings(State(mut database): State<Database>) -> Result<Json<S
 )]
 pub async fn update_settings(
     State(mut database): State<Database>,
-    Json(patch): Json<SettingsPatch>,
+    JsonObject(patch): JsonObject<SettingsPatch>,
 ) -> Result<Json<Settings>, ErrorResponse> {
     Ok(Json(database.update_settings(patch).await?))
 }
@@ -134,6 +137,7 @@ mod tests {
             json!({ "length_unit": "km" }),
             json!({ "mass_unit": null }),
             json!({ "overhead": "1.5" }),
+            json!(["highest"]),
         ] {
             let (status, error) = app.json("PATCH", "/api/settings", &patch).await;
 

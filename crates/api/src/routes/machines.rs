@@ -83,8 +83,8 @@ pub async fn create_machine(
     State(mut database): State<Database>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineReport>), ErrorResponse> {
-    let machine = Repository::<Machine>::insert_then_expand(&mut database, &entity).await?;
     let settings = database.fetch_settings().await?;
+    let machine = Repository::<Machine>::insert_then_expand(&mut database, &entity).await?;
 
     Ok((StatusCode::CREATED, Json(MachineReport::new(machine, &settings))))
 }
@@ -132,8 +132,8 @@ pub async fn update_machine(
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineReport>, ErrorResponse> {
-    let machine = Repository::<Machine>::update_then_expand(&mut database, id, patch).await?;
     let settings = database.fetch_settings().await?;
+    let machine = Repository::<Machine>::update_then_expand(&mut database, id, patch).await?;
 
     Ok(Json(MachineReport::new(machine, &settings)))
 }
