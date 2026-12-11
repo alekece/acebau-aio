@@ -3,15 +3,15 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './coverage.js';
 import { FakeApi } from './fake-api.js';
 
-function lists(page: Page) {
-	return page.getByRole('group', { name: 'Listes' });
+function vocabularies(page: Page) {
+	return page.getByRole('group', { name: 'Vocabulaires' });
 }
 
 function rows(page: Page) {
 	return page.getByRole('table').first().getByRole('row');
 }
 
-/** The row of the value at `index` of the shown list, ordered by name. */
+/** The row of the term at `index` of the shown vocabulary, ordered by name. */
 function row(page: Page, index: number) {
 	return rows(page).nth(index + 1);
 }
@@ -30,27 +30,27 @@ test('adds a collection, renames a material category and deletes a collection', 
 	});
 
 	await open(page, api);
-	await expect(lists(page)).toContainText('Collections 1 valeur');
-	await expect(lists(page)).toContainText('Catégories de matériau 1 valeur');
+	await expect(vocabularies(page)).toContainText('Collections 1 valeur');
+	await expect(vocabularies(page)).toContainText('Catégories de matériau 1 valeur');
 
 	await page.getByRole('table').first().getByRole('button', { name: 'Nouvelle valeur' }).click();
 	await page.locator('#entry-new-name').fill('Lumen');
 	await page.getByRole('button', { name: 'Valider la ligne' }).click();
 
 	await expect(row(page, 0).getByLabel('Code')).toHaveValue('LUM');
-	await expect(lists(page)).toContainText('Collections 2 valeurs');
+	await expect(vocabularies(page)).toContainText('Collections 2 valeurs');
 
-	await lists(page)
+	await vocabularies(page)
 		.getByRole('button', { name: /Catégories de matériau/ })
 		.click();
 	await expect(row(page, 0).getByLabel('Nom')).toHaveValue('Électrique');
 	await row(page, 0).getByLabel('Nom').fill('Électricité');
 	await row(page, 0).getByLabel('Nom').press('Tab');
 
-	await expect.poll(() => api.listValues('material_category')[0].name).toBe('Électricité');
+	await expect.poll(() => api.listTerms('material_category')[0].name).toBe('Électricité');
 	await expect(row(page, 0).getByRole('cell').nth(1)).toHaveText('2');
 
-	await lists(page)
+	await vocabularies(page)
 		.getByRole('button', { name: /Collections/ })
 		.click();
 	await expect(row(page, 1).getByLabel('Nom')).toHaveValue('Vela');
@@ -62,8 +62,8 @@ test('adds a collection, renames a material category and deletes a collection', 
 	await expect(confirmation).toContainText('Applique Vela');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(lists(page)).toContainText('Collections 1 valeur');
-	expect(api.listValues('collection').map((value) => value.name)).toEqual(['Lumen']);
+	await expect(vocabularies(page)).toContainText('Collections 1 valeur');
+	expect(api.listTerms('collection').map((value) => value.name)).toEqual(['Lumen']);
 });
 
 test('shows why a code is refused', async ({ page }) => {
@@ -75,7 +75,7 @@ test('shows why a code is refused', async ({ page }) => {
 	});
 
 	await open(page, api);
-	await lists(page)
+	await vocabularies(page)
 		.getByRole('button', { name: /Catégories de produit/ })
 		.click();
 
@@ -88,7 +88,7 @@ test('shows why a code is refused', async ({ page }) => {
 		'Ce code est déjà utilisé dans cette liste ; choisissez-en un autre.'
 	);
 	await expect(code).toHaveValue('LAM');
-	expect(api.listValues('product_category')[1].code).toBe('SUS');
+	expect(api.listTerms('product_category')[1].code).toBe('SUS');
 
 	await page.getByRole('table').first().getByRole('button', { name: 'Nouvelle valeur' }).click();
 	await page.locator('#entry-new-name').fill('Lampe');
@@ -97,7 +97,7 @@ test('shows why a code is refused', async ({ page }) => {
 	await expect(rows(page).last()).toContainText(
 		'Ce nom est déjà utilisé ; choisissez-en un autre.'
 	);
-	expect(api.listValues('product_category')).toHaveLength(2);
+	expect(api.listTerms('product_category')).toHaveLength(2);
 });
 
 test('keeps the theme and language in the browser and the page sizes and units in the API', async ({

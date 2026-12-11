@@ -187,86 +187,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/lists': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the lists fields pick from, each with how many values it holds. */
-		get: operations['list_lists'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/lists/{kind}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the values of a list: every one, or a page of them, with how many the list holds. */
-		get: operations['list_list_values'];
-		put?: never;
-		/**
-		 * Adds a value to a list. A collection or a product category left without a code gets the first three letters of
-		 *     its name in capitals, followed by a number from 2 when another value of its list has them.
-		 */
-		post: operations['create_list_value'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/lists/{kind}/{id}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Reads a value of a list. */
-		get: operations['get_list_value'];
-		put?: never;
-		post?: never;
-		/** Deletes a list value for good; the items using it keep the field it filled, emptied. */
-		delete: operations['delete_list_value'];
-		options?: never;
-		head?: never;
-		/**
-		 * Renames a list value wherever it is used or changes its code, keeping the fields the body leaves out. An empty
-		 *     JSON object changes nothing and answers the value as it is.
-		 */
-		patch: operations['update_list_value'];
-		trace?: never;
-	};
-	'/api/lists/{kind}/{id}/uses': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * Lists the items using a list value, such as for a confirmation before deleting it. An unknown list value has
-		 *     none.
-		 */
-		get: operations['list_list_value_uses'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/machine-models': {
 		parameters: {
 			query?: never;
@@ -358,8 +278,8 @@ export interface paths {
 		get: operations['list_materials'];
 		put?: never;
 		/**
-		 * Creates a material. Its category is a material category given by its identifier, or by its name, which the list gains
-		 *     with the material when it lacks it.
+		 * Creates a material. Its category is a material category given by its identifier, or by its name, which the
+		 *     vocabulary gains with the material when it lacks it.
 		 */
 		post: operations['create_material'];
 		delete?: never;
@@ -385,8 +305,8 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
-		 *     the material categories list lacks joins it with the change. An empty JSON object changes nothing and answers the material as it
-		 *     is.
+		 *     the material categories vocabulary lacks joins it with the change. An empty JSON object changes nothing and answers
+		 *     the material as it is.
 		 */
 		patch: operations['update_material'];
 		trace?: never;
@@ -450,6 +370,86 @@ export interface paths {
 		 *     changes nothing and answers the supplier as it is.
 		 */
 		patch: operations['update_supplier'];
+		trace?: never;
+	};
+	'/api/vocabularies': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the vocabularies fields pick from, each with how many terms it holds. */
+		get: operations['list_vocabularies'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/vocabularies/{kind}/terms': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the terms of a vocabulary: every one, or a page of them, with how many the vocabulary holds. */
+		get: operations['list_terms'];
+		put?: never;
+		/**
+		 * Adds a term to a vocabulary. A collection or a product category left without a code gets the first three letters of
+		 *     its name in capitals, followed by a number from 2 when another term of its vocabulary has them.
+		 */
+		post: operations['create_term'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/vocabularies/{kind}/terms/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a term of a vocabulary. */
+		get: operations['get_term'];
+		put?: never;
+		post?: never;
+		/** Deletes a term for good; the items using it keep the field it filled, emptied. */
+		delete: operations['delete_term'];
+		options?: never;
+		head?: never;
+		/**
+		 * Renames a term wherever it is used or changes its code, keeping the fields the body leaves out. An empty
+		 *     JSON object changes nothing and answers the term as it is.
+		 */
+		patch: operations['update_term'];
+		trace?: never;
+	};
+	'/api/vocabularies/{kind}/terms/{id}/uses': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the items using a term, such as for a confirmation before deleting it. An unknown term has
+		 *     none.
+		 */
+		get: operations['list_term_uses'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 }
@@ -559,7 +559,7 @@ export interface components {
 			brand?: components['schemas']['NonBlank'];
 			colour?: components['schemas']['NonBlank'];
 			/** @description Its kind, as [`NewFilament::kind`] gives it. */
-			kind?: components['schemas']['ListValueRef'];
+			kind?: components['schemas']['TermRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade?: components['schemas']['Shade'];
 		};
@@ -568,7 +568,7 @@ export interface components {
 			brand: components['schemas']['NonBlank'];
 			/** @description The name of the colour, such as Café. */
 			colour: components['schemas']['NonBlank'];
-			kind_id?: components['schemas']['ListValueId'] | null;
+			kind_id?: components['schemas']['TermId'] | null;
 			note?: components['schemas']['NonBlank'] | null;
 			/** @description The colour it shows. */
 			shade: components['schemas']['Shade'];
@@ -627,77 +627,6 @@ export interface components {
 		 *     for 80 %. Read from and written as the exact decimal it holds, such as `0.8`.
 		 */
 		LifetimeWarning: components['schemas']['Fraction'];
-		/**
-		 * @description A list fields pick from; there is no other.
-		 * @enum {string}
-		 */
-		ListKind:
-			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
-		/** @description A list with how many values it holds. */
-		ListSummary: {
-			kind: components['schemas']['ListKind'];
-			/**
-			 * Format: int64
-			 * @description How many values it holds.
-			 */
-			size: number;
-		};
-		/**
-		 * Format: int64
-		 * @description The identifier of a list value, which no value of another list shares.
-		 */
-		ListValueId: number;
-		/** @description The fields of a list value that a client may change. */
-		ListValuePatch: {
-			/** @description Its code for SKUs, unique within its list, in a list that gives codes. */
-			code?: components['schemas']['Code'];
-			/** @description Unique within its list. */
-			name?: components['schemas']['NonBlank'];
-		};
-		/**
-		 * @description A value a field takes from its list: an existing one by its identifier, or one by its name, added to the list
-		 *     when it has none.
-		 */
-		ListValueRef:
-			| {
-					/** @description The value of the list with this identifier. */
-					id: components['schemas']['ListValueId'];
-			  }
-			| {
-					/** @description The value of the list with this name. */
-					name: components['schemas']['NonBlank'];
-			  };
-		/** @description A list value with how many items use it, counted each time it is read. */
-		ListValueResponse: {
-			code?: components['schemas']['Code'] | null;
-			id: components['schemas']['ListValueId'];
-			/** @description Unique within its list. */
-			name: components['schemas']['NonBlank'];
-			/**
-			 * Format: int64
-			 * @description How many items use it.
-			 */
-			uses: number;
-		};
-		ListValueResponsePage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number;
-			records: components['schemas']['ListValueResponse'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
-		/** @description An item using a list value, such as a material of a material category. */
-		ListValueUse: {
-			/** @description The kind of item, such as `material`. */
-			item: string;
-			/**
-			 * Format: int64
-			 * @description The item's identifier among the items of its kind.
-			 */
-			item_id: number;
-			/** @description The item's name. */
-			name: string;
-		};
 		/** @description A physical printer of a machine model, running in an environment. Prices exclude VAT. */
 		Machine: {
 			additional_parts?: components['schemas']['NonNegative_Price'] | null;
@@ -810,14 +739,14 @@ export interface components {
 		MaterialKind: 'component' | 'packaging';
 		/** @description The fields of a material to change; a field left out keeps its value, and `null` clears an optional one. */
 		MaterialPatch: {
-			category?: components['schemas']['ListValueRef'] | null;
+			category?: components['schemas']['TermRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			name?: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
 		MaterialRecord: {
-			category_id?: components['schemas']['ListValueId'] | null;
+			category_id?: components['schemas']['TermId'] | null;
 			kind: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
@@ -842,25 +771,25 @@ export interface components {
 		NewFilament: {
 			brand: components['schemas']['NonBlank'];
 			colour: components['schemas']['NonBlank'];
-			/** @description Its kind, a value of the filament kinds list, which gains a value given by a name it lacks. */
-			kind: components['schemas']['ListValueRef'];
+			/** @description Its kind, a term of the filament kinds vocabulary, which gains a term given by a name it lacks. */
+			kind: components['schemas']['TermRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade: components['schemas']['Shade'];
 		};
-		/** @description What a client sends to add a value to a list. */
-		NewListValue: {
-			code?: components['schemas']['Code'] | null;
-			/** @description Unique within its list. */
-			name: components['schemas']['NonBlank'];
-		};
 		/** @description A material to create. */
 		NewMaterial: {
-			category?: components['schemas']['ListValueRef'] | null;
+			category?: components['schemas']['TermRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
+		};
+		/** @description What a client sends to add a term to a vocabulary. */
+		NewTerm: {
+			code?: components['schemas']['Code'] | null;
+			/** @description Unique within its vocabulary. */
+			name: components['schemas']['NonBlank'];
 		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
@@ -1051,6 +980,77 @@ export interface components {
 		 *     from and written as the exact decimal it holds, such as `0.7`.
 		 */
 		TargetMargin: components['schemas']['Fraction'];
+		/**
+		 * Format: int64
+		 * @description The identifier of a term, which no term of another vocabulary shares.
+		 */
+		TermId: number;
+		/** @description The fields of a term that a client may change. */
+		TermPatch: {
+			/** @description Its code for SKUs, unique within its vocabulary, in a vocabulary that gives codes. */
+			code?: components['schemas']['Code'];
+			/** @description Unique within its vocabulary. */
+			name?: components['schemas']['NonBlank'];
+		};
+		/**
+		 * @description A term a field takes from its vocabulary: an existing one by its identifier, or one by its name, added to the
+		 *     vocabulary when it has none.
+		 */
+		TermRef:
+			| {
+					/** @description The term of the vocabulary with this identifier. */
+					id: components['schemas']['TermId'];
+			  }
+			| {
+					/** @description The term of the vocabulary with this name. */
+					name: components['schemas']['NonBlank'];
+			  };
+		/** @description A term with how many items use it, counted each time it is read. */
+		TermResponse: {
+			code?: components['schemas']['Code'] | null;
+			id: components['schemas']['TermId'];
+			/** @description Unique within its vocabulary. */
+			name: components['schemas']['NonBlank'];
+			/**
+			 * Format: int64
+			 * @description How many items use it.
+			 */
+			uses: number;
+		};
+		TermResponsePage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['TermResponse'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
+		/** @description An item using a term, such as a material of a material category. */
+		TermUse: {
+			/** @description The kind of item, such as `material`. */
+			item: string;
+			/**
+			 * Format: int64
+			 * @description The item's identifier among the items of its kind.
+			 */
+			item_id: number;
+			/** @description The item's name. */
+			name: string;
+		};
+		/**
+		 * @description A vocabulary fields pick from; there is no other.
+		 * @enum {string}
+		 */
+		VocabularyKind:
+			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
+		/** @description A vocabulary with how many terms it holds. */
+		VocabularySummary: {
+			kind: components['schemas']['VocabularyKind'];
+			/**
+			 * Format: int64
+			 * @description How many terms it holds.
+			 */
+			size: number;
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -1805,345 +1805,6 @@ export interface operations {
 				content?: never;
 			};
 			/** @description The API cannot serve requests for now */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_lists: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description Every list, with how many values it holds */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ListSummary'][];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_list_values: {
-		parameters: {
-			query?: {
-				/** @description The most values to read, at least 1; every value when left out. */
-				limit?: number;
-				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
-				offset?: number;
-			};
-			header?: never;
-			path: {
-				/** @description The list */
-				kind: components['schemas']['ListKind'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The values of the list, with how many the list holds */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ListValueResponsePage'];
-				};
-			};
-			/** @description No list has this kind */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description A query parameter is malformed, such as an offset without a limit */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	create_list_value: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The list */
-				kind: components['schemas']['ListKind'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['NewListValue'];
-			};
-		};
-		responses: {
-			/** @description The created list value */
-			201: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ListValueResponse'];
-				};
-			};
-			/** @description No list has this kind */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another value of the list has this name (`name_taken`) or code (`code_taken`) */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, a list without codes is given one, or no code can be made from the name */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	get_list_value: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The list */
-				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier */
-				id: components['schemas']['ListValueId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The list value */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ListValueResponse'];
-				};
-			};
-			/** @description No list has this kind, or no value of the list has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	delete_list_value: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The list */
-				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier */
-				id: components['schemas']['ListValueId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The list value is deleted */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description No list has this kind, or no value of the list has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	update_list_value: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The list */
-				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier */
-				id: components['schemas']['ListValueId'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['ListValuePatch'];
-			};
-		};
-		responses: {
-			/** @description The list value as saved */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ListValueResponse'];
-				};
-			};
-			/** @description No list has this kind, or no value of the list has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another value of the list has this name (`name_taken`) or code (`code_taken`) */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, or a list without codes is given one */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_list_value_uses: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The list */
-				kind: components['schemas']['ListKind'];
-				/** @description The value's identifier */
-				id: components['schemas']['ListValueId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The items using the list value; none for an unknown list value */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ListValueUse'][];
-				};
-			};
-			/** @description No list has this kind, or the identifier is not a number */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -3155,6 +2816,345 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_vocabularies: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Every vocabulary, with how many terms it holds */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VocabularySummary'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_terms: {
+		parameters: {
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path: {
+				/** @description The vocabulary */
+				kind: components['schemas']['VocabularyKind'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The terms of the vocabulary, with how many the vocabulary holds */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TermResponsePage'];
+				};
+			};
+			/** @description No vocabulary has this kind */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description A query parameter is malformed, such as an offset without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_term: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The vocabulary */
+				kind: components['schemas']['VocabularyKind'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewTerm'];
+			};
+		};
+		responses: {
+			/** @description The created term */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TermResponse'];
+				};
+			};
+			/** @description No vocabulary has this kind */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, a vocabulary without codes is given one, or no code can be made from the name */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_term: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The vocabulary */
+				kind: components['schemas']['VocabularyKind'];
+				/** @description The term's identifier */
+				id: components['schemas']['TermId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The term */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TermResponse'];
+				};
+			};
+			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_term: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The vocabulary */
+				kind: components['schemas']['VocabularyKind'];
+				/** @description The term's identifier */
+				id: components['schemas']['TermId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The term is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_term: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The vocabulary */
+				kind: components['schemas']['VocabularyKind'];
+				/** @description The term's identifier */
+				id: components['schemas']['TermId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TermPatch'];
+			};
+		};
+		responses: {
+			/** @description The term as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TermResponse'];
+				};
+			};
+			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or a vocabulary without codes is given one */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_term_uses: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The vocabulary */
+				kind: components['schemas']['VocabularyKind'];
+				/** @description The term's identifier */
+				id: components['schemas']['TermId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The items using the term; none for an unknown term */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TermUse'][];
+				};
+			};
+			/** @description No vocabulary has this kind, or the identifier is not a number */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -5,12 +5,12 @@ pub mod environments;
 pub mod filaments;
 pub mod files;
 pub mod health;
-pub mod lists;
 pub mod machine_models;
 pub mod machines;
 pub mod materials;
 pub mod settings;
 pub mod suppliers;
+pub mod vocabularies;
 
 use axum::{Router, extract::DefaultBodyLimit, routing::get};
 use tower_http::trace::TraceLayer;
@@ -48,14 +48,14 @@ impl Default for Routes {
                     filaments::update_filament,
                     filaments::delete_filament
                 ))
-                .routes(routes!(lists::list_lists))
-                .routes(routes!(lists::list_list_values, lists::create_list_value))
+                .routes(routes!(vocabularies::list_vocabularies))
+                .routes(routes!(vocabularies::list_terms, vocabularies::create_term))
                 .routes(routes!(
-                    lists::get_list_value,
-                    lists::update_list_value,
-                    lists::delete_list_value
+                    vocabularies::get_term,
+                    vocabularies::update_term,
+                    vocabularies::delete_term
                 ))
-                .routes(routes!(lists::list_list_value_uses))
+                .routes(routes!(vocabularies::list_term_uses))
                 .routes(routes!(
                     machine_models::list_machine_models,
                     machine_models::create_machine_model

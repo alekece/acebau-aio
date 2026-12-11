@@ -56,20 +56,20 @@
 		type SkuPart
 	} from './example.svelte.js';
 	import {
-		addValue,
-		changeValue,
+		addTerm,
+		changeTerm,
 		CODED_KINDS,
-		deleteValue,
-		listLists,
-		listValues,
-		valueUses,
-		type ListKind,
-		type ListSummary,
-		type ListValue,
-		type ListValuePatch
-	} from './lists.js';
+		deleteTerm,
+		listVocabularies,
+		listTerms,
+		termUses,
+		type VocabularyKind,
+		type VocabularySummary,
+		type Term,
+		type TermPatch
+	} from './vocabularies.js';
 
-	// Each change is sent as soon as it is made; outside the lists, the example stands in for the API.
+	// Each change is sent as soon as it is made; outside the vocabularies, the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const partLabels: Record<SkuPart, () => string> = {
@@ -104,7 +104,7 @@
 		color: m.option_kind_color
 	};
 
-	const listLabels: Record<ListKind, () => string> = {
+	const vocabularyLabels: Record<VocabularyKind, () => string> = {
 		collection: m.settings_type_collection,
 		product_category: m.settings_type_product_category,
 		material_category: m.settings_type_material_category,
@@ -113,7 +113,7 @@
 	};
 
 	const tab = new UrlTab({
-		metadata: m.settings_tab_lists,
+		'reference-data': m.settings_tab_reference_data,
 		products: m.settings_tab_products,
 		machines: m.settings_tab_machines,
 		display: m.settings_tab_display
@@ -124,12 +124,12 @@
 	/** Why the API refused the new entry, until it is closed. */
 	let newEntryError = $state<string>();
 	let newOption = $state<LibraryOption | null>(null);
-	// The list and the attribute shown on the right of their section, the first ones until others are chosen.
-	let shownList = $state<ListKind>('collection');
-	let lists = $state<ListSummary[]>([]);
-	const values = new ApiList(() => listValues(shownList));
+	// The vocabulary and the attribute shown on the right of their section, the first ones until others are chosen.
+	let shownVocabulary = $state<VocabularyKind>('collection');
+	let vocabularies = $state<VocabularySummary[]>([]);
+	const values = new ApiList(() => listTerms(shownVocabulary));
 	/** Why the API refused a change to a value's field, by value, until the value is saved again. */
-	let valueErrors = $state<Record<number, { field: keyof ListValuePatch; message: string }>>({});
+	let valueErrors = $state<Record<number, { field: keyof TermPatch; message: string }>>({});
 	/** The text typed in a value's fields, by value, until it is saved: listing the values again never replaces it. */
 	let valueEdits = $state<Record<number, { name?: string; code?: string }>>({});
 	let selectedAttribute = $state<LibraryOption>();
@@ -191,7 +191,7 @@
 		throw error;
 	}
 
-	/** Lists the shown list's values again, showing why it failed without failing what asked for it. */
+	/** Lists the shown vocabulary's terms again, showing why it failed without failing what asked for it. */
 	function reloadValues() {
 		void values
 			.load()
@@ -199,10 +199,10 @@
 			.catch(() => {});
 	}
 
-	/** Lists the lists and the shown list's values again. */
-	function reloadLists() {
-		void listLists()
-			.then((listed) => (lists = listed))
+	/** Lists the vocabularies and the shown vocabulary's terms again. */
+	function reloadVocabularies() {
+		void listVocabularies()
+			.then((listed) => (vocabularies = listed))
 			.catch(failed)
 			.catch(() => {});
 		reloadValues();
@@ -211,11 +211,11 @@
 	// Lists them again once a save ends, by this page or one left since.
 	$effect(() => {
 		void savesEnded();
-		untrack(reloadLists);
+		untrack(reloadVocabularies);
 	});
 
-	function chooseList(kind: ListKind) {
-		shownList = kind;
+	function chooseVocabulary(kind: VocabularyKind) {
+		shownVocabulary = kind;
 		values.items = [];
 		closeEntry();
 		reloadValues();
@@ -227,11 +227,11 @@
 	}
 
 	/** A value's field as shown: the text typed in it until saved, otherwise as listed. */
-	function shownField(value: ListValue, field: 'name' | 'code') {
+	function shownField(value: Term, field: 'name' | 'code') {
 		return valueEdits[value.id]?.[field] ?? value[field] ?? '';
 	}
 
-	function editField(value: ListValue, field: 'name' | 'code', text: string) {
+	function editField(value: Term, field: 'name' | 'code', text: string) {
 		valueEdits[value.id] = { ...valueEdits[value.id], [field]: text };
 	}
 
@@ -239,7 +239,7 @@
 	 * Saves a field of a value as typed when left. Once saved, the field shows the value as listed again; a refusal
 	 * keeps the typed text and shows its reason beside the field.
 	 */
-	function saveValue(kind: ListKind, value: ListValue, field: 'name' | 'code') {
+	function saveValue(kind: VocabularyKind, value: Term, field: 'name' | 'code') {
 		const id = value.id;
 		const text = valueEdits[id]?.[field];
 
@@ -248,7 +248,7 @@
 		delete valueErrors[id];
 		void autosave.save(
 			() =>
-				changeValue(kind, id, { [field]: text }).then(
+				changeTerm(kind, id, { [field]: text }).then(
 					(saved) => {
 						if (valueEdits[id]?.[field] === text) delete valueEdits[id][field];
 						values.saved(saved);
@@ -258,7 +258,7 @@
 						throw error;
 					}
 				),
-			`/api/lists/${kind}/${id}`
+			`/api/vocabularies/${kind}/terms/${id}`
 		);
 	}
 
@@ -269,18 +269,18 @@
 	async function confirmEntry() {
 		if (!newEntry) return;
 
-		const kind = shownList;
+		const kind = shownVocabulary;
 		const code = newEntry.code.trim();
 
 		try {
-			await addValue(kind, { name: newEntry.name, code: code === '' ? null : code });
+			await addTerm(kind, { name: newEntry.name, code: code === '' ? null : code });
 		} catch (error) {
 			newEntryError = ApiError.message(error);
 			return;
 		}
 
 		closeEntry();
-		reloadLists();
+		reloadVocabularies();
 	}
 
 	function closeEntry() {
@@ -289,17 +289,17 @@
 	}
 
 	/** Deletes the value once confirmed; the items using it stay, with the field to fill in again. */
-	async function askEntryDeletion(kind: ListKind, value: ListValue) {
-		const affected = await valueUses(kind, value.id).catch(failed);
+	async function askEntryDeletion(kind: VocabularyKind, value: Term) {
+		const affected = await termUses(kind, value.id).catch(failed);
 
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
 			description: m.settings_entry_delete_description(),
 			affected,
 			remove: async () => {
-				await deleteValue(kind, value.id).catch(failed);
+				await deleteTerm(kind, value.id).catch(failed);
 				values.deleted(value.id);
-				reloadLists();
+				reloadVocabularies();
 			}
 		});
 	}
@@ -459,14 +459,14 @@
 
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
 		<Tabs.List>
-			<Tabs.Trigger value="metadata">{m.settings_tab_lists()}</Tabs.Trigger>
+			<Tabs.Trigger value="reference-data">{m.settings_tab_reference_data()}</Tabs.Trigger>
 			<Tabs.Trigger value="products">{m.settings_tab_products()}</Tabs.Trigger>
 			<Tabs.Trigger value="machines">{m.settings_tab_machines()}</Tabs.Trigger>
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
 		</Tabs.List>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. A row
-		being added saves once confirmed, and the lists' values save each field themselves. -->
+		being added saves once confirmed, and the vocabularies' terms save each field themselves. -->
 		<form
 			class="mt-4"
 			onchange={(event) =>
@@ -475,24 +475,24 @@
 					: save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Tabs.Content value="metadata" class="flex flex-col gap-8">
-				<Section collapsible title={m.settings_lists()}>
+			<Tabs.Content value="reference-data" class="flex flex-col gap-8">
+				<Section collapsible title={m.settings_vocabularies()}>
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
 						<div
 							role="group"
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
-							aria-label={m.settings_lists()}
+							aria-label={m.settings_vocabularies()}
 						>
-							{#each lists as list (list.kind)}
+							{#each vocabularies as vocabulary (vocabulary.kind)}
 								{@render navItem(
-									listLabels[list.kind](),
-									count(list.size, m.settings_value_one, m.settings_value_other),
-									list.kind === shownList,
-									() => chooseList(list.kind)
+									vocabularyLabels[vocabulary.kind](),
+									count(vocabulary.size, m.settings_value_one, m.settings_value_other),
+									vocabulary.kind === shownVocabulary,
+									() => chooseVocabulary(vocabulary.kind)
 								)}
 							{/each}
 						</div>
-						{@render listEntries(shownList)}
+						{@render vocabularyTerms(shownVocabulary)}
 					</div>
 				</Section>
 
@@ -824,7 +824,7 @@
 	</Button>
 {/snippet}
 
-{#snippet listEntries(kind: ListKind)}
+{#snippet vocabularyTerms(kind: VocabularyKind)}
 	{@const coded = CODED_KINDS.has(kind)}
 	<div class="flex min-w-0 flex-col" data-saved-alone>
 		<Table.Root>
