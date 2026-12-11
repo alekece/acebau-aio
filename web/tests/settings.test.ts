@@ -161,3 +161,44 @@ test('refuses a page size that is not a whole number above 0', async ({ page }) 
 	await expect(page.getByRole('img', { name: "Échec de l'enregistrement" })).toBeVisible();
 	expect(api.settings.list_rows_per_page).toBe(15);
 });
+
+test('shows a table inside a page by the nested page size, and a recipe whole', async ({
+	page
+}) => {
+	const environment = {
+		name: 'Local Lorient',
+		electricity_price: '0.21',
+		usage: '0.35',
+		fixed_costs: '5400',
+		labour_rate: '20'
+	};
+	const model = {
+		brand: 'Bambu Lab',
+		name: 'P1S',
+		power_consumption: '110',
+		average_lifetime: '78840000',
+		maintenance_cost: '55'
+	};
+	const machines = ['Atlas', 'Borée', 'Céphée'].map((nickname) => ({
+		nickname,
+		machine_model_id: 1,
+		environment_id: 1,
+		purchase_price: '549',
+		additional_parts: '45',
+		nozzle_diameter: '400',
+		purchase_date: null,
+		printed_time: '0'
+	}));
+	const api = new FakeApi([environment], [model], machines);
+
+	api.settings.table_rows_per_page = 2;
+	await api.install(page);
+
+	await page.goto('/machines/models/1');
+	await expect(page.getByRole('cell', { name: 'Borée' })).toBeVisible();
+	await expect(page.getByRole('cell', { name: 'Céphée' })).toBeHidden();
+
+	await page.goto('/products/lampe-ondra/OND-LAM-M-CA');
+	// Every line of the recipe, three pieces, three materials and a packaging, on one page.
+	await expect(page.locator('[id^="line-"][id$="-element"]')).toHaveCount(7);
+});

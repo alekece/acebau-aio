@@ -97,6 +97,8 @@ export class TableView<Row> {
 
 	/** The rows of the current page. */
 	get rows() {
+		if (this.#placement === 'whole') return this.matching;
+
 		const start = (this.page - 1) * this.perPage;
 
 		return this.matching.slice(start, start + this.perPage);
