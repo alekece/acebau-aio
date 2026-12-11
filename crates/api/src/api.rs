@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use acebau_database::{Database, Singleton, models::Settings};
+use acebau_database::{Database, models::Settings};
 use axum::{Router, extract::FromRef};
 use tokio::{
     net::TcpListener,
@@ -46,7 +46,7 @@ impl Api {
             .map_err(|source| Error::Bind { address, source })?;
 
         if let Some(settings) = config.settings() {
-            Singleton::<Settings>::insert_if_new(&mut database, &settings).await?;
+            database.singleton::<Settings>().insert_if_new(&settings).await?;
         }
 
         Ok(Self::new(listener, ApiState { database, files }))

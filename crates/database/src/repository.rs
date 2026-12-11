@@ -53,8 +53,8 @@ pub trait ReadOnlyRepository<T: Identity> {
                 }
                 PageQuery::Page { limit, offset } => {
                     let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-                    let total = ReadOnlyRepository::<T>::count(&mut transaction).await?;
-                    let records = ReadOnlyRepository::<T>::fetch_scan(&mut transaction, offset, limit).await?;
+                    let total = transaction.repository::<T>().count().await?;
+                    let records = transaction.repository::<T>().fetch_scan(offset, limit).await?;
 
                     transaction.commit().await?;
 
@@ -122,8 +122,8 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     {
         async move {
             let mut transaction = self.begin().await?;
-            let id = Repository::<E>::insert(&mut transaction, new).await?.id;
-            let expanded = ReadOnlyRepository::<Expanded<E>>::fetch_by_id(&mut transaction, id).await?;
+            let id = transaction.repository::<E>().insert(new).await?.id;
+            let expanded = transaction.repository::<Expanded<E>>().fetch_by_id(id).await?;
 
             transaction.commit().await?;
 
@@ -149,9 +149,9 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
         async move {
             let mut transaction = self.begin().await?;
 
-            Repository::<E>::update(&mut transaction, id.clone(), patch).await?;
+            transaction.repository::<E>().update(id.clone(), patch).await?;
 
-            let expanded = ReadOnlyRepository::<Expanded<E>>::fetch_by_id(&mut transaction, id).await?;
+            let expanded = transaction.repository::<Expanded<E>>().fetch_by_id(id).await?;
 
             transaction.commit().await?;
 

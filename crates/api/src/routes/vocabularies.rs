@@ -1,7 +1,7 @@
 //! The vocabularies fields pick from and their terms, each with how many items use it.
 
 use acebau_database::{
-    Database, Entity, Expanded, Page, PageQuery, ReadOnlyRepository, Record, Repository,
+    Database, Entity, Expanded, Page, PageQuery, Record,
     models::{
         Collections, FilamentKinds, FileTypes, MaterialCategories, NewTerm, ProductCategories, Term, TermId, TermPatch,
         TermUse, Vocabulary, VocabularyKind, VocabularySummary,
@@ -41,7 +41,9 @@ impl<V: Vocabulary> From<Record<Expanded<Term<V>>>> for TermResponse {
 /// The operations on the terms of the vocabulary `V`, answered as responses.
 impl TermResponse {
     async fn page<V: Vocabulary>(database: &mut Database, query: PageQuery) -> Result<TermPage, ErrorResponse> {
-        Ok(ReadOnlyRepository::<Expanded<Term<V>>>::fetch_page(database, query)
+        Ok(database
+            .repository::<Expanded<Term<V>>>()
+            .fetch_page(query)
             .await?
             .map(Self::from))
     }
@@ -49,27 +51,27 @@ impl TermResponse {
     async fn create<V: Vocabulary>(database: &mut Database, new: NewTerm) -> Result<Self, ErrorResponse> {
         let term = Term::<V>::new(new.name, new.code).validate()?;
 
-        Ok(Repository::<Term<V>>::insert_then_expand(database, &term).await?.into())
+        Ok(database.repository::<Term<V>>().insert_then_expand(&term).await?.into())
     }
 
     async fn read<V: Vocabulary>(database: &mut Database, id: i64) -> Result<Self, ErrorResponse> {
         let id = TermId::<V>::new(id);
 
-        Ok(ReadOnlyRepository::<Expanded<Term<V>>>::fetch_by_id(database, id)
-            .await?
-            .into())
+        Ok(database.repository::<Expanded<Term<V>>>().fetch_by_id(id).await?.into())
     }
 
     async fn update<V: Vocabulary>(database: &mut Database, id: i64, patch: TermPatch) -> Result<Self, ErrorResponse> {
         let id = TermId::<V>::new(id);
 
-        Ok(Repository::<Term<V>>::update_then_expand(database, id, patch)
+        Ok(database
+            .repository::<Term<V>>()
+            .update_then_expand(id, patch)
             .await?
             .into())
     }
 
     async fn delete<V: Vocabulary>(database: &mut Database, id: i64) -> Result<(), ErrorResponse> {
-        Ok(Repository::<Term<V>>::delete(database, TermId::new(id)).await?)
+        Ok(database.repository::<Term<V>>().delete(TermId::new(id)).await?)
     }
 
     async fn uses<V: Vocabulary>(database: &mut Database, id: i64) -> Result<Vec<TermUse>, ErrorResponse> {

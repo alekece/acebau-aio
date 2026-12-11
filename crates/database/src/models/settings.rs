@@ -385,7 +385,7 @@ mod tests {
         let mut database = Database::from(pool);
 
         assert_eq!(
-            Singleton::<Settings>::fetch(&mut database).await.unwrap(),
+            database.singleton::<Settings>().fetch().await.unwrap(),
             Settings::default()
         );
 
@@ -398,9 +398,9 @@ mod tests {
             ..SettingsPatch::default()
         };
 
-        Singleton::<Settings>::update(&mut database, first).await.unwrap();
+        database.singleton::<Settings>().update(first).await.unwrap();
 
-        let changed = Singleton::<Settings>::update(&mut database, second).await.unwrap();
+        let changed = database.singleton::<Settings>().update(second).await.unwrap();
 
         assert_eq!(
             changed,
@@ -410,14 +410,16 @@ mod tests {
                 ..Settings::default()
             }
         );
-        assert_eq!(Singleton::<Settings>::fetch(&mut database).await.unwrap(), changed);
+        assert_eq!(database.singleton::<Settings>().fetch().await.unwrap(), changed);
 
-        Singleton::<Settings>::insert_if_new(&mut database, &Settings::default())
+        database
+            .singleton::<Settings>()
+            .insert_if_new(&Settings::default())
             .await
             .unwrap();
 
         assert_eq!(
-            Singleton::<Settings>::fetch(&mut database).await.unwrap(),
+            database.singleton::<Settings>().fetch().await.unwrap(),
             changed,
             "settings already set are kept"
         );
