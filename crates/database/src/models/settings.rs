@@ -287,22 +287,37 @@ impl<D: Executor> Singleton<Settings> for D {
 
         let mut transaction = self.begin().await?;
 
-        // Serializes the changes, including the first one, which has no row to lock yet.
-        sqlx::query("LOCK TABLE settings IN SHARE ROW EXCLUSIVE MODE")
-            .execute(transaction.executor())
-            .await?;
-
-        let stored: Option<Settings> = sqlx::query_as("SELECT * FROM settings")
-            .fetch_optional(transaction.executor())
-            .await?;
-        let settings = patch.apply(stored.unwrap_or_default());
+        let defaults = Settings::default();
 
         sqlx::query(
             "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
              reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
              power_unit, duration_unit) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
-             ON CONFLICT (id) DO UPDATE SET \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(defaults.shown_cost)
+        .bind(defaults.loss_factor)
+        .bind(defaults.overhead_factor)
+        .bind(defaults.direct_target_margin)
+        .bind(defaults.reseller_target_margin)
+        .bind(defaults.lifetime_warning)
+        .bind(defaults.list_rows_per_page)
+        .bind(defaults.table_rows_per_page)
+        .bind(defaults.length_unit)
+        .bind(defaults.mass_unit)
+        .bind(defaults.power_unit)
+        .bind(defaults.duration_unit)
+        .execute(transaction.executor())
+        .await?;
+
+        let stored: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
+            .fetch_one(transaction.executor())
+            .await?;
+        let settings = patch.apply(stored);
+
+        sqlx::query(
+            "UPDATE settings SET \
              shown_cost = $1, \
              loss_factor = $2, \
              overhead_factor = $3, \
