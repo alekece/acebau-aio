@@ -1,0 +1,25 @@
+-- Which of a variant's manufacturing costs is shown.
+CREATE TYPE shown_cost AS ENUM ('lowest', 'median', 'average', 'highest');
+
+-- The units fields open in.
+CREATE TYPE preferred_length_unit AS ENUM ('mm', 'cm', 'm');
+CREATE TYPE preferred_mass_unit AS ENUM ('g', 'kg');
+CREATE TYPE preferred_power_unit AS ENUM ('W', 'kW');
+CREATE TYPE preferred_duration_unit AS ENUM ('min', 'h');
+
+-- The shared settings, in a single row stored once they are first set; until then, every setting keeps its default.
+CREATE TABLE settings (
+    id boolean PRIMARY KEY DEFAULT true CHECK (id),
+    shown_cost shown_cost NOT NULL,
+    loss_factor numeric NOT NULL CHECK (loss_factor >= 1),
+    overhead_factor numeric NOT NULL CHECK (overhead_factor >= 1),
+    direct_target_margin numeric NOT NULL CHECK (direct_target_margin >= 0 AND direct_target_margin < 1),
+    reseller_target_margin numeric NOT NULL CHECK (reseller_target_margin >= 0 AND reseller_target_margin < 1),
+    lifetime_warning numeric NOT NULL CHECK (lifetime_warning > 0 AND lifetime_warning <= 1),
+    list_rows_per_page integer NOT NULL CHECK (list_rows_per_page > 0),
+    table_rows_per_page integer NOT NULL CHECK (table_rows_per_page > 0),
+    length_unit preferred_length_unit NOT NULL,
+    mass_unit preferred_mass_unit NOT NULL,
+    power_unit preferred_power_unit NOT NULL,
+    duration_unit preferred_duration_unit NOT NULL
+);

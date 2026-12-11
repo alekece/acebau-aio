@@ -76,7 +76,7 @@ impl Entity for Environment {
 
     /// Rejects a usage of 0: machines that never print have no hourly cost.
     fn validate(self) -> Result<Validated<Self>, Error> {
-        if self.usage.get() == Fraction::default() {
+        if *self.usage == Fraction::default() {
             return Err(EnvironmentError::ZeroUsage.into());
         }
 
@@ -238,7 +238,7 @@ mod tests {
 
         assert_eq!(environment.name.as_str(), "Local");
         assert_eq!(environment.fixed_costs, None);
-        assert_eq!(environment.labour_rate.get(), PricePerTime::new(20));
+        assert_eq!(*environment.labour_rate, PricePerTime::new(20));
 
         for invalid in [
             r#"{"name": " ", "electricity_price": "0", "usage": "1", "labour_rate": "0"}"#,

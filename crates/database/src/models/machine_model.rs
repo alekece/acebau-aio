@@ -200,8 +200,8 @@ mod tests {
 
         assert_eq!(model.brand.as_str(), "Bambu Lab");
         assert_eq!(model.name.as_str(), "H2D");
-        assert_eq!(model.power_consumption.get(), Power::from_kilowatts(dec!(0.2)));
-        assert_eq!(model.average_lifetime.get(), Time::from_hours(21_900));
+        assert_eq!(*model.power_consumption, Power::from_kilowatts(dec!(0.2)));
+        assert_eq!(*model.average_lifetime, Time::from_hours(21_900));
         assert_eq!(model.maintenance_cost, None);
 
         for invalid in [

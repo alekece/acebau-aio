@@ -119,9 +119,9 @@ impl PartialOrd for UnitPrice {
 
 impl Ord for UnitPrice {
     fn cmp(&self, other: &Self) -> Ordering {
-        Exact::from(self.lot_price.get())
-            .scaled(other.quantity_per_lot.get())
-            .cmp(&Exact::from(other.lot_price.get()).scaled(self.quantity_per_lot.get()))
+        Exact::from(*self.lot_price)
+            .scaled(*other.quantity_per_lot)
+            .cmp(&Exact::from(*other.lot_price).scaled(*self.quantity_per_lot))
     }
 }
 
@@ -339,7 +339,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|price| (price.lot_price.get().value(), price.quantity_per_lot.get()))
+            .map(|price| (price.lot_price.value(), *price.quantity_per_lot))
             .collect()
     }
 

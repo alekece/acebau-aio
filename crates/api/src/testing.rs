@@ -11,7 +11,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::{api::ApiState, config::MachineSettings, routes::Routes};
+use crate::{api::ApiState, routes::Routes};
 
 /// The API's router, answering requests in process.
 pub struct TestApp {
@@ -19,17 +19,11 @@ pub struct TestApp {
 }
 
 impl TestApp {
-    /// The API over the database of `pool`, with the default settings.
+    /// The API over the database of `pool`.
     pub fn new(pool: PgPool) -> Self {
-        Self::with_settings(pool, MachineSettings::default())
-    }
-
-    /// The API over the database of `pool`, calculating the machines' figures with `settings`.
-    pub fn with_settings(pool: PgPool, settings: MachineSettings) -> Self {
         Self {
             router: Routes::default().into_router(ApiState {
                 database: Database::from(pool),
-                settings,
             }),
         }
     }

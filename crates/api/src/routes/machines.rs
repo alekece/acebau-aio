@@ -1,14 +1,14 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, Expanded, ReadOnlyRepository, Record, Repository, Validated,
-    models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch},
+    Database, Expanded, ReadOnlyRepository, Record, Repository, Singleton, Validated,
+    models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings},
 };
 use acebau_unit::{Fraction, PricePerTime};
 use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
 
-use crate::{config::MachineSettings, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 /// A machine with its figures, calculated each time it is read, never entered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -28,7 +28,7 @@ pub struct MachineResponse {
 
 impl MachineResponse {
     /// The figures of `machine`, calculated with `settings`.
-    pub fn new(machine: Record<Expanded<Machine>>, settings: &MachineSettings) -> Self {
+    pub fn new(machine: Record<Expanded<Machine>>, settings: &Settings) -> Self {
         Self {
             hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
             lifetime_used: machine.lifetime_used().ok(),
@@ -53,10 +53,10 @@ impl MachineResponse {
 )]
 pub async fn list_machines(
     State(mut database): State<Database>,
-    State(settings): State<MachineSettings>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineResponse>>, ErrorResponse> {
     let machines = ReadOnlyRepository::<Expanded<Machine>>::find(&mut database, filter).await?;
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
 
     Ok(Json(
         machines
@@ -81,9 +81,9 @@ pub async fn list_machines(
 )]
 pub async fn create_machine(
     State(mut database): State<Database>,
-    State(settings): State<MachineSettings>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineResponse>), ErrorResponse> {
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
     let machine = Repository::<Machine>::insert_then_expand(&mut database, &entity).await?;
 
     Ok((StatusCode::CREATED, Json(MachineResponse::new(machine, &settings))))
@@ -103,10 +103,10 @@ pub async fn create_machine(
 )]
 pub async fn get_machine(
     State(mut database): State<Database>,
-    State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
     let machine = ReadOnlyRepository::<Expanded<Machine>>::fetch_by_id(&mut database, id).await?;
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
 }
@@ -129,10 +129,10 @@ pub async fn get_machine(
 )]
 pub async fn update_machine(
     State(mut database): State<Database>,
-    State(settings): State<MachineSettings>,
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
+    let settings = Singleton::<Settings>::fetch(&mut database).await?;
     let machine = Repository::<Machine>::update_then_expand(&mut database, id, patch).await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
@@ -160,7 +160,7 @@ mod tests {
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::{config::MachineSettings, testing::TestApp};
+    use crate::testing::TestApp;
 
     /// A valid machine body nicknamed `nickname`, of the machine model `machine_model_id` in the environment `environment_id`,
     /// without its optional additional parts and purchase date.
@@ -364,12 +364,13 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn machine_figures_use_the_configured_settings(pool: PgPool) {
-        let settings = MachineSettings {
-            overhead_factor: "2".parse().unwrap(),
-            lifetime_warning: "0.5".parse().unwrap(),
-        };
-        let app = TestApp::with_settings(pool, settings);
+    async fn machine_figures_use_the_stored_settings(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let settings = json!({ "overhead_factor": "2", "lifetime_warning": "0.5" });
+        let (status, _) = app.json("PATCH", "/api/settings", &settings).await;
+
+        assert_eq!(status, StatusCode::OK);
+
         let mut cheap = machine_model("Cheap");
         let mut free = environment("Free");
 

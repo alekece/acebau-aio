@@ -1,4 +1,5 @@
 use acebau_unit::{Decimal, Fraction};
+use derive_more::Deref;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -11,7 +12,7 @@ pub enum PercentageError {
 }
 
 /// A share between 0 and 1 inclusive: 0.35 for 35 %.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
+#[derive(Debug, Deref, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
 #[sqlx(transparent, no_pg_array)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "Fraction"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -24,10 +25,6 @@ impl Percentage {
         }
 
         Ok(Self(share))
-    }
-
-    pub fn get(self) -> Fraction {
-        self.0
     }
 }
 
@@ -48,10 +45,7 @@ mod tests {
     #[test]
     fn percentages_are_between_0_and_1_inclusive() {
         for share in [dec!(0), dec!(0.001), dec!(1)] {
-            assert_eq!(
-                Percentage::new(Fraction::new(share)).unwrap().get(),
-                Fraction::new(share)
-            );
+            assert_eq!(*Percentage::new(Fraction::new(share)).unwrap(), Fraction::new(share));
         }
 
         assert_eq!(

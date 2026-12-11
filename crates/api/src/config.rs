@@ -1,8 +1,8 @@
 use std::net::IpAddr;
 
 use acebau_database::{
-    DatabaseOptions,
-    models::{LifetimeWarning, OverheadFactor},
+    Apply, DatabaseOptions,
+    models::{CostFactor, LifetimeWarning, Settings, SettingsPatch},
 };
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
@@ -10,7 +10,7 @@ use deranged::RangedU32;
 
 use crate::time::RangedDuration;
 
-/// How the API listens, where it finds its database, and the settings of its calculations.
+/// How the API listens, where it finds its database, and the settings it starts from.
 // Not `Debug`: the database URL may hold a password.
 #[derive(Args, ConfigArgs, Clone)]
 pub struct ApiConfig {
@@ -32,30 +32,32 @@ pub struct ApiConfig {
     #[config(no_flatten)]
     pub database: DatabaseConfig,
 
-    /// What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
-    #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR", default_value_t)]
-    pub overhead_factor: OverheadFactor,
+    /// The overhead factor the shared settings start from, at least 1, such as `1.3`. Used only while no setting has
+    /// been set; the settings change through the API.
+    #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR")]
+    pub overhead_factor: Option<CostFactor>,
 
-    /// The share of its model's lifetime from which a machine shows as ageing, above 0 and at most 1.
-    #[arg(long, env = "ACEBAU_LIFETIME_WARNING", default_value_t)]
-    pub lifetime_warning: LifetimeWarning,
+    /// The lifetime warning the shared settings start from, above 0 and at most 1, such as `0.8`. Used only while no
+    /// setting has been set; the settings change through the API.
+    #[arg(long, env = "ACEBAU_LIFETIME_WARNING")]
+    pub lifetime_warning: Option<LifetimeWarning>,
 }
 
 impl ApiConfig {
-    /// The settings every machine's figures are calculated with.
-    pub fn machine_settings(&self) -> MachineSettings {
-        MachineSettings {
+    /// The settings the configuration sets, each other one at its default; none when it sets no setting.
+    pub fn settings(&self) -> Option<Settings> {
+        if self.overhead_factor.is_none() && self.lifetime_warning.is_none() {
+            return None;
+        }
+
+        let patch = SettingsPatch {
             overhead_factor: self.overhead_factor,
             lifetime_warning: self.lifetime_warning,
-        }
-    }
-}
+            ..SettingsPatch::default()
+        };
 
-/// The settings every machine's figures are calculated with.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct MachineSettings {
-    pub overhead_factor: OverheadFactor,
-    pub lifetime_warning: LifetimeWarning,
+        Some(patch.apply(Settings::default()))
+    }
 }
 
 /// How the API uses its database connections; an unset value keeps the database's default.
