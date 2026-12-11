@@ -87,6 +87,7 @@ test('shows why a code is refused', async ({ page }) => {
 	await expect(row(page, 1)).toContainText(
 		'Ce code est déjà utilisé dans cette liste ; choisissez-en un autre.'
 	);
+	await expect(code).toHaveValue('LAM');
 	expect(api.listValues('product_category')[1].code).toBe('SUS');
 
 	await page.getByRole('table').first().getByRole('button', { name: 'Nouvelle valeur' }).click();

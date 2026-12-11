@@ -125,6 +125,8 @@
 	const values = new ApiList(() => listValues(shownList));
 	/** Why the API refused a change to a value's field, by value, until the value is saved again. */
 	let valueErrors = $state<Record<number, { field: keyof ListValuePatch; message: string }>>({});
+	/** The text typed in a value's fields, by value, until it is saved: listing the values again never replaces it. */
+	let valueEdits = $state<Record<number, { name?: string; code?: string }>>({});
 	let selectedAttribute = $state<LibraryOption>();
 	const shownAttribute = $derived(
 		selectedAttribute && optionLibrary.includes(selectedAttribute)
@@ -204,18 +206,38 @@
 		newValue = null;
 	}
 
-	/** Saves a field of a value as it is when left; a refusal shows its reason beside the field. */
-	function saveValue(kind: ListKind, value: ListValue, field: keyof ListValuePatch) {
+	/** A value's field as shown: the text typed in it until saved, otherwise as listed. */
+	function shownField(value: ListValue, field: 'name' | 'code') {
+		return valueEdits[value.id]?.[field] ?? value[field] ?? '';
+	}
+
+	function editField(value: ListValue, field: 'name' | 'code', text: string) {
+		valueEdits[value.id] = { ...valueEdits[value.id], [field]: text };
+	}
+
+	/**
+	 * Saves a field of a value as typed when left. Once saved, the field shows the value as listed again; a refusal
+	 * keeps the typed text and shows its reason beside the field.
+	 */
+	function saveValue(kind: ListKind, value: ListValue, field: 'name' | 'code') {
 		const id = value.id;
-		const body = { [field]: value[field] };
+		const text = valueEdits[id]?.[field];
+
+		if (text === undefined) return;
 
 		delete valueErrors[id];
 		void autosave.save(
 			() =>
-				changeValue(kind, id, body).then(values.saved.bind(values), (error: unknown) => {
-					valueErrors[id] = { field, message: ApiError.message(error) };
-					throw error;
-				}),
+				changeValue(kind, id, { [field]: text }).then(
+					(saved) => {
+						if (valueEdits[id]?.[field] === text) delete valueEdits[id][field];
+						values.saved(saved);
+					},
+					(error: unknown) => {
+						valueErrors[id] = { field, message: ApiError.message(error) };
+						throw error;
+					}
+				),
 			`/api/lists/${kind}/${id}`
 		);
 	}
@@ -812,7 +834,9 @@
 									id={`${id}-name`}
 									aria-label={m.option_name()}
 									aria-invalid={error?.field === 'name' || undefined}
-									bind:value={value.name}
+									bind:value={
+										() => shownField(value, 'name'), (text) => editField(value, 'name', text)
+									}
 									onchange={() => saveValue(kind, value, 'name')}
 								/>
 								{#if error?.field === 'name'}
@@ -824,8 +848,8 @@
 							<Table.Cell>
 								{@render codeField(
 									`${id}-code`,
-									() => value.code ?? '',
-									(code) => (value.code = code),
+									() => shownField(value, 'code'),
+									(code) => editField(value, 'code', code),
 									error?.field === 'code' ? error.message : undefined,
 									() => saveValue(kind, value, 'code')
 								)}
