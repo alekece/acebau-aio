@@ -366,7 +366,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Machine>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<Machine>::count(self).await
+        self.repository::<Machine>().count().await
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
@@ -710,6 +710,7 @@ mod tests {
             nickname: Some(NonBlank::new("Pool machine").unwrap()),
             ..Default::default()
         };
+
         let updated = database
             .repository::<Machine>()
             .update_then_expand(inserted.id, patch)
@@ -727,6 +728,7 @@ mod tests {
         assert_eq!(fetched, updated);
 
         let mut transaction = database.begin().await.unwrap();
+
         let inserted = transaction
             .repository::<Machine>()
             .insert_then_expand(&new)
@@ -739,6 +741,7 @@ mod tests {
             nickname: Some(NonBlank::new("Transaction machine").unwrap()),
             ..Default::default()
         };
+
         let updated = transaction
             .repository::<Machine>()
             .update_then_expand(inserted.id, patch)
@@ -780,29 +783,29 @@ mod tests {
         let mut database = Database::from(pool);
         let page_size = NonZeroUsize::new(2).unwrap();
 
-        let many = ReadOnlyRepository::<Expanded<Machine>>::fetch_many(&mut database, &[ids[2], ids[0], MachineId(0)])
+        let many = database
+            .repository::<Expanded<Machine>>()
+            .fetch_many(&[ids[2], ids[0], MachineId(0)])
             .await
             .unwrap();
 
-        let first = ReadOnlyRepository::<Expanded<Machine>>::fetch_page(
-            &mut database,
-            PageQuery::Page {
+        let first = database
+            .repository::<Expanded<Machine>>()
+            .fetch_page(PageQuery::Page {
                 limit: page_size,
                 offset: 0,
-            },
-        )
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
 
-        let last = ReadOnlyRepository::<Expanded<Machine>>::fetch_page(
-            &mut database,
-            PageQuery::Page {
+        let last = database
+            .repository::<Expanded<Machine>>()
+            .fetch_page(PageQuery::Page {
                 limit: page_size,
                 offset: 2,
-            },
-        )
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
 
         let nicknames = |records: &[Record<Expanded<Machine>>]| {
             records

@@ -440,7 +440,7 @@ impl<V: Vocabulary> TermRef<V> {
             None => {
                 let term = Term::<V>::new(name.clone(), None).validate()?;
 
-                Repository::<Term<V>>::insert(&mut transaction, &term).await?.id
+                transaction.repository::<Term<V>>().insert(&term).await?.id
             }
         };
 
@@ -524,7 +524,7 @@ impl<C: Connection, V: Vocabulary> ReadOnlyRepository<Expanded<Term<V>>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<Term<V>>::count(self).await
+        self.repository::<Term<V>>().count().await
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Expanded<Term<V>>>>, Error> {
@@ -700,7 +700,9 @@ mod tests {
         let page_size = NonZeroUsize::new(2).unwrap();
         let wanted = [ids[3], ids[0], ids[3], TermId::new(0)];
 
-        let many = ReadOnlyRepository::<Term<MaterialCategories>>::fetch_many(&mut database, &wanted)
+        let many = database
+            .repository::<Term<MaterialCategories>>()
+            .fetch_many(&wanted)
             .await
             .unwrap();
 
@@ -709,28 +711,35 @@ mod tests {
             offset,
         };
 
-        let first = ReadOnlyRepository::<Term<MaterialCategories>>::fetch_page(&mut database, page(0))
+        let first = database
+            .repository::<Term<MaterialCategories>>()
+            .fetch_page(page(0))
             .await
             .unwrap();
 
-        let last = ReadOnlyRepository::<Term<MaterialCategories>>::fetch_page(&mut database, page(2))
+        let last = database
+            .repository::<Term<MaterialCategories>>()
+            .fetch_page(page(2))
             .await
             .unwrap();
 
-        let expanded_many =
-            ReadOnlyRepository::<Expanded<Term<MaterialCategories>>>::fetch_many(&mut database, &wanted)
-                .await
-                .unwrap();
+        let expanded_many = database
+            .repository::<Expanded<Term<MaterialCategories>>>()
+            .fetch_many(&wanted)
+            .await
+            .unwrap();
 
-        let expanded_first =
-            ReadOnlyRepository::<Expanded<Term<MaterialCategories>>>::fetch_page(&mut database, page(0))
-                .await
-                .unwrap();
+        let expanded_first = database
+            .repository::<Expanded<Term<MaterialCategories>>>()
+            .fetch_page(page(0))
+            .await
+            .unwrap();
 
-        let expanded_last =
-            ReadOnlyRepository::<Expanded<Term<MaterialCategories>>>::fetch_page(&mut database, page(2))
-                .await
-                .unwrap();
+        let expanded_last = database
+            .repository::<Expanded<Term<MaterialCategories>>>()
+            .fetch_page(page(2))
+            .await
+            .unwrap();
 
         let names = |values: Vec<&Term<MaterialCategories>>| {
             values.iter().map(|value| value.name.to_string()).collect::<Vec<_>>()
@@ -771,7 +780,7 @@ mod tests {
             (4, Some(2), 4, None)
         );
 
-        let vocabularies = View::<VocabularySummary>::fetch_all(&mut database).await.unwrap();
+        let vocabularies = database.view::<VocabularySummary>().fetch_all().await.unwrap();
 
         assert_eq!(
             vocabularies,

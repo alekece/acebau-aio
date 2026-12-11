@@ -2,7 +2,7 @@
 //! storage.
 
 use acebau_database::{
-    Connection, Database, Entity, ReadOnlyRepository, Record, Repository,
+    Connection, Database, Entity, Record,
     models::{File, FileId, FilePatch},
 };
 use acebau_storage::{Error as StorageError, Storage, StorageKey};
@@ -54,7 +54,7 @@ impl Files {
         .validate()?;
 
         let mut transaction = self.database.begin().await?;
-        let record = Repository::<File>::insert(&mut transaction, &new).await?;
+        let record = transaction.repository::<File>().insert(&new).await?;
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;
@@ -75,7 +75,7 @@ impl Files {
 
         let mut transaction = self.database.begin().await?;
         let replaced_file = transaction.repository::<File>().fetch_by_id(id).await?;
-        let record = Repository::<File>::update(&mut transaction, id, patch).await?;
+        let record = transaction.repository::<File>().update(id, patch).await?;
         let unkept_contents = transaction
             .repository::<File>()
             .unkept_contents(&[replaced_file])
@@ -103,7 +103,7 @@ impl Files {
 
     /// The file `id`. Fails with not found when it does not exist.
     pub async fn get(&mut self, id: FileId) -> Result<Record<File>, ErrorResponse> {
-        Ok(ReadOnlyRepository::<File>::fetch_by_id(&mut self.database, id).await?)
+        Ok(self.database.repository::<File>().fetch_by_id(id).await?)
     }
 
     /// The file `id` with its content. Fails with not found when the file does not exist.

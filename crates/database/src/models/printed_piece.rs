@@ -271,7 +271,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<PrintedPiece>::count(self).await
+        self.repository::<PrintedPiece>().count().await
     }
 
     async fn fetch_scan(
@@ -531,7 +531,9 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
-        let printed_piece_id = ReadOnlyRepository::<PrintedPieceVersion>::fetch_by_id(&mut transaction, id)
+        let printed_piece_id = transaction
+            .repository::<PrintedPieceVersion>()
+            .fetch_by_id(id)
             .await?
             .data
             .printed_piece_id;

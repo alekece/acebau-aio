@@ -1,7 +1,7 @@
 //! The settings shared by every screen and the MCP server, which the calculations read.
 
 use acebau_database::{
-    Database, Singleton,
+    Connection, Database,
     models::{Settings, SettingsPatch},
 };
 use axum::extract::State;
@@ -19,7 +19,7 @@ use crate::{json::Json, response::ErrorResponse};
     ),
 )]
 pub async fn get_settings(State(mut database): State<Database>) -> Result<Json<Settings>, ErrorResponse> {
-    Ok(Json(Singleton::<Settings>::fetch(&mut database).await?))
+    Ok(Json(database.singleton::<Settings>().fetch().await?))
 }
 
 /// Changes the settings the body holds and keeps the others; the next calculations use them. An empty JSON object
@@ -39,7 +39,7 @@ pub async fn update_settings(
     State(mut database): State<Database>,
     Json(patch): Json<SettingsPatch>,
 ) -> Result<Json<Settings>, ErrorResponse> {
-    Ok(Json(Singleton::<Settings>::update(&mut database, patch).await?))
+    Ok(Json(database.singleton::<Settings>().update(patch).await?))
 }
 
 #[cfg(test)]
