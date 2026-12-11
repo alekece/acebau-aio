@@ -4,13 +4,13 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import type { Supplier } from './example.svelte.js';
+	import type { SupplierForm } from './suppliers.js';
 
 	let {
 		supplier = $bindable(),
 		wide = false
 	}: {
-		supplier: Supplier;
+		supplier: SupplierForm;
 		/** Puts three fields on a line on a large screen. */
 		wide?: boolean;
 	} = $props();
@@ -26,7 +26,7 @@
 {#snippet site()}
 	<Field.Field>
 		<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
-		<Input id="supplier-site" type="url" bind:value={supplier.site} />
+		<Input id="supplier-site" type="url" bind:value={supplier.website} />
 	</Field.Field>
 {/snippet}
 

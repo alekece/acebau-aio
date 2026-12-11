@@ -4,12 +4,15 @@
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	import { goto } from '$app/navigation';
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { api } from '#lib/api/client.js';
+	import { ApiError } from '#lib/api/errors.js';
 	import { euros, fileSize } from '#lib/format.js';
-	import { Autosave } from '#lib/autosave.svelte.js';
+	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import FilePicker from '#lib/components/FilePicker.svelte';
@@ -62,6 +65,13 @@
 	import MaterialFields from '../../MaterialFields.svelte';
 	import PieceFields from '../../PieceFields.svelte';
 	import SupplierFields from '../../SupplierFields.svelte';
+	import {
+		SUPPLIER_FIELDS,
+		supplierBody,
+		supplierForm,
+		type SupplierForm,
+		type SupplierPatch
+	} from '../../suppliers.js';
 
 	const euro = euros();
 
@@ -72,23 +82,30 @@
 		suppliers: m.components_tab_suppliers
 	};
 
-	// Each change is sent as soon as it is made; the example stands in for the API.
+	// Each change is sent as soon as it is made; the example stands in for the API, except for a supplier.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const kind = $derived(page.params.kind as Kind);
+	// A supplier's identifier, or the position of an example item in its list.
 	const index = $derived(Number(page.params.index));
 	const piece = $derived(kind === 'pieces' ? pieces[index] : undefined);
 	const material = $derived(kind === 'materials' ? materials[index] : undefined);
 	const filament = $derived(kind === 'filaments' ? filaments[index] : undefined);
-	const supplier = $derived(kind === 'suppliers' ? suppliers[index] : undefined);
+	// The supplier comes from the API, found by its identifier in the address; its fields are edited in place.
+	let supplier = $state<SupplierForm & { id: number }>();
+	// Each supplier's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedSuppliers = new SvelteMap<number, SupplierForm>();
+	let loadError = $state<unknown>();
+	let loads = 0;
 
 	const offers = $derived(material?.offers ?? filament?.offers);
+	const supplierName = $derived(supplier?.name);
 	const sold = $derived(
-		supplier
+		supplierName
 			? [
 					...materials.flatMap((item, at) =>
 						item.offers
-							.filter((offer) => offer.supplier === supplier.name)
+							.filter((offer) => offer.supplier === supplierName)
 							.map((offer) => ({
 								name: item.name,
 								brand: offer.brand,
@@ -99,7 +116,7 @@
 					),
 					...filaments.flatMap((item, at) =>
 						item.offers
-							.filter((offer) => offer.supplier === supplier.name)
+							.filter((offer) => offer.supplier === supplierName)
 							.map((offer) => ({
 								name: `${item.type} ${item.color}`,
 								brand: item.brand,
@@ -143,21 +160,88 @@
 
 	// A new page, even of another kind with the same index, starts from its saved name.
 	$effect.pre(() => {
-		void [kind, index];
-		title = untrack(currentName);
+		const shown = kind;
+		const id = index;
+
+		untrack(() => {
+			title = currentName();
+			if (shown === 'suppliers') openSupplier(id);
+		});
 	});
 
 	function currentName() {
 		return (
-			piece?.reference ??
-			material?.name ??
-			(filament ? filamentName(filament) : undefined) ??
-			supplier?.name ??
-			''
+			piece?.reference ?? material?.name ?? (filament ? filamentName(filament) : undefined) ?? ''
 		);
 	}
 
+	/** Shows the supplier `id` once no save of it is in flight, by this page or one left since. */
+	function openSupplier(id: number) {
+		const load = ++loads;
+		const read = () =>
+			ApiError.unwrap(api.GET('/api/suppliers/{id}', { params: { path: { id } } }));
+
+		supplier = undefined;
+		loadError = undefined;
+		settled(supplierResource(id))
+			.then(() => fresh(read))
+			.then(
+				(loaded) => {
+					if (load !== loads) return;
+
+					const form = supplierForm(loaded);
+
+					savedSuppliers.set(id, form);
+					supplier = { ...form, id };
+					title = loaded.name;
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
+	}
+
+	function supplierResource(id: number) {
+		return `/api/suppliers/${id}`;
+	}
+
+	/**
+	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
+	 * then shows the name as saved.
+	 */
+	async function saveSupplier(id: number, current: SupplierForm) {
+		const saved = savedSuppliers.get(id);
+
+		if (!saved) return;
+
+		const fields = supplierBody(current);
+		const body: SupplierPatch = {};
+
+		for (const field of SUPPLIER_FIELDS) {
+			if (current[field] !== saved[field]) Object.assign(body, { [field]: fields[field] });
+		}
+
+		if (Object.keys(body).length === 0) return;
+
+		const request = api.PATCH('/api/suppliers/{id}', { params: { path: { id } }, body });
+		const updated = await ApiError.unwrap(request);
+
+		savedSuppliers.set(id, { ...saved, ...current });
+		if (supplier?.id === id) title = updated.name;
+	}
+
+	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
 	function save() {
+		if (kind === 'suppliers') {
+			if (!supplier) return;
+
+			const { id, ...current } = $state.snapshot(supplier);
+
+			void autosave.save(() => saveSupplier(id, current), supplierResource(id));
+
+			return;
+		}
+
 		title = currentName();
 		void autosave.save();
 	}
@@ -305,7 +389,11 @@
 			{/if}
 		</div>
 		{#if autosave.status === 'failed'}
-			<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+			<p class="text-sm text-destructive">
+				{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
+			</p>
+		{:else if loadError}
+			<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
 		{/if}
 	</div>
 
@@ -397,7 +485,7 @@
 			{@render offerTable(false)}
 		{:else if supplier}
 			<Section title={m.section_information()} padded>
-				<SupplierFields bind:supplier={suppliers[index]} wide />
+				<SupplierFields bind:supplier wide />
 			</Section>
 			<Section title={m.offers()}>
 				{#snippet actions()}
@@ -606,8 +694,7 @@
 				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), pending || save())}
 				options={suppliers.map((item) => item.name)}
 				placeholder={m.offer_supplier_choose()}
-				oncreate={(name: string) =>
-					suppliers.push({ name, site: '', email: '', phone: '', note: '' })}
+				oncreate={(name: string) => suppliers.push({ name, site: '' })}
 			/>
 		</Table.Cell>
 		{#if withLot}

@@ -131,6 +131,7 @@
 	"supplier_site": "Site",
 	"supplier_email": "E-mail",
 	"supplier_phone": "Téléphone",
+	"supplier_none": "Aucun fournisseur pour l'instant",
 	"supplier_delete_description": "Le fournisseur est supprimé définitivement.",
 	"supplier_delete_cascade_description": "Le fournisseur est supprimé définitivement, avec ses offres sur :",
 	"per_kilogram": "/kg",
