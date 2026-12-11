@@ -170,17 +170,19 @@ as the interface describes.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
 - A piece without any profile shows a warning among its row's actions; clicking it adds a profile in a dialog.
-- Creating asks for the reference, the 3MF file, which becomes the first version, and an optional description.
+- Creating asks for the reference, an optional description and an optional 3MF file, which becomes the first
+  version. A piece without a version has no current version yet.
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
-  customer's lamp. Its page shows the current version and its file first: choosing another version makes it
-  current at once, and a new version makes itself current. The file can be viewed in 3D, downloaded, or replaced
-  to correct the current version, for instance a small printing defect; a real change is a new version.
+  customer's lamp. A version is added with its file at any time, at creation or later, and makes itself current.
+  The piece's page shows the current version and its file first: choosing another version makes it current at
+  once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for instance a small
+  printing defect; a real change is a new version.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
   profile for its model and nozzle; among available machines, the best rated profile wins. A new version offers,
   ticked by default, to start from the previous version's profiles. The profiles are a table edited in place.
-- Deleting a piece deletes its versions, their files and their profiles.
+- Deleting a piece deletes its versions, their files and contents, and their profiles.
 
 ### Materials
 
