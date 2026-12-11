@@ -1,11 +1,8 @@
 //! A connection narrowed to the values of one type, and the kinds of access it gives to them.
 
-use std::{
-    future::Future,
-    marker::PhantomData,
-    num::NonZeroUsize,
-    ops::{Deref, DerefMut},
-};
+use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
+
+use derive_more::{Deref, DerefMut};
 
 use crate::{
     Connection, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository, Record, Repository,
@@ -23,7 +20,10 @@ pub enum AsSingleton {}
 
 /// A connection narrowed to the values of type `T`, with the access `K` gives to them: [`AsRepository`], [`AsView`]
 /// or [`AsSingleton`].
+#[derive(Deref, DerefMut)]
 pub struct Handle<'a, C, T, K> {
+    #[deref]
+    #[deref_mut]
     connection: &'a mut C,
     access: PhantomData<fn() -> (T, K)>,
 }
@@ -35,20 +35,6 @@ impl<'a, C, T, K> Handle<'a, C, T, K> {
             connection,
             access: PhantomData,
         }
-    }
-}
-
-impl<C, T, K> Deref for Handle<'_, C, T, K> {
-    type Target = C;
-
-    fn deref(&self) -> &C {
-        self.connection
-    }
-}
-
-impl<C, T, K> DerefMut for Handle<'_, C, T, K> {
-    fn deref_mut(&mut self) -> &mut C {
-        self.connection
     }
 }
 

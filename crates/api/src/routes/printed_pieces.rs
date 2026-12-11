@@ -197,6 +197,7 @@ pub async fn list_printed_piece_versions(
     let filter = PrintedPieceVersionFilter {
         printed_piece: Some(id),
     };
+
     let versions = database.repository::<PrintedPieceVersion>().find(filter).await?;
 
     // A piece always has a version.
@@ -231,6 +232,7 @@ pub async fn add_printed_piece_version(
         printed_piece_id: id,
         copy_from: body.copy_from,
     };
+
     let version = database.repository::<PrintedPieceVersion>().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(version)))

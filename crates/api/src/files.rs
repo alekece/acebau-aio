@@ -76,6 +76,7 @@ impl Files {
         let mut transaction = self.database.begin().await?;
         let replaced_file = transaction.repository::<File>().fetch_by_id(id).await?;
         let record = transaction.repository::<File>().update(id, patch).await?;
+
         let unkept_contents = transaction
             .repository::<File>()
             .unkept_contents(&[replaced_file])
