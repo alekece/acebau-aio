@@ -2,7 +2,7 @@ use thiserror::Error as ThisError;
 
 use crate::{
     IsolationLevel,
-    models::{EnvironmentError, ListValueError, OfferError},
+    models::{EnvironmentError, OfferError, TermError},
     types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError},
 };
 
@@ -93,8 +93,8 @@ impl From<CodeError> for Error {
     }
 }
 
-impl From<ListValueError> for Error {
-    fn from(error: ListValueError) -> Self {
+impl From<TermError> for Error {
+    fn from(error: TermError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }
