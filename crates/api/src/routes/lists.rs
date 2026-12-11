@@ -1,7 +1,7 @@
 //! The lists fields pick from and their values, each with how many items use it.
 
 use acebau_database::{
-    Database, Entity, Expanded, Page, PageQuery, ReadOnlyRepository, Record, Repository, View,
+    Database, Entity, Expanded, Page, PageQuery, ReadOnlyRepository, Record, Repository,
     models::{
         Collections, FilamentKinds, FileTypes, List, ListKind, ListSummary, ListValue, ListValueId, ListValuePatch,
         ListValueUse, MaterialCategories, NewListValue, ProductCategories,
@@ -11,7 +11,7 @@ use acebau_database::{
 use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type ListValuePage = Page<ListValueResponse>;
 
@@ -91,8 +91,8 @@ impl ListValueResponse {
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_lists(State(mut database): State<Database>) -> Result<Json<Vec<ListSummary>>, ErrorResponse> {
-    Ok(Json(View::<ListSummary>::find(&mut database, ()).await?))
+pub async fn list_lists(database: State<Database>) -> Result<Json<Vec<ListSummary>>, ErrorResponse> {
+    crud::view::<ListSummary>(database).await
 }
 
 /// Lists the values of a list: every one, or a page of them, with how many the list holds.

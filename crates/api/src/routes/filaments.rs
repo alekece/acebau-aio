@@ -1,7 +1,7 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Database, Page, PageQuery, Record, View,
+    Database, Page, PageQuery, Record,
     models::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
 };
 use axum::{extract::State, http::StatusCode};
@@ -60,10 +60,8 @@ pub async fn create_filament(
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_filament_brands(
-    State(mut database): State<Database>,
-) -> Result<Json<Vec<FilamentBrand>>, ErrorResponse> {
-    Ok(Json(View::<FilamentBrand>::find(&mut database, ()).await?))
+pub async fn list_filament_brands(database: State<Database>) -> Result<Json<Vec<FilamentBrand>>, ErrorResponse> {
+    crud::view::<FilamentBrand>(database).await
 }
 
 /// Lists the colour names filaments already use, each with every shade it shows, for a field to pick from.
@@ -76,10 +74,8 @@ pub async fn list_filament_brands(
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_filament_colours(
-    State(mut database): State<Database>,
-) -> Result<Json<Vec<FilamentColour>>, ErrorResponse> {
-    Ok(Json(View::<FilamentColour>::find(&mut database, ()).await?))
+pub async fn list_filament_colours(database: State<Database>) -> Result<Json<Vec<FilamentColour>>, ErrorResponse> {
+    crud::view::<FilamentColour>(database).await
 }
 
 /// Reads a filament.

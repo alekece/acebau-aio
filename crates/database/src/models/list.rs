@@ -781,7 +781,7 @@ mod tests {
             (4, Some(2), 4, None)
         );
 
-        let lists = View::<ListSummary>::find(&mut database, ()).await.unwrap();
+        let lists = View::<ListSummary>::fetch_all(&mut database).await.unwrap();
 
         assert_eq!(
             lists,
