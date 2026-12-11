@@ -7,11 +7,89 @@ use derive_more::Display;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
+use thiserror::Error;
 
-use crate::{
-    Apply, Connection, Error, Executor, Singleton,
-    types::{CostFactor, LifetimeWarning, Positive, SettingError},
-};
+use crate::{Apply, Connection, Error, Executor, Singleton, types::Positive};
+
+/// Why a setting cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SettingError {
+    #[error("the setting is not an exact decimal number")]
+    NotADecimal,
+    #[error("the setting is out of its range")]
+    OutOfRange,
+}
+
+/// What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:
+/// 1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent, no_pg_array)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde_with::DeserializeFromStr, serde_with::SerializeDisplay)
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = Fraction))]
+pub struct CostFactor(Decimal);
+
+impl CostFactor {
+    pub fn new(factor: Decimal) -> Result<Self, SettingError> {
+        if factor < Decimal::ONE {
+            return Err(SettingError::OutOfRange);
+        }
+
+        Ok(Self(factor))
+    }
+
+    pub fn get(self) -> Decimal {
+        self.0
+    }
+}
+
+impl FromStr for CostFactor {
+    type Err = SettingError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let factor = Decimal::from_str_exact(text.trim()).map_err(|_| SettingError::NotADecimal)?;
+
+        Self::new(factor)
+    }
+}
+
+/// The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8
+/// for 80 %. Read from and written as the exact decimal it holds, such as `0.8`.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
+#[display("{}", _0.value())]
+#[sqlx(transparent, no_pg_array)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde_with::DeserializeFromStr, serde_with::SerializeDisplay)
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct LifetimeWarning(Fraction);
+
+impl LifetimeWarning {
+    pub fn new(share: Fraction) -> Result<Self, SettingError> {
+        if share <= Fraction::default() || share > Fraction::new(Decimal::ONE) {
+            return Err(SettingError::OutOfRange);
+        }
+
+        Ok(Self(share))
+    }
+
+    pub fn get(self) -> Fraction {
+        self.0
+    }
+}
+
+impl FromStr for LifetimeWarning {
+    type Err = SettingError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let share = Decimal::from_str_exact(text.trim()).map_err(|_| SettingError::NotADecimal)?;
+
+        Self::new(Fraction::new(share))
+    }
+}
 
 /// The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read
 /// from and written as the exact decimal it holds, such as `0.7`.
@@ -173,16 +251,15 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    #[expect(clippy::expect_used, reason = "the defaults are within their bounds")]
+    #[expect(clippy::expect_used, reason = "the default rows per page are positive")]
     fn default() -> Self {
         Self {
             shown_cost: ShownCost::default(),
-            loss_factor: CostFactor::new(Decimal::new(105, 2)).expect("1.05 is at least 1"),
-            overhead_factor: CostFactor::new(Decimal::new(13, 1)).expect("1.3 is at least 1"),
+            loss_factor: CostFactor(Decimal::new(105, 2)),
+            overhead_factor: CostFactor(Decimal::new(13, 1)),
             direct_target_margin: TargetMargin(Fraction::new(Decimal::new(7, 1))),
             reseller_target_margin: TargetMargin(Fraction::new(Decimal::new(45, 2))),
-            lifetime_warning: LifetimeWarning::new(Fraction::new(Decimal::new(8, 1)))
-                .expect("0.8 is above 0 and at most 1"),
+            lifetime_warning: LifetimeWarning(Fraction::new(Decimal::new(8, 1))),
             list_rows_per_page: Positive::new(15).expect("15 is positive"),
             table_rows_per_page: Positive::new(10).expect("10 is positive"),
             length_unit: PreferredLengthUnit::default(),

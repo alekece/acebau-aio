@@ -18,8 +18,8 @@ use time::Date;
 use crate::{
     Apply, Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
     SqlCompat, Validated,
-    models::{Environment, EnvironmentId, MachineModel, MachineModelId},
-    types::{CostFactor, LifetimeWarning, NonBlank, NonNegative, Positive},
+    models::{CostFactor, Environment, EnvironmentId, LifetimeWarning, MachineModel, MachineModelId},
+    types::{NonBlank, NonNegative, Positive},
 };
 
 /// The hours in a year of 365 days.
