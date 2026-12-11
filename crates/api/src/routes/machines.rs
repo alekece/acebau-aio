@@ -1,7 +1,7 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, Expanded, Record, Validated,
+    Connection, Database, Expanded, Record, Validated,
     models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings},
 };
 use acebau_unit::{Fraction, PricePerTime};

@@ -1,7 +1,7 @@
 //! The settings shared by every screen and the MCP server, which the calculations read.
 
 use acebau_database::{
-    Database,
+    Connection, Database,
     models::{Settings, SettingsPatch},
 };
 use axum::extract::State;

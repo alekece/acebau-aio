@@ -65,6 +65,30 @@ pub trait Connection: Send + for<'e> Executor<'e> {
     /// does. Fails with [`Error::IsolationLevel`] when the current transaction runs at a weaker level than
     /// `isolation`.
     fn begin_with(&mut self, isolation: IsolationLevel) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
+
+    /// The repository of the values of type `T`, read through this connection and written when they are entities.
+    fn repository<T>(&mut self) -> Handle<'_, Self, T, AsRepository>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
+
+    /// The view of the values of type `T`, read through this connection.
+    fn view<T>(&mut self) -> Handle<'_, Self, T, AsView>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
+
+    /// The value of type `T` stored at most once, read and written through this connection.
+    fn singleton<T>(&mut self) -> Handle<'_, Self, T, AsSingleton>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
 }
 
 impl Database {
@@ -92,23 +116,6 @@ impl Database {
         sqlx::query("SELECT 1").execute(&self.inner).await?;
 
         Ok(())
-    }
-}
-
-impl<I> Database<I> {
-    /// The repository of the values of type `T`, read through this handle and written when they are entities.
-    pub fn repository<T>(&mut self) -> Handle<'_, Self, T, AsRepository> {
-        Handle::new(self)
-    }
-
-    /// The view of the values of type `T`, read through this handle.
-    pub fn view<T>(&mut self) -> Handle<'_, Self, T, AsView> {
-        Handle::new(self)
-    }
-
-    /// The value of type `T` stored at most once, read and written through this handle.
-    pub fn singleton<T>(&mut self) -> Handle<'_, Self, T, AsSingleton> {
-        Handle::new(self)
     }
 }
 

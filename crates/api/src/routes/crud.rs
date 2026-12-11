@@ -1,6 +1,8 @@
 //! Generic handlers for plain-record CRUD routes.
 
-use acebau_database::{Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, View};
+use acebau_database::{
+    Connection, Database, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, View,
+};
 use axum::{extract::State, http::StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 

@@ -524,7 +524,7 @@ impl<C: Connection, V: Vocabulary> ReadOnlyRepository<Expanded<Term<V>>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<Term<V>>::count(self).await
+        self.repository::<Term<V>>().count().await
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Expanded<Term<V>>>>, Error> {

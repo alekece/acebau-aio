@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use acebau_database::{Database, models::Settings};
+use acebau_database::{Connection, Database, models::Settings};
 use axum::{Router, extract::FromRef};
 use tokio::{
     net::TcpListener,

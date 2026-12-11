@@ -366,7 +366,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Machine>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<Machine>::count(self).await
+        self.repository::<Machine>().count().await
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Expanded<Machine>>>, Error> {

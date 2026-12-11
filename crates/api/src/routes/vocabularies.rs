@@ -1,7 +1,7 @@
 //! The vocabularies fields pick from and their terms, each with how many items use it.
 
 use acebau_database::{
-    Database, Entity, Expanded, Page, PageQuery, Record,
+    Connection, Database, Entity, Expanded, Page, PageQuery, Record,
     models::{
         Collections, FilamentKinds, FileTypes, MaterialCategories, NewTerm, ProductCategories, Term, TermId, TermPatch,
         TermUse, Vocabulary, VocabularyKind, VocabularySummary,
