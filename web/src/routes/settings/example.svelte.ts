@@ -17,9 +17,6 @@ export const settings = $state<{
 	lossFactor: string;
 	overheadFactor: string;
 	lifetimeWarning: string;
-	pageSize: string;
-	nestedPageSize: string;
-	units: { length: string; mass: string; power: string; duration: string };
 }>({
 	/** How every SKU is made: each part in braces becomes its code, and the text around it stays. */
 	skuPattern: DEFAULT_SKU_PATTERN,
@@ -29,9 +26,5 @@ export const settings = $state<{
 	lossFactor: '1.05',
 	overheadFactor: '1.3',
 	/** In percent of a model's lifetime. */
-	lifetimeWarning: '80',
-	pageSize: '15',
-	nestedPageSize: '10',
-	/** The unit a field opens in; another one can still be picked in the field. */
-	units: { length: 'cm', mass: 'g', power: 'W', duration: 'min' }
+	lifetimeWarning: '80'
 });

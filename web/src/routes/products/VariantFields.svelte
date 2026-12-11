@@ -1,5 +1,6 @@
 <script lang="ts">
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import { display } from '#lib/display.svelte.js';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -26,8 +27,8 @@
 	} = $props();
 
 	const millimetres = [
-		{ label: 'cm', factor: 10 },
-		{ label: 'mm', factor: 1 }
+		{ name: 'cm', label: 'cm', factor: 10 },
+		{ name: 'mm', label: 'mm', factor: 1 }
 	];
 
 	/** Whether picking the value would give the variant the same options as another one. */
@@ -90,9 +91,10 @@
 					id="variant-labour"
 					required
 					bind:value={variant.labourMinutes}
+					preferred={display.duration_unit}
 					units={[
-						{ label: m.unit_minute(), factor: 1 },
-						{ label: m.unit_hour(), factor: 60 }
+						{ name: 'min', label: m.unit_minute(), factor: 1 },
+						{ name: 'h', label: m.unit_hour(), factor: 60 }
 					]}
 				/>
 			</Field.Field>
@@ -108,6 +110,7 @@
 						id={`variant-size-${axis}`}
 						bind:value={variant.size[axis]}
 						units={millimetres}
+						preferred={display.length_unit}
 					/>
 				</Field.Field>
 			{/each}
@@ -116,9 +119,10 @@
 				<QuantityInput
 					id="variant-weight"
 					bind:value={variant.weight}
+					preferred={display.mass_unit}
 					units={[
-						{ label: 'g', factor: 1 },
-						{ label: 'kg', factor: 1000 }
+						{ name: 'g', label: 'g', factor: 1 },
+						{ name: 'kg', label: 'kg', factor: 1000 }
 					]}
 				/>
 			</Field.Field>

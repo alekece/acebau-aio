@@ -319,17 +319,17 @@ export const units: Record<
 		label: m.material_unit_metre,
 		per: m.per_metre,
 		entries: () => [
-			{ label: 'm', factor: 1000 },
-			{ label: 'cm', factor: 10 },
-			{ label: 'mm', factor: 1 }
+			{ name: 'm', label: 'm', factor: 1000 },
+			{ name: 'cm', label: 'cm', factor: 10 },
+			{ name: 'mm', label: 'mm', factor: 1 }
 		]
 	},
 	gram: {
 		label: m.material_unit_gram,
 		per: m.per_gram,
 		entries: () => [
-			{ label: 'g', factor: 1 },
-			{ label: 'kg', factor: 1000 }
+			{ name: 'g', label: 'g', factor: 1 },
+			{ name: 'kg', label: 'kg', factor: 1000 }
 		]
 	}
 };

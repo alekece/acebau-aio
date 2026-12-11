@@ -28,7 +28,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
-	import { NESTED_PAGE_SIZE, TableView } from '#lib/table-view.svelte.js';
+	import { TableView } from '#lib/table-view.svelte.js';
 
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
 	import MachineFields from '../../MachineFields.svelte';
@@ -130,7 +130,7 @@
 			},
 			state: (item) => states[item.state].label()
 		},
-		NESTED_PAGE_SIZE
+		'table'
 	);
 
 	// Once a save ends, by this page or one left since, lists again in the background what the page shows without
