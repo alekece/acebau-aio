@@ -1,6 +1,7 @@
 <script lang="ts">
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import { display } from '#lib/display.svelte.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import type { components } from '#lib/api/schema.js';
@@ -40,9 +41,10 @@
 				id="model-power"
 				required
 				bind:value={model.power_consumption}
+				preferred={display.power_unit}
 				units={[
-					{ label: 'W', factor: 1 },
-					{ label: 'kW', factor: 1000 }
+					{ name: 'W', label: 'W', factor: 1 },
+					{ name: 'kW', label: 'kW', factor: 1000 }
 				]}
 			/>
 		</Field.Field>

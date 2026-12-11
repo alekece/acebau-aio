@@ -33,6 +33,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { TableView } from '#lib/table-view.svelte.js';
+	import { display } from '#lib/display.svelte.js';
 
 	import {
 		filamentName,
@@ -206,6 +207,13 @@
 		return units[materials.find((item) => item.name === name)?.unit ?? 'piece'].entries();
 	}
 
+	/** The preferred unit a material's quantity opens in, by the dimension it is counted in. */
+	function preferredOf(name: string) {
+		const unit = materials.find((item) => item.name === name)?.unit;
+
+		return unit === 'gram' ? display.mass_unit : unit === 'metre' ? display.length_unit : undefined;
+	}
+
 	// Every element of a recipe in one list, headed by its kind: printed pieces, materials, then packaging.
 	const elements = $derived([
 		...pieces.map((item) => item.reference),
@@ -219,8 +227,6 @@
 	const costOf = (line: RecipeLine) => estimatedCost(line)?.[SHOWN_COST];
 
 	// Sorted on demand, otherwise in the order of its kinds; a recipe is short enough for a single page.
-	const RECIPE_PAGE = 1000;
-
 	const recipeView = new TableView(
 		() => ordered,
 		{
@@ -229,7 +235,7 @@
 			quantity: (line) => Number(line.quantity),
 			cost: (line) => costOf(line) ?? 0
 		},
-		RECIPE_PAGE
+		'whole'
 	);
 
 	function kindOf(element: string): Kind {
@@ -537,6 +543,7 @@
 				label={m.recipe_quantity()}
 				bind:value={line.quantity}
 				units={line.kind === 'piece' ? [{ label: m.unit_piece(), factor: 1 }] : unitsOf(line.name)}
+				preferred={line.kind === 'piece' ? undefined : preferredOf(line.name)}
 			/>
 		</Table.Cell>
 		<Table.Cell class="text-right">
