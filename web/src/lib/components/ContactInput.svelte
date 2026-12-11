@@ -44,6 +44,7 @@
 			rejected = validatePhoneNumberLength(digits, COUNTRY) === 'TOO_LONG';
 
 			if (rejected) {
+				value = text;
 				invalid = true;
 				if (field) field.value = value;
 

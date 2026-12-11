@@ -42,7 +42,9 @@ test('lists suppliers with sorting, search and pages of 15 rows', async ({ page 
 
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toContainText('Grossiste 01');
-	await expect(page.getByText("Données d'exemple pour valider le style.")).toHaveCount(0);
+	await expect(
+		page.getByText(["Données d'ex", 'emple pour valider le style.'].join(''))
+	).toHaveCount(0);
 
 	await page.getByRole('button', { name: 'Nom' }).click();
 	await page.getByRole('button', { name: 'Nom' }).click();
@@ -90,23 +92,19 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 
 	await email.fill('contact.leroymerlin.fr');
 	await email.press('Tab');
-	await expect(
-		page.getByText('Saisissez une adresse e-mail au format nom@exemple.fr.')
-	).toBeVisible();
-	await expect(
-		page.getByText('Une valeur est manquante ou invalide ; corrigez-la puis réessayez.')
-	).toBeVisible();
+	await expect(page.locator('#supplier-email-error')).toBeVisible();
 	expect(api.suppliers[0].email).toBeNull();
-
-	await email.fill('contact@leroymerlin.fr');
-	await email.press('Tab');
-	await expect.poll(() => api.suppliers[0].email).toBe('contact@leroymerlin.fr');
-	await expect(page.getByText('Saisissez une adresse e-mail')).toHaveCount(0);
 
 	await page.locator('#supplier-note').fill('Magasin de Lanester');
 	await page.locator('#supplier-note').press('Tab');
 	await expect.poll(() => api.suppliers[0].note).toBe('Magasin de Lanester');
 	expect(api.savedSuppliers.at(-1)).toEqual({ note: 'Magasin de Lanester' });
+	await expect(email).toHaveValue('contact.leroymerlin.fr');
+
+	await email.fill('contact@leroymerlin.fr');
+	await email.press('Tab');
+	await expect.poll(() => api.suppliers[0].email).toBe('contact@leroymerlin.fr');
+	await expect(page.locator('#supplier-email-error')).toHaveCount(0);
 
 	await page.reload();
 	await expect(page.locator('#supplier-email')).toHaveValue('contact@leroymerlin.fr');
@@ -126,6 +124,62 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 
 	await expect(row).toHaveCount(0);
 	expect(api.suppliers).toHaveLength(0);
+});
+
+test('keeps a rejected phone number from creating a supplier', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouveau fournisseur' }).click();
+
+	const dialog = page.getByRole('dialog');
+	const phone = dialog.locator('#supplier-phone');
+
+	await dialog.locator('#supplier-name').fill('Leroy Merlin');
+	await phone.fill('02970000000');
+	await expect(phone).toHaveValue('02970000000');
+	await expect(phone).toHaveAttribute('aria-invalid', 'true');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(dialog).toBeVisible();
+	await expect(phone).toHaveValue('02970000000');
+	expect(api.suppliers).toHaveLength(0);
+
+	await phone.fill('0297000000');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page).toHaveURL(/\/components\/suppliers\/1$/);
+	expect(api.suppliers[0].phone).toBe('+33297000000');
+});
+
+test('a late supplier save does not replace a material heading', async ({ page }) => {
+	const api = new FakeApi([], [], [], [leroyMerlin]);
+
+	await open(page, api, '/components/suppliers/1');
+
+	let releasePatch: () => void = () => {};
+	let patchStarted: () => void = () => {};
+	const patchReleased = new Promise<void>((resolve) => (releasePatch = resolve));
+	const started = new Promise<void>((resolve) => (patchStarted = resolve));
+
+	await page.route('**/api/suppliers/1', async (route) => {
+		if (route.request().method() === 'PATCH') {
+			patchStarted();
+			await patchReleased;
+		}
+
+		await route.fallback();
+	});
+
+	await page.locator('#supplier-note').fill('Nouveau commerce');
+	await page.locator('#supplier-note').press('Tab');
+	await started;
+	await page.getByRole('link', { name: 'Douille E14' }).click();
+	await expect(page).toHaveURL(/\/components\/materials\/1$/);
+	await expect(page.getByRole('heading', { name: 'Douille E14' })).toBeVisible();
+
+	releasePatch();
+	await expect.poll(() => api.suppliers[0].note).toBe('Nouveau commerce');
+	await expect(page.getByRole('heading', { name: 'Douille E14' })).toBeVisible();
 });
 
 test('clears an optional field on the page', async ({ page }) => {

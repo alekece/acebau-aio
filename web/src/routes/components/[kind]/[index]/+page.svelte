@@ -84,10 +84,14 @@
 
 	// Each change is sent as soon as it is made; the example stands in for the API, except for a supplier.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	const supplierAutosaves = new SvelteMap<number, Autosave>();
 
 	const kind = $derived(page.params.kind as Kind);
 	// A supplier's identifier, or the position of an example item in its list.
 	const index = $derived(Number(page.params.index));
+	const shownAutosave = $derived(
+		kind === 'suppliers' ? (supplierAutosaves.get(index) ?? autosave) : autosave
+	);
 	const piece = $derived(kind === 'pieces' ? pieces[index] : undefined);
 	const material = $derived(kind === 'materials' ? materials[index] : undefined);
 	const filament = $derived(kind === 'filaments' ? filaments[index] : undefined);
@@ -205,45 +209,65 @@
 		return `/api/suppliers/${id}`;
 	}
 
-	/**
-	 * Sends the fields of `current`, captured when the save was asked, that changed since the last save; the title
-	 * then shows the name as saved.
-	 */
-	async function saveSupplier(id: number, current: SupplierForm) {
+	function supplierAutosave(id: number) {
+		let save = supplierAutosaves.get(id);
+
+		if (!save) {
+			save = new Autosave(() => Promise.resolve());
+			supplierAutosaves.set(id, save);
+		}
+
+		return save;
+	}
+
+	/** Sends the field as it was when left; the title then shows the name as saved. */
+	async function saveSupplier(
+		id: number,
+		current: SupplierForm,
+		field: (typeof SUPPLIER_FIELDS)[number]
+	) {
 		const saved = savedSuppliers.get(id);
 
-		if (!saved) return;
+		if (!saved || current[field] === saved[field]) return;
 
 		const fields = supplierBody(current);
 		const body: SupplierPatch = {};
-
-		for (const field of SUPPLIER_FIELDS) {
-			if (current[field] !== saved[field]) Object.assign(body, { [field]: fields[field] });
-		}
-
-		if (Object.keys(body).length === 0) return;
+		Object.assign(body, { [field]: fields[field] });
 
 		const request = api.PATCH('/api/suppliers/{id}', { params: { path: { id } }, body });
 		const updated = await ApiError.unwrap(request);
 
-		savedSuppliers.set(id, { ...saved, ...current });
-		if (supplier?.id === id) title = updated.name;
+		savedSuppliers.set(id, { ...saved, [field]: current[field] });
+		if (kind === 'suppliers' && index === id && supplier?.id === id) title = updated.name;
 	}
 
-	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
-	function save() {
+	/** Queues a save of the field as it is when it is left, so later edits never join it. */
+	function save(field?: (typeof SUPPLIER_FIELDS)[number]) {
 		if (kind === 'suppliers') {
-			if (!supplier) return;
+			if (!supplier || !field) return;
 
 			const { id, ...current } = $state.snapshot(supplier);
 
-			void autosave.save(() => saveSupplier(id, current), supplierResource(id));
+			void supplierAutosave(id).save(() => saveSupplier(id, current, field), supplierResource(id));
 
 			return;
 		}
 
 		title = currentName();
 		void autosave.save();
+	}
+
+	function fieldLeft(event: Event) {
+		const target = event.target as Element;
+
+		if (target.closest('[data-pending], [type=search]')) return;
+		if (kind !== 'suppliers') return save();
+
+		const name = target.id.replace('supplier-site', 'supplier-website').replace('supplier-', '');
+
+		if (SUPPLIER_FIELDS.includes(name as (typeof SUPPLIER_FIELDS)[number])) {
+			save(name as (typeof SUPPLIER_FIELDS)[number]);
+		}
 	}
 
 	// A new row stays apart until it is confirmed, so nothing half-filled is ever saved.
@@ -367,7 +391,7 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
-	<SaveStatus {autosave} />
+	<SaveStatus autosave={shownAutosave} />
 </header>
 
 <main class="flex flex-col gap-8 p-6">
@@ -388,9 +412,9 @@
 				</Button>
 			{/if}
 		</div>
-		{#if autosave.status === 'failed'}
+		{#if shownAutosave.status === 'failed'}
 			<p class="text-sm text-destructive">
-				{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
+				{shownAutosave.error ? ApiError.message(shownAutosave.error) : m.autosave_failed_hint()}
 			</p>
 		{:else if loadError}
 			<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
@@ -400,8 +424,7 @@
 	<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 	<form
 		class="flex flex-col gap-8"
-		onchange={(event) =>
-			(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
+		onchange={fieldLeft}
 		onsubmit={(event) => event.preventDefault()}
 	>
 		{#if piece}
