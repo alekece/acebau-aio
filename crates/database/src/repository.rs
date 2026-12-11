@@ -1,7 +1,7 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
-    Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
+    Connection, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
 };
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
@@ -38,7 +38,7 @@ pub trait ReadOnlyRepository<T: Identity> {
     /// [`Error::IsolationLevel`] when it asks for a page inside a transaction weaker than repeatable read.
     fn fetch_page(&mut self, query: PageQuery) -> impl Future<Output = Result<Page<Record<T>>, Error>> + Send
     where
-        Self: Executor,
+        Self: Connection,
         T: Send,
         T::Id: Send,
         for<'t> Transaction<'t>: ReadOnlyRepository<T>,
@@ -108,7 +108,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// [`Repository::insert`] does.
     fn insert_then_expand(&mut self, new: &E::New) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
     where
-        Self: Executor,
+        Self: Connection,
         E: Expandable + Send,
         E::New: Sync,
         E::Id: Send,
@@ -134,7 +134,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
         patch: E::Patch,
     ) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
     where
-        Self: Executor,
+        Self: Connection,
         E: Expandable + Send,
         E::Id: Clone + Send,
         E::Patch: Send,

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -65,7 +65,7 @@ impl Entity for MachineModel {
     type Patch = MachineModelPatch;
 }
 
-impl<D: Executor> ReadOnlyRepository<MachineModel> for D {
+impl<C: Connection> ReadOnlyRepository<MachineModel> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<MachineModel>>, Error> {
@@ -112,7 +112,7 @@ impl<D: Executor> ReadOnlyRepository<MachineModel> for D {
     }
 }
 
-impl<D: Executor> Repository<MachineModel> for D {
+impl<C: Connection> Repository<MachineModel> for C {
     async fn insert(&mut self, entity: &Validated<MachineModel>) -> Result<Record<MachineModel>, Error> {
         let model: &MachineModel = entity;
 

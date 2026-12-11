@@ -20,7 +20,7 @@ use sqlx::migrate::Migrator;
 
 pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
-    database::{Database, DatabaseOptions, Executor, Transaction},
+    database::{Connection, Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expand::{Expandable, Expanded},

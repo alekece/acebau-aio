@@ -14,8 +14,8 @@ use sqlx::{
 };
 
 use crate::{
-    Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated, View,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Validated, View,
     types::{Code, NonBlank},
 };
 
@@ -368,7 +368,7 @@ impl<L: List> ListValue<L> {
 
 impl<L: List> ListValueId<L> {
     /// The items using this value; none for an unknown value.
-    pub async fn uses(self, database: &mut impl Executor) -> Result<Vec<ListValueUse>, Error> {
+    pub async fn uses(self, database: &mut impl Connection) -> Result<Vec<ListValueUse>, Error> {
         if L::KIND.fields().is_empty() {
             return Ok(Vec::new());
         }
@@ -399,7 +399,7 @@ impl<L: List> ListValueId<L> {
 impl<L: List> ListValueRef<L> {
     /// The identifier of the value this refers to, a value given by name being added to the list first, coded, when
     /// it has none. Fails as [`Repository::insert`] does.
-    pub async fn id(&self, database: &mut impl Executor) -> Result<ListValueId<L>, Error> {
+    pub async fn id(&self, database: &mut impl Connection) -> Result<ListValueId<L>, Error> {
         let name = match self {
             Self::Id(id) => return Ok(*id),
             Self::Name(name) => name,
@@ -454,7 +454,7 @@ impl<L: List> Entity for ListValue<L> {
     }
 }
 
-impl<D: Executor, L: List> ReadOnlyRepository<ListValue<L>> for D {
+impl<C: Connection, L: List> ReadOnlyRepository<ListValue<L>> for C {
     type Filter = ();
 
     async fn find(&mut self, _: ()) -> Result<Vec<Record<ListValue<L>>>, Error> {
@@ -489,7 +489,7 @@ impl<D: Executor, L: List> ReadOnlyRepository<ListValue<L>> for D {
     }
 }
 
-impl<D: Executor, L: List> ReadOnlyRepository<Expanded<ListValue<L>>> for D {
+impl<C: Connection, L: List> ReadOnlyRepository<Expanded<ListValue<L>>> for C {
     type Filter = ();
 
     async fn find(&mut self, _: ()) -> Result<Vec<Record<Expanded<ListValue<L>>>>, Error> {
@@ -524,7 +524,7 @@ impl<D: Executor, L: List> ReadOnlyRepository<Expanded<ListValue<L>>> for D {
     }
 }
 
-impl<D: Executor, L: List> Repository<ListValue<L>> for D {
+impl<C: Connection, L: List> Repository<ListValue<L>> for C {
     /// Stores a new value, coded from its name when its list gives codes and it has none. Fails with
     /// [`Error::UniqueViolation`] when another value of its list has its name or code.
     async fn insert(&mut self, new: &Validated<ListValue<L>>) -> Result<Record<ListValue<L>>, Error> {
@@ -620,7 +620,7 @@ impl<D: Executor, L: List> Repository<ListValue<L>> for D {
     }
 }
 
-impl<D: Executor> View<ListSummary> for D {
+impl<C: Connection> View<ListSummary> for C {
     type Filter = ();
 
     async fn find(&mut self, _: ()) -> Result<Vec<ListSummary>, Error> {
