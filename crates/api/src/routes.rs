@@ -91,6 +91,10 @@ impl Default for Routes {
                     printed_pieces::list_printed_piece_versions,
                     printed_pieces::add_printed_piece_version
                 ))
+                .routes(routes!(
+                    printed_pieces::update_printed_piece_version,
+                    printed_pieces::delete_printed_piece_version
+                ))
                 .routes(routes!(settings::get_settings, settings::update_settings))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(
