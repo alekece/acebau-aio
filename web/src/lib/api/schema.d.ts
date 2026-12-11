@@ -1030,6 +1030,8 @@ export interface components {
 			 * @description 1 for the piece's first version, then one more than its highest.
 			 */
 			number: number;
+			/** @description The piece it is a version of. */
+			printed_piece_id: components['schemas']['PrintedPieceId'];
 		} & {
 			id: components['schemas']['PrintedPieceVersionId'];
 		};

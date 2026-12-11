@@ -20,14 +20,14 @@ mod vocabulary;
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
-    file::{File, FileFilter, FileId, FilePatch, FileRepository},
+    file::{File, FileId, FilePatch},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
     offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, OfferPrice, OfferPriceFilter, UnitPrice},
     printed_piece::{
         NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch,
-        PrintedPieceRepository, PrintedPieceVersion, PrintedPieceVersionId, PrintedPieceVersionPatch,
+        PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     settings::{
         CostFactor, LifetimeWarning, PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit,

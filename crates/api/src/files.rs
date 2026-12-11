@@ -3,7 +3,7 @@
 
 use acebau_database::{
     Connection, Database, Entity, ReadOnlyRepository, Record, Repository,
-    models::{File, FileId, FilePatch, FileRepository},
+    models::{File, FileId, FilePatch},
 };
 use acebau_storage::{Error as StorageError, Storage, StorageKey};
 use acebau_unit::{DataSize, Decimal};
@@ -76,7 +76,10 @@ impl Files {
         let mut transaction = self.database.begin().await?;
         let replaced_file = transaction.repository::<File>().fetch_by_id(id).await?;
         let record = Repository::<File>::update(&mut transaction, id, patch).await?;
-        let unkept_contents = transaction.unkept_contents(&[replaced_file]).await?;
+        let unkept_contents = transaction
+            .repository::<File>()
+            .unkept_contents(&[replaced_file])
+            .await?;
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;

@@ -19,7 +19,7 @@ pub enum AsSingleton {}
 /// A connection narrowed to the values of type `T`, with the access `K` gives to them: [`AsRepository`], [`AsView`]
 /// or [`AsSingleton`].
 pub struct Handle<'a, C, T, K> {
-    connection: &'a mut C,
+    pub(crate) connection: &'a mut C,
     access: PhantomData<fn() -> (T, K)>,
 }
 
