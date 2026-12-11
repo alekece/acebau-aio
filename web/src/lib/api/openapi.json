@@ -941,468 +941,6 @@
         }
       }
     },
-    "/api/lists": {
-      "get": {
-        "tags": [
-          "lists"
-        ],
-        "summary": "Lists the lists fields pick from, each with how many values it holds.",
-        "operationId": "list_lists",
-        "responses": {
-          "200": {
-            "description": "Every list, with how many values it holds",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ListSummary"
-                  }
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/lists/{kind}": {
-      "get": {
-        "tags": [
-          "lists"
-        ],
-        "summary": "Lists the values of a list: every one, or a page of them, with how many the list holds.",
-        "operationId": "list_list_values",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The list",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListKind"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "The most values to read, at least 1; every value when left out.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The values of the list, with how many the list holds",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListValueResponsePage"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No list has this kind",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A query parameter is malformed, such as an offset without a limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "lists"
-        ],
-        "summary": "Adds a value to a list. A collection or a product category left without a code gets the first three letters of\nits name in capitals, followed by a number from 2 when another value of its list has them.",
-        "operationId": "create_list_value",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The list",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListKind"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewListValue"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "The created list value",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListValueResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No list has this kind",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Another value of the list has this name (`name_taken`) or code (`code_taken`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The body is malformed, a value breaks a rule, a list without codes is given one, or no code can be made from the name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/lists/{kind}/{id}": {
-      "get": {
-        "tags": [
-          "lists"
-        ],
-        "summary": "Reads a value of a list.",
-        "operationId": "get_list_value",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The list",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The value's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListValueId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The list value",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListValueResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No list has this kind, or no value of the list has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "lists"
-        ],
-        "summary": "Deletes a list value for good; the items using it keep the field it filled, emptied.",
-        "operationId": "delete_list_value",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The list",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The value's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListValueId"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "The list value is deleted"
-          },
-          "404": {
-            "description": "No list has this kind, or no value of the list has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "lists"
-        ],
-        "summary": "Renames a list value wherever it is used or changes its code, keeping the fields the body leaves out. An empty\nJSON object changes nothing and answers the value as it is.",
-        "operationId": "update_list_value",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The list",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The value's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListValueId"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ListValuePatch"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The list value as saved",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListValueResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No list has this kind, or no value of the list has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Another value of the list has this name (`name_taken`) or code (`code_taken`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The body is malformed, a value breaks a rule, or a list without codes is given one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/lists/{kind}/{id}/uses": {
-      "get": {
-        "tags": [
-          "lists"
-        ],
-        "summary": "Lists the items using a list value, such as for a confirmation before deleting it. An unknown list value has\nnone.",
-        "operationId": "list_list_value_uses",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The list",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The value's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ListValueId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The items using the list value; none for an unknown list value",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ListValueUse"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No list has this kind, or the identifier is not a number",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/machine-models": {
       "get": {
         "tags": [
@@ -2064,7 +1602,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Creates a material. Its category is a material category given by its identifier, or by its name, which the list gains\nwith the material when it lacks it.",
+        "summary": "Creates a material. Its category is a material category given by its identifier, or by its name, which the\nvocabulary gains with the material when it lacks it.",
         "operationId": "create_material",
         "requestBody": {
           "content": {
@@ -2218,7 +1756,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name\nthe material categories list lacks joins it with the change. An empty JSON object changes nothing and answers the material as it\nis.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name\nthe material categories vocabulary lacks joins it with the change. An empty JSON object changes nothing and answers\nthe material as it is.",
         "operationId": "update_material",
         "parameters": [
           {
@@ -3093,6 +2631,468 @@
           }
         }
       }
+    },
+    "/api/vocabularies": {
+      "get": {
+        "tags": [
+          "vocabularies"
+        ],
+        "summary": "Lists the vocabularies fields pick from, each with how many terms it holds.",
+        "operationId": "list_vocabularies",
+        "responses": {
+          "200": {
+            "description": "Every vocabulary, with how many terms it holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VocabularySummary"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vocabularies/{kind}/terms": {
+      "get": {
+        "tags": [
+          "vocabularies"
+        ],
+        "summary": "Lists the terms of a vocabulary: every one, or a page of them, with how many the vocabulary holds.",
+        "operationId": "list_terms",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The vocabulary",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VocabularyKind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The terms of the vocabulary, with how many the vocabulary holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermResponsePage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No vocabulary has this kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, such as an offset without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "vocabularies"
+        ],
+        "summary": "Adds a term to a vocabulary. A collection or a product category left without a code gets the first three letters of\nits name in capitals, followed by a number from 2 when another term of its vocabulary has them.",
+        "operationId": "create_term",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The vocabulary",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VocabularyKind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTerm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created term",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No vocabulary has this kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, a vocabulary without codes is given one, or no code can be made from the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vocabularies/{kind}/terms/{id}": {
+      "get": {
+        "tags": [
+          "vocabularies"
+        ],
+        "summary": "Reads a term of a vocabulary.",
+        "operationId": "get_term",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The vocabulary",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VocabularyKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The term's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TermId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The term",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No vocabulary has this kind, or no term of the vocabulary has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "vocabularies"
+        ],
+        "summary": "Deletes a term for good; the items using it keep the field it filled, emptied.",
+        "operationId": "delete_term",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The vocabulary",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VocabularyKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The term's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TermId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The term is deleted"
+          },
+          "404": {
+            "description": "No vocabulary has this kind, or no term of the vocabulary has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "vocabularies"
+        ],
+        "summary": "Renames a term wherever it is used or changes its code, keeping the fields the body leaves out. An empty\nJSON object changes nothing and answers the term as it is.",
+        "operationId": "update_term",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The vocabulary",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VocabularyKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The term's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TermId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The term as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No vocabulary has this kind, or no term of the vocabulary has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or a vocabulary without codes is given one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vocabularies/{kind}/terms/{id}/uses": {
+      "get": {
+        "tags": [
+          "vocabularies"
+        ],
+        "summary": "Lists the items using a term, such as for a confirmation before deleting it. An unknown term has\nnone.",
+        "operationId": "list_term_uses",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The vocabulary",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VocabularyKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The term's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TermId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The items using the term; none for an unknown term",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TermUse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No vocabulary has this kind, or the identifier is not a number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3314,7 +3314,7 @@
           },
           {
             "type": "string",
-            "description": "Another value of the same list already has this code.",
+            "description": "Another term of the same vocabulary already has this code.",
             "enum": [
               "code_taken"
             ]
@@ -3399,7 +3399,7 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "kind": {
-            "$ref": "#/components/schemas/ListValueRef",
+            "$ref": "#/components/schemas/TermRef",
             "description": "Its kind, as [`NewFilament::kind`] gives it."
           },
           "note": {
@@ -3439,8 +3439,8 @@
               "kind_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/ListValueId",
-                    "description": "A value of the filament kinds list, such as PLA Matte; deleting the value empties it."
+                    "$ref": "#/components/schemas/TermId",
+                    "description": "A term of the filament kinds vocabulary, such as PLA Matte; deleting the term empties it."
                   },
                   {
                     "type": "null"
@@ -3588,170 +3588,6 @@
       "LifetimeWarning": {
         "$ref": "#/components/schemas/Fraction",
         "description": "The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8\nfor 80 %. Read from and written as the exact decimal it holds, such as `0.8`."
-      },
-      "ListKind": {
-        "type": "string",
-        "description": "A list fields pick from; there is no other.",
-        "enum": [
-          "collection",
-          "product_category",
-          "material_category",
-          "filament_kind",
-          "file_type"
-        ]
-      },
-      "ListSummary": {
-        "type": "object",
-        "description": "A list with how many values it holds.",
-        "required": [
-          "kind",
-          "size"
-        ],
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/ListKind"
-          },
-          "size": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many values it holds.",
-            "minimum": 0
-          }
-        }
-      },
-      "ListValueId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "The identifier of a list value, which no value of another list shares."
-      },
-      "ListValuePatch": {
-        "type": "object",
-        "description": "The fields of a list value that a client may change.",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/Code",
-            "description": "Its code for SKUs, unique within its list, in a list that gives codes."
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its list."
-          }
-        }
-      },
-      "ListValueRef": {
-        "oneOf": [
-          {
-            "type": "object",
-            "description": "The value of the list with this identifier.",
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/ListValueId",
-                "description": "The value of the list with this identifier."
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "The value of the list with this name.",
-            "required": [
-              "name"
-            ],
-            "properties": {
-              "name": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "The value of the list with this name."
-              }
-            }
-          }
-        ],
-        "description": "A value a field takes from its list: an existing one by its identifier, or one by its name, added to the list\nwhen it has none."
-      },
-      "ListValueResponse": {
-        "type": "object",
-        "description": "A list value with how many items use it, counted each time it is read.",
-        "required": [
-          "id",
-          "name",
-          "uses"
-        ],
-        "properties": {
-          "code": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Code",
-                "description": "Its code for SKUs, unique within its list, given only by collections and product categories."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "$ref": "#/components/schemas/ListValueId"
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its list."
-          },
-          "uses": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many items use it.",
-            "minimum": 0
-          }
-        }
-      },
-      "ListValueResponsePage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ListValueResponse"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
-      "ListValueUse": {
-        "type": "object",
-        "description": "An item using a list value, such as a material of a material category.",
-        "required": [
-          "item",
-          "item_id",
-          "name"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "description": "The kind of item, such as `material`."
-          },
-          "item_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The item's identifier among the items of its kind."
-          },
-          "name": {
-            "type": "string",
-            "description": "The item's name."
-          }
-        }
       },
       "Machine": {
         "type": "object",
@@ -4089,7 +3925,7 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ListValueRef",
+                "$ref": "#/components/schemas/TermRef",
                 "description": "Its category, as [`NewMaterial::category`] gives it."
               },
               {
@@ -4132,8 +3968,8 @@
               "category_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/ListValueId",
-                    "description": "A value of the material categories list; deleting the value empties it."
+                    "$ref": "#/components/schemas/TermId",
+                    "description": "A term of the material categories vocabulary; deleting the term empties it."
                   },
                   {
                     "type": "null"
@@ -4227,8 +4063,8 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "kind": {
-            "$ref": "#/components/schemas/ListValueRef",
-            "description": "Its kind, a value of the filament kinds list, which gains a value given by a name it lacks."
+            "$ref": "#/components/schemas/TermRef",
+            "description": "Its kind, a term of the filament kinds vocabulary, which gains a term given by a name it lacks."
           },
           "note": {
             "oneOf": [
@@ -4245,30 +4081,6 @@
           }
         }
       },
-      "NewListValue": {
-        "type": "object",
-        "description": "What a client sends to add a value to a list.",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "code": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Code",
-                "description": "Its code for SKUs, unique within its list, given only by collections and product categories, which make one\nfrom its name when left out."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its list."
-          }
-        }
-      },
       "NewMaterial": {
         "type": "object",
         "description": "A material to create.",
@@ -4280,8 +4092,8 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ListValueRef",
-                "description": "Its category, a value of the material categories list, which gains a value given by a name it lacks."
+                "$ref": "#/components/schemas/TermRef",
+                "description": "Its category, a term of the material categories vocabulary, which gains a term given by a name it lacks."
               },
               {
                 "type": "null"
@@ -4354,6 +4166,30 @@
           "file_id": {
             "$ref": "#/components/schemas/FileId",
             "description": "Its file, received beforehand, which no other version holds."
+          }
+        }
+      },
+      "NewTerm": {
+        "type": "object",
+        "description": "What a client sends to add a term to a vocabulary.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its vocabulary, given only by collections and product categories, which make\none from its name when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its vocabulary."
           }
         }
       },
@@ -4930,6 +4766,170 @@
       "TargetMargin": {
         "$ref": "#/components/schemas/Fraction",
         "description": "The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read\nfrom and written as the exact decimal it holds, such as `0.7`."
+      },
+      "TermId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a term, which no term of another vocabulary shares."
+      },
+      "TermPatch": {
+        "type": "object",
+        "description": "The fields of a term that a client may change.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Code",
+            "description": "Its code for SKUs, unique within its vocabulary, in a vocabulary that gives codes."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its vocabulary."
+          }
+        }
+      },
+      "TermRef": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The term of the vocabulary with this identifier.",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/TermId",
+                "description": "The term of the vocabulary with this identifier."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The term of the vocabulary with this name.",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The term of the vocabulary with this name."
+              }
+            }
+          }
+        ],
+        "description": "A term a field takes from its vocabulary: an existing one by its identifier, or one by its name, added to the\nvocabulary when it has none."
+      },
+      "TermResponse": {
+        "type": "object",
+        "description": "A term with how many items use it, counted each time it is read.",
+        "required": [
+          "id",
+          "name",
+          "uses"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its vocabulary, given only by collections and product categories."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/TermId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its vocabulary."
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items use it.",
+            "minimum": 0
+          }
+        }
+      },
+      "TermResponsePage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TermResponse"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
+      "TermUse": {
+        "type": "object",
+        "description": "An item using a term, such as a material of a material category.",
+        "required": [
+          "item",
+          "item_id",
+          "name"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "The kind of item, such as `material`."
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The item's identifier among the items of its kind."
+          },
+          "name": {
+            "type": "string",
+            "description": "The item's name."
+          }
+        }
+      },
+      "VocabularyKind": {
+        "type": "string",
+        "description": "A vocabulary fields pick from; there is no other.",
+        "enum": [
+          "collection",
+          "product_category",
+          "material_category",
+          "filament_kind",
+          "file_type"
+        ]
+      },
+      "VocabularySummary": {
+        "type": "object",
+        "description": "A vocabulary with how many terms it holds.",
+        "required": [
+          "kind",
+          "size"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/VocabularyKind"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many terms it holds.",
+            "minimum": 0
+          }
+        }
       }
     }
   }

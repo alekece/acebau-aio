@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, View,
-    models::{FilamentKinds, ListValueId, ListValueRef},
+    models::{FilamentKinds, TermId, TermRef},
     types::{NonBlank, Shade},
 };
 
@@ -26,9 +26,9 @@ pub struct FilamentId(pub i64);
 pub struct Filament {
     /// Such as Elegoo.
     pub brand: NonBlank,
-    /// A value of the filament kinds list, such as PLA Matte; deleting the value empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ListValueId>))]
-    pub kind_id: Option<ListValueId<FilamentKinds>>,
+    /// A term of the filament kinds vocabulary, such as PLA Matte; deleting the term empties it.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<TermId>))]
+    pub kind_id: Option<TermId<FilamentKinds>>,
     /// The name of the colour, such as Café.
     pub colour: NonBlank,
     /// The colour it shows.
@@ -43,9 +43,9 @@ pub struct Filament {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct NewFilament {
     pub brand: NonBlank,
-    /// Its kind, a value of the filament kinds list, which gains a value given by a name it lacks.
-    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::list::schema::ListValueRef))]
-    pub kind: ListValueRef<FilamentKinds>,
+    /// Its kind, a term of the filament kinds vocabulary, which gains a term given by a name it lacks.
+    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::vocabulary::schema::TermRef))]
+    pub kind: TermRef<FilamentKinds>,
     pub colour: NonBlank,
     pub shade: Shade,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -70,9 +70,9 @@ pub struct FilamentPatch {
     )]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = false, value_type = Option<crate::models::list::schema::ListValueRef>)
+        schema(nullable = false, value_type = Option<crate::models::vocabulary::schema::TermRef>)
     )]
-    pub kind: Option<ListValueRef<FilamentKinds>>,
+    pub kind: Option<TermRef<FilamentKinds>>,
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -169,7 +169,7 @@ impl<C: Connection> ReadOnlyRepository<Filament> for C {
 }
 
 impl<C: Connection> Repository<Filament> for C {
-    /// Stores a new filament, adding a kind given by name to the filament kinds list when it lacks it. Fails with
+    /// Stores a new filament, adding a kind given by name to the filament kinds vocabulary when it lacks it. Fails with
     /// [`Error::UniqueViolation`] when another filament has its brand, kind and colour, and
     /// [`Error::ForeignKeyViolation`] when its kind is no filament kind.
     async fn insert(&mut self, new: &NewFilament) -> Result<Record<Filament>, Error> {
@@ -203,8 +203,8 @@ impl<C: Connection> Repository<Filament> for C {
         })
     }
 
-    /// Changes the filament as [`Repository::update`] does, adding a kind given by name to the filament kinds list
-    /// when it lacks it. Fails as [`Repository::insert`] does too.
+    /// Changes the filament as [`Repository::update`] does, adding a kind given by name to the filament kinds
+    /// vocabulary when it lacks it. Fails as [`Repository::insert`] does too.
     async fn update(&mut self, id: FilamentId, patch: FilamentPatch) -> Result<Record<Filament>, Error> {
         let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1";
         let mut transaction = self.begin().await?;
