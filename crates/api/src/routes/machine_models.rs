@@ -9,7 +9,7 @@ use axum::{extract::State, http::StatusCode};
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type ModelRecord = Record<MachineModel>;
-type ModelPage = Page<MachineModel>;
+type ModelPage = Page<Record<MachineModel>>;
 
 /// Lists every model, or a page of them with how many there are, ordered by brand then name.
 #[utoipa::path(
