@@ -164,8 +164,8 @@ export class FakeApi {
 	/** The shared settings, the API's defaults until changed. */
 	readonly settings: Settings = {
 		shown_cost: 'median',
-		loss_factor: '1.05',
-		overhead_factor: '1.3',
+		loss_rate: '0.05',
+		overhead_rate: '0.3',
 		direct_target_margin: '0.7',
 		reseller_target_margin: '0.45',
 		lifetime_warning: '0.8',

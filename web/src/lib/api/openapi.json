@@ -3234,10 +3234,6 @@
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
       },
-      "CostFactor": {
-        "$ref": "#/components/schemas/Fraction",
-        "description": "What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:\n1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`."
-      },
       "DataSize": {
         "type": "string",
         "format": "decimal",
@@ -3717,10 +3713,6 @@
           "ageing",
           "worn_out"
         ]
-      },
-      "LifetimeWarning": {
-        "$ref": "#/components/schemas/Fraction",
-        "description": "The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8\nfor 80 %. Read from and written as the exact decimal it holds, such as `0.8`."
       },
       "Machine": {
         "type": "object",
@@ -4335,6 +4327,14 @@
         "type": "string",
         "description": "Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing\none trims its surrounding whitespace; one read from the database keeps the stored text exactly."
       },
+      "NonNegative_Fraction": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, without unit.",
+        "examples": [
+          "0.5"
+        ]
+      },
       "NonNegative_Price": {
         "type": "string",
         "format": "decimal",
@@ -4390,6 +4390,10 @@
         "examples": [
           "0.5"
         ]
+      },
+      "Positive_Percentage": {
+        "$ref": "#/components/schemas/Fraction",
+        "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
       },
       "Positive_Power": {
         "type": "string",
@@ -4610,8 +4614,8 @@
         "description": "The settings shared by every screen and the MCP server, each with its default until it is set.",
         "required": [
           "shown_cost",
-          "loss_factor",
-          "overhead_factor",
+          "loss_rate",
+          "overhead_rate",
           "direct_target_margin",
           "reseller_target_margin",
           "lifetime_warning",
@@ -4624,8 +4628,8 @@
         ],
         "properties": {
           "direct_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin",
-            "description": "The margin of direct sales under which it shows as a warning; 0.7 by default."
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default."
           },
           "duration_unit": {
             "$ref": "#/components/schemas/PreferredDurationUnit",
@@ -4636,32 +4640,32 @@
             "description": "The unit a length field opens in; centimetres by default."
           },
           "lifetime_warning": {
-            "$ref": "#/components/schemas/LifetimeWarning",
-            "description": "The share of its machine model's average lifetime from which a machine shows as ageing; 0.8 by default."
+            "$ref": "#/components/schemas/Positive_Percentage",
+            "description": "The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1;\n0.8 by default."
           },
           "list_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32",
             "description": "How many rows a page of a list shows, above 0; 15 by default."
           },
-          "loss_factor": {
-            "$ref": "#/components/schemas/CostFactor",
-            "description": "What multiplies a filament's cost for the filament lost while printing; 1.05 by default."
+          "loss_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction",
+            "description": "The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %\nmore by default."
           },
           "mass_unit": {
             "$ref": "#/components/schemas/PreferredMassUnit",
             "description": "The unit a mass field opens in; grams by default."
           },
-          "overhead_factor": {
-            "$ref": "#/components/schemas/CostFactor",
-            "description": "What multiplies a machine's electricity and amortization for unexpected expenses; 1.3 by default."
+          "overhead_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction",
+            "description": "The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3\nfor 30 % more by default."
           },
           "power_unit": {
             "$ref": "#/components/schemas/PreferredPowerUnit",
             "description": "The unit a power field opens in; watts by default."
           },
           "reseller_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin",
-            "description": "The margin of sales to resellers under which it shows as a warning; 0.45 by default."
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default."
           },
           "shown_cost": {
             "$ref": "#/components/schemas/ShownCost",
@@ -4677,7 +4681,7 @@
         "type": "object",
         "properties": {
           "direct_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin"
+            "$ref": "#/components/schemas/Percentage"
           },
           "duration_unit": {
             "$ref": "#/components/schemas/PreferredDurationUnit"
@@ -4686,25 +4690,25 @@
             "$ref": "#/components/schemas/PreferredLengthUnit"
           },
           "lifetime_warning": {
-            "$ref": "#/components/schemas/LifetimeWarning"
+            "$ref": "#/components/schemas/Positive_Percentage"
           },
           "list_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32"
           },
-          "loss_factor": {
-            "$ref": "#/components/schemas/CostFactor"
+          "loss_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction"
           },
           "mass_unit": {
             "$ref": "#/components/schemas/PreferredMassUnit"
           },
-          "overhead_factor": {
-            "$ref": "#/components/schemas/CostFactor"
+          "overhead_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction"
           },
           "power_unit": {
             "$ref": "#/components/schemas/PreferredPowerUnit"
           },
           "reseller_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin"
+            "$ref": "#/components/schemas/Percentage"
           },
           "shown_cost": {
             "$ref": "#/components/schemas/ShownCost"
@@ -4931,10 +4935,6 @@
             "minimum": 0
           }
         }
-      },
-      "TargetMargin": {
-        "$ref": "#/components/schemas/Fraction",
-        "description": "The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read\nfrom and written as the exact decimal it holds, such as `0.7`."
       },
       "TermId": {
         "type": "integer",

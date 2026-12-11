@@ -100,7 +100,7 @@ mod tests {
                 storage_dir: "storage".into(),
                 max_file_size: "1 B".parse().unwrap(),
             },
-            overhead_factor: None,
+            overhead_rate: None,
             lifetime_warning: None,
         };
 

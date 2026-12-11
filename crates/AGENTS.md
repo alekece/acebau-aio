@@ -25,6 +25,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - Make meaning explicit in types: a field value that breaks its rule cannot be built, rules spanning an entity are
   checked before it is persisted, and an unknown value is absent (`None`, `NULL`), never a sentinel such as 0.
   Stored data is read as it is, never silently normalized.
+- A value that only needs a bound uses an existing generic type that expresses it, and its field's name carries its
+  meaning; a newtype is for an invariant no existing type expresses.
 - Persist only an entity whose whole rules have been checked; an update applies its changes to the stored entity
   and checks the result before writing it.
 - Model invariants in types and validate external input at its boundary. Money and quantities use `Decimal`.

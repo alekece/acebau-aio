@@ -553,11 +553,6 @@ export interface components {
 		 */
 		Code: string;
 		/**
-		 * @description What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:
-		 *     1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`.
-		 */
-		CostFactor: components['schemas']['Fraction'];
-		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in B.
 		 * @example 0.5
@@ -713,11 +708,6 @@ export interface components {
 		 * @enum {string}
 		 */
 		LifetimeStatus: 'sound' | 'ageing' | 'worn_out';
-		/**
-		 * @description The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8
-		 *     for 80 %. Read from and written as the exact decimal it holds, such as `0.8`.
-		 */
-		LifetimeWarning: components['schemas']['Fraction'];
 		/** @description A physical printer of a machine model, running in an environment. Prices exclude VAT. */
 		Machine: {
 			additional_parts?: components['schemas']['NonNegative_Price'] | null;
@@ -900,6 +890,12 @@ export interface components {
 		NonBlank: string;
 		/**
 		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		NonNegative_Fraction: string;
+		/**
+		 * Format: decimal
 		 * @description An exact decimal number, in €.
 		 * @example 0.5
 		 */
@@ -946,6 +942,8 @@ export interface components {
 		 * @example 0.5
 		 */
 		Positive_Length: string;
+		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
+		Positive_Percentage: components['schemas']['Fraction'];
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in W.
@@ -1037,42 +1035,51 @@ export interface components {
 		};
 		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
 		Settings: {
-			/** @description The margin of direct sales under which it shows as a warning; 0.7 by default. */
-			direct_target_margin: components['schemas']['TargetMargin'];
+			/** @description The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default. */
+			direct_target_margin: components['schemas']['Percentage'];
 			/** @description The unit a duration field opens in; minutes by default. */
 			duration_unit: components['schemas']['PreferredDurationUnit'];
 			/** @description The unit a length field opens in; centimetres by default. */
 			length_unit: components['schemas']['PreferredLengthUnit'];
-			/** @description The share of its machine model's average lifetime from which a machine shows as ageing; 0.8 by default. */
-			lifetime_warning: components['schemas']['LifetimeWarning'];
+			/**
+			 * @description The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1;
+			 *     0.8 by default.
+			 */
+			lifetime_warning: components['schemas']['Positive_Percentage'];
 			/** @description How many rows a page of a list shows, above 0; 15 by default. */
 			list_rows_per_page: components['schemas']['Positive_i32'];
-			/** @description What multiplies a filament's cost for the filament lost while printing; 1.05 by default. */
-			loss_factor: components['schemas']['CostFactor'];
+			/**
+			 * @description The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %
+			 *     more by default.
+			 */
+			loss_rate: components['schemas']['NonNegative_Fraction'];
 			/** @description The unit a mass field opens in; grams by default. */
 			mass_unit: components['schemas']['PreferredMassUnit'];
-			/** @description What multiplies a machine's electricity and amortization for unexpected expenses; 1.3 by default. */
-			overhead_factor: components['schemas']['CostFactor'];
+			/**
+			 * @description The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3
+			 *     for 30 % more by default.
+			 */
+			overhead_rate: components['schemas']['NonNegative_Fraction'];
 			/** @description The unit a power field opens in; watts by default. */
 			power_unit: components['schemas']['PreferredPowerUnit'];
-			/** @description The margin of sales to resellers under which it shows as a warning; 0.45 by default. */
-			reseller_target_margin: components['schemas']['TargetMargin'];
+			/** @description The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default. */
+			reseller_target_margin: components['schemas']['Percentage'];
 			/** @description Which of a variant's manufacturing costs is shown and gives its margins; the median by default. */
 			shown_cost: components['schemas']['ShownCost'];
 			/** @description How many rows a page of a table inside a page shows, above 0; 10 by default. */
 			table_rows_per_page: components['schemas']['Positive_i32'];
 		};
 		SettingsPatch: {
-			direct_target_margin?: components['schemas']['TargetMargin'];
+			direct_target_margin?: components['schemas']['Percentage'];
 			duration_unit?: components['schemas']['PreferredDurationUnit'];
 			length_unit?: components['schemas']['PreferredLengthUnit'];
-			lifetime_warning?: components['schemas']['LifetimeWarning'];
+			lifetime_warning?: components['schemas']['Positive_Percentage'];
 			list_rows_per_page?: components['schemas']['Positive_i32'];
-			loss_factor?: components['schemas']['CostFactor'];
+			loss_rate?: components['schemas']['NonNegative_Fraction'];
 			mass_unit?: components['schemas']['PreferredMassUnit'];
-			overhead_factor?: components['schemas']['CostFactor'];
+			overhead_rate?: components['schemas']['NonNegative_Fraction'];
 			power_unit?: components['schemas']['PreferredPowerUnit'];
-			reseller_target_margin?: components['schemas']['TargetMargin'];
+			reseller_target_margin?: components['schemas']['Percentage'];
 			shown_cost?: components['schemas']['ShownCost'];
 			table_rows_per_page?: components['schemas']['Positive_i32'];
 		};
@@ -1126,11 +1133,6 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
-		/**
-		 * @description The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read
-		 *     from and written as the exact decimal it holds, such as `0.7`.
-		 */
-		TargetMargin: components['schemas']['Fraction'];
 		/**
 		 * Format: int64
 		 * @description The identifier of a term, which no term of another vocabulary shares.
