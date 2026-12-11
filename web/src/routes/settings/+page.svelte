@@ -172,6 +172,7 @@
 	let deletion = $state<{
 		title: string;
 		description: string;
+		alsoDeleted?: string[];
 		affected: string[];
 		remove: () => Promise<unknown>;
 	}>();
@@ -400,8 +401,12 @@
 
 		askDeletion({
 			title: m.delete_title({ name: attribute.name }),
-			description: m.settings_option_delete_description(),
-			affected: values.map((value) => value.name),
+			description:
+				values.length > 0
+					? m.settings_option_delete_values()
+					: m.settings_option_delete_description(),
+			alsoDeleted: values.map((value) => value.name),
+			affected: [],
 			remove: async () => {
 				await deleteReferential(attribute.id).catch(failed);
 				referentials.deleted(attribute.id);
@@ -1169,6 +1174,7 @@
 	bind:open={deleting}
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
+	alsoDeleted={deletion?.alsoDeleted}
 	affected={deletion?.affected}
 	action={remove}
 />

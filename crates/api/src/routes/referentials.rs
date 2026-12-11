@@ -368,7 +368,7 @@ pub async fn delete_entry(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the items using an entry, such as for a confirmation before deleting it. An unknown entry has none.
+/// Lists the items using an entry of a referential, such as for a confirmation before deleting it.
 #[utoipa::path(
     get,
     path = "/api/referentials/{id}/entries/{entry_id}/uses",
@@ -378,15 +378,17 @@ pub async fn delete_entry(
         ("entry_id" = EntryId, Path, description = "The entry's identifier"),
     ),
     responses(
-        (status = OK, description = "The items using the entry; none for an unknown entry", body = Vec<EntryUse>),
-        (status = NOT_FOUND, description = "An identifier is not a number", body = ErrorResponse),
+        (status = OK, description = "The items using the entry", body = Vec<EntryUse>),
+        (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn list_entry_uses(
     State(mut database): State<Database>,
-    Path((_id, entry_id)): Path<(ReferentialId, EntryId)>,
+    Path((id, entry_id)): Path<(ReferentialId, EntryId)>,
 ) -> Result<Json<Vec<EntryUse>>, ErrorResponse> {
+    EntryResponse::read(&mut database, id, entry_id).await?;
+
     Ok(Json(entry_id.uses(&mut database).await?))
 }
 
@@ -681,8 +683,14 @@ mod tests {
 
         let elsewhere = format!("{taille}/entries/{}", cafe["id"]);
 
+        let (status, uses) = app.get(&format!("{cafe_uri}/uses")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(uses, json!([]), "no item uses a value yet");
+
         for (status, error) in [
             app.get(&elsewhere).await,
+            app.get(&format!("{elsewhere}/uses")).await,
             app.json("PATCH", &elsewhere, &json!({})).await,
             app.delete(&elsewhere).await,
         ] {
@@ -707,10 +715,10 @@ mod tests {
             "only the deleted entry is gone"
         );
 
-        let (status, uses) = app.get(&format!("{ble}/uses")).await;
+        let (status, error) = app.get(&format!("{ble}/uses")).await;
 
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(uses, json!([]), "an unknown entry has no use");
+        assert_eq!(status, StatusCode::NOT_FOUND, "a deleted entry has no uses to list");
+        assert_eq!(error["code"], "not_found");
 
         let (status, _) = app.delete(&couleur).await;
 

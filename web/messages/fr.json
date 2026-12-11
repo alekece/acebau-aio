@@ -287,6 +287,7 @@
 	"settings_code": "Code",
 	"settings_used_by": "Utilisations",
 	"settings_option_delete_description": "L'attribut et ses valeurs sont supprimés.",
+	"settings_option_delete_values": "Ces valeurs sont supprimées avec lui :",
 	"settings_value_delete_description": "La valeur est retirée de l'option.",
 	"settings_entry_delete_description": "L'élément est retiré de la liste.",
 	"settings_costs": "Coûts",

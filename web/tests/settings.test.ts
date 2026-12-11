@@ -163,7 +163,9 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 
 	const confirmation = page.getByRole('alertdialog');
 
+	await expect(confirmation).toContainText('Ces valeurs sont supprimées avec lui :');
 	await expect(confirmation).toContainText('Café');
+	await expect(confirmation).not.toContainText('Ces éléments restent');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(attributes(page)).not.toContainText('Couleur');

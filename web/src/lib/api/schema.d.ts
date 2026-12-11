@@ -398,7 +398,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the items using an entry, such as for a confirmation before deleting it. An unknown entry has none. */
+		/** Lists the items using an entry of a referential, such as for a confirmation before deleting it. */
 		get: operations['list_entry_uses'];
 		put?: never;
 		post?: never;
@@ -3072,7 +3072,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The items using the entry; none for an unknown entry */
+			/** @description The items using the entry */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -3081,7 +3081,7 @@ export interface operations {
 					'application/json': components['schemas']['EntryUse'][];
 				};
 			};
-			/** @description An identifier is not a number */
+			/** @description The referential has no entry with this identifier */
 			404: {
 				headers: {
 					[name: string]: unknown;

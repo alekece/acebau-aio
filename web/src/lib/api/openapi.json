@@ -2453,7 +2453,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Lists the items using an entry, such as for a confirmation before deleting it. An unknown entry has none.",
+        "summary": "Lists the items using an entry of a referential, such as for a confirmation before deleting it.",
         "operationId": "list_entry_uses",
         "parameters": [
           {
@@ -2477,7 +2477,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The items using the entry; none for an unknown entry",
+            "description": "The items using the entry",
             "content": {
               "application/json": {
                 "schema": {
@@ -2490,7 +2490,7 @@
             }
           },
           "404": {
-            "description": "An identifier is not a number",
+            "description": "The referential has no entry with this identifier",
             "content": {
               "application/json": {
                 "schema": {
