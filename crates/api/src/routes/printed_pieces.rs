@@ -263,7 +263,7 @@ pub async fn update_printed_piece_version(
     let mut transaction = database.begin().await?;
     let stored_version = transaction
         .repository::<PrintedPieceVersion>()
-        .fetch_of_piece(id, version_id)
+        .fetch_of(id, version_id)
         .await?;
     let version_files = transaction
         .repository::<File>()
@@ -306,7 +306,7 @@ pub async fn delete_printed_piece_version(
     let mut transaction = database.begin().await?;
     let stored_version = transaction
         .repository::<PrintedPieceVersion>()
-        .fetch_of_piece(id, version_id)
+        .fetch_of(id, version_id)
         .await?;
     let version_files = transaction
         .repository::<File>()

@@ -390,7 +390,7 @@ impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
 impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
     /// The version `id` of the piece `printed_piece_id`. Fails with [`Error::NotFound`] when the piece has no such
     /// version.
-    pub async fn fetch_of_piece(
+    pub async fn fetch_of(
         self,
         printed_piece_id: PrintedPieceId,
         id: PrintedPieceVersionId,
@@ -462,7 +462,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             Some(source_id) => Some(
                 transaction
                     .repository::<PrintedPieceVersion>()
-                    .fetch_of_piece(new.printed_piece_id, source_id)
+                    .fetch_of(new.printed_piece_id, source_id)
                     .await?
                     .data,
             ),
