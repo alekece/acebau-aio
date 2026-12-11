@@ -10,15 +10,16 @@
 	let {
 		id,
 		kind,
-		value = $bindable('')
+		value = $bindable(''),
+		invalid = $bindable(false)
 	}: {
 		id: string;
 		kind: 'email' | 'phone';
 		value?: string;
+		invalid?: boolean;
 	} = $props();
 
 	let field = $state<HTMLInputElement | null>(null);
-	let invalid = $state(false);
 	let rejected = $state(false);
 
 	const errorId = $derived(`${id}-error`);

@@ -92,6 +92,7 @@
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Kind; copy: boolean } | null>(null);
 	let draft = $state<Item | SupplierForm>(blank('pieces'));
+	let draftInvalid = $state(false);
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -211,12 +212,14 @@
 
 	function startCreating(kind: Kind) {
 		draft = kind === 'suppliers' ? supplierForm({ name: '' }) : blank(kind);
+		draftInvalid = false;
 		creating = { kind, copy: false };
 	}
 
 	/** Prefills the dialog with the supplier's fields, so the copy can be adjusted or cancelled before it exists. */
 	function startDuplicatingSupplier(supplier: Supplier) {
 		draft = { ...supplierForm(supplier), name: m.copy_of({ name: supplier.name }) };
+		draftInvalid = false;
 		creating = { kind: 'suppliers', copy: true };
 	}
 
@@ -587,7 +590,7 @@
 			{:else if creating?.kind === 'filaments'}
 				<FilamentFields bind:filament={draft as Filament} />
 			{:else if creating?.kind === 'suppliers'}
-				<SupplierFields bind:supplier={draft as SupplierForm} />
+				<SupplierFields bind:supplier={draft as SupplierForm} bind:invalid={draftInvalid} />
 			{/if}
 		</Field.Group>
 		<Dialog.Footer>
@@ -596,7 +599,9 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={create}>{m.create()}</ActionButton>
+			<ActionButton action={create} disabled={creating?.kind === 'suppliers' && draftInvalid}>
+				{m.create()}
+			</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

@@ -126,7 +126,7 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 	expect(api.suppliers).toHaveLength(0);
 });
 
-test('keeps a rejected phone number from creating a supplier', async ({ page }) => {
+test('keeps a rejected international phone number from creating a supplier', async ({ page }) => {
 	const api = new FakeApi();
 
 	await open(page, api);
@@ -134,21 +134,22 @@ test('keeps a rejected phone number from creating a supplier', async ({ page }) 
 
 	const dialog = page.getByRole('dialog');
 	const phone = dialog.locator('#supplier-phone');
+	const create = dialog.getByRole('button', { name: 'Créer' });
 
 	await dialog.locator('#supplier-name').fill('Leroy Merlin');
-	await phone.fill('02970000000');
-	await expect(phone).toHaveValue('02970000000');
+	await phone.fill('+120255501234');
+	await expect(phone).toHaveValue('+120255501234');
 	await expect(phone).toHaveAttribute('aria-invalid', 'true');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(create).toBeDisabled();
 
 	await expect(dialog).toBeVisible();
-	await expect(phone).toHaveValue('02970000000');
+	await expect(phone).toHaveValue('+120255501234');
 	expect(api.suppliers).toHaveLength(0);
 
-	await phone.fill('0297000000');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await phone.fill('+12025550123');
+	await create.click();
 	await expect(page).toHaveURL(/\/components\/suppliers\/1$/);
-	expect(api.suppliers[0].phone).toBe('+33297000000');
+	expect(api.suppliers[0].phone).toBe('+12025550123');
 });
 
 test('a late supplier save does not replace a material heading', async ({ page }) => {
