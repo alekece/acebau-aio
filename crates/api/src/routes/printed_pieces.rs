@@ -214,7 +214,8 @@ pub async fn add_printed_piece_version(
     Ok((StatusCode::CREATED, Json(database.add_version(id, new).await?)))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the description or the file.
+/// Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the
+/// version gives up is deleted unless another version holds it.
 #[utoipa::path(
     patch,
     path = "/api/printed-pieces/{id}/versions/{version_id}",
@@ -233,10 +234,23 @@ pub async fn add_printed_piece_version(
 )]
 pub async fn update_printed_piece_version(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
-    Ok(Json(database.update_version(id, version_id, patch).await?))
+    let mut transaction = database.begin().await?;
+    let version_files = transaction
+        .repository::<File>()
+        .find(FileFilter::PrintedPieceVersion(id, version_id))
+        .await?;
+
+    let version = transaction.update_version(id, version_id, patch).await?;
+    let unkept_contents = transaction.unkept_contents(&version_files).await?;
+
+    transaction.commit().await?;
+    files.discard(&unkept_contents).await;
+
+    Ok(Json(version))
 }
 
 /// Deletes a version for good, with its file unless another version holds it. When it was current, the piece's
@@ -566,5 +580,56 @@ mod tests {
         let (status, _) = app.delete("/api/printed-pieces/0").await;
 
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_file_a_version_gives_up_is_deleted_unless_another_version_holds_it(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let file = upload(&app, "socle.3mf", MODEL).await;
+        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-S", "file_id": file })).await;
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let first = &piece["current_version"];
+        let second = add_version(&app, &uri, &json!({})).await;
+
+        let (status, _) = app
+            .json(
+                "PATCH",
+                &format!("{uri}/versions/{}", second["id"]),
+                &json!({ "file_id": file }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _) = app
+            .json(
+                "PATCH",
+                &format!("{uri}/versions/{}", first["id"]),
+                &json!({ "file_id": null }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _) = app.get(&format!("/api/files/{file}")).await;
+
+        assert_eq!(status, StatusCode::OK, "the other version still holds the file");
+
+        let replacement = upload(&app, "socle v2.3mf", b"v2").await;
+
+        let (status, _) = app
+            .json(
+                "PATCH",
+                &format!("{uri}/versions/{}", second["id"]),
+                &json!({ "file_id": replacement }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _) = app.get(&format!("/api/files/{file}")).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND, "a file no version holds is deleted");
+        assert_eq!(stored_contents(&app), 1, "with its content");
     }
 }

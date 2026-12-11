@@ -188,7 +188,7 @@ impl<C: Connection> FileRepository for C {
     async fn copy(&mut self, id: FileId) -> Result<Record<File>, Error> {
         sqlx::query_as(
             "INSERT INTO files (name, size, added_at, storage_key) \
-             SELECT name, size, added_at, storage_key FROM files WHERE id = $1 RETURNING *",
+             SELECT name, size, added_at, storage_key FROM files WHERE id = $1 FOR SHARE RETURNING *",
         )
         .bind(id)
         .fetch_optional(self.executor())

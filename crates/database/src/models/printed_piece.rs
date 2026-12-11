@@ -133,7 +133,8 @@ pub trait PrintedPieceRepository: Repository<PrintedPiece> {
         new: NewPrintedPieceVersion,
     ) -> impl Future<Output = Result<Record<PrintedPieceVersion>, Error>> + Send;
 
-    /// Changes the fields of the version `version_id` of the piece `id` that `patch` holds. Fails with
+    /// Changes the fields of the version `version_id` of the piece `id` that `patch` holds, deleting the file it held
+    /// when it gives it up and no other version holds it. Fails with
     /// [`Error::NotFound`] when the piece has no such version, and [`Error::ForeignKeyViolation`] when the file does
     /// not exist.
     fn update_version(
@@ -327,6 +328,11 @@ impl<C: Connection> Repository<PrintedPiece> for C {
     async fn update(&mut self, id: PrintedPieceId, patch: PrintedPiecePatch) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
 
+        // The current version is checked at once, so one that is none of the piece's is refused as such.
+        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
+            .execute(transaction.executor())
+            .await?;
+
         let record = sqlx::query_as(
             "UPDATE printed_pieces SET reference = coalesce($2, reference), \
              current_version_id = coalesce($3, current_version_id) WHERE id = $1 RETURNING *",
@@ -337,6 +343,10 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
+
+        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey DEFERRED")
+            .execute(transaction.executor())
+            .await?;
 
         transaction.commit().await?;
 
@@ -444,6 +454,7 @@ impl<C: Connection> PrintedPieceRepository for C {
         .fetch_one(transaction.executor())
         .await?;
 
+        transaction.delete_unheld_files(stored.file_id.as_slice()).await?;
         transaction.commit().await?;
 
         Ok(record)

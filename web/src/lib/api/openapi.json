@@ -2312,7 +2312,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description or the file.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the\nversion gives up is deleted unless another version holds it.",
         "operationId": "update_printed_piece_version",
         "parameters": [
           {

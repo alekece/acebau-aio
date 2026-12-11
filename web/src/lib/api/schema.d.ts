@@ -395,7 +395,10 @@ export interface paths {
 		delete: operations['delete_printed_piece_version'];
 		options?: never;
 		head?: never;
-		/** Changes the fields the body holds and keeps the others; `null` clears the description or the file. */
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the
+		 *     version gives up is deleted unless another version holds it.
+		 */
 		patch: operations['update_printed_piece_version'];
 		trace?: never;
 	};
