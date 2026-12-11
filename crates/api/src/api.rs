@@ -42,8 +42,8 @@ impl Api {
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        if let Some(settings) = config.initial_settings() {
-            Singleton::<Settings>::initialize(&mut database, &settings).await?;
+        if let Some(settings) = config.settings() {
+            Singleton::<Settings>::insert_if_new(&mut database, &settings).await?;
         }
 
         Ok(Self::new(listener, ApiState { database }))

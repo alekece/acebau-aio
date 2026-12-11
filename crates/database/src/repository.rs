@@ -78,7 +78,7 @@ pub trait Singleton<T> {
     fn update(&mut self, patch: Self::Patch) -> impl Future<Output = Result<T, Error>> + Send;
 
     /// Stores `value` when none is stored yet, and otherwise keeps the stored one.
-    fn initialize(&mut self, value: &T) -> impl Future<Output = Result<(), Error>> + Send;
+    fn insert_if_new(&mut self, value: &T) -> impl Future<Output = Result<(), Error>> + Send;
 }
 
 /// The values of type `T` that have no identity of their own, read only.

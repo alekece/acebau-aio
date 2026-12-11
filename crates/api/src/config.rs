@@ -44,8 +44,8 @@ pub struct ApiConfig {
 }
 
 impl ApiConfig {
-    /// The settings to start from, when the configuration sets any.
-    pub fn initial_settings(&self) -> Option<Settings> {
+    /// The settings the configuration sets, each other one at its default; none when it sets no setting.
+    pub fn settings(&self) -> Option<Settings> {
         if self.overhead_factor.is_none() && self.lifetime_warning.is_none() {
             return None;
         }
