@@ -45,6 +45,15 @@ pub struct OfferPrice {
     pub quantity_per_lot: Positive<Decimal>,
 }
 
+/// The price of one unit of an offer's item: its lot price over its quantity per lot, kept as both so that comparing
+/// and computing with it stay exact. Two unit prices are equal when they hold the same price per unit, such as 12.90 €
+/// for 10 m and 25.80 € for 20 m.
+#[derive(Debug, Clone, Copy)]
+pub struct UnitPrice {
+    pub lot_price: NonNegative<Price>,
+    pub quantity_per_lot: Positive<Decimal>,
+}
+
 /// Which offers to find: every one, or only those of a material or a supplier.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct OfferFilter {
@@ -68,29 +77,59 @@ impl Entity for Offer {
 }
 
 impl Offer {
-    /// How this offer's unit price, its lot price over its quantity per lot, compares to `other`'s, exactly.
-    pub fn cmp_unit_price(&self, other: &Self) -> Ordering {
-        let price = Exact::from(self.lot_price.get()).scaled(other.quantity_per_lot.get());
-        let other_price = Exact::from(other.lot_price.get()).scaled(self.quantity_per_lot.get());
-
-        price.cmp(&other_price)
+    pub fn unit_price(&self) -> UnitPrice {
+        UnitPrice {
+            lot_price: self.lot_price,
+            quantity_per_lot: self.quantity_per_lot,
+        }
     }
 
     /// The offer with the lowest unit price among `offers`, the first of those that tie, or none without offers.
     pub fn best<'a>(offers: impl IntoIterator<Item = &'a Record<Self>>) -> Option<&'a Record<Self>> {
-        offers.into_iter().min_by(|offer, other| offer.cmp_unit_price(other))
+        offers.into_iter().min_by_key(|offer| offer.unit_price())
     }
+}
 
-    /// Appends the offer `id`'s current lot price and quantity per lot to its price history.
-    async fn record_price(&self, id: OfferId, transaction: &mut Transaction<'_>) -> Result<(), Error> {
+impl Record<Offer> {
+    /// Appends the offer's lot price and quantity per lot to its price history.
+    async fn append_to_price_history(&self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
         sqlx::query("INSERT INTO offer_prices (offer_id, lot_price, quantity_per_lot) VALUES ($1, $2, $3)")
-            .bind(id)
+            .bind(self.id)
             .bind(self.lot_price)
             .bind(self.quantity_per_lot)
             .execute(transaction.executor())
             .await?;
 
         Ok(())
+    }
+}
+
+impl UnitPrice {
+    /// The lot price scaled by `quantity_per_lot`, exactly: comparing it with another unit price's lot price scaled by
+    /// this quantity per lot compares the two unit prices without dividing.
+    fn scaled_lot_price(self, quantity_per_lot: Positive<Decimal>) -> Exact<Price> {
+        Exact::from(self.lot_price.get()).scaled(quantity_per_lot.get())
+    }
+}
+
+impl PartialEq for UnitPrice {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for UnitPrice {}
+
+impl PartialOrd for UnitPrice {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for UnitPrice {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.scaled_lot_price(other.quantity_per_lot)
+            .cmp(&other.scaled_lot_price(self.quantity_per_lot))
     }
 }
 
@@ -158,7 +197,7 @@ impl<D: Executor> Repository<Offer> for D {
             .fetch_optional(transaction.executor())
             .await?
             .ok_or(Error::ForeignKeyViolation {
-                constraint: "offers_material_id_material_unit_fkey".to_owned(),
+                constraint: "offers_material_id_fkey".to_owned(),
             })?;
 
         let id = sqlx::query_scalar(
@@ -176,13 +215,15 @@ impl<D: Executor> Repository<Offer> for D {
         .fetch_one(transaction.executor())
         .await?;
 
-        offer.record_price(id, &mut transaction).await?;
-        transaction.commit().await?;
-
-        Ok(Record {
+        let record = Record {
             id,
             data: offer.clone(),
-        })
+        };
+
+        record.append_to_price_history(&mut transaction).await?;
+        transaction.commit().await?;
+
+        Ok(record)
     }
 
     /// Changes the offer as [`Repository::update`] does, adding an entry to its price history when its lot price or
@@ -200,28 +241,29 @@ impl<D: Executor> Repository<Offer> for D {
 
         let stored = record.data;
         let validated = patch.apply(stored.clone()).validate()?;
-        let offer: &Offer = &validated;
 
         sqlx::query(query)
             .bind(id)
-            .bind(offer.supplier_id)
-            .bind(&offer.brand)
-            .bind(&offer.link)
-            .bind(offer.lot_price)
-            .bind(offer.quantity_per_lot)
+            .bind(validated.supplier_id)
+            .bind(&validated.brand)
+            .bind(&validated.link)
+            .bind(validated.lot_price)
+            .bind(validated.quantity_per_lot)
             .execute(transaction.executor())
             .await?;
 
-        if (offer.lot_price, offer.quantity_per_lot) != (stored.lot_price, stored.quantity_per_lot) {
-            offer.record_price(id, &mut transaction).await?;
+        let record = Record {
+            id,
+            data: validated.into_inner(),
+        };
+
+        if (record.lot_price, record.quantity_per_lot) != (stored.lot_price, stored.quantity_per_lot) {
+            record.append_to_price_history(&mut transaction).await?;
         }
 
         transaction.commit().await?;
 
-        Ok(Record {
-            id,
-            data: validated.into_inner(),
-        })
+        Ok(record)
     }
 
     /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
@@ -320,13 +362,10 @@ mod tests {
         assert_eq!(Offer::best(&records), Some(&records[1]));
         assert_eq!(Offer::best(&[]), None);
         assert_eq!(
-            offer(dec!(12.90), dec!(10)).cmp_unit_price(&offer(dec!(25.80), dec!(20))),
-            Ordering::Equal
+            offer(dec!(12.90), dec!(10)).unit_price(),
+            offer(dec!(25.80), dec!(20)).unit_price()
         );
-        assert_eq!(
-            offer(dec!(1), dec!(3)).cmp_unit_price(&offer(dec!(0.34), dec!(1))),
-            Ordering::Less
-        );
+        assert!(offer(dec!(1), dec!(3)).unit_price() < offer(dec!(0.34), dec!(1)).unit_price());
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

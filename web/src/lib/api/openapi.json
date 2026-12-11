@@ -1653,7 +1653,7 @@
             }
           },
           "409": {
-            "description": "Another material has this name",
+            "description": "Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2154,7 +2154,8 @@
           "invalid_input",
           "unknown_reference",
           "name_taken",
-          "code_taken"
+          "code_taken",
+          "unit_in_use"
         ]
       },
       "ErrorResponse": {

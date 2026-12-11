@@ -221,7 +221,9 @@ impl<D: Executor> Repository<Material> for D {
     }
 
     /// Changes the material as [`Repository::update`] does, adding a category given by name to the material
-    /// categories list when it lacks it. Fails as [`Repository::insert`] does too.
+    /// categories list when it lacks it. Fails as [`Repository::insert`] does too, and with
+    /// [`Error::ForeignKeyViolation`] on `offers_material_unit_fkey` when it changes the unit of a material that has
+    /// offers.
     async fn update(&mut self, id: MaterialId, patch: MaterialPatch) -> Result<Record<Material>, Error> {
         let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
         let mut transaction = self.begin().await?;

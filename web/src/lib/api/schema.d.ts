@@ -377,7 +377,8 @@ export interface components {
 			| 'invalid_input'
 			| 'unknown_reference'
 			| 'name_taken'
-			| 'code_taken';
+			| 'code_taken'
+			| 'unit_in_use';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
@@ -2023,7 +2024,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another material has this name */
+			/** @description Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`) */
 			409: {
 				headers: {
 					[name: string]: unknown;

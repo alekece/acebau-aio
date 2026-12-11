@@ -1,19 +1,20 @@
 -- Where to buy an item, a material, and at what price: its supplier, brand, link, lot price excluding VAT and
 -- quantity per lot in the item's unit. An offer belongs to exactly one item, through one column per kind of item.
--- An offer keeps its material's unit, so a material's unit cannot change while it has offers. Deleting its item or
--- its supplier deletes the offer.
+-- An offer keeps its material's unit, so a material's unit cannot change while it has offers: such a change violates
+-- `offers_material_unit_fkey`. Deleting its item or its supplier deletes the offer.
 ALTER TABLE materials ADD UNIQUE (id, unit);
 
 CREATE TABLE offers (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    material_id bigint,
+    material_id bigint REFERENCES materials ON DELETE CASCADE,
     material_unit material_unit,
     supplier_id bigint NOT NULL REFERENCES suppliers ON DELETE CASCADE,
     brand text,
     link text,
     lot_price numeric NOT NULL CHECK (lot_price >= 0),
     quantity_per_lot numeric NOT NULL CHECK (quantity_per_lot > 0),
-    FOREIGN KEY (material_id, material_unit) REFERENCES materials (id, unit) ON DELETE CASCADE,
+    CONSTRAINT offers_material_unit_fkey FOREIGN KEY (material_id, material_unit) REFERENCES materials (id, unit)
+        ON DELETE CASCADE,
     CHECK (
         num_nonnulls(material_id) = 1
         AND (material_id IS NULL) = (material_unit IS NULL)
