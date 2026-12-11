@@ -9,7 +9,7 @@ use time::Date;
 use crate::{
     Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction,
     Validated, View,
-    models::{MaterialId, SupplierId},
+    models::{MaterialId, MaterialUnit, SupplierId},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -153,12 +153,21 @@ impl<D: Executor> Repository<Offer> for D {
     async fn insert(&mut self, entity: &Validated<Offer>) -> Result<Record<Offer>, Error> {
         let offer: &Offer = entity;
         let mut transaction = self.begin().await?;
+        let material_unit = sqlx::query_scalar::<_, MaterialUnit>("SELECT unit FROM materials WHERE id = $1")
+            .bind(offer.material_id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::ForeignKeyViolation {
+                constraint: "offers_material_id_material_unit_fkey".to_owned(),
+            })?;
 
         let id = sqlx::query_scalar(
-            "INSERT INTO offers (material_id, supplier_id, brand, link, lot_price, quantity_per_lot) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            "INSERT INTO offers \
+             (material_id, material_unit, supplier_id, brand, link, lot_price, quantity_per_lot) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
         )
         .bind(offer.material_id)
+        .bind(material_unit)
         .bind(offer.supplier_id)
         .bind(&offer.brand)
         .bind(&offer.link)
@@ -344,11 +353,47 @@ mod tests {
             .unwrap();
         Repository::<Offer>::update(&mut database, ids[1], brand).await.unwrap();
 
+        let quantity = OfferPatch {
+            quantity_per_lot: Some(Positive::new(dec!(12)).unwrap()),
+            ..OfferPatch::default()
+        };
+
+        Repository::<Offer>::update(&mut database, ids[0], quantity)
+            .await
+            .unwrap();
+
         assert_eq!(
             history(&mut database, ids[0]).await,
-            [(dec!(12.90), dec!(10)), (dec!(11.90), dec!(10))]
+            [
+                (dec!(12.90), dec!(10)),
+                (dec!(11.90), dec!(10)),
+                (dec!(11.90), dec!(12))
+            ]
         );
         assert_eq!(history(&mut database, ids[1]).await, [(dec!(25), dec!(20))]);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn changing_the_unit_of_a_material_with_offers_fails_without_changing_the_offer(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let ids = store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+        let patch = crate::models::MaterialPatch {
+            unit: Some(MaterialUnit::Piece),
+            ..crate::models::MaterialPatch::default()
+        };
+
+        assert!(matches!(
+            Repository::<crate::models::Material>::update(&mut database, MaterialId(1), patch).await,
+            Err(Error::ForeignKeyViolation { .. })
+        ));
+        assert_eq!(
+            ReadOnlyRepository::<Offer>::fetch_by_id(&mut database, ids[0])
+                .await
+                .unwrap()
+                .data,
+            offer(dec!(12.90), dec!(10))
+        );
+        assert_eq!(history(&mut database, ids[0]).await, [(dec!(12.90), dec!(10))]);
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
