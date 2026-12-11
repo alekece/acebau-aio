@@ -261,19 +261,22 @@ pub async fn update_printed_piece_version(
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
-    let stored_version = transaction
+
+    let version = transaction
         .repository::<PrintedPieceVersion>()
         .fetch_of(id, version_id)
         .await?;
+
     let version_files = transaction
         .repository::<File>()
-        .fetch_many(stored_version.data.file_id.as_slice())
+        .fetch_many(version.data.file_id.as_slice())
         .await?;
 
     let version = transaction
         .repository::<PrintedPieceVersion>()
         .update(version_id, patch)
         .await?;
+
     let unkept_contents = transaction.repository::<File>().unkept_contents(&version_files).await?;
 
     transaction.commit().await?;
@@ -304,13 +307,15 @@ pub async fn delete_printed_piece_version(
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     let mut transaction = database.begin().await?;
-    let stored_version = transaction
+
+    let version = transaction
         .repository::<PrintedPieceVersion>()
         .fetch_of(id, version_id)
         .await?;
+
     let version_files = transaction
         .repository::<File>()
-        .fetch_many(stored_version.data.file_id.as_slice())
+        .fetch_many(version.data.file_id.as_slice())
         .await?;
 
     transaction

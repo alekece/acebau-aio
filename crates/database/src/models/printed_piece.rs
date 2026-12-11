@@ -374,13 +374,13 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
 impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
     /// The files of the versions of the piece `id`, each once; none when it does not exist.
-    pub async fn files(self, id: PrintedPieceId) -> Result<Vec<Record<File>>, Error> {
+    pub async fn files(mut self, id: PrintedPieceId) -> Result<Vec<Record<File>>, Error> {
         let records = sqlx::query_as(
             "SELECT * FROM files WHERE id IN \
              (SELECT file_id FROM printed_piece_versions WHERE printed_piece_id = $1) ORDER BY name, id",
         )
         .bind(id)
-        .fetch_all(self.connection.executor())
+        .fetch_all(self.executor())
         .await?;
 
         Ok(records)
@@ -391,7 +391,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
     /// The version `id` of the piece `printed_piece_id`. Fails with [`Error::NotFound`] when the piece has no such
     /// version.
     pub async fn fetch_of(
-        self,
+        mut self,
         printed_piece_id: PrintedPieceId,
         id: PrintedPieceVersionId,
     ) -> Result<Record<PrintedPieceVersion>, Error> {
@@ -400,7 +400,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
         };
 
         PrintedPieceVersion::query(filter, Some(&[id]), 0, None)
-            .fetch_optional(self.connection.executor())
+            .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }

@@ -153,19 +153,19 @@ impl<C: Connection> Repository<File> for C {
 impl<C: Connection> Handle<'_, C, File, AsRepository> {
     /// Stores a copy of the file `id`, which shares its content until either is replaced. Fails with
     /// [`Error::NotFound`] when it does not exist.
-    pub async fn copy(self, id: FileId) -> Result<Record<File>, Error> {
+    pub async fn copy(mut self, id: FileId) -> Result<Record<File>, Error> {
         sqlx::query_as(
             "INSERT INTO files (name, size, added_at, storage_key) \
              SELECT name, size, added_at, storage_key FROM files WHERE id = $1 FOR SHARE RETURNING *",
         )
         .bind(id)
-        .fetch_optional(self.connection.executor())
+        .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
     }
 
     /// The storage keys of `files` that no stored file keeps any more, once each.
-    pub async fn unkept_contents(self, files: &[Record<File>]) -> Result<Vec<String>, Error> {
+    pub async fn unkept_contents(mut self, files: &[Record<File>]) -> Result<Vec<String>, Error> {
         let storage_keys: Vec<&str> = files.iter().map(|file| file.data.storage_key.as_str()).collect();
 
         let unkept = sqlx::query_scalar(
@@ -173,7 +173,7 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
              WHERE NOT EXISTS (SELECT FROM files WHERE files.storage_key = storage_key.storage_key)",
         )
         .bind(&storage_keys)
-        .fetch_all(self.connection.executor())
+        .fetch_all(self.executor())
         .await?;
 
         Ok(unkept)
