@@ -56,12 +56,11 @@
 	import MaterialFields from './MaterialFields.svelte';
 	import PieceFields from './PieceFields.svelte';
 	import {
+		addVersion,
 		listPieces,
 		pieceDescription,
 		pieceForm,
-		uploadFile,
 		type PieceDraft,
-		type PieceForm,
 		type PrintedPiece
 	} from './pieces.js';
 	import ProfileFields from './ProfileFields.svelte';
@@ -277,8 +276,17 @@
 
 		if (kind === 'pieces') {
 			const { file, ...form } = item as PieceDraft;
-			const created = await createPiece(form, file).catch(failed);
+			const body = { reference: form.reference, description: pieceDescription(form) };
+			const created = await ApiError.unwrap(api.POST('/api/printed-pieces', { body })).catch(
+				failed
+			);
 
+			// The piece exists by then: a file it refuses can be dropped again on its page.
+			if (file) {
+				await addVersion(created.id, file).catch((error: unknown) =>
+					toast.error(ApiError.message(error))
+				);
+			}
 			creating = null;
 			openRecord('pieces', created);
 
@@ -311,18 +319,6 @@
 			await new Promise((resolve) => setTimeout(resolve, 800));
 			items.splice(items.indexOf(item), 1);
 		};
-	}
-
-	/** Creates the piece, with `file` as its first version when there is one. */
-	async function createPiece(form: PieceForm, file: File | null) {
-		const stored = file ? await uploadFile(file) : undefined;
-		const body = {
-			reference: form.reference,
-			description: pieceDescription(form),
-			file_id: stored?.id
-		};
-
-		return ApiError.unwrap(api.POST('/api/printed-pieces', { body }));
 	}
 
 	/** Deletes the piece for good, with its versions and their files, then lists what remains. */

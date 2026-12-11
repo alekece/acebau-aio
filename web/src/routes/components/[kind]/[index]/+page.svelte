@@ -69,12 +69,12 @@
 	import MaterialFields from '../../MaterialFields.svelte';
 	import PieceFields from '../../PieceFields.svelte';
 	import {
+		addVersion,
 		fileContent,
 		pieceDescription,
 		pieceForm,
 		readFile,
 		replaceFile,
-		uploadFile,
 		type PieceForm,
 		type PrintedPieceVersion,
 		type StoredFile
@@ -300,14 +300,9 @@
 	}
 
 	/** Adds `file` as the piece's next version, which becomes current, starting from the current profiles if `copy`. */
-	async function addVersion(id: number, file: File, copy: boolean) {
+	async function addPieceVersion(id: number, file: File, copy: boolean) {
 		const previous = piece?.id === id ? piece.current : null;
-		const stored = await uploadFile(file);
-		const request = api.POST('/api/printed-pieces/{id}/versions', {
-			params: { path: { id } },
-			body: { file_id: stored.id }
-		});
-		const version = await ApiError.unwrap(request);
+		const version = await addVersion(id, file);
 
 		if (copy && previous) {
 			setPrintedProfiles(id, version.number, $state.snapshot(printedProfiles(id, previous)));
@@ -506,7 +501,7 @@
 	async function addChosenVersion() {
 		if (!piece || !versionFile) return;
 
-		await addVersion(piece.id, versionFile, copyProfiles).catch((error: unknown) => {
+		await addPieceVersion(piece.id, versionFile, copyProfiles).catch((error: unknown) => {
 			toast.error(ApiError.message(error));
 			throw error;
 		});
@@ -604,7 +599,7 @@
 								accept=".3mf"
 								label={m.piece_first_version_drop()}
 								hint={m.file_formats_3mf()}
-								onfile={(file: File) => changePiece((id) => addVersion(id, file, false))}
+								onfile={(file: File) => changePiece((id) => addPieceVersion(id, file, false))}
 							/>
 						</div>
 					{/if}

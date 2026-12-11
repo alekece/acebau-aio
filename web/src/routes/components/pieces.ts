@@ -32,6 +32,18 @@ export function uploadFile(file: File) {
 	return ApiError.unwrap(api.POST('/api/files', fileForm(file)));
 }
 
+/** Stores `file` and adds it to the piece `id` as its next version, which becomes current; resolves to the version. */
+export async function addVersion(id: number, file: File) {
+	const stored = await uploadFile(file);
+
+	return ApiError.unwrap(
+		api.POST('/api/printed-pieces/{id}/versions', {
+			params: { path: { id } },
+			body: { file_id: stored.id }
+		})
+	);
+}
+
 /** Replaces the content and name of the stored file `id` with `file`; resolves to it as replaced. */
 export function replaceFile(id: number, file: File) {
 	return ApiError.unwrap(

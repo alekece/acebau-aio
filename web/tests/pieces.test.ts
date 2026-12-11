@@ -135,6 +135,59 @@ test('creates a piece without a file, then adds its first version and replaces i
 	expect(api.files.get(api.pieces[0].versions[0].file_id)?.content.toString()).toBe('v1 corrigée');
 });
 
+test('stores no file for a refused piece, then one as v1 of the piece created', async ({
+	page
+}) => {
+	const api = new FakeApi([], [], [], [], {}, [{ reference: 'ONDRA-SOCLE-M' }]);
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouvelle pièce' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-M');
+	await dialog.locator('#piece-file').setInputFiles(file('socle-l.3mf', 'v1'));
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	expect(api.files.size).toBe(0);
+
+	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-L');
+	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeEnabled();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page).toHaveURL(/\/components\/pieces\/2$/);
+	await expect(page.getByText('socle-l.3mf')).toBeVisible();
+	expect(api.files.size).toBe(1);
+	expect(api.pieces[1]).toMatchObject({ reference: 'ONDRA-SOCLE-L', current_version: 1 });
+});
+
+test('duplicates a piece with its description and without its versions', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{
+			reference: 'ONDRA-SOCLE-M',
+			description: 'Base lestée de la lampe Ondra.',
+			files: [{ name: 'socle-v1.3mf', content: 'v1' }]
+		}
+	]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await expect(dialog.locator('#piece-reference')).toHaveValue('ONDRA-SOCLE-M (copie)');
+	await expect(dialog.locator('#piece-description')).toHaveValue('Base lestée de la lampe Ondra.');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/components\/pieces\/2$/);
+	expect(api.pieces[1]).toMatchObject({
+		reference: 'ONDRA-SOCLE-M (copie)',
+		description: 'Base lestée de la lampe Ondra.',
+		current_version: null,
+		versions: []
+	});
+	await expect(page.getByLabel(FIRST_VERSION, { exact: true })).toBeAttached();
+});
+
 test('saves the reference when it is left and shows why one is refused', async ({ page }) => {
 	const api = new FakeApi([], [], [], [], {}, [
 		{ reference: 'ONDRA-SOCLE-M' },
