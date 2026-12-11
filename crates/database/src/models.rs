@@ -1,5 +1,5 @@
 //! The records the database stores: environments, machine models, machines, the values of the lists fields pick
-//! from, suppliers and materials.
+//! from, suppliers, materials and their offers.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
@@ -9,6 +9,7 @@ mod list_value;
 mod machine;
 mod machine_model;
 mod material;
+mod offer;
 mod supplier;
 
 pub use crate::models::{
@@ -23,5 +24,6 @@ pub use crate::models::{
     },
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
+    offer::{Offer, OfferFilter, OfferId, OfferPatch, OfferPrice, OfferPriceFilter},
     supplier::{Supplier, SupplierId, SupplierPatch},
 };
