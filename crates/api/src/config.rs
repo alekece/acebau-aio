@@ -1,16 +1,17 @@
-use std::net::IpAddr;
+use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::{
     Apply, DatabaseOptions,
     models::{CostFactor, LifetimeWarning, Settings, SettingsPatch},
 };
+use acebau_unit::DataSize;
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
 
 use crate::time::RangedDuration;
 
-/// How the API listens, where it finds its database, and the settings it starts from.
+/// How the API listens, where it finds its database and files, and the settings it starts from.
 // Not `Debug`: the database URL may hold a password.
 #[derive(Args, ConfigArgs, Clone)]
 pub struct ApiConfig {
@@ -31,6 +32,9 @@ pub struct ApiConfig {
     #[command(flatten)]
     #[config(no_flatten)]
     pub database: DatabaseConfig,
+
+    #[command(flatten)]
+    pub files: FilesConfig,
 
     /// The overhead factor the shared settings start from, at least 1, such as `1.3`. Used only while no setting has
     /// been set; the settings change through the API.
@@ -58,6 +62,19 @@ impl ApiConfig {
 
         Some(patch.apply(Settings::default()))
     }
+}
+
+/// Where the content of files is kept and the largest file received.
+#[derive(Args, ConfigArgs, Clone)]
+pub struct FilesConfig {
+    /// The directory the content of files, such as the 3MF models of printed pieces, is kept in; created when
+    /// missing.
+    #[arg(long, env = "ACEBAU_STORAGE_DIR")]
+    pub storage_dir: PathBuf,
+
+    /// The largest file the API receives, 256 MiB by default.
+    #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "256 MiB")]
+    pub max_file_size: DataSize,
 }
 
 /// How the API uses its database connections; an unset value keeps the database's default.

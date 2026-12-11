@@ -1,5 +1,7 @@
 //! The harness route tests send requests through.
 
+use std::path::Path;
+
 use acebau_database::Database;
 use axum::{
     Router,
@@ -9,23 +11,40 @@ use axum::{
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
+use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{api::ApiState, routes::Routes};
+use crate::{FilesConfig, api::ApiState, files::Files, routes::Routes};
 
-/// The API's router, answering requests in process.
+/// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
     router: Router,
+    storage_dir: TempDir,
 }
 
 impl TestApp {
     /// The API over the database of `pool`.
     pub fn new(pool: PgPool) -> Self {
+        let storage_dir = TempDir::new().unwrap();
+        let database = Database::from(pool);
+        let files = Files::open(
+            database.clone(),
+            &FilesConfig {
+                storage_dir: storage_dir.path().to_owned(),
+                max_file_size: "1 KiB".parse().unwrap(),
+            },
+        )
+        .unwrap();
+
         Self {
-            router: Routes::default().into_router(ApiState {
-                database: Database::from(pool),
-            }),
+            router: Routes::default().into_router(ApiState { database, files }),
+            storage_dir,
         }
+    }
+
+    /// The directory the API keeps the content of files in.
+    pub fn storage_dir(&self) -> &Path {
+        self.storage_dir.path()
     }
 
     /// The API over a database it never connects to, for requests that do not reach it.
@@ -51,6 +70,44 @@ impl TestApp {
         let (status, _, body) = self.send(request).await;
 
         (status, body)
+    }
+
+    /// Sends `content` as a file named `name` in a multipart form with `method`.
+    pub async fn upload(&self, method: &str, uri: &str, name: &str, content: &[u8]) -> (StatusCode, Value) {
+        let boundary = "acebau-test-boundary";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+
+        body.extend_from_slice(content);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+
+        let (status, _, body) = self.send(request).await;
+
+        (status, body)
+    }
+
+    /// Gets `uri`, answering its body as bytes.
+    pub async fn download(&self, uri: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+
+        (status, headers, body.to_vec())
     }
 
     pub async fn delete(&self, uri: &str) -> (StatusCode, Value) {
