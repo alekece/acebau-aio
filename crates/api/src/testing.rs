@@ -3,8 +3,6 @@
 use std::path::Path;
 
 use acebau_database::Database;
-use acebau_storage::Storage;
-use acebau_unit::DataSize;
 use axum::{
     Router,
     body::Body,
@@ -16,12 +14,12 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{api::ApiState, config::MachineSettings, multipart::MultipartOptions, routes::Routes};
+use crate::{FilesConfig, api::ApiState, config::MachineSettings, files::Files, routes::Routes};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
     router: Router,
-    storage_directory: TempDir,
+    storage_dir: TempDir,
 }
 
 impl TestApp {
@@ -32,24 +30,26 @@ impl TestApp {
 
     /// The API over the database of `pool`, calculating the machines' figures with `settings`.
     pub fn with_settings(pool: PgPool, settings: MachineSettings) -> Self {
-        let storage_directory = TempDir::new().unwrap();
+        let storage_dir = TempDir::new().unwrap();
+        let database = Database::from(pool);
+        let files = Files::open(
+            database.clone(),
+            &FilesConfig {
+                storage_dir: storage_dir.path().to_owned(),
+                max_file_size: "1 KiB".parse().unwrap(),
+            },
+        )
+        .unwrap();
 
         Self {
-            router: Routes::default().into_router(ApiState {
-                database: Database::from(pool),
-                storage: Storage::open(storage_directory.path()).unwrap(),
-                multipart: MultipartOptions {
-                    limit: DataSize::from_bytes(1024),
-                },
-                settings,
-            }),
-            storage_directory,
+            router: Routes::default().into_router(ApiState { database, settings }, files),
+            storage_dir,
         }
     }
 
     /// The directory the API keeps the content of files in.
-    pub fn storage_directory(&self) -> &Path {
-        self.storage_directory.path()
+    pub fn storage_dir(&self) -> &Path {
+        self.storage_dir.path()
     }
 
     /// The API over a database it never connects to, for requests that do not reach it.

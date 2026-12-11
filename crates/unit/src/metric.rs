@@ -280,8 +280,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Metric, ParseError,
-        Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
+        DataSize, Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Metric,
+        ParseError, Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
     };
 
     /// Checks that `text` reads as a metric of `U` that displays as `text`.
@@ -336,6 +336,10 @@ mod tests {
         assert_eq!("0.2 mm".parse::<Length>().unwrap(), Length::new(200));
         assert_eq!("1 yr".parse::<Period>().unwrap(), Period::from_months(12));
         assert_eq!("0.35".parse::<Fraction>().unwrap(), Fraction::new(dec!(0.35)));
+        assert_eq!(
+            "256 MiB".parse::<DataSize>().unwrap(),
+            DataSize::from_bytes(268_435_456)
+        );
 
         assert_round_trip::<TimeUnit>("2.5 h");
         assert_round_trip::<TimeUnit>("5 s");

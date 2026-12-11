@@ -8,22 +8,35 @@ pub type DataSize = Metric<DataSizeUnit>;
 pub enum DataSizeUnit {
     #[default]
     Byte,
+    Kibibyte,
+    Mebibyte,
+    Gibibyte,
 }
 
 impl Unit for DataSizeUnit {
     const NAME: &'static str = "DataSize";
-    const UNITS: &'static [Self] = &[Self::Byte];
+    const UNITS: &'static [Self] = &[Self::Byte, Self::Kibibyte, Self::Mebibyte, Self::Gibibyte];
 
     fn factor(self) -> Decimal {
-        Decimal::ONE
+        match self {
+            Self::Byte => Decimal::ONE,
+            Self::Kibibyte => Decimal::from(1u64 << 10),
+            Self::Mebibyte => Decimal::from(1u64 << 20),
+            Self::Gibibyte => Decimal::from(1u64 << 30),
+        }
     }
 
     fn symbol(self) -> Option<&'static str> {
-        Some("B")
+        Some(match self {
+            Self::Byte => "B",
+            Self::Kibibyte => "KiB",
+            Self::Mebibyte => "MiB",
+            Self::Gibibyte => "GiB",
+        })
     }
 
     fn largest() -> Self {
-        Self::Byte
+        Self::Gibibyte
     }
 }
 

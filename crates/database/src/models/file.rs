@@ -1,13 +1,14 @@
-//! The metadata of files, such as the 3MF models of printed pieces, whose content a storage keeps under a key.
+//! Files, such as the 3MF models of printed pieces: their metadata and the key their content is kept under.
 
 use std::num::NonZeroUsize;
 
 use acebau_unit::DataSize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, Row};
 use time::OffsetDateTime;
 
-use crate::{Error, Executor, Identity, ReadOnlyRepository, Record, SqlCompat, Transaction, types::FileName};
+use crate::{Error, Executor, Identity, ReadOnlyRepository, Record, SqlCompat, types::FileName};
 
 /// The identifier of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -28,30 +29,32 @@ pub struct File {
     /// When its content was received, as an RFC 3339 date and time.
     #[cfg_attr(feature = "serde", serde(serialize_with = "time::serde::rfc3339::serialize"))]
     pub added_at: OffsetDateTime,
-}
-
-/// A file's metadata with the key its content is kept under.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-pub struct StoredFile {
-    #[sqlx(flatten)]
-    pub record: Record<File>,
-    /// The key the storage gave its content.
+    /// The key the storage keeps its content under.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "utoipa", schema(ignore))]
     pub storage_key: String,
 }
 
-/// A file received whole, ready to be saved.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewFile {
-    pub name: FileName,
-    pub size: DataSize,
-    /// The key the storage gave its content.
-    pub storage_key: String,
-}
-
-/// Reading files with the key of their content.
+/// The operations writing files.
 pub trait FileRepository: ReadOnlyRepository<File> {
-    /// The file `id` with the key of its content. Fails with [`Error::NotFound`] when it does not exist.
-    fn fetch_stored(&mut self, id: FileId) -> impl Future<Output = Result<StoredFile, Error>> + Send;
+    /// Saves a file named `name`, of `size`, whose content is kept under `storage_key`, as added now.
+    fn insert_file(
+        &mut self,
+        name: &FileName,
+        size: DataSize,
+        storage_key: &str,
+    ) -> impl Future<Output = Result<Record<File>, Error>> + Send;
+
+    /// Replaces the file `id` with one named `name`, of `size`, whose content is kept under `storage_key`, added
+    /// now. Returns it with the storage key of the content it replaced. Fails with [`Error::NotFound`] when it does
+    /// not exist.
+    fn replace_file(
+        &mut self,
+        id: FileId,
+        name: &FileName,
+        size: DataSize,
+        storage_key: &str,
+    ) -> impl Future<Output = Result<(Record<File>, String), Error>> + Send;
 }
 
 impl Identity for File {
@@ -106,44 +109,38 @@ impl<D: Executor> ReadOnlyRepository<File> for D {
 }
 
 impl<D: Executor> FileRepository for D {
-    async fn fetch_stored(&mut self, id: FileId) -> Result<StoredFile, Error> {
-        sqlx::query_as("SELECT * FROM files WHERE id = $1")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-}
-
-/// Files are written in a transaction, so their metadata commits only once their content is kept.
-impl Transaction<'_> {
-    /// Saves `new` as a file added now.
-    pub async fn insert_stored(&mut self, new: &NewFile) -> Result<Record<File>, Error> {
+    async fn insert_file(&mut self, name: &FileName, size: DataSize, storage_key: &str) -> Result<Record<File>, Error> {
         let record = sqlx::query_as("INSERT INTO files (name, size, storage_key) VALUES ($1, $2, $3) RETURNING *")
-            .bind(&new.name)
-            .bind(new.size)
-            .bind(&new.storage_key)
+            .bind(name)
+            .bind(size)
+            .bind(storage_key)
             .fetch_one(self.executor())
             .await?;
 
         Ok(record)
     }
 
-    /// Replaces the file `id` with `new`, added now, and returns it with the key of the content it replaced. Fails
-    /// with [`Error::NotFound`] when it does not exist.
-    pub async fn replace_stored(&mut self, id: FileId, new: &NewFile) -> Result<StoredFile, Error> {
-        sqlx::query_as(
+    async fn replace_file(
+        &mut self,
+        id: FileId,
+        name: &FileName,
+        size: DataSize,
+        storage_key: &str,
+    ) -> Result<(Record<File>, String), Error> {
+        let row = sqlx::query(
             "UPDATE files SET name = $2, size = $3, storage_key = $4, added_at = now() \
              FROM (SELECT id, storage_key FROM files WHERE id = $1 FOR UPDATE) AS replaced \
              WHERE files.id = replaced.id \
-             RETURNING files.id, files.name, files.size, files.added_at, replaced.storage_key",
+             RETURNING files.*, replaced.storage_key AS replaced_storage_key",
         )
         .bind(id)
-        .bind(&new.name)
-        .bind(new.size)
-        .bind(&new.storage_key)
+        .bind(name)
+        .bind(size)
+        .bind(storage_key)
         .fetch_optional(self.executor())
         .await?
-        .ok_or(Error::NotFound)
+        .ok_or(Error::NotFound)?;
+
+        Ok((Record::from_row(&row)?, row.try_get("replaced_storage_key")?))
     }
 }

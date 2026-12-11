@@ -10,7 +10,7 @@ FROM debian:trixie-slim
 RUN useradd --system --uid 10001 acebau \
     && install --directory --owner acebau /var/lib/acebau/storage
 COPY --from=api /app/target/release/acebau-api /usr/local/bin/acebau-api
-ENV ACEBAU_HOST=0.0.0.0 ACEBAU_STORAGE_DIRECTORY=/var/lib/acebau/storage
+ENV ACEBAU_HOST=0.0.0.0 ACEBAU_STORAGE_DIR=/var/lib/acebau/storage
 USER acebau
 EXPOSE 8080
 ENTRYPOINT ["acebau-api"]

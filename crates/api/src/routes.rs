@@ -17,17 +17,22 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     api::{ApiDoc, ApiState},
+    files::Files,
     json::Json,
     response::ErrorResponse,
 };
 
 /// Every route of the API and its OpenAPI description.
-pub struct Routes(OpenApiRouter<ApiState>);
+pub struct Routes {
+    api: OpenApiRouter<ApiState>,
+    /// The routes receiving and serving the content of files, over their own state.
+    files: OpenApiRouter<Files>,
+}
 
 impl Default for Routes {
     fn default() -> Self {
-        Self(
-            OpenApiRouter::with_openapi(ApiDoc::openapi())
+        Self {
+            api: OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
                 .routes(routes!(
                     environments::list_environments,
@@ -73,27 +78,29 @@ impl Default for Routes {
                     suppliers::update_supplier,
                     suppliers::delete_supplier
                 ))
-                .routes(routes!(files::get_file))
-                .merge(
-                    OpenApiRouter::new()
-                        .routes(routes!(files::upload_file))
-                        .routes(routes!(files::download_file, files::replace_file))
-                        // The form limits its own body, after the largest file the API receives.
-                        .layer(DefaultBodyLimit::disable()),
-                ),
-        )
+                .routes(routes!(files::get_file)),
+            files: OpenApiRouter::new()
+                .routes(routes!(files::upload_file))
+                .routes(routes!(files::download_file, files::replace_file))
+                // The form limits its own body, after the largest file the API receives.
+                .layer(DefaultBodyLimit::disable()),
+        }
     }
 }
 
 impl Routes {
     /// The OpenAPI document describing every route.
     pub fn openapi(self) -> OpenApiDocument {
-        self.0.into_openapi()
+        let mut openapi = self.api.into_openapi();
+        openapi.merge(self.files.into_openapi());
+
+        openapi
     }
 
-    /// The router serving every route over `state`, the OpenAPI document and the shared error answers included.
-    pub(crate) fn into_router(self, state: ApiState) -> Router {
-        let (router, openapi) = self.0.split_for_parts();
+    /// The router serving every route over `state` and the file routes over `files`, the OpenAPI document and the
+    /// shared error answers included.
+    pub(crate) fn into_router(self, state: ApiState, files: Files) -> Router {
+        let (router, openapi) = self.api.merge(self.files.with_state(files)).split_for_parts();
 
         router
             .route("/api/openapi.json", get(|| async { Json(openapi) }))

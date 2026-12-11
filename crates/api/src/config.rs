@@ -1,15 +1,17 @@
-use std::{net::IpAddr, path::PathBuf};
+use std::{net::IpAddr, path::PathBuf, str::FromStr};
 
 use acebau_database::{
     DatabaseOptions,
     models::{LifetimeWarning, OverheadFactor},
 };
-use acebau_unit::DataSize;
+use acebau_unit::{DataSize, ParseError};
 use clap::Args;
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
+use derive_more::{Deref, Display};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{multipart::MultipartOptions, time::RangedDuration};
+use crate::time::RangedDuration;
 
 /// How the API listens, where it finds its database and files, and the settings of its calculations.
 // Not `Debug`: the database URL may hold a password.
@@ -33,15 +35,8 @@ pub struct ApiConfig {
     #[config(no_flatten)]
     pub database: DatabaseConfig,
 
-    /// The directory the content of files, such as the 3MF models of printed pieces, is kept in; created when
-    /// missing.
-    #[arg(long, env = "ACEBAU_STORAGE_DIRECTORY")]
-    pub storage_directory: PathBuf,
-
-    /// The largest file the API receives: 256 MiB by default. Written in bytes, with the `B` symbol in a flag or an
-    /// environment variable, such as `268435456 B`.
-    #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "268435456 B")]
-    pub max_file_size: DataSize,
+    #[command(flatten)]
+    pub files: FilesConfig,
 
     /// What multiplies a machine's electricity and amortization for unexpected expenses, at least 1.
     #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR", default_value_t)]
@@ -60,12 +55,44 @@ impl ApiConfig {
             lifetime_warning: self.lifetime_warning,
         }
     }
+}
 
-    /// How files are received.
-    pub(crate) fn multipart_options(&self) -> MultipartOptions {
-        MultipartOptions {
-            limit: self.max_file_size,
-        }
+/// Where the content of files is kept and the largest file received.
+#[derive(Args, ConfigArgs, Clone)]
+pub struct FilesConfig {
+    /// The directory the content of files, such as the 3MF models of printed pieces, is kept in; created when
+    /// missing.
+    #[arg(long, env = "ACEBAU_STORAGE_DIR")]
+    pub storage_dir: PathBuf,
+
+    /// The largest file the API receives, with its unit, such as `256 MiB` (the default) or `1 GiB`.
+    #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "256 MiB")]
+    pub max_file_size: DataSizeSetting,
+}
+
+/// A data size written with its unit, such as `256 MiB`, in every source of settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deref, Display)]
+pub struct DataSizeSetting(DataSize);
+
+impl FromStr for DataSizeSetting {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        text.parse().map(Self).map_err(|error: ParseError| error.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for DataSizeSetting {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+impl Serialize for DataSizeSetting {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }
 

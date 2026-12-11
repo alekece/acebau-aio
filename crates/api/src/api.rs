@@ -1,7 +1,6 @@
 use std::net::SocketAddr;
 
 use acebau_database::Database;
-use acebau_storage::Storage;
 use axum::{Router, extract::FromRef};
 use tokio::{
     net::TcpListener,
@@ -13,20 +12,17 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, config::MachineSettings, multipart::MultipartOptions, routes::Routes};
+use crate::{ApiConfig, Error, config::MachineSettings, files::Files, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database, the storage of file contents, how files are received and the settings of
-/// the machines' figures.
+/// What the routes share, except the file routes: the database and the settings of the machines' figures.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
-    pub(crate) storage: Storage,
-    pub(crate) multipart: MultipartOptions,
     pub(crate) settings: MachineSettings,
 }
 
@@ -42,8 +38,7 @@ impl Api {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let database = Database::connect_with(&database_url, config.database.into()).await?;
 
-        let storage = Storage::open(&config.storage_directory)?;
-        let multipart = config.multipart_options();
+        let files = Files::open(database.clone(), &config.files)?;
         let settings = config.machine_settings();
         let address = SocketAddr::new(config.host, config.port);
 
@@ -51,22 +46,14 @@ impl Api {
             .await
             .map_err(|source| Error::Bind { address, source })?;
 
-        Ok(Self::new(
-            listener,
-            ApiState {
-                database,
-                storage,
-                multipart,
-                settings,
-            },
-        ))
+        Ok(Self::new(listener, ApiState { database, settings }, files))
     }
 
-    /// An API serving `state` on `listener`.
-    fn new(listener: TcpListener, state: ApiState) -> Self {
+    /// An API serving `state` and `files` on `listener`.
+    fn new(listener: TcpListener, state: ApiState, files: Files) -> Self {
         Self {
             listener,
-            router: Routes::default().into_router(state),
+            router: Routes::default().into_router(state, files),
         }
     }
 
@@ -97,10 +84,9 @@ mod tests {
     use std::error::Error;
 
     use acebau_database::models::{LifetimeWarning, OverheadFactor};
-    use acebau_unit::DataSize;
 
     use super::*;
-    use crate::DatabaseConfig;
+    use crate::{DatabaseConfig, FilesConfig};
 
     #[tokio::test]
     async fn invalid_database_url_errors_never_show_the_url() {
@@ -109,8 +95,10 @@ mod tests {
             port: 0,
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
-            storage_directory: "storage".into(),
-            max_file_size: DataSize::from_bytes(1),
+            files: FilesConfig {
+                storage_dir: "storage".into(),
+                max_file_size: "1 B".parse().unwrap(),
+            },
             overhead_factor: OverheadFactor::default(),
             lifetime_warning: LifetimeWarning::default(),
         };
