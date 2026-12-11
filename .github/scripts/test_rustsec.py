@@ -156,12 +156,20 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(rustsec.upgrade_targets([graph], {"acebau-api"}), [("h2", "0.3.26"), ("hyper", "0.14.0")])
 
     def test_check_selects_untracked_findings(self):
-        findings = {FRESH: [], TRACKED: []}
+        graph = {
+            "Krate": {"name": "h2", "version": "0.3.26"},
+            "parents": [{
+                "Krate": {"name": "reqwest", "version": "0.11.0"},
+                "parents": [{"Krate": {"name": "acebau-api", "version": "0.1.0"}}],
+            }],
+        }
+        findings = {FRESH: [graph], TRACKED: []}
         with mock.patch.multiple(rustsec, probe=mock.Mock(return_value=findings), find_fix=mock.Mock(return_value=None),
-                                 workspace_members=mock.Mock(return_value=set())):
+                                 workspace_members=mock.Mock(return_value={"acebau-api"})):
             report = rustsec.check([item(TRACKED)])
 
         self.assertEqual(report["candidate_ids"], [FRESH])
+        self.assertEqual(report["findings"][FRESH]["manifest_targets"], ["reqwest"])
 
     def test_review_selects_obsolete_and_fixable_advisories(self):
         affected = "RUSTSEC-2099-0004"

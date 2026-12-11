@@ -241,6 +241,7 @@ def check(items):
         if id in candidates:
             finding["upgrade_targets"] = upgrade_targets(graphs, members)
             finding["fix"] = find_fix(id, finding["upgrade_targets"], config)
+            finding["manifest_targets"] = direct_dependencies(graphs, members)
         report["findings"][id] = finding
 
     return report

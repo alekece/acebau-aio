@@ -158,7 +158,7 @@ safe-outputs:
 - Prefer the `fix` command of the report, a targeted `cargo update -p name@version`. Otherwise try
   `cargo update -p name@old --precise new` for one of the finding's `upgrade_targets`. Change a manifest
   (`Cargo.toml` or `crates/*/Cargo.toml`) only when no lockfile update can resolve the advisory, and then only the
-  version requirement of the affected dependency, followed by `cargo update --workspace` and no other update. The
+  version requirement of one of the finding's `manifest_targets`, followed by `cargo update --workspace` and no other update. The
   verification rejects any other change. Never edit source code or add an advisory ignore: the only change to
   `deny.toml` is removing the ignore of an advisory the change resolves.
 - Before publishing, show with `cargo deny --locked --workspace --all-features check advisories --disable-fetch`
