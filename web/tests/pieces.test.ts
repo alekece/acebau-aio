@@ -43,10 +43,18 @@ function file(name: string, content: Buffer | string) {
 }
 
 test('lists pieces by reference with their current version, and opens one', async ({ page }) => {
-	const api = new FakeApi([], [], [], [], {}, [], [
-		{ reference: 'ONDRA-SOCLE-M', files: [{ name: 'socle-v1.3mf', content: 'v1' }] },
-		{ reference: 'ONDRA-ABAT-JOUR' }
-	]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[
+			{ reference: 'ONDRA-SOCLE-M', files: [{ name: 'socle-v1.3mf', content: 'v1' }] },
+			{ reference: 'ONDRA-ABAT-JOUR' }
+		]
+	);
 
 	await open(page, api);
 
@@ -177,13 +185,21 @@ test('stores no file for a refused piece, then one as v1 of the piece created', 
 });
 
 test('duplicates a piece with its description and without its file', async ({ page }) => {
-	const api = new FakeApi([], [], [], [], {}, [], [
-		{
-			reference: 'ONDRA-SOCLE-M',
-			description: 'Base lestée de la lampe Ondra.',
-			files: [{ name: 'socle-v1.3mf', content: 'v1' }]
-		}
-	]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[
+			{
+				reference: 'ONDRA-SOCLE-M',
+				description: 'Base lestée de la lampe Ondra.',
+				files: [{ name: 'socle-v1.3mf', content: 'v1' }]
+			}
+		]
+	);
 
 	await open(page, api);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
@@ -209,16 +225,24 @@ test('duplicates a piece with its description and without its file', async ({ pa
 });
 
 test('copies a version, then deletes versions down to the piece', async ({ page }) => {
-	const api = new FakeApi([], [], [], [], {}, [], [
-		{
-			reference: 'ONDRA-SOCLE-M',
-			description: "À imprimer à l'envers.",
-			files: [
-				{ name: 'socle-v1.3mf', content: 'v1' },
-				{ name: 'socle-v2.3mf', content: 'v2' }
-			]
-		}
-	]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[
+			{
+				reference: 'ONDRA-SOCLE-M',
+				description: "À imprimer à l'envers.",
+				files: [
+					{ name: 'socle-v1.3mf', content: 'v1' },
+					{ name: 'socle-v2.3mf', content: 'v2' }
+				]
+			}
+		]
+	);
 
 	await open(page, api, '/components/pieces/1');
 	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
@@ -304,10 +328,15 @@ test('copies a version with its profiles', async ({ page }) => {
 test('saves the reference and the version description when left, and shows a refusal', async ({
 	page
 }) => {
-	const api = new FakeApi([], [], [], [], {}, [], [
-		{ reference: 'ONDRA-SOCLE-M' },
-		{ reference: 'ONDRA-SOCLE-L' }
-	]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[{ reference: 'ONDRA-SOCLE-M' }, { reference: 'ONDRA-SOCLE-L' }]
+	);
 
 	await open(page, api, '/components/pieces/1');
 
@@ -336,15 +365,23 @@ test('saves the reference and the version description when left, and shows a ref
 });
 
 test('deletes a piece with its versions and their files once confirmed', async ({ page }) => {
-	const api = new FakeApi([], [], [], [], {}, [], [
-		{
-			reference: 'ONDRA-SOCLE-M',
-			files: [
-				{ name: 'socle-v1.3mf', content: 'v1' },
-				{ name: 'socle-v2.3mf', content: 'v2' }
-			]
-		}
-	]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[
+			{
+				reference: 'ONDRA-SOCLE-M',
+				files: [
+					{ name: 'socle-v1.3mf', content: 'v1' },
+					{ name: 'socle-v2.3mf', content: 'v2' }
+				]
+			}
+		]
+	);
 
 	await open(page, api);
 	await rows(page).first().getByRole('button', { name: 'Supprimer' }).click();
