@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
+import { expect, test } from './coverage.js';
 import { FakeApi, type MachineSeed } from './fake-api.js';
 
 const LIST = '/machines?tab=machines';

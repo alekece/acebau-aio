@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+import { expect, test } from './coverage.js';
 
 async function openPreview(page: Page) {
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();

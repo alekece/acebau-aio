@@ -3,6 +3,9 @@
 **/*.rs.bk
 rustc-ice-*.txt
 
+# Coverage report of `cargo llvm-cov`
+lcov.info
+
 # Local configuration, copied from `config.example.toml`
 config.toml
 

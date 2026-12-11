@@ -1,0 +1,26 @@
+# Coverage informs reviews: its statuses never fail a pull request.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+# The web report names its files from `web/`.
+fixes:
+  - "^src/::web/src/"
+
+flags:
+  rust:
+    paths:
+      - crates/
+    carryforward: true
+  web:
+    paths:
+      - web/
+    carryforward: true
+
+comment:
+  layout: "condensed_header, diff, flags, files"
