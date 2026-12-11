@@ -12,7 +12,7 @@ pub trait Identity {
 /// A database entity, what creates it and the patch that changes it.
 pub trait Entity: Identity {
     /// What creates one: usually the entity itself once checked, or what a client sends that the repository
-    /// completes, such as a list value given by name.
+    /// completes, such as a term given by name.
     type New;
     /// The fields that a client may change.
     type Patch;

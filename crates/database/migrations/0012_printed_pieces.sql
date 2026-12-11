@@ -11,7 +11,7 @@ CREATE TABLE printed_pieces (
 
 CREATE TABLE printed_piece_versions (
     piece_id bigint NOT NULL REFERENCES printed_pieces ON DELETE CASCADE,
-    number integer NOT NULL,
+    number integer NOT NULL CHECK (number > 0),
     file_id bigint NOT NULL UNIQUE REFERENCES files,
     PRIMARY KEY (piece_id, number)
 );

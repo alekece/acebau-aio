@@ -156,7 +156,7 @@ mod tests {
 
     /// The identifier of the filament kind `name`.
     async fn filament_kind(app: &TestApp, name: &str) -> Value {
-        let (status, kinds) = app.get("/api/lists/filament_kind").await;
+        let (status, kinds) = app.get("/api/vocabularies/filament_kind/terms").await;
 
         assert_eq!(status, StatusCode::OK);
 
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(created["brand"], "Elegoo");
         assert_eq!(
             created["kind_id"], pla_matte,
-            "a kind given by name is found in the list"
+            "a kind given by name is found in the vocabulary"
         );
         assert_eq!(created["colour"], "Café");
         assert_eq!(created["shade"], "#6f4e37");
@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(
             updated["kind_id"],
             filament_kind(&app, "PLA Galaxy").await,
-            "a new kind joins the list"
+            "a new kind joins the vocabulary"
         );
         assert_eq!(updated["shade"], "#5c4033");
         assert_eq!(updated["note"], "Bobine carton");
@@ -251,7 +251,7 @@ mod tests {
             json!({ "brand": "Elegoo", "kind": { "id": petg }, "colour": "Café", "shade": "#6f4e37" }),
         )
         .await;
-        let kind_uri = format!("/api/lists/filament_kind/{petg}");
+        let kind_uri = format!("/api/vocabularies/filament_kind/terms/{petg}");
         let (status, uses) = app.get(&format!("{kind_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -330,7 +330,11 @@ mod tests {
         }
 
         let (_, wood) = app
-            .json("POST", "/api/lists/material_category", &json!({ "name": "Bois" }))
+            .json(
+                "POST",
+                "/api/vocabularies/material_category/terms",
+                &json!({ "name": "Bois" }),
+            )
             .await;
         let (status, error) = app
             .json(

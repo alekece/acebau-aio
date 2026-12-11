@@ -21,27 +21,27 @@ type NewPrintedPiece = components['schemas']['NewPrintedPiece'];
 type PrintedPiecePatch = components['schemas']['PrintedPiecePatch'];
 type PrintedPieceVersion = components['schemas']['PrintedPieceVersion'];
 type ErrorCode = components['schemas']['ErrorCode'];
-type ListKind = components['schemas']['ListKind'];
-type NewListValue = components['schemas']['NewListValue'];
-type ListValuePatch = components['schemas']['ListValuePatch'];
-type ListValueUse = components['schemas']['ListValueUse'];
+type VocabularyKind = components['schemas']['VocabularyKind'];
+type NewTerm = components['schemas']['NewTerm'];
+type TermPatch = components['schemas']['TermPatch'];
+type TermUse = components['schemas']['TermUse'];
 type Settings = components['schemas']['Settings'];
 type SettingsPatch = components['schemas']['SettingsPatch'];
 
-/** A list value to start with: its name, its code in a list that gives codes, and the names of the items using it. */
-export type ListValueSeed = { name: string; code?: string; uses?: string[] };
+/** A term to start with: its name, its code in a vocabulary that gives codes, and the names of the items using it. */
+export type TermSeed = { name: string; code?: string; uses?: string[] };
 
-/** A list value as the fake API stores it. */
-type StoredListValue = { id: number; name: string; code: string | null; uses: string[] };
+/** A term as the fake API stores it. */
+type StoredTerm = { id: number; name: string; code: string | null; uses: string[] };
 
-const LIST_KINDS: ListKind[] = [
+const VOCABULARY_KINDS: VocabularyKind[] = [
 	'collection',
 	'product_category',
 	'material_category',
 	'filament_kind',
 	'file_type'
 ];
-const CODED_KINDS: ListKind[] = ['collection', 'product_category'];
+const CODED_KINDS: VocabularyKind[] = ['collection', 'product_category'];
 
 /** A file as the fake API stores it: its record and its content. */
 export type FakeFile = { record: StoredFile; content: Buffer };
@@ -167,9 +167,11 @@ export class FakeApi {
 		duration_unit: 'min'
 	};
 
-	readonly #lists = new Map<ListKind, StoredListValue[]>(LIST_KINDS.map((kind) => [kind, []]));
-	// One sequence for every list, as an identifier names a value of one list only.
-	#nextListValueId = 1;
+	readonly #vocabularies = new Map<VocabularyKind, StoredTerm[]>(
+		VOCABULARY_KINDS.map((kind) => [kind, []])
+	);
+	// One sequence for every vocabulary, as an identifier names a term of one vocabulary only.
+	#nextTermId = 1;
 
 	/** The stored files, by identifier. */
 	readonly files = new Map<number, FakeFile>();
@@ -182,16 +184,18 @@ export class FakeApi {
 		models: NewModel[] = [],
 		machines: MachineSeed[] = [],
 		suppliers: NewSupplier[] = [],
-		lists: Partial<Record<ListKind, ListValueSeed[]>> = {},
+		vocabularies: Partial<Record<VocabularyKind, TermSeed[]>> = {},
 		pieces: PieceSeed[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
 		for (const body of machines) this.#machines.create(body);
 		for (const body of suppliers) this.#suppliers.create(body);
-		for (const [kind, seeds] of Object.entries(lists) as Array<[ListKind, ListValueSeed[]]>) {
+		for (const [kind, seeds] of Object.entries(vocabularies) as Array<
+			[VocabularyKind, TermSeed[]]
+		>) {
 			for (const { name, code, uses = [] } of seeds) {
-				this.#valuesOf(kind).push({ id: this.#nextListValueId++, name, code: code ?? null, uses });
+				this.#valuesOf(kind).push({ id: this.#nextTermId++, name, code: code ?? null, uses });
 			}
 		}
 		for (const { reference, description, files = [] } of pieces) {
@@ -203,8 +207,8 @@ export class FakeApi {
 		}
 	}
 
-	/** The values of a list, with the names of the items using each one. */
-	listValues(kind: ListKind) {
+	/** The terms of a vocabulary, with the names of the items using each one. */
+	listTerms(kind: VocabularyKind) {
 		return this.#valuesOf(kind);
 	}
 
@@ -257,8 +261,8 @@ export class FakeApi {
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
-		if (path === '/api/lists' || path.startsWith('/api/lists/'))
-			return this.#answerForLists(route, path);
+		if (path === '/api/vocabularies' || path.startsWith('/api/vocabularies/'))
+			return this.#answerForVocabularies(route, path);
 		if (path.startsWith('/api/files')) return this.#answerForFiles(route, path);
 		if (path.startsWith('/api/printed-pieces')) return this.#answerForPieces(route, path);
 		if (path === '/api/settings') return this.#answerForSettings(route);
@@ -487,28 +491,30 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
-	#valuesOf(kind: ListKind) {
-		return this.#lists.get(kind) ?? [];
+	#valuesOf(kind: VocabularyKind) {
+		return this.#vocabularies.get(kind) ?? [];
 	}
 
-	/** The list routes: the lists with their sizes, and each list's values with their uses. */
-	#answerForLists(route: Route, path: string) {
+	/** The vocabulary routes: the vocabularies with their sizes, and each vocabulary's terms with their uses. */
+	#answerForVocabularies(route: Route, path: string) {
 		const request = route.request();
 		const method = request.method();
 
-		if (path === '/api/lists') {
+		if (path === '/api/vocabularies') {
 			return route.fulfill({
-				json: LIST_KINDS.map((kind) => ({ kind, size: this.#valuesOf(kind).length }))
+				json: VOCABULARY_KINDS.map((kind) => ({ kind, size: this.#valuesOf(kind).length }))
 			});
 		}
 
-		const [, kind, id, uses] = /^\/api\/lists\/([a-z_]+)(?:\/(\d+)(\/uses)?)?$/.exec(path) ?? [];
+		const [, kind, id, uses] =
+			/^\/api\/vocabularies\/([a-z_]+)\/terms(?:\/(\d+)(\/uses)?)?$/.exec(path) ?? [];
 
-		if (!LIST_KINDS.includes(kind as ListKind)) return FakeApi.#error(route, 404, 'not_found');
+		if (!VOCABULARY_KINDS.includes(kind as VocabularyKind))
+			return FakeApi.#error(route, 404, 'not_found');
 
-		const values = this.#valuesOf(kind as ListKind);
-		const coded = CODED_KINDS.includes(kind as ListKind);
-		const shown = (value: StoredListValue) => ({ ...value, uses: value.uses.length });
+		const values = this.#valuesOf(kind as VocabularyKind);
+		const coded = CODED_KINDS.includes(kind as VocabularyKind);
+		const shown = (value: StoredTerm) => ({ ...value, uses: value.uses.length });
 
 		if (id === undefined) {
 			if (method === 'GET') {
@@ -517,14 +523,14 @@ export class FakeApi {
 				return route.fulfill({ json: { records, total: records.length } });
 			}
 
-			const body = request.postDataJSON() as NewListValue;
+			const body = request.postDataJSON() as NewTerm;
 			const name = body.name.trim();
 			const code = coded ? (body.code?.trim() ?? FakeApi.#abbreviate(name, values)) : null;
-			const refusal = FakeApi.#listValueRefusal(values, { id: 0, name, code, uses: [] });
+			const refusal = FakeApi.#termRefusal(values, { id: 0, name, code, uses: [] });
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
-			const value = { id: this.#nextListValueId++, name, code, uses: [] };
+			const value = { id: this.#nextTermId++, name, code, uses: [] };
 
 			values.push(value);
 
@@ -536,7 +542,7 @@ export class FakeApi {
 		if (!value) return FakeApi.#error(route, 404, 'not_found');
 
 		if (uses) {
-			const listed: ListValueUse[] = value.uses.map((name, index) => ({
+			const listed: TermUse[] = value.uses.map((name, index) => ({
 				item: 'product',
 				item_id: index + 1,
 				name
@@ -548,13 +554,13 @@ export class FakeApi {
 		if (method === 'GET') return route.fulfill({ json: shown(value) });
 
 		if (method === 'PATCH') {
-			const patch = request.postDataJSON() as ListValuePatch;
+			const patch = request.postDataJSON() as TermPatch;
 			const changed = {
 				...value,
 				name: patch.name?.trim() ?? value.name,
 				code: coded ? (patch.code?.trim() ?? value.code) : null
 			};
-			const refusal = FakeApi.#listValueRefusal(values, changed);
+			const refusal = FakeApi.#termRefusal(values, changed);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
@@ -572,8 +578,8 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
-	/** Why the API refuses a list value, if it does: a blank name or code, or one another value already has. */
-	static #listValueRefusal(values: StoredListValue[], value: StoredListValue) {
+	/** Why the API refuses a term, if it does: a blank name or code, or one another term already has. */
+	static #termRefusal(values: StoredTerm[], value: StoredTerm) {
 		const others = values.filter((other) => other.id !== value.id);
 
 		if (value.name === '' || value.code === '') {
@@ -592,7 +598,7 @@ export class FakeApi {
 	}
 
 	/** The code the API makes from a name: its first three letters in capitals, numbered from 2 on a clash. */
-	static #abbreviate(name: string, values: StoredListValue[]) {
+	static #abbreviate(name: string, values: StoredTerm[]) {
 		const code = [...name]
 			.filter((character) => /\p{L}/u.test(character))
 			.slice(0, 3)

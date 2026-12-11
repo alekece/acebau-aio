@@ -25,7 +25,7 @@ Planned in this order, each one building on the previous ones:
 1. **Machines and environments.** Printer models, the physical machines bought, and the environments they run in.
 2. **Components.** The printed pieces, materials and filaments a product is made of, and the suppliers selling them.
 3. **Products.** Products, their versions, options, variants and recipes, and the calculated cost, prices and margins.
-4. **Settings.** What every screen shares: the lists and attributes with their codes, the SKU pattern, the cost
+4. **Settings.** What every screen shares: the vocabularies and attributes with their codes, the SKU pattern, the cost
    shown and the target margins, the theme, language, page sizes and preferred units.
 
 Later: sales (carriers and channels), stock, production, orders, resellers and finance.
@@ -170,23 +170,25 @@ as the interface describes.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
 - A piece without any profile shows a warning among its row's actions; clicking it adds a profile in a dialog.
-- Creating asks for the reference, the 3MF file, which becomes the first version, and an optional description.
+- Creating asks for the reference, an optional description and an optional 3MF file, which becomes the first
+  version. A piece without a version has no current version yet.
 - A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
-  customer's lamp. Its page shows the current version and its file first: choosing another version makes it
-  current at once, and a new version makes itself current. The file can be viewed in 3D, downloaded, or replaced
-  to correct the current version, for instance a small printing defect; a real change is a new version.
+  customer's lamp. A version is added with its file at any time, at creation or later, and makes itself current.
+  The piece's page shows the current version and its file first: choosing another version makes it current at
+  once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for instance a small
+  printing defect; a real change is a new version.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
   profile for its model and nozzle; among available machines, the best rated profile wins. A new version offers,
   ticked by default, to start from the previous version's profiles. The profiles are a table edited in place.
-- Deleting a piece deletes its versions, their files and their profiles.
+- Deleting a piece deletes its versions, their files and contents, and their profiles.
 
 ### Materials
 
 - A material is a supply that goes into a product, such as an E14 socket or a shipping box. Fields: name, category,
   unit, kind and an optional one-line note, such as a compatibility. The unit says how a product uses it: by the
-  piece, the metre or the gram. Categories form a list that grows by typing a new one. The kind, picked from a
+  piece, the metre or the gram. Categories form a vocabulary that grows by typing a new term. The kind, picked from a
   select, says what it is used for: a component by default, or packaging.
 - Columns: name, category, best price per unit and number of offers.
 - An **offer** says where to buy it: supplier, brand, lot price excluding VAT, quantity per lot in the material's
@@ -203,8 +205,8 @@ as the interface describes.
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
   cost differently. Fields: brand, kind, colour, the shade, shown as a dot before the colour, and an optional
-  one-line note. The brand and the colour are picked from those already used or typed anew. Kinds form a list,
-  seeded with the common ones (PLA, PLA Matte, PLA Silk, PETG, ABS, ASA, TPU, …), that grows by typing a new one.
+  one-line note. The brand and the colour are picked from those already used or typed anew. Kinds form a vocabulary,
+  seeded with the common ones (PLA, PLA Matte, PLA Silk, PETG, ABS, ASA, TPU, …), that grows by typing a new term.
 - Columns: brand, kind, colour, best price per kilogram and number of offers.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
 
@@ -233,7 +235,7 @@ its own page under it.
 
 - A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
   of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
-  Categories and collections form lists that grow by typing a new one.
+  Categories and collections form vocabularies that grow by typing a new term.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
   version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
@@ -289,19 +291,20 @@ its own page under it.
 
 ## Settings screen
 
-One page, **Settings**, opened from the bottom of the sidebar, with four tabs: Metadata, Products, Machines and
-Display.
+One page, **Settings**, opened from the bottom of the sidebar, with four tabs: Reference data (Référentiels),
+Products, Machines and Display.
 
-### Metadata
+### Reference data
 
-- Two sections, **Lists** and **Attributes**, each listing its items on the left and showing the chosen one's
-  values on the right, in a table edited in place. Each value shows how many items use it.
-- The lists are the ones fields pick from: collections, product categories, material categories, filament kinds and
-  file types. There is no other kind of list, since each one feeds a field of a screen. Collections and product
-  categories also have a code for SKUs. A list grows here or by typing a new value in its field.
+- Two sections, **Vocabularies** and **Attributes**, each listing its items on the left and showing the chosen
+  one's terms or values on the right, in a table edited in place. Each shows how many items use it.
+- The vocabularies are the ones fields pick from: collections, product categories, material categories, filament
+  kinds and file types. There is no other vocabulary, since each one feeds a field of a screen. The terms of
+  collections and product categories also have a code for SKUs. A vocabulary grows here or by typing a new term in
+  its field.
 - An attribute has a name, a type, text or colour, and values, each with a code; a colour value also has its
   colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and type.
-- Renaming a list value, an attribute or an attribute value renames it wherever it is used, products and variants
+- Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
   included. Any of them can be deleted: what uses it stays, to complete, as the interface describes. A product
   option whose attribute is deleted keeps its values and asks for another attribute.
 
@@ -330,7 +333,7 @@ Display.
 - The API stores every setting and applies it for the web app and the MCP server alike; the theme and the language
   belong to the browser.
 - Changing the SKU pattern or a code never changes an existing SKU.
-- Deleting a list value, an attribute or an attribute value never deletes what used it.
+- Deleting a term, an attribute or an attribute value never deletes what used it.
 
 ## Not planned yet
 
