@@ -2,11 +2,11 @@ import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 
-export type PrintedPiece = components['schemas']['PrintedPieceRecord'];
-export type PrintedPieceVersion = components['schemas']['PrintedPieceVersion'];
+export type PrintedPiece = components['schemas']['PrintedPieceResponse'];
+export type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
 export type StoredFile = components['schemas']['FileRecord'];
 
-/** A piece's fields as its form edits them, an empty description standing for none. */
+/** A piece's reference and its version's description as its form edits them, an empty description standing for none. */
 export type PieceForm = { reference: string; description: string };
 
 /** A new piece as the creation dialog edits it, with the file of its first version when one is chosen. */
@@ -17,9 +17,9 @@ export function listPieces() {
 	return ApiError.unwrap(api.GET('/api/printed-pieces')).then((page) => page.records);
 }
 
-/** The fields of a piece as its form shows them. */
-export function pieceForm(piece: Pick<PrintedPiece, 'reference' | 'description'>): PieceForm {
-	return { reference: piece.reference, description: piece.description ?? '' };
+/** The reference of a piece and the description of its version `version` as its form shows them. */
+export function pieceForm(reference: string, version: PrintedPieceVersion): PieceForm {
+	return { reference, description: version.description ?? '' };
 }
 
 /** The description as the API takes it, a blank one cleared. */
@@ -32,13 +32,13 @@ export function uploadFile(file: File) {
 	return ApiError.unwrap(api.POST('/api/files', fileForm(file)));
 }
 
-/** Stores `file` and adds it to the piece `id` as its next version, which becomes current; resolves to the version. */
-export async function addVersion(id: number, file: File) {
+/** Stores `file` as the file of the version `version` of the piece `id`; resolves to the version as saved. */
+export async function attachFile(id: number, version: number, file: File) {
 	const stored = await uploadFile(file);
 
 	return ApiError.unwrap(
-		api.POST('/api/printed-pieces/{id}/versions', {
-			params: { path: { id } },
+		api.PATCH('/api/printed-pieces/{id}/versions/{version_id}', {
+			params: { path: { id, version_id: version } },
 			body: { file_id: stored.id }
 		})
 	);

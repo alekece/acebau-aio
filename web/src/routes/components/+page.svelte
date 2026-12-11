@@ -56,7 +56,7 @@
 	import MaterialFields from './MaterialFields.svelte';
 	import PieceFields from './PieceFields.svelte';
 	import {
-		addVersion,
+		attachFile,
 		listPieces,
 		pieceDescription,
 		pieceForm,
@@ -124,7 +124,7 @@
 	const views = {
 		pieces: new TableView(() => pieces.items, {
 			reference: (piece) => piece.reference,
-			version: (piece) => piece.current_version ?? 0,
+			version: (piece) => piece.current_version.number,
 			profiles: (piece) => profilesOf(piece).length,
 			time: (piece) => Number(bestOf(profilesOf(piece))?.minutes ?? Infinity),
 			filament: (piece) => Number(bestOf(profilesOf(piece))?.grams ?? Infinity)
@@ -176,7 +176,7 @@
 
 	/** The profiles of the piece's current version. */
 	function profilesOf(piece: PrintedPiece) {
-		return printedProfiles(piece.id, piece.current_version);
+		return printedProfiles(piece.current_version.id);
 	}
 
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
@@ -220,9 +220,7 @@
 		const added = $state.snapshot(profile);
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
-		if (piece?.current_version) {
-			setPrintedProfiles(piece.id, piece.current_version, [...profilesOf(piece), added]);
-		}
+		if (piece) setPrintedProfiles(piece.current_version.id, [...profilesOf(piece), added]);
 		setTimeout(() => (profiled = null), 500);
 	}
 
@@ -240,9 +238,9 @@
 		creating = { kind: 'suppliers', copy: true };
 	}
 
-	/** Prefills the dialog with the piece's fields; the copy starts without versions. */
+	/** Prefills the dialog with the piece's reference and current description; the copy starts without a file. */
 	function startDuplicatingPiece(piece: PrintedPiece) {
-		const form = pieceForm(piece);
+		const form = pieceForm(piece.reference, piece.current_version);
 
 		draft = { ...form, reference: m.copy_of({ name: form.reference }), file: null };
 		creating = { kind: 'pieces', copy: true };
@@ -283,7 +281,7 @@
 
 			// The piece exists by then: a file it refuses can be dropped again on its page.
 			if (file) {
-				await addVersion(created.id, file).catch((error: unknown) =>
+				await attachFile(created.id, created.current_version.id, file).catch((error: unknown) =>
 					toast.error(ApiError.message(error))
 				);
 			}
@@ -411,11 +409,7 @@
 									<RowLink href={recordPage('pieces', piece)}>{piece.reference}</RowLink>
 								</Table.Cell>
 								<Table.Cell>
-									{#if piece.current_version}
-										<Badge variant="secondary">v{piece.current_version}</Badge>
-									{:else}
-										<span class="text-muted-foreground">{m.piece_no_file()}</span>
-									{/if}
+									<Badge variant="secondary">v{piece.current_version.number}</Badge>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{profilesOf(piece).length}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
@@ -428,7 +422,7 @@
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										warning={!piece.current_version || profilesOf(piece).length
+										warning={profilesOf(piece).length
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),

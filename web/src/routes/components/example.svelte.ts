@@ -355,16 +355,16 @@ export function bestOf(profiles: Profile[]): Profile | undefined {
 	)[0];
 }
 
-/** The profiles of each version of the printed pieces from the API, until the API serves them. */
-const printed = $state<Record<string, Profile[]>>({});
+/** The profiles of each version of the printed pieces from the API, by version identifier, until the API serves them. */
+const printed = $state<Record<number, Profile[]>>({});
 
-/** The profiles of a version of a printed piece; none for a piece without a version yet. */
-export function printedProfiles(piece: number, version: number | null | undefined): Profile[] {
-	return version ? (printed[`${piece}/${version}`] ?? []) : [];
+/** The profiles of the printed piece version `version`. */
+export function printedProfiles(version: number): Profile[] {
+	return printed[version] ?? [];
 }
 
-export function setPrintedProfiles(piece: number, version: number, profiles: Profile[]) {
-	printed[`${piece}/${version}`] = profiles;
+export function setPrintedProfiles(version: number, profiles: Profile[]) {
+	printed[version] = profiles;
 }
 
 export function duration(minutes: number) {

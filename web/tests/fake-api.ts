@@ -16,10 +16,12 @@ type Supplier = components['schemas']['SupplierRecord'];
 type NewSupplier = components['schemas']['Supplier'];
 type SupplierPatch = components['schemas']['SupplierPatch'];
 type StoredFile = components['schemas']['FileRecord'];
-type PrintedPiece = components['schemas']['PrintedPieceRecord'];
+type PrintedPiece = components['schemas']['PrintedPieceResponse'];
 type NewPrintedPiece = components['schemas']['NewPrintedPiece'];
 type PrintedPiecePatch = components['schemas']['PrintedPiecePatch'];
-type PrintedPieceVersion = components['schemas']['PrintedPieceVersion'];
+type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
+type NewPrintedPieceVersion = components['schemas']['NewPrintedPieceVersion'];
+type PrintedPieceVersionPatch = components['schemas']['PrintedPieceVersionPatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
 type VocabularyKind = components['schemas']['VocabularyKind'];
 type NewTerm = components['schemas']['NewTerm'];
@@ -46,15 +48,23 @@ const CODED_KINDS: VocabularyKind[] = ['collection', 'product_category'];
 /** A file as the fake API stores it: its record and its content. */
 export type FakeFile = { record: StoredFile; content: Buffer };
 
-/** A printed piece to start with: its fields and the name and content of each version's file, from the first. */
+/**
+ * A printed piece to start with: its reference, the description of its version 1, and the name and content of each
+ * version's file, from the first; without files, its only version has none.
+ */
 export type PieceSeed = {
 	reference: string;
 	description?: string;
 	files?: Array<{ name: string; content: Buffer | string }>;
 };
 
-/** A printed piece as the fake API stores it, with its versions. */
-type StoredPiece = PrintedPiece & { versions: PrintedPieceVersion[] };
+/** A printed piece as the fake API stores it, with its versions, from the first. */
+export type StoredPiece = {
+	id: number;
+	reference: string;
+	current_version_id: number;
+	versions: PrintedPieceVersion[];
+};
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
@@ -178,6 +188,7 @@ export class FakeApi {
 	readonly pieces: StoredPiece[] = [];
 	#nextFileId = 1;
 	#nextPieceId = 1;
+	#nextVersionId = 1;
 
 	constructor(
 		environments: NewEnvironment[] = [],
@@ -199,11 +210,12 @@ export class FakeApi {
 			}
 		}
 		for (const { reference, description, files = [] } of pieces) {
-			const piece = this.#createPiece({ reference, description });
+			const fileIds = files.map(
+				({ name, content }) => this.#storeFile(name, Buffer.from(content)).id
+			);
+			const piece = this.#createPiece({ reference, description, file_id: fileIds[0] });
 
-			for (const { name, content } of files) {
-				this.#addVersion(piece, this.#storeFile(name, Buffer.from(content)).id);
-			}
+			for (const file_id of fileIds.slice(1)) this.#addVersion(piece, { file_id });
 		}
 	}
 
@@ -341,15 +353,19 @@ export class FakeApi {
 		return { name: name[1], content: body.subarray(headersEnd + 4, end) };
 	}
 
-	/** The printed piece routes: the list, each piece and its versions. */
+	/** The version of `piece` that is current. */
+	currentOf(piece: StoredPiece) {
+		return piece.versions.find((version) => version.id === piece.current_version_id)!;
+	}
+
+	/** The printed piece routes: the list, each piece, and its versions. */
 	#answerForPieces(route: Route, path: string) {
 		const request = route.request();
 		const method = request.method();
 		const shown = (piece: StoredPiece): PrintedPiece => ({
 			id: piece.id,
 			reference: piece.reference,
-			description: piece.description,
-			current_version: piece.current_version
+			current_version: this.currentOf(piece)
 		});
 
 		if (path === '/api/printed-pieces') {
@@ -362,32 +378,37 @@ export class FakeApi {
 			}
 
 			const body = request.postDataJSON() as NewPrintedPiece;
-			const refusal =
-				this.#referenceRefusal(body.reference) ?? this.#fileRefusal(body.file_id ?? undefined);
+			const refusal = this.#referenceRefusal(body.reference) ?? this.#fileRefusal(body.file_id);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
-			const piece = this.#createPiece(body);
-
-			if (body.file_id) this.#addVersion(piece, body.file_id);
-
-			return route.fulfill({ status: 201, json: shown(piece) });
+			return route.fulfill({ status: 201, json: shown(this.#createPiece(body)) });
 		}
 
-		const [, id, versions] = /^\/api\/printed-pieces\/(\d+)(\/versions)?$/.exec(path) ?? [];
+		const [, id, versions, versionId] =
+			/^\/api\/printed-pieces\/(\d+)(\/versions(?:\/(\d+))?)?$/.exec(path) ?? [];
 		const piece = this.pieces.find((item) => item.id === Number(id));
 
 		if (!piece) return FakeApi.#error(route, 404, 'not_found');
 
+		if (versionId) return this.#answerForVersion(route, piece, Number(versionId));
+
 		if (versions && method === 'GET') return route.fulfill({ json: piece.versions });
 
 		if (versions && method === 'POST') {
-			const { file_id } = request.postDataJSON() as PrintedPieceVersion;
-			const refusal = this.#fileRefusal(file_id);
+			const { copy_from } = request.postDataJSON() as NewPrintedPieceVersion;
+			const source = piece.versions.find((version) => version.id === copy_from);
 
-			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+			if (copy_from != null && !source) return FakeApi.#error(route, 404, 'not_found');
 
-			return route.fulfill({ status: 201, json: this.#addVersion(piece, file_id) });
+			const file = source?.file_id ? this.files.get(source.file_id) : undefined;
+			const copy = file && this.#storeFile(file.record.name, file.content);
+			const added = this.#addVersion(piece, {
+				description: source?.description ?? null,
+				file_id: copy?.id ?? null
+			});
+
+			return route.fulfill({ status: 201, json: added });
 		}
 
 		if (method === 'GET') return route.fulfill({ json: shown(piece) });
@@ -401,19 +422,20 @@ export class FakeApi {
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
 			if (
-				patch.current_version !== undefined &&
-				!piece.versions.some((version) => version.number === patch.current_version)
+				patch.current_version_id !== undefined &&
+				!piece.versions.some((version) => version.id === patch.current_version_id)
 			) {
-				return FakeApi.#error(route, 422, 'invalid_input');
+				return FakeApi.#error(route, 422, 'unknown_reference');
 			}
 
-			Object.assign(piece, patch);
+			if (patch.reference) piece.reference = patch.reference.trim();
+			if (patch.current_version_id) piece.current_version_id = patch.current_version_id;
 
 			return route.fulfill({ json: shown(piece) });
 		}
 
 		if (method === 'DELETE') {
-			for (const version of piece.versions) this.files.delete(version.file_id);
+			for (const version of piece.versions) this.#deleteFileOf(version);
 			this.pieces.splice(this.pieces.indexOf(piece), 1);
 
 			return route.fulfill({ status: 204 });
@@ -422,28 +444,75 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
-	#createPiece({ reference, description }: { reference: string; description?: string | null }) {
+	/** The routes of one version: changing its description or file, and deleting it. */
+	#answerForVersion(route: Route, piece: StoredPiece, id: number) {
+		const request = route.request();
+		const version = piece.versions.find((item) => item.id === id);
+
+		if (!version) return FakeApi.#error(route, 404, 'not_found');
+
+		if (request.method() === 'PATCH') {
+			const patch = request.postDataJSON() as PrintedPieceVersionPatch;
+			const refusal = this.#fileRefusal(patch.file_id);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			if (patch.file_id !== undefined && patch.file_id !== version.file_id) {
+				this.#deleteFileOf(version);
+				version.file_id = patch.file_id;
+			}
+			if (patch.description !== undefined) version.description = patch.description?.trim() || null;
+
+			return route.fulfill({ json: version });
+		}
+
+		if (request.method() === 'DELETE') {
+			this.#deleteFileOf(version);
+			piece.versions.splice(piece.versions.indexOf(version), 1);
+
+			if (piece.versions.length === 0) this.pieces.splice(this.pieces.indexOf(piece), 1);
+			else if (piece.current_version_id === id) {
+				piece.current_version_id = piece.versions.toSorted((a, b) => b.number - a.number)[0].id;
+			}
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** Creates the piece with its version 1, current, holding the description and file given. */
+	#createPiece({ reference, description, file_id }: NewPrintedPiece) {
 		const piece = {
 			id: this.#nextPieceId++,
 			reference: reference.trim(),
-			description: description?.trim() || null,
-			current_version: null,
+			current_version_id: 0,
 			versions: []
 		};
 
 		this.pieces.push(piece);
+		this.#addVersion(piece, { description, file_id });
 
 		return piece;
 	}
 
-	/** Adds the file as the piece's next version, which becomes current. */
-	#addVersion(piece: StoredPiece, file_id: number) {
-		const version = { number: piece.versions.length + 1, file_id };
+	/** Adds the piece's version numbered after its highest, which becomes current. */
+	#addVersion(piece: StoredPiece, fields: PrintedPieceVersionPatch) {
+		const version = {
+			id: this.#nextVersionId++,
+			number: Math.max(0, ...piece.versions.map((item) => item.number)) + 1,
+			description: fields.description?.trim() || null,
+			file_id: fields.file_id ?? null
+		};
 
 		piece.versions.push(version);
-		piece.current_version = version.number;
+		piece.current_version_id = version.id;
 
 		return version;
+	}
+
+	#deleteFileOf(version: PrintedPieceVersion) {
+		if (version.file_id) this.files.delete(version.file_id);
 	}
 
 	/** Why the API refuses a piece's reference, if it does: blank, or another piece's. */
@@ -457,14 +526,10 @@ export class FakeApi {
 		return undefined;
 	}
 
-	/** Why the API refuses a file for a new version, if it does: unknown, or held by another version. */
-	#fileRefusal(id: number | undefined) {
-		if (id === undefined) return undefined;
-
-		if (!this.files.has(id)) return { status: 422, code: 'unknown_reference' as const };
-
-		if (this.pieces.some((piece) => piece.versions.some((version) => version.file_id === id))) {
-			return { status: 422, code: 'invalid_input' as const };
+	/** Why the API refuses a file for a version, if it does: it does not exist. */
+	#fileRefusal(id: number | null | undefined) {
+		if (id != null && !this.files.has(id)) {
+			return { status: 422, code: 'unknown_reference' as const };
 		}
 
 		return undefined;

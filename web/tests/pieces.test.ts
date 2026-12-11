@@ -7,8 +7,7 @@ import { FakeApi } from './fake-api.js';
 
 const LIST = '/components?tab=pieces';
 const SAMPLE = readFileSync('static/samples/sample.3mf');
-const FIRST_VERSION =
-	'Déposez le fichier 3MF de la première version ici ou cliquez pour le choisir';
+const VERSION_FILE = 'Déposez le fichier 3MF de cette version ici ou cliquez pour le choisir';
 
 async function open(page: Page, api: FakeApi, path = LIST) {
 	await api.install(page);
@@ -20,6 +19,23 @@ function rows(page: Page) {
 		.getByRole('tabpanel')
 		.getByRole('row')
 		.filter({ hasNot: page.getByRole('columnheader') });
+}
+
+/** The current version of the `index`th piece the fake API stores. */
+function current(api: FakeApi, index = 0) {
+	return api.currentOf(api.pieces[index]);
+}
+
+/** Adds a version to the piece shown, blank or copied from the version `copied`, such as `v1`. */
+async function addVersion(page: Page, copied = 'Version vierge') {
+	await page.getByRole('button', { name: 'Nouvelle version' }).click();
+	await page.getByRole('menuitem', { name: copied, exact: true }).click();
+}
+
+/** Deletes the version shown once confirmed. */
+async function deleteVersion(page: Page) {
+	await page.getByRole('button', { name: 'Supprimer la version' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 }
 
 function file(name: string, content: Buffer | string) {
@@ -36,7 +52,7 @@ test('lists pieces by reference with their current version, and opens one', asyn
 
 	await expect(rows(page)).toHaveCount(2);
 	await expect(rows(page).first()).toContainText('ONDRA-ABAT-JOUR');
-	await expect(rows(page).first()).toContainText('Pas encore de fichier');
+	await expect(rows(page).first()).toContainText('v1');
 	await expect(rows(page).last()).toContainText('v1');
 
 	await rows(page).last().getByRole('cell').nth(1).click();
@@ -64,20 +80,19 @@ test('creates a piece with a file, adds a version, goes back to v1, downloads an
 	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
 	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-M' })).toHaveClass(/font-mono/);
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
-	expect(api.pieces[0]).toMatchObject({ reference: 'ONDRA-SOCLE-M', current_version: 1 });
+	expect(api.pieces[0].reference).toBe('ONDRA-SOCLE-M');
+	expect(current(api).number).toBe(1);
 
-	await page.getByRole('button', { name: 'Nouvelle version' }).click();
-	await dialog.locator('#version-file').setInputFiles(file('socle-v2.3mf', 'v2'));
-	await dialog.getByRole('button', { name: 'Créer' }).click();
-	await expect(dialog).toBeHidden();
-	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
+	await addVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	expect(api.pieces[0].current_version).toBe(2);
+	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('socle-v2.3mf', 'v2'));
+	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
+	expect(current(api)).toMatchObject({ number: 2, description: null });
 
 	await page.getByRole('combobox', { name: 'Version' }).click();
 	await page.getByRole('option', { name: 'v1' }).click();
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
-	await expect.poll(() => api.pieces[0].current_version).toBe(1);
+	await expect.poll(() => current(api).number).toBe(1);
 
 	// A download bypasses the faked routes: the link is checked to serve the file of v1 as an attachment.
 	const download = page.getByRole('link', { name: 'Télécharger' });
@@ -104,7 +119,7 @@ test('creates a piece with a file, adds a version, goes back to v1, downloads an
 	await expect(dialog.locator('[data-status]')).toHaveAttribute('data-status', 'ready');
 });
 
-test('creates a piece without a file, then adds its first version and replaces its file', async ({
+test('creates a piece without a file, then gives its version a file and replaces it', async ({
 	page
 }) => {
 	const api = new FakeApi();
@@ -116,15 +131,15 @@ test('creates a piece without a file, then adds its first version and replaces i
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
-	expect(api.pieces[0]).toMatchObject({
+	expect(current(api)).toMatchObject({
+		number: 1,
 		description: 'Abat-jour en PLA translucide.',
-		current_version: null
+		file_id: null
 	});
-	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveCount(0);
-
-	await page.getByLabel(FIRST_VERSION, { exact: true }).setInputFiles(file('abat-jour.3mf', 'v1'));
-	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
+
+	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('abat-jour.3mf', 'v1'));
+	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
 
 	const chooser = page.waitForEvent('filechooser');
 
@@ -132,7 +147,7 @@ test('creates a piece without a file, then adds its first version and replaces i
 	await (await chooser).setFiles(file('abat-jour-corrige.3mf', 'v1 corrigée'));
 	await expect(page.getByText('abat-jour-corrige.3mf')).toBeVisible();
 	expect(api.pieces[0].versions).toHaveLength(1);
-	expect(api.files.get(api.pieces[0].versions[0].file_id)?.content.toString()).toBe('v1 corrigée');
+	expect(api.files.get(current(api).file_id!)?.content.toString()).toBe('v1 corrigée');
 });
 
 test('stores no file for a refused piece, then one as v1 of the piece created', async ({
@@ -157,10 +172,11 @@ test('stores no file for a refused piece, then one as v1 of the piece created', 
 	await expect(page).toHaveURL(/\/components\/pieces\/2$/);
 	await expect(page.getByText('socle-l.3mf')).toBeVisible();
 	expect(api.files.size).toBe(1);
-	expect(api.pieces[1]).toMatchObject({ reference: 'ONDRA-SOCLE-L', current_version: 1 });
+	expect(api.pieces[1].reference).toBe('ONDRA-SOCLE-L');
+	expect(current(api, 1)).toMatchObject({ number: 1, file_id: [...api.files.keys()][0] });
 });
 
-test('duplicates a piece with its description and without its versions', async ({ page }) => {
+test('duplicates a piece with its description and without its file', async ({ page }) => {
 	const api = new FakeApi([], [], [], [], {}, [
 		{
 			reference: 'ONDRA-SOCLE-M',
@@ -179,16 +195,61 @@ test('duplicates a piece with its description and without its versions', async (
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/pieces\/2$/);
-	expect(api.pieces[1]).toMatchObject({
-		reference: 'ONDRA-SOCLE-M (copie)',
-		description: 'Base lestée de la lampe Ondra.',
-		current_version: null,
-		versions: []
-	});
-	await expect(page.getByLabel(FIRST_VERSION, { exact: true })).toBeAttached();
+	expect(api.pieces[1].reference).toBe('ONDRA-SOCLE-M (copie)');
+	expect(api.pieces[1].versions).toEqual([
+		{ id: 2, number: 1, description: 'Base lestée de la lampe Ondra.', file_id: null }
+	]);
+	await expect(page.getByLabel(VERSION_FILE, { exact: true })).toBeAttached();
 });
 
-test('saves the reference when it is left and shows why one is refused', async ({ page }) => {
+test('copies a version, then deletes versions down to the piece', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{
+			reference: 'ONDRA-SOCLE-M',
+			description: "À imprimer à l'envers.",
+			files: [
+				{ name: 'socle-v1.3mf', content: 'v1' },
+				{ name: 'socle-v2.3mf', content: 'v2' }
+			]
+		}
+	]);
+
+	await open(page, api, '/components/pieces/1');
+	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
+
+	await addVersion(page, 'v1');
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
+	await expect(page.locator('#piece-description')).toHaveValue("À imprimer à l'envers.");
+
+	const first = api.pieces[0].versions[0];
+	const chooser = page.waitForEvent('filechooser');
+
+	await page.getByRole('button', { name: 'Remplacer' }).and(page.locator('button')).click();
+	await (await chooser).setFiles(file('socle-v3.3mf', 'v3'));
+	await expect(page.getByText('socle-v3.3mf')).toBeVisible();
+	expect(api.files.get(first.file_id!)?.content.toString()).toBe('v1');
+
+	await deleteVersion(page);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	expect(api.pieces[0].versions.map((version) => version.number)).toEqual([1, 2]);
+
+	await deleteVersion(page);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
+
+	await page.getByRole('button', { name: 'Supprimer la version' }).click();
+	await expect(page.getByRole('alertdialog')).toContainText(
+		"C'est la dernière version de la pièce : la pièce est supprimée avec elle."
+	);
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect(page).toHaveURL(/\/components$/);
+	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
+	expect(api.files.size).toBe(0);
+});
+
+test('saves the reference and the version description when left, and shows a refusal', async ({
+	page
+}) => {
 	const api = new FakeApi([], [], [], [], {}, [
 		{ reference: 'ONDRA-SOCLE-M' },
 		{ reference: 'ONDRA-SOCLE-L' }
@@ -202,6 +263,10 @@ test('saves the reference when it is left and shows why one is refused', async (
 	await reference.press('Tab');
 	await expect.poll(() => api.pieces[0].reference).toBe('ONDRA-SOCLE-S');
 	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-S' })).toBeVisible();
+
+	await page.locator('#piece-description').fill("À imprimer à l'envers.");
+	await page.locator('#piece-description').press('Tab');
+	await expect.poll(() => current(api).description).toBe("À imprimer à l'envers.");
 
 	await reference.fill('ONDRA-SOCLE-L');
 	await reference.press('Tab');

@@ -3,6 +3,7 @@
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
@@ -21,7 +22,6 @@
 	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
-	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
@@ -38,9 +38,8 @@
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
@@ -69,7 +68,7 @@
 	import MaterialFields from '../../MaterialFields.svelte';
 	import PieceFields from '../../PieceFields.svelte';
 	import {
-		addVersion,
+		attachFile,
 		fileContent,
 		pieceDescription,
 		pieceForm,
@@ -177,13 +176,10 @@
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
-	let adding = $state(false);
-	let versionFile = $state<File | null>(null);
-	let copyProfiles = $state(true);
 	let newProfile = $state<Profile | null>(null);
 	let newOffer = $state<Offer | null>(null);
 	let previewing = $state(false);
-	const previewTitle = $derived(piece ? `${title} · v${piece.current}` : '');
+	const previewTitle = $derived(piece ? `${title} · v${piece.current.number}` : '');
 
 	// A new page, even of another kind with the same index, starts from its saved name.
 	$effect.pre(() => {
@@ -206,7 +202,7 @@
 		id: number;
 		form: PieceForm;
 		versions: PrintedPieceVersion[];
-		current: number | null;
+		current: PrintedPieceVersion;
 		file?: StoredFile;
 	};
 
@@ -217,14 +213,14 @@
 			ApiError.unwrap(api.GET('/api/printed-pieces/{id}', params)),
 			ApiError.unwrap(api.GET('/api/printed-pieces/{id}/versions', params))
 		]);
-		const current = versions.find((version) => version.number === record.current_version);
+		const current = record.current_version;
 
 		return {
 			id,
-			form: pieceForm(record),
+			form: pieceForm(record.reference, current),
 			versions,
-			current: record.current_version ?? null,
-			file: current && (await readFile(current.file_id))
+			current,
+			file: current.file_id ? await readFile(current.file_id) : undefined
 		};
 	}
 
@@ -250,11 +246,16 @@
 			);
 	}
 
-	/** Shows the versions and current file of the piece `id` again, keeping its fields as they are being edited. */
+	/** Shows the versions of the piece `id` again with its current one, keeping the reference as it is being edited. */
 	async function refreshPiece(id: number) {
-		const { versions, current, file } = await readPiece(id);
+		const { versions, current, file, form } = await readPiece(id);
+		const saved = savedPieces.get(id);
 
-		if (piece?.id === id) Object.assign(piece, { versions, current, file });
+		if (saved) savedPieces.set(id, { ...saved, description: form.description });
+		if (piece?.id === id) {
+			Object.assign(piece, { versions, current, file });
+			piece.form.description = form.description;
+		}
 	}
 
 	function pieceResource(id: number) {
@@ -270,27 +271,48 @@
 		void resourceAutosave(pieceResource(id)).save(() => change(id), pieceResource(id));
 	}
 
-	/** Sends the field as it was when left; the title then shows the reference as saved. */
-	async function savePiece(id: number, current: PieceForm, field: keyof PieceForm) {
+	/**
+	 * Sends the field as it was when left: the reference to the piece, the description to its version `version`; the
+	 * title then shows the reference as saved.
+	 */
+	async function savePiece(
+		id: number,
+		version: number,
+		current: PieceForm,
+		field: keyof PieceForm
+	) {
 		const saved = savedPieces.get(id);
 
 		if (!saved || current[field] === saved[field]) return;
 
-		const body =
-			field === 'reference'
-				? { reference: current.reference }
-				: { description: pieceDescription(current) };
-		const request = api.PATCH('/api/printed-pieces/{id}', { params: { path: { id } }, body });
-		const updated = await ApiError.unwrap(request);
+		if (field === 'reference') {
+			const body = { reference: current.reference };
+			const request = api.PATCH('/api/printed-pieces/{id}', { params: { path: { id } }, body });
+			const updated = await ApiError.unwrap(request);
+
+			if (kind === 'pieces' && index === id && piece?.id === id) title = updated.reference;
+		} else {
+			const body = { description: pieceDescription(current) };
+
+			await ApiError.unwrap(
+				api.PATCH('/api/printed-pieces/{id}/versions/{version_id}', {
+					params: { path: { id, version_id: version } },
+					body
+				})
+			);
+		}
 
 		savedPieces.set(id, { ...saved, [field]: current[field] });
-		if (kind === 'pieces' && index === id && piece?.id === id) title = updated.reference;
 	}
 
-	/** Makes the version `number` current, then shows its file. */
+	/** Makes the version `number` current, then shows it. */
 	function chooseVersion(number: number) {
+		const version = piece?.versions.find((item) => item.number === number);
+
+		if (!version) return;
+
 		changePiece(async (id) => {
-			const body = { current_version: number };
+			const body = { current_version_id: version.id };
 
 			await ApiError.unwrap(
 				api.PATCH('/api/printed-pieces/{id}', { params: { path: { id } }, body })
@@ -299,15 +321,33 @@
 		});
 	}
 
-	/** Adds `file` as the piece's next version, which becomes current, starting from the current profiles if `copy`. */
-	async function addPieceVersion(id: number, file: File, copy: boolean) {
-		const previous = piece?.id === id ? piece.current : null;
-		const version = await addVersion(id, file);
+	/** Adds the piece's next version, blank or copied from `source` with its profiles, and shows it as current. */
+	function addVersion(source: PrintedPieceVersion | null) {
+		changePiece(async (id) => {
+			const request = api.POST('/api/printed-pieces/{id}/versions', {
+				params: { path: { id } },
+				body: { copy_from: source?.id ?? null }
+			});
+			const added = await ApiError.unwrap(request);
 
-		if (copy && previous) {
-			setPrintedProfiles(id, version.number, $state.snapshot(printedProfiles(id, previous)));
-		}
-		await refreshPiece(id);
+			if (source) setPrintedProfiles(added.id, $state.snapshot(printedProfiles(source.id)));
+			await refreshPiece(id);
+		});
+	}
+
+	/** Deletes the version for good; deleting the piece's last one deletes the piece, so the list opens instead. */
+	async function deleteVersion(id: number, version: PrintedPieceVersion, last: boolean) {
+		const request = api.DELETE('/api/printed-pieces/{id}/versions/{version_id}', {
+			params: { path: { id, version_id: version.id } }
+		});
+
+		await ApiError.unwrap(request).catch((error: unknown) => {
+			toast.error(ApiError.message(error));
+			throw error;
+		});
+
+		if (last) await goto(resolve('/components'));
+		else await refreshPiece(id);
 	}
 
 	/** Shows the supplier `id` once no save of it is in flight, by this page or one left since. */
@@ -402,10 +442,10 @@
 			piece &&
 			['piece-reference', 'piece-description'].includes(target.id)
 		) {
-			const { form } = $state.snapshot(piece);
+			const { form, current } = $state.snapshot(piece);
 			const field = target.id === 'piece-reference' ? 'reference' : 'description';
 
-			return changePiece((id) => savePiece(id, form, field));
+			return changePiece((id) => savePiece(id, current.id, form, field));
 		}
 
 		if (kind !== 'suppliers') return save();
@@ -449,17 +489,14 @@
 	}
 
 	function confirmProfile() {
-		if (!piece?.current || !newProfile) return;
+		if (!piece || !newProfile) return;
 
-		setPrintedProfiles(piece.id, piece.current, [
-			...printedProfiles(piece.id, piece.current),
-			newProfile
-		]);
+		setPrintedProfiles(piece.current.id, [...printedProfiles(piece.current.id), newProfile]);
 		newProfile = null;
 		save();
 	}
 
-	let deletion = $state<{ title: string; description: string; remove: () => void }>();
+	let deletion = $state<{ title: string; description: string; remove: () => unknown }>();
 	let deleting = $state(false);
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -468,13 +505,7 @@
 	}
 
 	async function remove() {
-		const target = deletion;
-
-		await new Promise((resolve) => setTimeout(resolve, 600));
-
-		if (!target) return;
-
-		target.remove();
+		await deletion?.remove();
 	}
 
 	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
@@ -489,23 +520,6 @@
 			await replaceFile(stored.id, file);
 			await refreshPiece(id);
 		});
-	}
-
-	function startVersion() {
-		versionFile = null;
-		copyProfiles = true;
-		adding = true;
-	}
-
-	/** Adds the version chosen in the dialog, showing why it failed in a toast. */
-	async function addChosenVersion() {
-		if (!piece || !versionFile) return;
-
-		await addPieceVersion(piece.id, versionFile, copyProfiles).catch((error: unknown) => {
-			toast.error(ApiError.message(error));
-			throw error;
-		});
-		setTimeout(() => (adding = false), 500);
 	}
 </script>
 
@@ -540,16 +554,46 @@
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
 			{#if piece}
-				{#if piece.current}
-					<VersionSelect
-						versions={piece.versions.map((item) => item.number)}
-						current={piece.current}
-						onchange={chooseVersion}
-					/>
-				{/if}
-				<Button class="ml-auto" onclick={startVersion}>
-					<PlusIcon />{m.piece_version_add()}
-				</Button>
+				{@const shown = piece}
+				<VersionSelect
+					versions={piece.versions.map((item) => item.number)}
+					current={piece.current.number}
+					onchange={chooseVersion}
+				/>
+				<IconButton
+					label={m.piece_version_delete()}
+					tone="destructive"
+					onclick={() =>
+						askDeletion({
+							title: m.delete_title({ name: `${title} v${shown.current.number}` }),
+							description:
+								shown.versions.length === 1
+									? m.piece_version_delete_last()
+									: m.piece_version_delete_description(),
+							remove: () => deleteVersion(shown.id, shown.current, shown.versions.length === 1)
+						})}
+				>
+					<Trash2Icon />
+				</IconButton>
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} class="ml-auto"><PlusIcon />{m.piece_version_add()}</Button>
+						{/snippet}
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Content align="end">
+						<DropdownMenu.Item onclick={() => addVersion(null)}>
+							{m.piece_version_blank()}
+						</DropdownMenu.Item>
+						<DropdownMenu.Separator />
+						<DropdownMenu.Label>{m.piece_version_copy_from()}</DropdownMenu.Label>
+						{#each piece.versions.toReversed() as version (version.id)}
+							<DropdownMenu.Item onclick={() => addVersion(version)}>
+								v{version.number}
+							</DropdownMenu.Item>
+						{/each}
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
 			{/if}
 		</div>
 		{#if shownAutosave.status === 'failed'}
@@ -568,6 +612,7 @@
 		onsubmit={(event) => event.preventDefault()}
 	>
 		{#if piece}
+			{@const profiles = printedProfiles(piece.current.id)}
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
 				<Section title={m.section_information()} padded class="xl:col-span-2">
@@ -592,66 +637,67 @@
 							onfile={(file: File) => replaceShownFile(shown, file)}
 						/>
 					{:else}
-						<!-- A piece starts without a file: the first one dropped becomes its first version. -->
+						{@const version = piece.current}
+						<!-- A version may have no file yet: the one dropped becomes its file. -->
 						<div class="flex flex-1 p-3">
 							<FileDrop
 								class="min-h-64 flex-1"
 								accept=".3mf"
-								label={m.piece_first_version_drop()}
+								label={m.piece_version_file_drop()}
 								hint={m.file_formats_3mf()}
-								onfile={(file: File) => changePiece((id) => addPieceVersion(id, file, false))}
+								onfile={(file: File) =>
+									changePiece((id) =>
+										attachFile(id, version.id, file).then(() => refreshPiece(id))
+									)}
 							/>
 						</div>
 					{/if}
 				</Section>
 			</div>
 
-			{#if piece.current}
-				{@const profiles = printedProfiles(piece.id, piece.current)}
-				<Section id="profiles" title={m.piece_profiles()}>
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>{m.profile_model()}</Table.Head>
-								<Table.Head class="w-32 min-w-32">
-									{m.machine_nozzle()}
-								</Table.Head>
-								<Table.Head class="w-36 min-w-36">
-									{m.profile_time()}
-								</Table.Head>
-								<Table.Head class="w-36 min-w-36">
-									{m.piece_filament()}
-								</Table.Head>
-								<Table.Head class="w-36 min-w-36">
-									<HintedLabel
-										for="profile-0-plate"
-										label={m.profile_per_plate()}
-										hint={m.profile_per_plate_hint()}
-									/>
-								</Table.Head>
-								<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
-								<Table.Head class="w-28 min-w-28">
-									<span class="sr-only">{m.row_actions()}</span>
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each profiles as profile, row (profile)}
-								{@render profileRow(profile, row, false)}
-							{:else}
-								{#if !newProfile}
-									<EmptyRow columns={7} icon={SlidersHorizontalIcon} label={m.piece_no_profile()} />
-								{/if}
-							{/each}
-							{#if newProfile}
-								{@render profileRow(newProfile, 'new', true)}
-							{:else}
-								<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
+			<Section id="profiles" title={m.piece_profiles()}>
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>{m.profile_model()}</Table.Head>
+							<Table.Head class="w-32 min-w-32">
+								{m.machine_nozzle()}
+							</Table.Head>
+							<Table.Head class="w-36 min-w-36">
+								{m.profile_time()}
+							</Table.Head>
+							<Table.Head class="w-36 min-w-36">
+								{m.piece_filament()}
+							</Table.Head>
+							<Table.Head class="w-36 min-w-36">
+								<HintedLabel
+									for="profile-0-plate"
+									label={m.profile_per_plate()}
+									hint={m.profile_per_plate_hint()}
+								/>
+							</Table.Head>
+							<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
+							<Table.Head class="w-28 min-w-28">
+								<span class="sr-only">{m.row_actions()}</span>
+							</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each profiles as profile, row (profile)}
+							{@render profileRow(profile, row, false)}
+						{:else}
+							{#if !newProfile}
+								<EmptyRow columns={7} icon={SlidersHorizontalIcon} label={m.piece_no_profile()} />
 							{/if}
-						</Table.Body>
-					</Table.Root>
-				</Section>
-			{/if}
+						{/each}
+						{#if newProfile}
+							{@render profileRow(newProfile, 'new', true)}
+						{:else}
+							<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
+						{/if}
+					</Table.Body>
+				</Table.Root>
+			</Section>
 		{:else if material}
 			<Section title={m.section_information()} padded>
 				<MaterialFields bind:material={materials[index]} onchange={save} />
@@ -859,7 +905,7 @@
 					askDeletion({
 						title: m.profile_delete_title({ model: profile.model, nozzle: `${profile.nozzle} mm` }),
 						description: m.profile_delete_description(),
-						remove: removeFrom(printedProfiles(piece.id, piece.current), profile)
+						remove: removeFrom(printedProfiles(piece.current.id), profile)
 					})}
 			/>
 		</Table.Cell>
@@ -933,47 +979,6 @@
 		</Table.Cell>
 	</Table.Row>
 {/snippet}
-
-<Dialog.Root bind:open={adding}>
-	<Dialog.Content class="sm:max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>{m.piece_version_add()}</Dialog.Title>
-			<Dialog.Description>{m.piece_version_add_description()}</Dialog.Description>
-		</Dialog.Header>
-		<Field.Group>
-			<Field.Field>
-				<HintedLabel
-					for="version-file"
-					required
-					label={m.piece_file()}
-					hint={m.piece_file_hint()}
-				/>
-				<FileDrop
-					id="version-file"
-					accept=".3mf"
-					required
-					label={m.file_drop()}
-					hint={m.file_formats_3mf()}
-					onfile={(file: File) => (versionFile = file)}
-				/>
-			</Field.Field>
-			{#if piece?.current}
-				<Field.Field orientation="horizontal">
-					<Checkbox id="version-profiles" bind:checked={copyProfiles} />
-					<Field.Label for="version-profiles">{m.piece_version_copy_profiles()}</Field.Label>
-				</Field.Field>
-			{/if}
-		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={addChosenVersion} disabled={!versionFile}>{m.create()}</ActionButton>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
 
 <Dialog.Root bind:open={previewing}>
 	<Dialog.Content class="sm:max-w-3xl">
