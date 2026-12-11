@@ -181,7 +181,7 @@
 	}
 
 	/** Lists the vocabularies and the shown vocabulary's terms again. */
-	function reloadLists() {
+	function reloadVocabularies() {
 		void listVocabularies()
 			.then((listed) => (vocabularies = listed))
 			.catch(failed)
@@ -192,7 +192,7 @@
 	// Lists them again once a save ends, by this page or one left since.
 	$effect(() => {
 		void savesEnded();
-		untrack(reloadLists);
+		untrack(reloadVocabularies);
 	});
 
 	function chooseVocabulary(kind: VocabularyKind) {
@@ -261,7 +261,7 @@
 		}
 
 		closeEntry();
-		reloadLists();
+		reloadVocabularies();
 	}
 
 	function closeEntry() {
@@ -280,7 +280,7 @@
 			remove: async () => {
 				await deleteTerm(kind, value.id).catch(failed);
 				values.deleted(value.id);
-				reloadLists();
+				reloadVocabularies();
 			}
 		});
 	}

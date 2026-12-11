@@ -982,7 +982,7 @@ export interface components {
 		TargetMargin: components['schemas']['Fraction'];
 		/**
 		 * Format: int64
-		 * @description The identifier of a term, which no value of another vocabulary shares.
+		 * @description The identifier of a term, which no term of another vocabulary shares.
 		 */
 		TermId: number;
 		/** @description The fields of a term that a client may change. */

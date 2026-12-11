@@ -565,7 +565,7 @@ mod tests {
         assert_eq!(names(&last), ["Électrique"]);
         assert_eq!(last.get("next"), None, "the last page has no next offset");
         assert_eq!(names(&every), ["Bois", "Textile", "Électrique"]);
-        assert_eq!(every["total"], 3, "only the vocabulary's own values count");
+        assert_eq!(every["total"], 3, "only the vocabulary's own terms count");
 
         let (status, error) = app.get("/api/vocabularies/material_category/terms?offset=2").await;
 
