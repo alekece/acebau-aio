@@ -91,6 +91,19 @@ impl Files {
         Ok(record)
     }
 
+    /// Deletes the contents of `files`, whose metadata is already deleted; a content that cannot be deleted stays in
+    /// the storage, unreachable.
+    pub async fn discard(&self, files: &[Record<File>]) {
+        for file in files {
+            let deleted: Result<(), acebau_storage::Error> =
+                async { self.storage.delete(&file.data.storage_key.parse()?).await }.await;
+
+            if let Err(error) = deleted {
+                tracing::warn!(%error, "cannot delete a deleted file's content");
+            }
+        }
+    }
+
     /// The file `id`. Fails with not found when it does not exist.
     pub async fn get(&mut self, id: FileId) -> Result<Record<File>, ErrorResponse> {
         Ok(ReadOnlyRepository::<File>::fetch_by_id(&mut self.database, id).await?)
