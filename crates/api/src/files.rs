@@ -1,10 +1,8 @@
 //! Files, such as the 3MF models of printed pieces: their metadata in the database and their content in the
 //! storage.
 
-use std::pin::Pin;
-
 use acebau_database::{
-    Database, Entity, Error as DatabaseError, Executor, ReadOnlyRepository, Record, Repository, Transaction,
+    Database, Entity, ReadOnlyRepository, Record, Repository,
     models::{File, FileId, FilePatch},
 };
 use acebau_storage::{Storage, StorageKey};
@@ -55,13 +53,9 @@ impl Files {
         }
         .validate()?;
 
-        let mut transaction = self.database.begin().await?;
-        let record = insert::<File>(&mut transaction, &new).await?;
-
         self.storage.keep(file.content, &key).await?;
-        transaction.commit().await?;
 
-        Ok(record)
+        Ok(Repository::<File>::insert(&mut self.database, &new).await?)
     }
 
     /// Replaces the file `id` with `file`, then deletes the content it replaced. Fails with not found when the
@@ -75,12 +69,11 @@ impl Files {
             storage_key: Some(key.to_string()),
         };
 
-        let mut transaction = self.database.begin().await?;
-        let old_key = fetch_by_id::<File>(&mut transaction, id).await?.data.storage_key;
-        let record = update::<File>(&mut transaction, id, patch).await?;
+        let old_key = self.get(id).await?.data.storage_key;
 
         self.storage.keep(file.content, &key).await?;
-        transaction.commit().await?;
+
+        let record = Repository::<File>::update(&mut self.database, id, patch).await?;
 
         if let Err(error) = self.storage.delete(&old_key.parse()?).await {
             tracing::warn!(%error, "cannot delete replaced content");
@@ -101,34 +94,4 @@ impl Files {
 
         Ok((file, content))
     }
-}
-
-// The repository calls on a transaction, boxed where the entity is generic: rustc cannot prove their futures
-// `Send` inside a handler once the entity is concrete, as it requires the transaction to be `'static`.
-type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DatabaseError>> + Send + 'a>>;
-
-fn insert<'a, E: Entity + 'a>(transaction: &'a mut Transaction<'_>, new: &'a E::New) -> BoxFuture<'a, Record<E>>
-where
-    E::New: Sync,
-    for<'u> Transaction<'u>: Repository<E>,
-{
-    Box::pin(Repository::<E>::insert(transaction, new))
-}
-
-fn fetch_by_id<'a, E: Entity + 'a>(transaction: &'a mut Transaction<'_>, id: E::Id) -> BoxFuture<'a, Record<E>>
-where
-    for<'u> Transaction<'u>: Repository<E>,
-{
-    Box::pin(ReadOnlyRepository::<E>::fetch_by_id(transaction, id))
-}
-
-fn update<'a, E: Entity + 'a>(
-    transaction: &'a mut Transaction<'_>,
-    id: E::Id,
-    patch: E::Patch,
-) -> BoxFuture<'a, Record<E>>
-where
-    for<'u> Transaction<'u>: Repository<E>,
-{
-    Box::pin(Repository::<E>::update(transaction, id, patch))
 }
