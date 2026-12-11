@@ -165,14 +165,19 @@ pub async fn delete_printed_piece(
     State(files): State<Files>,
     Path(id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let mut transaction = database.begin().await?;
-    let piece_files = transaction.repository::<PrintedPiece>().files(id).await?;
+    let unkept_contents = {
+        let mut transaction = database.begin().await?;
+        let files = transaction.repository::<PrintedPiece>().files(id).await?;
 
-    transaction.repository::<PrintedPiece>().delete(id).await?;
+        transaction.repository::<PrintedPiece>().delete(id).await?;
 
-    let unkept_contents = transaction.repository::<File>().unkept_contents(&piece_files).await?;
+        let unkept_contents = transaction.repository::<File>().unkept_contents(&files).await?;
 
-    transaction.commit().await?;
+        transaction.commit().await?;
+
+        unkept_contents
+    };
+
     files.discard(&unkept_contents).await;
 
     Ok(StatusCode::NO_CONTENT)
@@ -262,26 +267,31 @@ pub async fn update_printed_piece_version(
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
+    let (version, unkept_contents) = {
+        let mut transaction = database.begin().await?;
 
-    let version = transaction
-        .repository::<PrintedPieceVersion>()
-        .fetch_of(id, version_id)
-        .await?;
+        let version = transaction
+            .repository::<PrintedPieceVersion>()
+            .fetch_of(id, version_id)
+            .await?;
 
-    let version_files = transaction
-        .repository::<File>()
-        .fetch_many(version.data.file_id.as_slice())
-        .await?;
+        let files = transaction
+            .repository::<File>()
+            .fetch_many(version.data.file_id.as_slice())
+            .await?;
 
-    let version = transaction
-        .repository::<PrintedPieceVersion>()
-        .update(version_id, patch)
-        .await?;
+        let version = transaction
+            .repository::<PrintedPieceVersion>()
+            .update(version_id, patch)
+            .await?;
 
-    let unkept_contents = transaction.repository::<File>().unkept_contents(&version_files).await?;
+        let unkept_contents = transaction.repository::<File>().unkept_contents(&files).await?;
 
-    transaction.commit().await?;
+        transaction.commit().await?;
+
+        (version, unkept_contents)
+    };
+
     files.discard(&unkept_contents).await;
 
     Ok(Json(version))
@@ -308,26 +318,31 @@ pub async fn delete_printed_piece_version(
     State(files): State<Files>,
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let mut transaction = database.begin().await?;
+    let unkept_contents = {
+        let mut transaction = database.begin().await?;
 
-    let version = transaction
-        .repository::<PrintedPieceVersion>()
-        .fetch_of(id, version_id)
-        .await?;
+        let version = transaction
+            .repository::<PrintedPieceVersion>()
+            .fetch_of(id, version_id)
+            .await?;
 
-    let version_files = transaction
-        .repository::<File>()
-        .fetch_many(version.data.file_id.as_slice())
-        .await?;
+        let files = transaction
+            .repository::<File>()
+            .fetch_many(version.data.file_id.as_slice())
+            .await?;
 
-    transaction
-        .repository::<PrintedPieceVersion>()
-        .delete(version_id)
-        .await?;
+        transaction
+            .repository::<PrintedPieceVersion>()
+            .delete(version_id)
+            .await?;
 
-    let unkept_contents = transaction.repository::<File>().unkept_contents(&version_files).await?;
+        let unkept_contents = transaction.repository::<File>().unkept_contents(&files).await?;
 
-    transaction.commit().await?;
+        transaction.commit().await?;
+
+        unkept_contents
+    };
+
     files.discard(&unkept_contents).await;
 
     Ok(StatusCode::NO_CONTENT)
