@@ -311,6 +311,51 @@ export interface paths {
 		patch: operations['update_material'];
 		trace?: never;
 	};
+	'/api/products': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists every product, or a page of them with how many there are, ordered by category, collection then name. */
+		get: operations['list_products'];
+		put?: never;
+		/**
+		 * Creates a product. Its category and its collection are terms given by their identifier, or by their name, which
+		 *     the vocabulary gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,
+		 *     numbered from 2 when another product already has them.
+		 */
+		post: operations['create_product'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a product. */
+		get: operations['get_product'];
+		put?: never;
+		post?: never;
+		/** Deletes a product for good. */
+		delete: operations['delete_product'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
+		 *     collection given by a name its vocabulary lacks joins it with the change. A renamed product keeps its code, and a
+		 *     product given its first name gets one. An empty JSON object changes nothing and answers the product as it is.
+		 */
+		patch: operations['update_product'];
+		trace?: never;
+	};
 	'/api/settings': {
 		parameters: {
 			query?: never;
@@ -785,6 +830,14 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
 		};
+		/** @description A product to create. */
+		NewProduct: {
+			/** @description Its category, a term of the product categories vocabulary, which gains a term given by a name it lacks. */
+			category: components['schemas']['TermRef'];
+			/** @description Its collection, a term of the collections vocabulary, which gains a term given by a name it lacks. */
+			collection: components['schemas']['TermRef'];
+			name?: components['schemas']['NonBlank'] | null;
+		};
 		/** @description What a client sends to add a term to a vocabulary. */
 		NewTerm: {
 			code?: components['schemas']['Code'] | null;
@@ -884,6 +937,34 @@ export interface components {
 		 * @example 0.5
 		 */
 		PricePerTime: string;
+		/**
+		 * Format: int64
+		 * @description The identifier of a product.
+		 */
+		ProductId: number;
+		/** @description The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code. */
+		ProductPatch: {
+			/** @description Its category, as [`NewProduct::category`] gives it. */
+			category?: components['schemas']['TermRef'];
+			/** @description Its collection, as [`NewProduct::collection`] gives it. */
+			collection?: components['schemas']['TermRef'];
+			name?: components['schemas']['NonBlank'] | null;
+		};
+		ProductRecord: {
+			category_id?: components['schemas']['TermId'] | null;
+			code?: components['schemas']['Code'] | null;
+			collection_id?: components['schemas']['TermId'] | null;
+			name?: components['schemas']['NonBlank'] | null;
+		} & {
+			id: components['schemas']['ProductId'];
+		};
+		ProductRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['ProductRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
 		Settings: {
 			/** @description The margin of direct sales under which it shows as a warning; 0.7 by default. */
@@ -2507,6 +2588,243 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_products: {
+		parameters: {
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The products or a page of them, ordered by category, collection then name, with how many there are */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductRecordPage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_product: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProduct'];
+			};
+		};
+		responses: {
+			/** @description The created product */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductRecord'];
+				};
+			};
+			/** @description Another product took the same code at the same time (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_product: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The product */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductRecord'];
+				};
+			};
+			/** @description No product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_product: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The product is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_product: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductPatch'];
+			};
+		};
+		responses: {
+			/** @description The product as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductRecord'];
+				};
+			};
+			/** @description No product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another product took the same code at the same time (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

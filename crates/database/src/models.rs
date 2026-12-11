@@ -11,6 +11,7 @@ mod machine;
 mod machine_model;
 mod material;
 mod offer;
+mod product;
 mod settings;
 mod supplier;
 mod vocabulary;
@@ -23,6 +24,7 @@ pub use crate::models::{
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
     offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, OfferPrice, OfferPriceFilter, UnitPrice},
+    product::{NewProduct, Product, ProductId, ProductPatch},
     settings::{
         CostFactor, LifetimeWarning, PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit,
         SettingError, Settings, SettingsPatch, ShownCost, TargetMargin,

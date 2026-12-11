@@ -62,6 +62,9 @@ impl VocabularyKind {
         }
     }
 
+    /// The full name of a product, such as « Lampe Ondra Mira ».
+    const PRODUCT_NAME: &str = "concat_ws(' ', (SELECT name FROM product_categories WHERE id = products.category_id), (SELECT name FROM collections WHERE id = products.collection_id), products.name)";
+
     /// The fields of items that take their term from the vocabulary.
     const fn fields(self) -> &'static [VocabularyField] {
         match self {
@@ -77,7 +80,19 @@ impl VocabularyKind {
                 column: "kind_id",
                 name: "brand || ' ' || colour",
             }],
-            Self::Collection | Self::ProductCategory | Self::FileType => &[],
+            Self::Collection => &[VocabularyField {
+                item: "product",
+                table: "products",
+                column: "collection_id",
+                name: Self::PRODUCT_NAME,
+            }],
+            Self::ProductCategory => &[VocabularyField {
+                item: "product",
+                table: "products",
+                column: "category_id",
+                name: Self::PRODUCT_NAME,
+            }],
+            Self::FileType => &[],
         }
     }
 }
