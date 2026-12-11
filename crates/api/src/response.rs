@@ -186,6 +186,7 @@ mod tests {
 
         for code in ErrorCode::VARIANTS {
             let name = serde_json::to_value(code).unwrap();
+
             let described = schema["oneOf"]
                 .as_array()
                 .unwrap()
