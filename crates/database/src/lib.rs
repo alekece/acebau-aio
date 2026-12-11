@@ -27,7 +27,7 @@ pub use crate::{
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
-    repository::{ReadOnlyRepository, Repository, Singleton, View},
+    repository::{ReadOnlyRepository, Repository, RepositoryRef, Singleton, SingletonRef, View, ViewRef},
     sql::TryFromSql,
 };
 

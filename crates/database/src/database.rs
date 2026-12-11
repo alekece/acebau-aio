@@ -4,7 +4,7 @@ use deranged::RangedU32;
 use sqlx::{Connection as _, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
-use crate::{Error, IsolationLevel, MIGRATOR};
+use crate::{Error, IsolationLevel, MIGRATOR, RepositoryRef, SingletonRef, ViewRef};
 
 /// How the connection pool behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +89,23 @@ impl Database {
         sqlx::query("SELECT 1").execute(&self.inner).await?;
 
         Ok(())
+    }
+}
+
+impl<I> Database<I> {
+    /// The repository of the values of type `T`, read through this handle and written when they are entities.
+    pub fn repository<T>(&mut self) -> RepositoryRef<'_, Self, T> {
+        RepositoryRef::new(self)
+    }
+
+    /// The view of the values of type `T`, read through this handle.
+    pub fn view<T>(&mut self) -> ViewRef<'_, Self, T> {
+        ViewRef::new(self)
+    }
+
+    /// The value of type `T` stored at most once, read and written through this handle.
+    pub fn singleton<T>(&mut self) -> SingletonRef<'_, Self, T> {
+        SingletonRef::new(self)
     }
 }
 
@@ -182,7 +199,7 @@ mod tests {
     use super::*;
     use crate::{
         Entity, PageQuery, ReadOnlyRepository, Repository,
-        models::{Environment, EnvironmentId, EnvironmentPatch},
+        models::{Environment, EnvironmentId, EnvironmentPatch, FilamentBrand, Settings},
         types::{NonBlank, NonNegative, Percentage},
     };
 
@@ -268,6 +285,45 @@ mod tests {
                 .collect::<Vec<_>>(),
             [NonBlank::new("Brest").unwrap(), NonBlank::new("Lorient").unwrap()]
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_handle_reads_and_writes_the_values_of_the_type_it_is_asked_for(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let lorient = environment("Lorient").validate().unwrap();
+        let patch = EnvironmentPatch {
+            name: Some(NonBlank::new("Brest").unwrap()),
+            ..Default::default()
+        };
+
+        let task = send({
+            let mut database = database.clone();
+
+            async move {
+                let mut transaction = database.begin().await?;
+                let id = transaction.repository::<Environment>().insert(&lorient).await?.id;
+
+                transaction.repository::<Environment>().update(id, patch).await?;
+                transaction.commit().await?;
+
+                Ok::<_, Error>(id)
+            }
+        });
+
+        let id = task.await.unwrap();
+        let brest = database.repository::<Environment>().fetch_by_id(id).await.unwrap();
+
+        assert_eq!(brest.data.name, NonBlank::new("Brest").unwrap());
+        assert_eq!(database.repository::<Environment>().count().await.unwrap(), 1);
+        assert!(database.view::<FilamentBrand>().fetch_all().await.unwrap().is_empty());
+        assert_eq!(
+            database.singleton::<Settings>().fetch().await.unwrap(),
+            Settings::default()
+        );
+
+        database.repository::<Environment>().delete(id).await.unwrap();
+
+        assert_eq!(database.repository::<Environment>().count().await.unwrap(), 0);
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
