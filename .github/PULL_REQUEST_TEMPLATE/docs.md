@@ -6,9 +6,9 @@ Closes #
 
 <!-- What a reader can now find or do, and why. -->
 
-## Testing
+## Verification
 
-<!-- Instructions or links you checked, actual results, and anything relevant you could not verify. -->
+<!-- Instructions or links you checked and what you saw, and anything you could not verify. -->
 
 ## Risk
 

@@ -7,14 +7,11 @@ Closes #
 <!-- What the user can now do or see, and why. Consequential choices and the alternatives you rejected,
 one line each. -->
 
-## Try it
+## Verification
 
-<!-- How you exercised the change and what you saw, such as the headless Playwright test that covers it. Include
-a screenshot only when the screen has a design to compare against. Say if you could not exercise the flow. -->
-
-## Testing
-
-<!-- Actual commands or steps, observed results, and anything relevant you could not verify. -->
+<!-- How you exercised the issue's scenario and what you saw, such as the headless Playwright test that
+covers it. Include a screenshot only when the screen has a design to compare against. Add what you could not
+verify, and what a simplify or security pass changed or found. Leave out the checks CI runs on this PR. -->
 
 ## Risk
 
