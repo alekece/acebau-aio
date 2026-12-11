@@ -1,6 +1,20 @@
+import { readFileSync } from 'node:fs';
+
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './coverage.js';
+import { FakeApi } from './fake-api.js';
+
+/** Opens the page of a piece whose only version holds the sample 3MF model. */
+async function openPiece(page: Page) {
+	const content = readFileSync('static/samples/sample.3mf');
+	const api = new FakeApi([], [], [], [], {}, [
+		{ reference: 'ONDRA-SOCLE-L', files: [{ name: 'socle-l.3mf', content }] }
+	]);
+
+	await api.install(page);
+	await page.goto('/components/pieces/1');
+}
 
 async function openPreview(page: Page) {
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
@@ -21,7 +35,7 @@ async function expectRendered(viewer: Locator) {
 test('previews a 3MF model in 3D, moves it with the pointer and closes back to the page', async ({
 	page
 }) => {
-	await page.goto('/components/pieces/0');
+	await openPiece(page);
 	const { dialog, viewer } = await openPreview(page);
 
 	await expect(dialog.getByRole('img', { name: 'ONDRA-SOCLE-L · v1' })).toBeVisible();
@@ -78,7 +92,7 @@ test('shows a failure message when WebGL is unavailable', async ({ page }) => {
 		} as typeof HTMLCanvasElement.prototype.getContext;
 	});
 
-	await page.goto('/components/pieces/0');
+	await openPiece(page);
 	const { viewer } = await openPreview(page);
 
 	await expect(viewer).toHaveAttribute('data-status', 'failed');

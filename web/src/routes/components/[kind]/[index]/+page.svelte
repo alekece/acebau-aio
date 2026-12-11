@@ -5,13 +5,16 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
+	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
-	import { asset, resolve } from '$app/paths';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { euros, fileSize } from '#lib/format.js';
+	import { modelFormat } from '#lib/model-format.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
@@ -53,8 +56,8 @@
 		filaments,
 		materials,
 		models,
-		pieces,
-		profilesOf,
+		printedProfiles,
+		setPrintedProfiles,
 		suppliers,
 		units,
 		type Kind,
@@ -64,6 +67,17 @@
 	import FilamentFields from '../../FilamentFields.svelte';
 	import MaterialFields from '../../MaterialFields.svelte';
 	import PieceFields from '../../PieceFields.svelte';
+	import {
+		fileContent,
+		pieceDescription,
+		pieceForm,
+		readFile,
+		replaceFile,
+		uploadFile,
+		type PieceForm,
+		type PrintedPieceVersion,
+		type StoredFile
+	} from '../../pieces.js';
 	import SupplierFields from '../../SupplierFields.svelte';
 	import {
 		SUPPLIER_FIELDS,
@@ -74,6 +88,7 @@
 	} from '../../suppliers.js';
 
 	const euro = euros();
+	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
 
 	const tabs: Record<Kind, () => string> = {
 		pieces: m.components_tab_pieces,
@@ -82,17 +97,23 @@
 		suppliers: m.components_tab_suppliers
 	};
 
-	// Each change is sent as soon as it is made; the example stands in for the API, except for a supplier.
+	// Each change is sent as soon as it is made; the example stands in for the API, except for a piece or a supplier.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
-	const supplierAutosaves = new SvelteMap<number, Autosave>();
+	// The saves of each piece and supplier, by its API address.
+	const resourceAutosaves = new SvelteMap<string, Autosave>();
 
 	const kind = $derived(page.params.kind as Kind);
-	// A supplier's identifier, or the position of an example item in its list.
+	// A piece's or supplier's identifier, or the position of an example item in its list.
 	const index = $derived(Number(page.params.index));
 	const shownAutosave = $derived(
-		kind === 'suppliers' ? (supplierAutosaves.get(index) ?? autosave) : autosave
+		(kind === 'pieces' && resourceAutosaves.get(pieceResource(index))) ||
+			(kind === 'suppliers' && resourceAutosaves.get(supplierResource(index))) ||
+			autosave
 	);
-	const piece = $derived(kind === 'pieces' ? pieces[index] : undefined);
+	// The piece comes from the API, found by its identifier in the address, with its versions and its current file.
+	let piece = $state<ShownPiece>();
+	// Each piece's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedPieces = new SvelteMap<number, PieceForm>();
 	const material = $derived(kind === 'materials' ? materials[index] : undefined);
 	const filament = $derived(kind === 'filaments' ? filaments[index] : undefined);
 	// The supplier comes from the API, found by its identifier in the address; its fields are edited in place.
@@ -161,6 +182,7 @@
 	let newProfile = $state<Profile | null>(null);
 	let newOffer = $state<Offer | null>(null);
 	let previewing = $state(false);
+	const previewTitle = $derived(piece ? `${title} · v${piece.current}` : '');
 
 	// A new page, even of another kind with the same index, starts from its saved name.
 	$effect.pre(() => {
@@ -169,14 +191,127 @@
 
 		untrack(() => {
 			title = currentName();
+			if (shown === 'pieces') openPiece(id);
 			if (shown === 'suppliers') openSupplier(id);
 		});
 	});
 
 	function currentName() {
-		return (
-			piece?.reference ?? material?.name ?? (filament ? filamentName(filament) : undefined) ?? ''
-		);
+		return material?.name ?? (filament ? filamentName(filament) : undefined) ?? '';
+	}
+
+	/** A piece as its page shows it: its fields, its versions, and its current version with its file. */
+	type ShownPiece = {
+		id: number;
+		form: PieceForm;
+		versions: PrintedPieceVersion[];
+		current: number | null;
+		file?: StoredFile;
+	};
+
+	/** The piece `id` with its versions and the file of its current version. */
+	async function readPiece(id: number): Promise<ShownPiece> {
+		const params = { params: { path: { id } } };
+		const [record, versions] = await Promise.all([
+			ApiError.unwrap(api.GET('/api/printed-pieces/{id}', params)),
+			ApiError.unwrap(api.GET('/api/printed-pieces/{id}/versions', params))
+		]);
+		const current = versions.find((version) => version.number === record.current_version);
+
+		return {
+			id,
+			form: pieceForm(record),
+			versions,
+			current: record.current_version ?? null,
+			file: current && (await readFile(current.file_id))
+		};
+	}
+
+	/** Shows the piece `id` once no save of it is in flight, by this page or one left since. */
+	function openPiece(id: number) {
+		const load = ++loads;
+
+		piece = undefined;
+		loadError = undefined;
+		settled(pieceResource(id))
+			.then(() => fresh(() => readPiece(id)))
+			.then(
+				(loaded) => {
+					if (load !== loads) return;
+
+					savedPieces.set(id, loaded.form);
+					piece = loaded;
+					title = loaded.form.reference;
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
+	}
+
+	/** Shows the versions and current file of the piece `id` again, keeping its fields as they are being edited. */
+	async function refreshPiece(id: number) {
+		const { versions, current, file } = await readPiece(id);
+
+		if (piece?.id === id) Object.assign(piece, { versions, current, file });
+	}
+
+	function pieceResource(id: number) {
+		return `/api/printed-pieces/${id}`;
+	}
+
+	/** Queues `change` of the piece shown after its earlier saves, its status showing in the header. */
+	function changePiece(change: (id: number) => Promise<unknown>) {
+		if (!piece) return;
+
+		const { id } = piece;
+
+		void resourceAutosave(pieceResource(id)).save(() => change(id), pieceResource(id));
+	}
+
+	/** Sends the field as it was when left; the title then shows the reference as saved. */
+	async function savePiece(id: number, current: PieceForm, field: keyof PieceForm) {
+		const saved = savedPieces.get(id);
+
+		if (!saved || current[field] === saved[field]) return;
+
+		const body =
+			field === 'reference'
+				? { reference: current.reference }
+				: { description: pieceDescription(current) };
+		const request = api.PATCH('/api/printed-pieces/{id}', { params: { path: { id } }, body });
+		const updated = await ApiError.unwrap(request);
+
+		savedPieces.set(id, { ...saved, [field]: current[field] });
+		if (kind === 'pieces' && index === id && piece?.id === id) title = updated.reference;
+	}
+
+	/** Makes the version `number` current, then shows its file. */
+	function chooseVersion(number: number) {
+		changePiece(async (id) => {
+			const body = { current_version: number };
+
+			await ApiError.unwrap(
+				api.PATCH('/api/printed-pieces/{id}', { params: { path: { id } }, body })
+			);
+			await refreshPiece(id);
+		});
+	}
+
+	/** Adds `file` as the piece's next version, which becomes current, starting from the current profiles if `copy`. */
+	async function addVersion(id: number, file: File, copy: boolean) {
+		const previous = piece?.id === id ? piece.current : null;
+		const stored = await uploadFile(file);
+		const request = api.POST('/api/printed-pieces/{id}/versions', {
+			params: { path: { id } },
+			body: { file_id: stored.id }
+		});
+		const version = await ApiError.unwrap(request);
+
+		if (copy && previous) {
+			setPrintedProfiles(id, version.number, $state.snapshot(printedProfiles(id, previous)));
+		}
+		await refreshPiece(id);
 	}
 
 	/** Shows the supplier `id` once no save of it is in flight, by this page or one left since. */
@@ -209,12 +344,12 @@
 		return `/api/suppliers/${id}`;
 	}
 
-	function supplierAutosave(id: number) {
-		let save = supplierAutosaves.get(id);
+	function resourceAutosave(resource: string) {
+		let save = resourceAutosaves.get(resource);
 
 		if (!save) {
 			save = new Autosave(() => Promise.resolve());
-			supplierAutosaves.set(id, save);
+			resourceAutosaves.set(resource, save);
 		}
 
 		return save;
@@ -248,12 +383,16 @@
 
 			const { id, ...current } = $state.snapshot(supplier);
 
-			void supplierAutosave(id).save(() => saveSupplier(id, current, field), supplierResource(id));
+			void resourceAutosave(supplierResource(id)).save(
+				() => saveSupplier(id, current, field),
+				supplierResource(id)
+			);
 
 			return;
 		}
 
-		title = currentName();
+		// A piece's profiles stay on this page until the API serves them; its reference saves on its own.
+		if (kind !== 'pieces') title = currentName();
 		void autosave.save();
 	}
 
@@ -261,6 +400,23 @@
 		const target = event.target as Element;
 
 		if (target.closest('[data-pending], [type=search]')) return;
+
+		if (
+			kind === 'pieces' &&
+			piece &&
+			['piece-reference', 'piece-description'].includes(target.id)
+		) {
+			const { id, form } = $state.snapshot(piece);
+			const field = target.id === 'piece-reference' ? 'reference' : 'description';
+
+			void resourceAutosave(pieceResource(id)).save(
+				() => savePiece(id, form, field),
+				pieceResource(id)
+			);
+
+			return;
+		}
+
 		if (kind !== 'suppliers') return save();
 
 		const name = target.id.replace('supplier-site', 'supplier-website').replace('supplier-', '');
@@ -302,9 +458,12 @@
 	}
 
 	function confirmProfile() {
-		if (!piece || !newProfile) return;
+		if (!piece?.current || !newProfile) return;
 
-		profilesOf(piece).push(newProfile);
+		setPrintedProfiles(piece.id, piece.current, [
+			...printedProfiles(piece.id, piece.current),
+			newProfile
+		]);
 		newProfile = null;
 		save();
 	}
@@ -333,11 +492,11 @@
 
 	let fileInput = $state<HTMLInputElement | null>(null);
 
-	function replaceFile(version: { file: string; size: string; added: string }, file: File) {
-		Object.assign(version, {
-			file: file.name,
-			size: fileSize(file.size),
-			added: '08/12/2026'
+	/** Puts `file` in place of the shown version's file, keeping the version. */
+	function replaceShownFile(stored: StoredFile, file: File) {
+		changePiece(async (id) => {
+			await replaceFile(stored.id, file);
+			await refreshPiece(id);
 		});
 	}
 
@@ -347,23 +506,14 @@
 		adding = true;
 	}
 
-	async function addVersion() {
-		const file = versionFile;
+	/** Adds the version chosen in the dialog, showing why it failed in a toast. */
+	async function addChosenVersion() {
+		if (!piece || !versionFile) return;
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
-
-		if (!piece || !file) return;
-
-		const number = piece.versions.length + 1;
-
-		piece.versions.push({
-			number,
-			file: file.name,
-			size: fileSize(file.size),
-			added: '08/12/2026',
-			profiles: copyProfiles ? $state.snapshot(profilesOf(piece)) : []
+		await addVersion(piece.id, versionFile, copyProfiles).catch((error: unknown) => {
+			toast.error(ApiError.message(error));
+			throw error;
 		});
-		piece.current = number;
 		setTimeout(() => (adding = false), 500);
 	}
 </script>
@@ -399,14 +549,13 @@
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
 			{#if piece}
-				<VersionSelect
-					versions={piece.versions.map((item) => item.number)}
-					current={piece.current}
-					onchange={(number: number) => {
-						piece.current = number;
-						save();
-					}}
-				/>
+				{#if piece.current}
+					<VersionSelect
+						versions={piece.versions.map((item) => item.number)}
+						current={piece.current}
+						onchange={chooseVersion}
+					/>
+				{/if}
 				<Button class="ml-auto" onclick={startVersion}>
 					<PlusIcon />{m.piece_version_add()}
 				</Button>
@@ -431,14 +580,16 @@
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
 				<Section title={m.section_information()} padded class="xl:col-span-2">
-					<PieceFields bind:piece={pieces[index]} fill />
+					<PieceFields bind:piece={piece.form} fill />
 				</Section>
 				<Section title={m.section_model()}>
-					{#each piece.versions.filter((item) => item.number === piece.current) as shown (shown.number)}
+					{#if piece.file}
+						{@const shown = piece.file}
 						<ModelCard
-							file={shown.file}
-							size={shown.size}
-							added={shown.added}
+							file={shown.name}
+							size={fileSize(Number(shown.size))}
+							added={day.format(new Date(shown.added_at))}
+							download={fileContent(shown.id)}
 							onpreview={() => (previewing = true)}
 							onreplace={() => fileInput?.click()}
 						/>
@@ -447,55 +598,69 @@
 							bind:input={fileInput}
 							accept=".3mf"
 							label={m.replace()}
-							onfile={(file: File) => replaceFile(shown, file)}
+							onfile={(file: File) => replaceShownFile(shown, file)}
 						/>
-					{/each}
+					{:else}
+						<!-- A piece starts without a file: the first one dropped becomes its first version. -->
+						<div class="flex flex-1 p-3">
+							<FileDrop
+								class="min-h-64 flex-1"
+								accept=".3mf"
+								label={m.piece_first_version_drop()}
+								hint={m.file_formats_3mf()}
+								onfile={(file: File) => changePiece((id) => addVersion(id, file, false))}
+							/>
+						</div>
+					{/if}
 				</Section>
 			</div>
 
-			<Section id="profiles" title={m.piece_profiles()}>
-				<Table.Root>
-					<Table.Header>
-						<Table.Row>
-							<Table.Head>{m.profile_model()}</Table.Head>
-							<Table.Head class="w-32 min-w-32">
-								{m.machine_nozzle()}
-							</Table.Head>
-							<Table.Head class="w-36 min-w-36">
-								{m.profile_time()}
-							</Table.Head>
-							<Table.Head class="w-36 min-w-36">
-								{m.piece_filament()}
-							</Table.Head>
-							<Table.Head class="w-36 min-w-36">
-								<HintedLabel
-									for="profile-0-plate"
-									label={m.profile_per_plate()}
-									hint={m.profile_per_plate_hint()}
-								/>
-							</Table.Head>
-							<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
-							<Table.Head class="w-28 min-w-28">
-								<span class="sr-only">{m.row_actions()}</span>
-							</Table.Head>
-						</Table.Row>
-					</Table.Header>
-					<Table.Body>
-						{#each profilesOf(piece) as profile, row (profile)}
-							{@render profileRow(profile, row, false)}
-						{:else}
-							{#if !newProfile}
-								<EmptyRow columns={7} icon={SlidersHorizontalIcon} label={m.piece_no_profile()} />
+			{#if piece.current}
+				{@const profiles = printedProfiles(piece.id, piece.current)}
+				<Section id="profiles" title={m.piece_profiles()}>
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head>{m.profile_model()}</Table.Head>
+								<Table.Head class="w-32 min-w-32">
+									{m.machine_nozzle()}
+								</Table.Head>
+								<Table.Head class="w-36 min-w-36">
+									{m.profile_time()}
+								</Table.Head>
+								<Table.Head class="w-36 min-w-36">
+									{m.piece_filament()}
+								</Table.Head>
+								<Table.Head class="w-36 min-w-36">
+									<HintedLabel
+										for="profile-0-plate"
+										label={m.profile_per_plate()}
+										hint={m.profile_per_plate_hint()}
+									/>
+								</Table.Head>
+								<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
+								<Table.Head class="w-28 min-w-28">
+									<span class="sr-only">{m.row_actions()}</span>
+								</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each profiles as profile, row (profile)}
+								{@render profileRow(profile, row, false)}
+							{:else}
+								{#if !newProfile}
+									<EmptyRow columns={7} icon={SlidersHorizontalIcon} label={m.piece_no_profile()} />
+								{/if}
+							{/each}
+							{#if newProfile}
+								{@render profileRow(newProfile, 'new', true)}
+							{:else}
+								<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
 							{/if}
-						{/each}
-						{#if newProfile}
-							{@render profileRow(newProfile, 'new', true)}
-						{:else}
-							<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
-						{/if}
-					</Table.Body>
-				</Table.Root>
-			</Section>
+						</Table.Body>
+					</Table.Root>
+				</Section>
+			{/if}
 		{:else if material}
 			<Section title={m.section_information()} padded>
 				<MaterialFields bind:material={materials[index]} onchange={save} />
@@ -701,7 +866,7 @@
 					askDeletion({
 						title: m.profile_delete_title({ model: profile.model, nozzle: `${profile.nozzle} mm` }),
 						description: m.profile_delete_description(),
-						remove: removeFrom(profilesOf(piece), profile)
+						remove: removeFrom(printedProfiles(piece.id, piece.current), profile)
 					})}
 			/>
 		</Table.Cell>
@@ -798,10 +963,12 @@
 					onfile={(file: File) => (versionFile = file)}
 				/>
 			</Field.Field>
-			<Field.Field orientation="horizontal">
-				<Checkbox id="version-profiles" bind:checked={copyProfiles} />
-				<Field.Label for="version-profiles">{m.piece_version_copy_profiles()}</Field.Label>
-			</Field.Field>
+			{#if piece?.current}
+				<Field.Field orientation="horizontal">
+					<Checkbox id="version-profiles" bind:checked={copyProfiles} />
+					<Field.Label for="version-profiles">{m.piece_version_copy_profiles()}</Field.Label>
+				</Field.Field>
+			{/if}
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
@@ -809,7 +976,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addVersion} disabled={!versionFile}>{m.create()}</ActionButton>
+			<ActionButton action={addChosenVersion} disabled={!versionFile}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
@@ -817,16 +984,17 @@
 <Dialog.Root bind:open={previewing}>
 	<Dialog.Content class="sm:max-w-3xl">
 		<Dialog.Header>
-			<Dialog.Title>{piece ? `${piece.reference} · v${piece.current}` : ''}</Dialog.Title>
+			<Dialog.Title>{previewTitle}</Dialog.Title>
 			<Dialog.Description>{m.piece_preview_description()}</Dialog.Description>
 		</Dialog.Header>
-		<!-- The prototype has no stored file yet: every piece shows the same sample. -->
-		<ModelViewer
-			url={asset('samples/sample.3mf')}
-			format="3mf"
-			label={piece ? `${piece.reference} · v${piece.current}` : ''}
-			class="aspect-video"
-		/>
+		{#if piece?.file}
+			<ModelViewer
+				url={fileContent(piece.file.id)}
+				format={modelFormat(piece.file.name) ?? '3mf'}
+				label={previewTitle}
+				class="aspect-video"
+			/>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>
 

@@ -6,7 +6,7 @@ import { m } from '#lib/paraglide/messages.js';
 export type Kind = 'pieces' | 'materials' | 'filaments' | 'suppliers';
 
 /** The kinds still shown from this example data. */
-export type ExampleKind = Exclude<Kind, 'suppliers'>;
+export type ExampleKind = Exclude<Kind, 'pieces' | 'suppliers'>;
 
 export type Profile = {
 	model: string;
@@ -68,7 +68,7 @@ export type Filament = {
 /** A supplier the example offers come from. */
 export type Supplier = { name: string; site: string };
 
-export type Item = Piece | Material | Filament;
+export type Item = Material | Filament;
 
 export const models = ['Bambu Lab P1S', 'Creality K2 Plus', 'Prusa MK3S+'];
 
@@ -345,9 +345,26 @@ export function profilesOf(piece: Piece, number = piece.current) {
 
 /** Stands in for the API's choice of a piece's best profile: the finest quality, then the fastest. */
 export function bestProfile(piece: Piece, number = piece.current): Profile | undefined {
-	return profilesOf(piece, number).toSorted(
+	return bestOf(profilesOf(piece, number));
+}
+
+/** Stands in for the API's choice of the best of these profiles: the finest quality, then the fastest. */
+export function bestOf(profiles: Profile[]): Profile | undefined {
+	return profiles.toSorted(
 		(left, right) => right.quality - left.quality || Number(left.minutes) - Number(right.minutes)
 	)[0];
+}
+
+/** The profiles of each version of the printed pieces from the API, until the API serves them. */
+const printed = $state<Record<string, Profile[]>>({});
+
+/** The profiles of a version of a printed piece; none for a piece without a version yet. */
+export function printedProfiles(piece: number, version: number | null | undefined): Profile[] {
+	return version ? (printed[`${piece}/${version}`] ?? []) : [];
+}
+
+export function setPrintedProfiles(piece: number, version: number, profiles: Profile[]) {
+	printed[`${piece}/${version}`] = profiles;
 }
 
 export function duration(minutes: number) {
@@ -360,12 +377,6 @@ export function duration(minutes: number) {
 /** An empty item of the kind, as the creation dialog starts from. */
 export function blank(kind: ExampleKind): Item {
 	return {
-		pieces: {
-			reference: '',
-			description: '',
-			versions: [{ number: 1, file: '', size: '', added: '', profiles: [] }],
-			current: 1
-		} satisfies Piece,
 		materials: {
 			name: '',
 			category: 'Électrique',

@@ -1,0 +1,166 @@
+import { readFileSync } from 'node:fs';
+
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './coverage.js';
+import { FakeApi } from './fake-api.js';
+
+const LIST = '/components?tab=pieces';
+const SAMPLE = readFileSync('static/samples/sample.3mf');
+const FIRST_VERSION =
+	'Déposez le fichier 3MF de la première version ici ou cliquez pour le choisir';
+
+async function open(page: Page, api: FakeApi, path = LIST) {
+	await api.install(page);
+	await page.goto(path);
+}
+
+function rows(page: Page) {
+	return page
+		.getByRole('tabpanel')
+		.getByRole('row')
+		.filter({ hasNot: page.getByRole('columnheader') });
+}
+
+function file(name: string, content: Buffer | string) {
+	return { name, mimeType: 'model/3mf', buffer: Buffer.from(content) };
+}
+
+test('lists pieces by reference with their current version, and opens one', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{ reference: 'ONDRA-SOCLE-M', files: [{ name: 'socle-v1.3mf', content: 'v1' }] },
+		{ reference: 'ONDRA-ABAT-JOUR' }
+	]);
+
+	await open(page, api);
+
+	await expect(rows(page)).toHaveCount(2);
+	await expect(rows(page).first()).toContainText('ONDRA-ABAT-JOUR');
+	await expect(rows(page).first()).toContainText('Pas encore de fichier');
+	await expect(rows(page).last()).toContainText('v1');
+
+	await rows(page).last().getByRole('cell').nth(1).click();
+	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
+	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-M' })).toBeVisible();
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
+});
+
+test('creates a piece with a file, adds a version, goes back to v1, downloads and previews it', async ({
+	page
+}) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
+
+	await page.getByRole('button', { name: 'Nouvelle pièce' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-M');
+	await dialog.locator('#piece-file').setInputFiles(file('socle-v1.3mf', SAMPLE));
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
+	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-M' })).toHaveClass(/font-mono/);
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
+	expect(api.pieces[0]).toMatchObject({ reference: 'ONDRA-SOCLE-M', current_version: 1 });
+
+	await page.getByRole('button', { name: 'Nouvelle version' }).click();
+	await dialog.locator('#version-file').setInputFiles(file('socle-v2.3mf', 'v2'));
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	expect(api.pieces[0].current_version).toBe(2);
+
+	await page.getByRole('combobox', { name: 'Version' }).click();
+	await page.getByRole('option', { name: 'v1' }).click();
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
+	await expect.poll(() => api.pieces[0].current_version).toBe(1);
+
+	const download = page.waitForEvent('download');
+
+	await page.getByRole('link', { name: 'Télécharger' }).click();
+	expect((await download).suggestedFilename()).toBe('socle-v1.3mf');
+	expect(readFileSync(await (await download).path()).equals(SAMPLE)).toBe(true);
+
+	await page.getByRole('button', { name: 'Voir en 3D' }).click();
+	await expect(dialog.getByRole('img', { name: 'ONDRA-SOCLE-M · v1' })).toBeVisible();
+	await expect(dialog.locator('[data-status]')).toHaveAttribute('data-status', 'ready');
+});
+
+test('creates a piece without a file, then adds its first version and replaces its file', async ({
+	page
+}) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouvelle pièce' }).click();
+	await page.locator('#piece-reference').fill('ONDRA-ABAT-JOUR');
+	await page.locator('#piece-description').fill('Abat-jour en PLA translucide.');
+	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
+	expect(api.pieces[0]).toMatchObject({
+		description: 'Abat-jour en PLA translucide.',
+		current_version: null
+	});
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveCount(0);
+
+	await page.getByLabel(FIRST_VERSION, { exact: true }).setInputFiles(file('abat-jour.3mf', 'v1'));
+	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
+
+	await page
+		.getByLabel('Remplacer', { exact: true })
+		.setInputFiles(file('abat-jour-corrige.3mf', 'v1 corrigée'));
+	await expect(page.getByText('abat-jour-corrige.3mf')).toBeVisible();
+	expect(api.pieces[0].versions).toHaveLength(1);
+	expect(api.files.get(api.pieces[0].versions[0].file_id)?.content.toString()).toBe('v1 corrigée');
+});
+
+test('saves the reference when it is left and shows why one is refused', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{ reference: 'ONDRA-SOCLE-M' },
+		{ reference: 'ONDRA-SOCLE-L' }
+	]);
+
+	await open(page, api, '/components/pieces/1');
+
+	const reference = page.locator('#piece-reference');
+
+	await reference.fill('ONDRA-SOCLE-S');
+	await reference.press('Tab');
+	await expect.poll(() => api.pieces[0].reference).toBe('ONDRA-SOCLE-S');
+	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-S' })).toBeVisible();
+
+	await reference.fill('ONDRA-SOCLE-L');
+	await reference.press('Tab');
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	expect(api.pieces[0].reference).toBe('ONDRA-SOCLE-S');
+});
+
+test('deletes a piece with its versions and their files once confirmed', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{
+			reference: 'ONDRA-SOCLE-M',
+			files: [
+				{ name: 'socle-v1.3mf', content: 'v1' },
+				{ name: 'socle-v2.3mf', content: 'v2' }
+			]
+		}
+	]);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Supprimer ONDRA-SOCLE-M ?');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
+	expect(api.pieces).toHaveLength(0);
+	expect(api.files.size).toBe(0);
+});
