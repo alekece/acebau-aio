@@ -100,6 +100,113 @@ test('shows why a code is refused', async ({ page }) => {
 	expect(api.listValues('product_category')).toHaveLength(2);
 });
 
+function attributes(page: Page) {
+	return page.getByRole('group', { name: 'Attributs' });
+}
+
+/** The row of the value at `index` of the shown attribute, in order. */
+function attributeValue(page: Page, index: number) {
+	return page
+		.getByRole('table')
+		.nth(1)
+		.getByRole('row')
+		.nth(index + 1);
+}
+
+async function addAttributeValue(page: Page, name: string) {
+	await page.getByRole('table').nth(1).getByRole('button', { name: 'Nouvelle valeur' }).click();
+	await page.locator('#attribute-value-new-name').fill(name);
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+}
+
+test('creates a colour attribute, shades a value and deletes another', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouvel attribut' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.getByLabel('Nom').fill('Couleur');
+	await dialog.getByLabel('Type').click();
+	await page.getByRole('option', { name: 'Couleur' }).click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(attributes(page)).toContainText('Couleur');
+	await expect(page.locator('#attribute-kind')).toHaveText('Couleur');
+	await expect(page.locator('#attribute-kind')).not.toHaveRole('combobox');
+
+	await addAttributeValue(page, 'Café');
+	await expect(attributeValue(page, 0).getByLabel('Code')).toHaveValue('CA');
+	await addAttributeValue(page, 'Lin');
+	await expect(attributeValue(page, 1).getByLabel('Code')).toHaveValue('LI');
+
+	await attributeValue(page, 0).getByLabel('Couleur de la valeur').fill('#8b5a2b');
+	await expect.poll(() => api.attributes[0].values[0].shade).toBe('#8b5a2b');
+
+	await attributeValue(page, 1).getByRole('button', { name: 'Retirer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(attributeValue(page, 1)).not.toContainText('Lin');
+	expect(api.attributes[0].values.map((value) => value.name)).toEqual(['Café']);
+	await expect(attributeValue(page, 0).getByLabel('Couleur de la valeur')).toHaveValue('#8b5a2b');
+});
+
+test('shows why an attribute change is refused', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{ name: 'Finition', kind: 'text', values: [{ name: 'Mat' }] },
+		{
+			name: 'Taille',
+			kind: 'text',
+			values: [
+				{ name: 'Petit', code: 'S' },
+				{ name: 'Moyen', code: 'M' }
+			]
+		}
+	]);
+
+	await open(page, api);
+	await attributes(page)
+		.getByRole('button', { name: /Taille/ })
+		.click();
+
+	const code = attributeValue(page, 1).getByLabel('Code');
+
+	await code.fill('s');
+	await code.press('Tab');
+
+	await expect(attributeValue(page, 1)).toContainText('Ce code est déjà utilisé');
+	await expect(code).toHaveValue('S');
+	expect(api.attributes[1].values[1].code).toBe('M');
+
+	const name = page.locator('#attribute-name');
+
+	await name.fill('Finition');
+	await name.press('Tab');
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(name).toHaveValue('Finition');
+	expect(api.attributes[1].name).toBe('Taille');
+});
+
+test('keeps showing an attribute renamed past another', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{ name: 'Finition', kind: 'text', values: [{ name: 'Mat' }] },
+		{ name: 'Taille', kind: 'text', values: [{ name: 'Petit' }] }
+	]);
+
+	await open(page, api);
+
+	const name = page.locator('#attribute-name');
+
+	await name.fill('Volume');
+	await name.press('Tab');
+
+	await expect.poll(() => api.attributes.map((attribute) => attribute.name)).toContain('Volume');
+	await expect(name).toHaveValue('Volume');
+	await expect(attributeValue(page, 0).getByLabel('Valeur', { exact: true })).toHaveValue('Mat');
+});
+
 test('keeps the theme and language in the browser and the page sizes and units in the API', async ({
 	page
 }) => {

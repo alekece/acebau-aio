@@ -36,18 +36,23 @@
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 
+	import { currentVersion, products, skuOf } from '../products/example.svelte.js';
 	import {
-		currentVersion,
-		optionLibrary,
-		productName,
-		products,
-		skuOf,
-		suggestedValueCode,
-		uniqueCode,
-		type Coded,
-		type LibraryOption,
-		type OptionValue
-	} from '../products/example.svelte.js';
+		addAttribute,
+		addAttributeValue,
+		changeAttributeValue,
+		deleteAttribute,
+		deleteAttributeValue,
+		listAttributes,
+		listAttributeValues,
+		renameAttribute,
+		rgbToShade,
+		shadeToRgb,
+		type Attribute,
+		type AttributeKind,
+		type AttributeValue,
+		type NewAttribute
+	} from './attributes.js';
 	import {
 		DEFAULT_SKU_PATTERN,
 		settings,
@@ -69,7 +74,7 @@
 		type ListValuePatch
 	} from './lists.js';
 
-	// Each change is sent as soon as it is made; outside the lists, the example stands in for the API.
+	// Each change is sent as soon as it is made; outside the lists and attributes, the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const partLabels: Record<SkuPart, () => string> = {
@@ -99,10 +104,12 @@
 		system: m.theme_system
 	};
 	const languageNames: Record<string, string> = { fr: 'Français', en: 'English' };
-	const optionKinds: Record<LibraryOption['kind'], () => string> = {
+	const attributeKinds: Record<AttributeKind, () => string> = {
 		text: m.option_kind_text,
-		color: m.option_kind_color
+		colour: m.option_kind_color
 	};
+	/** The colour a value of a colour attribute shows until a shade is picked for it. */
+	const DEFAULT_COLOUR = 'rgb(200 200 200)';
 
 	const listLabels: Record<ListKind, () => string> = {
 		collection: m.settings_type_collection,
@@ -123,7 +130,9 @@
 	let newEntry = $state<{ name: string; code: string } | null>(null);
 	/** Why the API refused the new entry, until it is closed. */
 	let newEntryError = $state<string>();
-	let newOption = $state<LibraryOption | null>(null);
+	let newAttribute = $state<NewAttribute | null>(null);
+	/** Why the API refused the new attribute, until the dialog closes. */
+	let newAttributeError = $state<string>();
 	// The list and the attribute shown on the right of their section, the first ones until others are chosen.
 	let shownList = $state<ListKind>('collection');
 	let lists = $state<ListSummary[]>([]);
@@ -132,13 +141,27 @@
 	let valueErrors = $state<Record<number, { field: keyof ListValuePatch; message: string }>>({});
 	/** The text typed in a value's fields, by value, until it is saved: listing the values again never replaces it. */
 	let valueEdits = $state<Record<number, { name?: string; code?: string }>>({});
-	let selectedAttribute = $state<LibraryOption>();
+	const attributes = new ApiList(listAttributes);
+	let selectedAttribute = $state<number>();
 	const shownAttribute = $derived(
-		selectedAttribute && optionLibrary.includes(selectedAttribute)
-			? selectedAttribute
-			: optionLibrary[0]
+		attributes.items.find((attribute) => attribute.id === selectedAttribute) ?? attributes.items[0]
 	);
-	let newValue = $state<{ option: LibraryOption; value: OptionValue } | null>(null);
+	const attributeValues = new ApiList(() =>
+		shownAttribute ? listAttributeValues(shownAttribute.id) : Promise.resolve([])
+	);
+	/** The name typed for an attribute, by attribute, until it is saved; a refusal shows its reason beside it. */
+	let attributeEdits = $state<Record<number, string>>({});
+	let attributeErrors = $state<Record<number, string>>({});
+	/** The fields changed in an attribute's values, by value, until they are saved, the shade as `#rrggbb`. */
+	let attributeValueEdits = $state<
+		Record<number, { name?: string; code?: string; shade?: string }>
+	>({});
+	let attributeValueErrors = $state<
+		Record<number, { field: 'name' | 'code' | 'shade'; message: string }>
+	>({});
+	let newValue = $state<{ name: string; code: string; colour: string } | null>(null);
+	/** Why the API refused the new value, until it is closed. */
+	let newValueError = $state<string>();
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -208,10 +231,20 @@
 		reloadValues();
 	}
 
+	/** Lists the attributes and the shown attribute's values again. */
+	function reloadAttributes() {
+		void attributes
+			.load()
+			.then(() => attributeValues.load())
+			.catch(failed)
+			.catch(() => {});
+	}
+
 	// Lists them again once a save ends, by this page or one left since.
 	$effect(() => {
 		void savesEnded();
 		untrack(reloadLists);
+		untrack(reloadAttributes);
 	});
 
 	function chooseList(kind: ListKind) {
@@ -221,9 +254,14 @@
 		reloadValues();
 	}
 
-	function chooseAttribute(option: LibraryOption) {
-		selectedAttribute = option;
-		newValue = null;
+	function chooseAttribute(id: number) {
+		selectedAttribute = id;
+		attributeValues.items = [];
+		closeValue();
+		void attributeValues
+			.load()
+			.catch(failed)
+			.catch(() => {});
 	}
 
 	/** A value's field as shown: the text typed in it until saved, otherwise as listed. */
@@ -260,10 +298,6 @@
 				),
 			`/api/lists/${kind}/${id}`
 		);
-	}
-
-	function clash(list: Coded[], entry: Coded) {
-		return list.some((other) => other !== entry && other.code === entry.code);
 	}
 
 	async function confirmEntry() {
@@ -304,13 +338,6 @@
 		});
 	}
 
-	/** Applies a change to the example once its fake request ends, then shows it as saved. */
-	async function changeExample(apply: () => void) {
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		apply();
-		save();
-	}
-
 	/** Puts a part where the cursor stands in the pattern, or at its end. */
 	function insertPart(part: SkuPart) {
 		const at = patternField?.selectionStart ?? settings.skuPattern.length;
@@ -320,118 +347,128 @@
 		patternField?.focus();
 	}
 
-	/** The options of the products made from the library option, each with its product. */
-	function productOptions(option: LibraryOption) {
-		return products.flatMap((product) =>
-			product.versions.flatMap((version) =>
-				version.options
-					.filter((item) => item.source === option.name)
-					.map((item) => ({ product, version, item }))
-			)
+	/** Saves an attribute's name as typed when left; a refusal keeps the typed name and shows its reason. */
+	function saveAttributeName(attribute: Attribute) {
+		const id = attribute.id;
+		const name = attributeEdits[id];
+
+		if (name === undefined) return;
+
+		// A new name can reorder the attributes; the renamed one stays shown.
+		selectedAttribute = id;
+		delete attributeErrors[id];
+		void autosave.save(
+			() =>
+				renameAttribute(id, name).then(
+					(saved) => {
+						if (attributeEdits[id] === name) delete attributeEdits[id];
+						attributes.saved(saved);
+					},
+					(error: unknown) => {
+						attributeErrors[id] = ApiError.message(error);
+						throw error;
+					}
+				),
+			`/api/attributes/${id}`
 		);
 	}
 
-	function productsUsing(option: LibraryOption) {
-		return [...new Set(productOptions(option).map(({ product }) => product))];
+	/** Saves a field of a value as changed; a refusal keeps the change and shows its reason beside the field. */
+	function saveAttributeValue(
+		attribute: Attribute,
+		value: AttributeValue,
+		field: 'name' | 'code' | 'shade'
+	) {
+		const id = value.id;
+		const text = attributeValueEdits[id]?.[field];
+
+		if (text === undefined) return;
+
+		delete attributeValueErrors[id];
+		void autosave.save(
+			() =>
+				changeAttributeValue(attribute.id, id, { [field]: text }).then(
+					(saved) => {
+						if (attributeValueEdits[id]?.[field] === text) delete attributeValueEdits[id][field];
+						attributeValues.saved(saved);
+					},
+					(error: unknown) => {
+						attributeValueErrors[id] = { field, message: ApiError.message(error) };
+						throw error;
+					}
+				),
+			`/api/attributes/${attribute.id}/values/${id}`
+		);
 	}
 
-	function renameOption(option: LibraryOption, name: string) {
-		for (const { item } of productOptions(option)) item.source = name;
-		option.name = name;
-	}
-
-	/** Renames a value, in the products' options and their variants too. */
-	function renameValue(option: LibraryOption, value: OptionValue, name: string) {
-		for (const { version, item } of productOptions(option)) {
-			item.values = item.values.map((other) => (other === value.name ? name : other));
-			for (const variant of version.variants) {
-				if (variant.options[item.name] === value.name) variant.options[item.name] = name;
-			}
-		}
-		value.name = name;
-	}
-
-	/** Deletes the option; the products keep theirs, to attach to another library option. */
-	function askOptionDeletion(option: LibraryOption) {
-		const using = productOptions(option);
-
+	/** Deletes the attribute and its values once confirmed. */
+	function askAttributeDeletion(attribute: Attribute) {
 		askDeletion({
-			title: m.delete_title({ name: option.name }),
+			title: m.delete_title({ name: attribute.name }),
 			description: m.settings_option_delete_description(),
-			affected: productsUsing(option).map(productName),
-			remove: () =>
-				changeExample(() => {
-					for (const { item } of using) item.source = '';
-					optionLibrary.splice(optionLibrary.indexOf(option), 1);
-				})
+			affected: [],
+			remove: async () => {
+				await deleteAttribute(attribute.id).catch(failed);
+				attributes.deleted(attribute.id);
+				attributeValues.items = [];
+				reloadAttributes();
+			}
 		});
 	}
 
-	function variantsUsing(option: LibraryOption, value: OptionValue) {
-		return productOptions(option).flatMap(({ version, item }) =>
-			version.variants
-				.filter((variant) => variant.options[item.name] === value.name)
-				.map((variant) => ({ variant, item }))
-		);
-	}
-
-	/** Deletes the value; the variants using it stay, without a value for the option. */
-	function askValueDeletion(option: LibraryOption, value: OptionValue) {
-		const using = variantsUsing(option, value);
-
+	/** Deletes the value once confirmed. */
+	function askAttributeValueDeletion(attribute: Attribute, value: AttributeValue) {
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
 			description: m.settings_value_delete_description(),
-			affected: using.map(({ variant }) => variant.sku),
-			remove: () =>
-				changeExample(() => {
-					for (const { item } of productOptions(option)) {
-						item.values = item.values.filter((other) => other !== value.name);
-					}
-					for (const { variant, item } of using) variant.options[item.name] = '';
-					option.values.splice(option.values.indexOf(value), 1);
-				})
+			affected: [],
+			remove: async () => {
+				await deleteAttributeValue(attribute.id, value.id).catch(failed);
+				attributeValues.deleted(value.id);
+			}
 		});
 	}
 
-	async function createOption() {
-		const option = newOption && { ...$state.snapshot(newOption), name: newOption.name.trim() };
+	async function createAttribute() {
+		if (!newAttribute) return;
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
+		newAttributeError = undefined;
 
-		if (!option) return;
-
-		optionLibrary.push(option);
-		chooseAttribute(optionLibrary[optionLibrary.length - 1]);
-		setTimeout(() => (newOption = null), 500);
-	}
-
-	function startValue(option: LibraryOption) {
-		newValue = {
-			option,
-			value: {
-				name: '',
-				code: '',
-				color: option.kind === 'color' ? 'rgb(200 200 200)' : undefined
+		const created = await addAttribute({ ...newAttribute, name: newAttribute.name.trim() }).catch(
+			(error: unknown) => {
+				newAttributeError = ApiError.message(error);
+				throw error;
 			}
-		};
-	}
-
-	function valueReady(option: LibraryOption, value: OptionValue) {
-		return Boolean(
-			value.name.trim() &&
-			value.code &&
-			!option.values.some((other) => other.name === value.name.trim()) &&
-			!clash(option.values, value)
 		);
+
+		await attributes.load().catch(() => {});
+		chooseAttribute(created.id);
+		setTimeout(() => (newAttribute = null), 500);
 	}
 
-	function confirmValue() {
+	async function confirmValue(attribute: Attribute) {
 		if (!newValue) return;
 
-		newValue.option.values.push({ ...newValue.value, name: newValue.value.name.trim() });
+		const code = newValue.code.trim();
+
+		try {
+			await addAttributeValue(attribute.id, {
+				name: newValue.name,
+				code: code === '' ? null : code,
+				shade: attribute.kind === 'colour' ? rgbToShade(newValue.colour) : null
+			});
+		} catch (error) {
+			newValueError = ApiError.message(error);
+			return;
+		}
+
+		closeValue();
+		reloadAttributes();
+	}
+
+	function closeValue() {
 		newValue = null;
-		save();
+		newValueError = undefined;
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -500,7 +537,10 @@
 					{#snippet actions()}
 						<Button
 							variant="outline"
-							onclick={() => (newOption = { name: '', kind: 'text', values: [] })}
+							onclick={() => {
+								newAttribute = { name: '', kind: 'text' };
+								newAttributeError = undefined;
+							}}
 						>
 							<PlusIcon />{m.settings_attribute_add()}
 						</Button>
@@ -511,63 +551,29 @@
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
 							aria-label={m.settings_attributes()}
 						>
-							{#each optionLibrary as option (option)}
+							{#each attributes.items as attribute (attribute.id)}
 								<div class="flex items-center gap-1">
 									<div class="min-w-0 flex-1">
 										{@render navItem(
-											option.name,
-											`${optionKinds[option.kind]()} · ${count(option.values.length, m.settings_value_one, m.settings_value_other)}`,
-											option === shownAttribute,
-											() => chooseAttribute(option)
+											attribute.name,
+											attributeKinds[attribute.kind](),
+											attribute === shownAttribute,
+											() => chooseAttribute(attribute.id)
 										)}
 									</div>
 									<IconButton
 										label={m.delete()}
 										tone="destructive"
-										onclick={() => askOptionDeletion(option)}
+										onclick={() => askAttributeDeletion(attribute)}
 									>
 										<Trash2Icon />
 									</IconButton>
 								</div>
 							{/each}
 						</div>
-						<div class="flex min-w-0 flex-col">
-							{#if shownAttribute}
-								{@const option = shownAttribute}
-								<div class="flex flex-wrap items-end gap-4 border-b p-4">
-									{@render optionFields('option', option)}
-								</div>
-								<Table.Root>
-									<Table.Header>
-										<Table.Row>
-											{#if option.kind === 'color'}
-												<Table.Head class="w-20">{m.option_kind_color()}</Table.Head>
-											{/if}
-											<Table.Head>{m.option_value()}</Table.Head>
-											<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
-											<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
-											<Table.Head class="w-28 min-w-28">
-												<span class="sr-only">{m.row_actions()}</span>
-											</Table.Head>
-										</Table.Row>
-									</Table.Header>
-									<Table.Body>
-										{#each option.values as value, at (value)}
-											{@render valueRow(option, value, `option-value-${at}`, false)}
-										{/each}
-										{#if newValue?.option === option}
-											{@render valueRow(option, newValue.value, 'option-value-new', true)}
-										{:else}
-											<AddRow
-												columns={option.kind === 'color' ? 5 : 4}
-												label={m.option_value_add()}
-												onclick={() => startValue(option)}
-											/>
-										{/if}
-									</Table.Body>
-								</Table.Root>
-							{/if}
-						</div>
+						{#if shownAttribute}
+							{@render attributeDetail(shownAttribute)}
+						{/if}
 					</div>
 				</Section>
 			</Tabs.Content>
@@ -921,85 +927,164 @@
 	</div>
 {/snippet}
 
-<!-- On a page the fields keep a set width; in a dialog they share its width. -->
-{#snippet optionFields(id: string, option: LibraryOption, inline = true)}
-	<Field.Field class={inline ? 'w-64' : ''}>
-		<Field.Label for={`${id}-name`} required>{m.option_name()}</Field.Label>
-		<Input
-			id={`${id}-name`}
-			bind:value={
-				() => option.name,
-				(name) => (option === newOption ? (option.name = name) : renameOption(option, name))
-			}
-		/>
-	</Field.Field>
-	<Field.Field class={inline ? 'w-40' : ''}>
-		<Field.Label for={`${id}-kind`}>{m.option_kind()}</Field.Label>
-		<Select.Root
-			type="single"
-			bind:value={
-				() => option.kind,
-				(kind) => {
-					option.kind = kind;
-					if (option !== newOption) save();
-				}
-			}
-		>
-			<Select.Trigger id={`${id}-kind`} class="w-full">{optionKinds[option.kind]()}</Select.Trigger>
-			<Select.Content>
-				{#each Object.entries(optionKinds) as [kind, label] (kind)}
-					<Select.Item value={kind} label={label()} />
+<!-- An attribute's name saves when left; its type is set at creation and only shown since. -->
+{#snippet attributeDetail(attribute: Attribute)}
+	{@const nameError = attributeErrors[attribute.id]}
+	<div class="flex min-w-0 flex-col" data-saved-alone>
+		<div class="flex flex-wrap items-start gap-4 border-b p-4">
+			<Field.Field class="w-64">
+				<Field.Label for="attribute-name" required>{m.option_name()}</Field.Label>
+				<Input
+					id="attribute-name"
+					aria-invalid={nameError !== undefined || undefined}
+					bind:value={
+						() => attributeEdits[attribute.id] ?? attribute.name,
+						(name) => (attributeEdits[attribute.id] = name)
+					}
+					onchange={() => saveAttributeName(attribute)}
+				/>
+				{#if nameError}<p class="text-xs text-destructive">{nameError}</p>{/if}
+			</Field.Field>
+			<Field.Field class="w-40">
+				<Field.Label for="attribute-kind">{m.option_kind()}</Field.Label>
+				<ShownValue id="attribute-kind" value={attributeKinds[attribute.kind]()} />
+			</Field.Field>
+		</div>
+		<Table.Root>
+			<Table.Header>
+				<Table.Row>
+					{#if attribute.kind === 'colour'}
+						<Table.Head class="w-20">{m.option_kind_color()}</Table.Head>
+					{/if}
+					<Table.Head>{m.option_value()}</Table.Head>
+					<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
+					<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
+					<Table.Head class="w-28 min-w-28">
+						<span class="sr-only">{m.row_actions()}</span>
+					</Table.Head>
+				</Table.Row>
+			</Table.Header>
+			<Table.Body>
+				{#each attributeValues.items as value (value.id)}
+					{@const id = `attribute-value-${value.id}`}
+					{@const edits = attributeValueEdits[value.id]}
+					{@const error = attributeValueErrors[value.id]}
+					<Table.Row class={editableRow}>
+						{#if attribute.kind === 'colour'}
+							<Table.Cell>
+								<!-- The shade saves once picked, not at each colour crossed on the way. -->
+								<div
+									class="flex flex-col gap-1"
+									onchange={() => saveAttributeValue(attribute, value, 'shade')}
+								>
+									<ColorInput
+										id={`${id}-shade`}
+										label={m.option_value_color()}
+										bind:value={
+											() => {
+												const shade = edits?.shade ?? value.shade;
+
+												return shade ? shadeToRgb(shade) : DEFAULT_COLOUR;
+											},
+											(rgb) =>
+												(attributeValueEdits[value.id] = { ...edits, shade: rgbToShade(rgb) })
+										}
+									/>
+									{#if error?.field === 'shade'}
+										<p class="text-xs text-destructive">{error.message}</p>
+									{/if}
+								</div>
+							</Table.Cell>
+						{/if}
+						<Table.Cell>
+							<div class="flex flex-col gap-1">
+								<Input
+									id={`${id}-name`}
+									aria-label={m.option_value()}
+									aria-invalid={error?.field === 'name' || undefined}
+									bind:value={
+										() => edits?.name ?? value.name,
+										(name) => (attributeValueEdits[value.id] = { ...edits, name })
+									}
+									onchange={() => saveAttributeValue(attribute, value, 'name')}
+								/>
+								{#if error?.field === 'name'}
+									<p class="text-xs text-destructive">{error.message}</p>
+								{/if}
+							</div>
+						</Table.Cell>
+						<Table.Cell>
+							{@render codeField(
+								`${id}-code`,
+								() => edits?.code ?? value.code,
+								(code) => (attributeValueEdits[value.id] = { ...edits, code }),
+								error?.field === 'code' ? error.message : undefined,
+								() => saveAttributeValue(attribute, value, 'code')
+							)}
+						</Table.Cell>
+						<Table.Cell class="text-right tabular-nums">{value.uses}</Table.Cell>
+						<Table.Cell>
+							<RowEditActions
+								pending={false}
+								onremove={() => askAttributeValueDeletion(attribute, value)}
+							/>
+						</Table.Cell>
+					</Table.Row>
 				{/each}
-			</Select.Content>
-		</Select.Root>
-	</Field.Field>
+				{#if newValue}
+					{@const value = newValue}
+					<Table.Row class={editableRow} data-pending>
+						{#if attribute.kind === 'colour'}
+							<Table.Cell>
+								<ColorInput
+									id="attribute-value-new-shade"
+									label={m.option_value_color()}
+									bind:value={value.colour}
+								/>
+							</Table.Cell>
+						{/if}
+						<Table.Cell class={requiredCell(true)}>
+							<div class="flex flex-col gap-1">
+								<Input
+									id="attribute-value-new-name"
+									aria-label={m.option_value()}
+									bind:value={value.name}
+								/>
+								{#if newValueError}
+									<p class="text-xs text-destructive">{newValueError}</p>
+								{/if}
+							</div>
+						</Table.Cell>
+						<Table.Cell>
+							{@render codeField(
+								'attribute-value-new-code',
+								() => value.code,
+								(code) => (value.code = code)
+							)}
+						</Table.Cell>
+						<Table.Cell></Table.Cell>
+						<Table.Cell>
+							<RowEditActions
+								pending
+								ready={value.name.trim() !== ''}
+								onconfirm={() => confirmValue(attribute)}
+								oncancel={closeValue}
+								onremove={() => {}}
+							/>
+						</Table.Cell>
+					</Table.Row>
+				{:else}
+					<AddRow
+						columns={attribute.kind === 'colour' ? 5 : 4}
+						label={m.option_value_add()}
+						onclick={() => (newValue = { name: '', code: '', colour: DEFAULT_COLOUR })}
+					/>
+				{/if}
+			</Table.Body>
+		</Table.Root>
+	</div>
 {/snippet}
 
-<!-- A value of an option; a new one gets its code from its name, as long as no code is typed. -->
-{#snippet valueRow(option: LibraryOption, value: OptionValue, id: string, pending: boolean)}
-	<Table.Row class={editableRow} data-pending={pending || undefined}>
-		{#if option.kind === 'color'}
-			<Table.Cell>
-				<ColorInput
-					id={`${id}-color`}
-					label={m.option_value_color()}
-					bind:value={() => value.color ?? '', (color) => (value.color = color)}
-				/>
-			</Table.Cell>
-		{/if}
-		<Table.Cell class={requiredCell(pending)}>
-			<Input
-				id={`${id}-name`}
-				aria-label={m.option_value()}
-				bind:value={
-					() => value.name,
-					(name) => (pending ? (value.name = name) : renameValue(option, value, name))
-				}
-				onchange={() => (value.code ||= uniqueCode(option.values, suggestedValueCode(value.name)))}
-			/>
-		</Table.Cell>
-		<Table.Cell class={requiredCell(pending)}>
-			{@render codeField(
-				`${id}-code`,
-				() => value.code,
-				(code) => (value.code = code),
-				clash(option.values, value) ? m.settings_code_taken() : undefined
-			)}
-		</Table.Cell>
-		<Table.Cell class="text-right tabular-nums">
-			{pending ? '' : variantsUsing(option, value).length}
-		</Table.Cell>
-		<Table.Cell>
-			<RowEditActions
-				{pending}
-				ready={valueReady(option, value)}
-				onconfirm={confirmValue}
-				oncancel={() => (newValue = null)}
-				onremove={() => askValueDeletion(option, value)}
-			/>
-		</Table.Cell>
-	</Table.Row>
-{/snippet}
 <!-- A code is written in capitals; when it is refused, the reason shows under it. -->
 {#snippet codeField(
 	id: string,
@@ -1021,15 +1106,38 @@
 	</div>
 {/snippet}
 
-<Dialog.Root open={newOption !== null} onOpenChange={(open) => !open && (newOption = null)}>
+<Dialog.Root open={newAttribute !== null} onOpenChange={(open) => !open && (newAttribute = null)}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>{m.settings_attribute_add()}</Dialog.Title>
 		</Dialog.Header>
-		{#if newOption}
-			{@const option = newOption}
+		{#if newAttribute}
+			{@const attribute = newAttribute}
 			<div class="grid gap-4 sm:grid-cols-2">
-				{@render optionFields('option-new', option, false)}
+				<Field.Field>
+					<Field.Label for="attribute-new-name" required>{m.option_name()}</Field.Label>
+					<Input
+						id="attribute-new-name"
+						aria-invalid={newAttributeError !== undefined || undefined}
+						bind:value={attribute.name}
+					/>
+				</Field.Field>
+				<Field.Field>
+					<Field.Label for="attribute-new-kind">{m.option_kind()}</Field.Label>
+					<Select.Root type="single" bind:value={attribute.kind}>
+						<Select.Trigger id="attribute-new-kind" class="w-full">
+							{attributeKinds[attribute.kind]()}
+						</Select.Trigger>
+						<Select.Content>
+							{#each Object.entries(attributeKinds) as [kind, label] (kind)}
+								<Select.Item value={kind} label={label()} />
+							{/each}
+						</Select.Content>
+					</Select.Root>
+				</Field.Field>
+				{#if newAttributeError}
+					<p class="text-sm text-destructive sm:col-span-2">{newAttributeError}</p>
+				{/if}
 			</div>
 			<Dialog.Footer>
 				<Dialog.Close>
@@ -1037,11 +1145,7 @@
 						<Button variant="outline" {...props}>{m.cancel()}</Button>
 					{/snippet}
 				</Dialog.Close>
-				<ActionButton
-					action={createOption}
-					disabled={!option.name.trim() ||
-						optionLibrary.some((other) => other.name === option.name.trim())}
-				>
+				<ActionButton action={createAttribute} disabled={!attribute.name.trim()}>
 					{m.create()}
 				</ActionButton>
 			</Dialog.Footer>
