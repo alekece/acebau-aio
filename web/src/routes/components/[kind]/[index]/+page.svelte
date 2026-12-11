@@ -246,15 +246,22 @@
 			);
 	}
 
-	/** Shows the versions of the piece `id` again with its current one, keeping the reference as it is being edited. */
+	/**
+	 * Shows the versions of the piece `id` again with its current one. The fields keep what is being typed, unless
+	 * another version became current: then its description shows.
+	 */
 	async function refreshPiece(id: number) {
 		const { versions, current, file, form } = await readPiece(id);
 		const saved = savedPieces.get(id);
 
-		if (saved) savedPieces.set(id, { ...saved, description: form.description });
-		if (piece?.id === id) {
-			Object.assign(piece, { versions, current, file });
+		if (piece?.id !== id) return;
+
+		const switched = piece.current.id !== current.id;
+
+		Object.assign(piece, { versions, current, file });
+		if (switched) {
 			piece.form.description = form.description;
+			if (saved) savedPieces.set(id, { ...saved, description: form.description });
 		}
 	}
 
@@ -262,13 +269,20 @@
 		return `/api/printed-pieces/${id}`;
 	}
 
+	/** Runs `change` of the piece `id` after its earlier saves, its status showing in the header; rejects as it does. */
+	function queuePieceChange(id: number, change: (id: number) => Promise<unknown>) {
+		let outcome: Promise<unknown> = Promise.resolve();
+		const queued = resourceAutosave(pieceResource(id)).save(
+			() => (outcome = change(id)),
+			pieceResource(id)
+		);
+
+		return queued.then(() => outcome);
+	}
+
 	/** Queues `change` of the piece shown after its earlier saves, its status showing in the header. */
 	function changePiece(change: (id: number) => Promise<unknown>) {
-		if (!piece) return;
-
-		const { id } = piece;
-
-		void resourceAutosave(pieceResource(id)).save(() => change(id), pieceResource(id));
+		if (piece) queuePieceChange(piece.id, change).catch(() => {});
 	}
 
 	/**
@@ -332,6 +346,21 @@
 
 			if (source) setPrintedProfiles(added.id, $state.snapshot(printedProfiles(source.id)));
 			await refreshPiece(id);
+		});
+	}
+
+	/** Asks to delete the version shown; the confirmation deletes that version even if another became current since. */
+	function askVersionDeletion() {
+		if (!piece) return;
+
+		const { id } = piece;
+		const version = $state.snapshot(piece.current);
+		const last = piece.versions.length === 1;
+
+		askDeletion({
+			title: m.delete_title({ name: `${title} v${version.number}` }),
+			description: last ? m.piece_version_delete_last() : m.piece_version_delete_description(),
+			remove: () => queuePieceChange(id, () => deleteVersion(id, version, last))
 		});
 	}
 
@@ -554,7 +583,6 @@
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
 			{#if piece}
-				{@const shown = piece}
 				<VersionSelect
 					versions={piece.versions.map((item) => item.number)}
 					current={piece.current.number}
@@ -563,15 +591,7 @@
 				<IconButton
 					label={m.piece_version_delete()}
 					tone="destructive"
-					onclick={() =>
-						askDeletion({
-							title: m.delete_title({ name: `${title} v${shown.current.number}` }),
-							description:
-								shown.versions.length === 1
-									? m.piece_version_delete_last()
-									: m.piece_version_delete_description(),
-							remove: () => deleteVersion(shown.id, shown.current, shown.versions.length === 1)
-						})}
+					onclick={askVersionDeletion}
 				>
 					<Trash2Icon />
 				</IconButton>

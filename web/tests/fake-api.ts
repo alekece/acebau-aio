@@ -378,7 +378,10 @@ export class FakeApi {
 			}
 
 			const body = request.postDataJSON() as NewPrintedPiece;
-			const refusal = this.#referenceRefusal(body.reference) ?? this.#fileRefusal(body.file_id);
+			const refusal =
+				this.#referenceRefusal(body.reference) ??
+				FakeApi.#descriptionRefusal(body.description) ??
+				this.#fileRefusal(body.file_id);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
@@ -415,9 +418,10 @@ export class FakeApi {
 
 		if (method === 'PATCH') {
 			const patch = request.postDataJSON() as PrintedPiecePatch;
-			const refusal = patch.reference
-				? this.#referenceRefusal(patch.reference, piece.id)
-				: undefined;
+			const refusal =
+				patch.reference === undefined
+					? undefined
+					: this.#referenceRefusal(patch.reference, piece.id);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
@@ -453,7 +457,8 @@ export class FakeApi {
 
 		if (request.method() === 'PATCH') {
 			const patch = request.postDataJSON() as PrintedPieceVersionPatch;
-			const refusal = this.#fileRefusal(patch.file_id);
+			const refusal =
+				FakeApi.#descriptionRefusal(patch.description) ?? this.#fileRefusal(patch.file_id);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
@@ -500,6 +505,7 @@ export class FakeApi {
 	#addVersion(piece: StoredPiece, fields: PrintedPieceVersionPatch) {
 		const version = {
 			id: this.#nextVersionId++,
+			printed_piece_id: piece.id,
 			number: Math.max(0, ...piece.versions.map((item) => item.number)) + 1,
 			description: fields.description?.trim() || null,
 			file_id: fields.file_id ?? null
@@ -521,6 +527,15 @@ export class FakeApi {
 
 		if (this.pieces.some((piece) => piece.reference === reference.trim() && piece.id !== id)) {
 			return { status: 409, code: 'name_taken' as const };
+		}
+
+		return undefined;
+	}
+
+	/** Why the API refuses a description, if it does: blank text rather than none. */
+	static #descriptionRefusal(description: string | null | undefined) {
+		if (typeof description === 'string' && description.trim() === '') {
+			return { status: 422, code: 'invalid_input' as const };
 		}
 
 		return undefined;

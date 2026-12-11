@@ -197,7 +197,13 @@ test('duplicates a piece with its description and without its file', async ({ pa
 	await expect(page).toHaveURL(/\/components\/pieces\/2$/);
 	expect(api.pieces[1].reference).toBe('ONDRA-SOCLE-M (copie)');
 	expect(api.pieces[1].versions).toEqual([
-		{ id: 2, number: 1, description: 'Base lestée de la lampe Ondra.', file_id: null }
+		{
+			id: 2,
+			printed_piece_id: 2,
+			number: 1,
+			description: 'Base lestée de la lampe Ondra.',
+			file_id: null
+		}
 	]);
 	await expect(page.getByLabel(VERSION_FILE, { exact: true })).toBeAttached();
 });
@@ -247,6 +253,54 @@ test('copies a version, then deletes versions down to the piece', async ({ page 
 	expect(api.files.size).toBe(0);
 });
 
+test('keeps a description typed while a file uploads, then saves it', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [{ reference: 'ONDRA-ABAT-JOUR' }]);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+
+	await open(page, api, '/components/pieces/1');
+	// Holds the request giving the version its file until the description is typed.
+	await page.route('**/api/printed-pieces/1/versions/1', async (route) => {
+		if ((route.request().postDataJSON() as { file_id?: number }).file_id) await held;
+		await route.fallback();
+	});
+
+	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('abat-jour.3mf', 'v1'));
+	await page.locator('#piece-description').fill('Abat-jour translucide.');
+	release();
+	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
+	await expect(page.locator('#piece-description')).toHaveValue('Abat-jour translucide.');
+
+	await page.locator('#piece-description').press('Tab');
+	await expect.poll(() => current(api).description).toBe('Abat-jour translucide.');
+});
+
+test('copies a version with its profiles', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [{ reference: 'ONDRA-SOCLE-M' }]);
+
+	await open(page, api, '/components/pieces/1');
+	await page.getByRole('button', { name: 'Nouveau profil' }).click();
+	await page.getByRole('combobox', { name: 'Modèle' }).click();
+	await page.getByRole('option', { name: 'Bambu Lab P1S' }).click();
+	await page.locator('#profile-new-nozzle').fill('0.4');
+	await page.locator('#profile-new-time').fill('92');
+	await page.locator('#profile-new-grams').fill('76');
+	await page.locator('#profile-new-plate').fill('1');
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+
+	await addVersion(page);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	await expect(
+		page
+			.locator('#profiles')
+			.getByText('Aucun profil : aucune machine ne sait encore imprimer cette pièce')
+	).toBeVisible();
+
+	await addVersion(page, 'v1');
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
+	await expect(page.locator('#profile-0-time')).toHaveValue('92');
+});
+
 test('saves the reference and the version description when left, and shows a refusal', async ({
 	page
 }) => {
@@ -271,6 +325,13 @@ test('saves the reference and the version description when left, and shows a ref
 	await reference.fill('ONDRA-SOCLE-L');
 	await reference.press('Tab');
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	expect(api.pieces[0].reference).toBe('ONDRA-SOCLE-S');
+
+	await reference.fill('');
+	await reference.press('Tab');
+	await expect(
+		page.getByText('Une valeur est manquante ou invalide ; corrigez-la puis réessayez.')
+	).toBeVisible();
 	expect(api.pieces[0].reference).toBe('ONDRA-SOCLE-S');
 });
 
