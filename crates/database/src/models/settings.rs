@@ -250,35 +250,6 @@ pub struct Settings {
     pub duration_unit: PreferredDurationUnit,
 }
 
-impl Settings {
-    /// Stores these settings when none is stored yet, and otherwise keeps the stored ones.
-    async fn insert_if_new(&self, executor: impl sqlx::PgExecutor<'_>) -> Result<(), Error> {
-        sqlx::query(
-            "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
-             reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
-             power_unit, duration_unit) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
-             ON CONFLICT (id) DO NOTHING",
-        )
-        .bind(self.shown_cost)
-        .bind(self.loss_factor)
-        .bind(self.overhead_factor)
-        .bind(self.direct_target_margin)
-        .bind(self.reseller_target_margin)
-        .bind(self.lifetime_warning)
-        .bind(self.list_rows_per_page)
-        .bind(self.table_rows_per_page)
-        .bind(self.length_unit)
-        .bind(self.mass_unit)
-        .bind(self.power_unit)
-        .bind(self.duration_unit)
-        .execute(executor)
-        .await?;
-
-        Ok(())
-    }
-}
-
 impl Default for Settings {
     #[expect(clippy::expect_used, reason = "the default rows per page are positive")]
     fn default() -> Self {
@@ -311,9 +282,9 @@ impl<D: Executor> Singleton<Settings> for D {
     }
 
     async fn update(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
-        let mut transaction = self.begin().await?;
+        Singleton::<Settings>::insert_if_new(self, &Settings::default()).await?;
 
-        Settings::default().insert_if_new(transaction.executor()).await?;
+        let mut transaction = self.begin().await?;
 
         let stored: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
             .fetch_one(transaction.executor())
@@ -355,7 +326,29 @@ impl<D: Executor> Singleton<Settings> for D {
     }
 
     async fn insert_if_new(&mut self, settings: &Settings) -> Result<(), Error> {
-        settings.insert_if_new(self.executor()).await
+        sqlx::query(
+            "INSERT INTO settings (shown_cost, loss_factor, overhead_factor, direct_target_margin, \
+             reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
+             power_unit, duration_unit) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(settings.shown_cost)
+        .bind(settings.loss_factor)
+        .bind(settings.overhead_factor)
+        .bind(settings.direct_target_margin)
+        .bind(settings.reseller_target_margin)
+        .bind(settings.lifetime_warning)
+        .bind(settings.list_rows_per_page)
+        .bind(settings.table_rows_per_page)
+        .bind(settings.length_unit)
+        .bind(settings.mass_unit)
+        .bind(settings.power_unit)
+        .bind(settings.duration_unit)
+        .execute(self.executor())
+        .await?;
+
+        Ok(())
     }
 }
 
