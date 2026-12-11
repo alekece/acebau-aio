@@ -1,0 +1,20 @@
+[package]
+name = "acebau-storage"
+description = "The content of the Acebau back office's files, kept under opaque keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fastrand = "2.5.0"
+# Receives content beside the kept one, then moves it in place whole.
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["fs", "io-util"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["macros", "rt"] }

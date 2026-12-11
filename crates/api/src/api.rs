@@ -12,17 +12,18 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, routes::Routes};
+use crate::{ApiConfig, Error, files::Files, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database.
+/// What the routes share: the database and the files.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
+    pub(crate) files: Files,
 }
 
 /// An API ready to serve requests.
@@ -36,6 +37,8 @@ impl Api {
     pub async fn init(config: ApiConfig) -> Result<Self, Error> {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
+
+        let files = Files::open(database.clone(), &config.files)?;
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -46,7 +49,7 @@ impl Api {
             Singleton::<Settings>::insert_if_new(&mut database, &settings).await?;
         }
 
-        Ok(Self::new(listener, ApiState { database }))
+        Ok(Self::new(listener, ApiState { database, files }))
     }
 
     /// An API serving `state` on `listener`.
@@ -84,7 +87,7 @@ mod tests {
     use std::error::Error;
 
     use super::*;
-    use crate::DatabaseConfig;
+    use crate::{DatabaseConfig, FilesConfig};
 
     #[tokio::test]
     async fn invalid_database_url_errors_never_show_the_url() {
@@ -93,6 +96,10 @@ mod tests {
             port: 0,
             database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
+            files: FilesConfig {
+                storage_dir: "storage".into(),
+                max_file_size: "1 B".parse().unwrap(),
+            },
             overhead_factor: None,
             lifetime_warning: None,
         };

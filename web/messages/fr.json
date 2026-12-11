@@ -272,6 +272,7 @@
 	"error_not_found": "Cet élément n'existe plus.",
 	"error_method_not_allowed": "L'application ne correspond plus à l'API ; rechargez la page.",
 	"error_unavailable": "L'API ne peut pas répondre pour l'instant ; réessayez plus tard.",
+	"error_file_too_large": "Ce fichier est trop volumineux ; choisissez un fichier plus petit puis réessayez.",
 	"error_unreachable": "L'API est injoignable ; vérifiez la connexion puis réessayez.",
 	"attached_none": "Aucune machine pour l'instant",
 	"attached_loading": "Lecture des machines…",

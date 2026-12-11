@@ -44,6 +44,58 @@ export interface paths {
 		patch: operations['update_environment'];
 		trace?: never;
 	};
+	'/api/files': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Receives a file, kept with its name. */
+		post: operations['upload_file'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a file's name, size and date added. */
+		get: operations['get_file'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/{id}/content': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Downloads a file's content, named as the file. */
+		get: operations['download_file'];
+		/** Replaces a file's content and name with the file sent; every other file stays as it is. */
+		put: operations['replace_file'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/health': {
 		parameters: {
 			query?: never;
@@ -341,6 +393,12 @@ export interface components {
 		 */
 		CostFactor: components['schemas']['Fraction'];
 		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in B.
+		 * @example 0.5
+		 */
+		DataSize: string;
+		/**
 		 * @description An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and
 		 *     is a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its
 		 *     surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -400,12 +458,42 @@ export interface components {
 			| 'unknown_reference'
 			| 'name_taken'
 			| 'code_taken'
-			| 'unit_in_use';
+			| 'unit_in_use'
+			| 'file_too_large';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
 			/** @description Details for developers, sent by debug builds only. */
 			context?: string[];
+		};
+		FileContent: string;
+		/** @description A multipart form holding one file. */
+		FileForm: {
+			/** @description The file, sent with its name. */
+			file: string;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a file.
+		 */
+		FileId: number;
+		/**
+		 * @description The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,
+		 *     and without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included.
+		 */
+		FileName: string;
+		FileRecord: {
+			/**
+			 * Format: date-time
+			 * @description When its content was received, as an RFC 3339 date and time.
+			 */
+			added_at: string;
+			/** @description The name it was received with, and is downloaded with. */
+			name: components['schemas']['FileName'];
+			/** @description The size of its content. */
+			size: components['schemas']['DataSize'];
+		} & {
+			id: components['schemas']['FileId'];
 		};
 		/**
 		 * Format: decimal
@@ -1067,6 +1155,202 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	upload_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'multipart/form-data': components['schemas']['FileForm'];
+			};
+		};
+		responses: {
+			/** @description The received file */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileRecord'];
+				};
+			};
+			/** @description The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or the storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The file's identifier */
+				id: components['schemas']['FileId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The file */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileRecord'];
+				};
+			};
+			/** @description No file has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	download_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The file's identifier */
+				id: components['schemas']['FileId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The file's content, as an attachment with its name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/octet-stream': components['schemas']['FileContent'];
+				};
+			};
+			/** @description No file has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or the storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	replace_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The file's identifier */
+				id: components['schemas']['FileId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'multipart/form-data': components['schemas']['FileForm'];
+			};
+		};
+		responses: {
+			/** @description The file as replaced */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileRecord'];
+				};
+			};
+			/** @description No file has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or the storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;

@@ -3,7 +3,9 @@
 mod api;
 mod config;
 mod error;
+mod files;
 mod json;
+mod multipart;
 mod path;
 mod query;
 mod response;
@@ -14,7 +16,7 @@ mod time;
 
 pub use crate::{
     api::Api,
-    config::{ApiConfig, DatabaseConfig},
+    config::{ApiConfig, DatabaseConfig, FilesConfig},
     error::Error,
     routes::Routes,
 };

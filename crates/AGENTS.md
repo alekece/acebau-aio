@@ -14,10 +14,10 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 
 - Business rules live in domain types and their methods, never only in a route handler or a helper. Each concept
   lives with what it describes: the data model carries its tables, types, invariants and the calculations on it;
-  add a layer or a crate only for what is truly shared.
-- Route handlers hold no business logic: they read their inputs, call well-named operations, possibly several,
-  and shape the response. An entity that needs its own operations gets its own repository trait, extending the
-  generic one.
+  a responsibility large and well-defined enough gets its own crate rather than being mixed into another one's.
+- Route handlers build on domain operations instead of reimplementing their rules: they read their inputs, call
+  well-named operations and shape the response. They may coordinate several of them, such as the database and the
+  storage. An entity that needs its own operations gets its own repository trait, extending the generic one.
 - Make meaning explicit in types: a field value that breaks its rule cannot be built, rules spanning an entity are
   checked before it is persisted, and an unknown value is absent (`None`, `NULL`), never a sentinel such as 0.
   Stored data is read as it is, never silently normalized.
@@ -28,8 +28,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
   numerator unit over the largest denominator unit (€/kg, €/h, €/kWh).
 - Run every multi-step change in one database transaction.
-- One responsibility per crate: the data model with its persistence; exact units; only the HTTP layer knows HTTP.
-  Serialization and API descriptions stay optional features.
+- One responsibility per crate: the data model with its persistence; exact units; stored file contents; only the
+  HTTP layer knows HTTP. Serialization and API descriptions stay optional features.
 - A new table gets its own migration. A change to a table that no deployed release has yet edits the migration
   that created it; once a release is deployed, its migrations never change and a new one changes its tables.
 - Every failed API request answers with the shared error response and its stable code.
