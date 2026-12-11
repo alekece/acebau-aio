@@ -136,7 +136,7 @@ impl Entity for Offer {
     fn validate(self) -> Result<Validated<Self>, Error> {
         // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
         if let Some(fixed) = self.item.fixed_quantity_per_lot()
-            && Mass::new(self.quantity_per_lot.get()) != fixed
+            && Mass::new(*self.quantity_per_lot) != fixed
         {
             return Err(OfferError::InvalidQuantityPerLot.into());
         }
@@ -189,9 +189,9 @@ impl PartialOrd for UnitPrice {
 
 impl Ord for UnitPrice {
     fn cmp(&self, other: &Self) -> Ordering {
-        Exact::from(self.lot_price.get())
-            .scaled(other.quantity_per_lot.get())
-            .cmp(&Exact::from(other.lot_price.get()).scaled(self.quantity_per_lot.get()))
+        Exact::from(*self.lot_price)
+            .scaled(*other.quantity_per_lot)
+            .cmp(&Exact::from(*other.lot_price).scaled(*self.quantity_per_lot))
     }
 }
 
@@ -418,7 +418,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|price| (price.lot_price.get().value(), price.quantity_per_lot.get()))
+            .map(|price| (price.lot_price.value(), *price.quantity_per_lot))
             .collect()
     }
 

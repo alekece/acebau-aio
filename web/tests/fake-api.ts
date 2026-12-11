@@ -16,6 +16,25 @@ type Supplier = components['schemas']['SupplierRecord'];
 type NewSupplier = components['schemas']['Supplier'];
 type SupplierPatch = components['schemas']['SupplierPatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
+type ListKind = components['schemas']['ListKind'];
+type NewListValue = components['schemas']['NewListValue'];
+type ListValuePatch = components['schemas']['ListValuePatch'];
+type ListValueUse = components['schemas']['ListValueUse'];
+
+/** A list value to start with: its name, its code in a list that gives codes, and the names of the items using it. */
+export type ListValueSeed = { name: string; code?: string; uses?: string[] };
+
+/** A list value as the fake API stores it. */
+type StoredListValue = { id: number; name: string; code: string | null; uses: string[] };
+
+const LIST_KINDS: ListKind[] = [
+	'collection',
+	'product_category',
+	'material_category',
+	'filament_kind',
+	'file_type'
+];
+const CODED_KINDS: ListKind[] = ['collection', 'product_category'];
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
@@ -112,16 +131,31 @@ export class FakeApi {
 		FakeApi.#checkContacts
 	);
 
+	readonly #lists = new Map<ListKind, StoredListValue[]>(LIST_KINDS.map((kind) => [kind, []]));
+	// One sequence for every list, as an identifier names a value of one list only.
+	#nextListValueId = 1;
+
 	constructor(
 		environments: NewEnvironment[] = [],
 		models: NewModel[] = [],
 		machines: MachineSeed[] = [],
-		suppliers: NewSupplier[] = []
+		suppliers: NewSupplier[] = [],
+		lists: Partial<Record<ListKind, ListValueSeed[]>> = {}
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
 		for (const body of machines) this.#machines.create(body);
 		for (const body of suppliers) this.#suppliers.create(body);
+		for (const [kind, seeds] of Object.entries(lists) as Array<[ListKind, ListValueSeed[]]>) {
+			for (const { name, code, uses = [] } of seeds) {
+				this.#valuesOf(kind).push({ id: this.#nextListValueId++, name, code: code ?? null, uses });
+			}
+		}
+	}
+
+	/** The values of a list, with the names of the items using each one. */
+	listValues(kind: ListKind) {
+		return this.#valuesOf(kind);
 	}
 
 	get environments() {
@@ -173,8 +207,132 @@ export class FakeApi {
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
+		if (path === '/api/lists' || path.startsWith('/api/lists/'))
+			return this.#answerForLists(route, path);
 
 		return FakeApi.#error(route, 404, 'not_found');
+	}
+
+	#valuesOf(kind: ListKind) {
+		return this.#lists.get(kind) ?? [];
+	}
+
+	/** The list routes: the lists with their sizes, and each list's values with their uses. */
+	#answerForLists(route: Route, path: string) {
+		const request = route.request();
+		const method = request.method();
+
+		if (path === '/api/lists') {
+			return route.fulfill({
+				json: LIST_KINDS.map((kind) => ({ kind, size: this.#valuesOf(kind).length }))
+			});
+		}
+
+		const [, kind, id, uses] = /^\/api\/lists\/([a-z_]+)(?:\/(\d+)(\/uses)?)?$/.exec(path) ?? [];
+
+		if (!LIST_KINDS.includes(kind as ListKind)) return FakeApi.#error(route, 404, 'not_found');
+
+		const values = this.#valuesOf(kind as ListKind);
+		const coded = CODED_KINDS.includes(kind as ListKind);
+		const shown = (value: StoredListValue) => ({ ...value, uses: value.uses.length });
+
+		if (id === undefined) {
+			if (method === 'GET') {
+				const records = values.toSorted((a, b) => a.name.localeCompare(b.name)).map(shown);
+
+				return route.fulfill({ json: { records, total: records.length } });
+			}
+
+			const body = request.postDataJSON() as NewListValue;
+			const name = body.name.trim();
+			const code = coded ? (body.code?.trim() ?? FakeApi.#abbreviate(name, values)) : null;
+			const refusal = FakeApi.#listValueRefusal(values, { id: 0, name, code, uses: [] });
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			const value = { id: this.#nextListValueId++, name, code, uses: [] };
+
+			values.push(value);
+
+			return route.fulfill({ status: 201, json: shown(value) });
+		}
+
+		const value = values.find((item) => item.id === Number(id));
+
+		if (!value) return FakeApi.#error(route, 404, 'not_found');
+
+		if (uses) {
+			const listed: ListValueUse[] = value.uses.map((name, index) => ({
+				item: 'product',
+				item_id: index + 1,
+				name
+			}));
+
+			return route.fulfill({ json: listed });
+		}
+
+		if (method === 'GET') return route.fulfill({ json: shown(value) });
+
+		if (method === 'PATCH') {
+			const patch = request.postDataJSON() as ListValuePatch;
+			const changed = {
+				...value,
+				name: patch.name?.trim() ?? value.name,
+				code: coded ? (patch.code?.trim() ?? value.code) : null
+			};
+			const refusal = FakeApi.#listValueRefusal(values, changed);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			Object.assign(value, changed);
+
+			return route.fulfill({ json: shown(value) });
+		}
+
+		if (method === 'DELETE') {
+			values.splice(values.indexOf(value), 1);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** Why the API refuses a list value, if it does: a blank name or code, or one another value already has. */
+	static #listValueRefusal(values: StoredListValue[], value: StoredListValue) {
+		const others = values.filter((other) => other.id !== value.id);
+
+		if (value.name === '' || value.code === '') {
+			return { status: 422, code: 'invalid_input' as const };
+		}
+
+		if (others.some((other) => other.name === value.name)) {
+			return { status: 409, code: 'name_taken' as const };
+		}
+
+		if (value.code !== null && others.some((other) => other.code === value.code)) {
+			return { status: 409, code: 'code_taken' as const };
+		}
+
+		return undefined;
+	}
+
+	/** The code the API makes from a name: its first three letters in capitals, numbered from 2 on a clash. */
+	static #abbreviate(name: string, values: StoredListValue[]) {
+		const code = [...name]
+			.filter((character) => /\p{L}/u.test(character))
+			.slice(0, 3)
+			.join('')
+			.toUpperCase();
+		const taken = (candidate: string) => values.some((value) => value.code === candidate);
+
+		if (!taken(code)) return code;
+
+		let number = 2;
+
+		while (taken(`${code}${number}`)) number++;
+
+		return `${code}${number}`;
 	}
 
 	/** Deletes the machines of the model or in the environment deleted at `path`, as the database cascades. */

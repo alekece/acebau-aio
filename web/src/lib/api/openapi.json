@@ -2050,6 +2050,86 @@
         }
       }
     },
+    "/api/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Reads the settings, each with its default until it is set.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes the settings the body holds and keeps the others; the next calculations use them. An empty JSON object\nchanges nothing and answers the settings as they are.",
+        "operationId": "update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, names an unknown setting, or a value breaks its rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/suppliers": {
       "get": {
         "tags": [
@@ -2353,6 +2433,10 @@
       "Code": {
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
+      },
+      "CostFactor": {
+        "$ref": "#/components/schemas/Fraction",
+        "description": "What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:\n1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`."
       },
       "Email": {
         "type": "string",
@@ -2752,6 +2836,10 @@
           "ageing",
           "worn_out"
         ]
+      },
+      "LifetimeWarning": {
+        "$ref": "#/components/schemas/Fraction",
+        "description": "The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8\nfor 80 %. Read from and written as the exact decimal it holds, such as `0.8`."
       },
       "ListKind": {
         "type": "string",
@@ -3550,6 +3638,43 @@
           "0.5"
         ]
       },
+      "Positive_i32": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "PreferredDurationUnit": {
+        "type": "string",
+        "description": "The unit a duration field opens in.",
+        "enum": [
+          "min",
+          "h"
+        ]
+      },
+      "PreferredLengthUnit": {
+        "type": "string",
+        "description": "The unit a length field opens in.",
+        "enum": [
+          "mm",
+          "cm",
+          "m"
+        ]
+      },
+      "PreferredMassUnit": {
+        "type": "string",
+        "description": "The unit a mass field opens in.",
+        "enum": [
+          "g",
+          "kg"
+        ]
+      },
+      "PreferredPowerUnit": {
+        "type": "string",
+        "description": "The unit a power field opens in.",
+        "enum": [
+          "W",
+          "kW"
+        ]
+      },
       "PricePerTime": {
         "type": "string",
         "format": "decimal",
@@ -3558,9 +3683,129 @@
           "0.5"
         ]
       },
+      "Settings": {
+        "type": "object",
+        "description": "The settings shared by every screen and the MCP server, each with its default until it is set.",
+        "required": [
+          "shown_cost",
+          "loss_factor",
+          "overhead_factor",
+          "direct_target_margin",
+          "reseller_target_margin",
+          "lifetime_warning",
+          "list_rows_per_page",
+          "table_rows_per_page",
+          "length_unit",
+          "mass_unit",
+          "power_unit",
+          "duration_unit"
+        ],
+        "properties": {
+          "direct_target_margin": {
+            "$ref": "#/components/schemas/TargetMargin",
+            "description": "The margin of direct sales under which it shows as a warning; 0.7 by default."
+          },
+          "duration_unit": {
+            "$ref": "#/components/schemas/PreferredDurationUnit",
+            "description": "The unit a duration field opens in; minutes by default."
+          },
+          "length_unit": {
+            "$ref": "#/components/schemas/PreferredLengthUnit",
+            "description": "The unit a length field opens in; centimetres by default."
+          },
+          "lifetime_warning": {
+            "$ref": "#/components/schemas/LifetimeWarning",
+            "description": "The share of its machine model's average lifetime from which a machine shows as ageing; 0.8 by default."
+          },
+          "list_rows_per_page": {
+            "$ref": "#/components/schemas/Positive_i32",
+            "description": "How many rows a page of a list shows, above 0; 15 by default."
+          },
+          "loss_factor": {
+            "$ref": "#/components/schemas/CostFactor",
+            "description": "What multiplies a filament's cost for the filament lost while printing; 1.05 by default."
+          },
+          "mass_unit": {
+            "$ref": "#/components/schemas/PreferredMassUnit",
+            "description": "The unit a mass field opens in; grams by default."
+          },
+          "overhead_factor": {
+            "$ref": "#/components/schemas/CostFactor",
+            "description": "What multiplies a machine's electricity and amortization for unexpected expenses; 1.3 by default."
+          },
+          "power_unit": {
+            "$ref": "#/components/schemas/PreferredPowerUnit",
+            "description": "The unit a power field opens in; watts by default."
+          },
+          "reseller_target_margin": {
+            "$ref": "#/components/schemas/TargetMargin",
+            "description": "The margin of sales to resellers under which it shows as a warning; 0.45 by default."
+          },
+          "shown_cost": {
+            "$ref": "#/components/schemas/ShownCost",
+            "description": "Which of a variant's manufacturing costs is shown and gives its margins; the median by default."
+          },
+          "table_rows_per_page": {
+            "$ref": "#/components/schemas/Positive_i32",
+            "description": "How many rows a page of a table inside a page shows, above 0; 10 by default."
+          }
+        }
+      },
+      "SettingsPatch": {
+        "type": "object",
+        "properties": {
+          "direct_target_margin": {
+            "$ref": "#/components/schemas/TargetMargin"
+          },
+          "duration_unit": {
+            "$ref": "#/components/schemas/PreferredDurationUnit"
+          },
+          "length_unit": {
+            "$ref": "#/components/schemas/PreferredLengthUnit"
+          },
+          "lifetime_warning": {
+            "$ref": "#/components/schemas/LifetimeWarning"
+          },
+          "list_rows_per_page": {
+            "$ref": "#/components/schemas/Positive_i32"
+          },
+          "loss_factor": {
+            "$ref": "#/components/schemas/CostFactor"
+          },
+          "mass_unit": {
+            "$ref": "#/components/schemas/PreferredMassUnit"
+          },
+          "overhead_factor": {
+            "$ref": "#/components/schemas/CostFactor"
+          },
+          "power_unit": {
+            "$ref": "#/components/schemas/PreferredPowerUnit"
+          },
+          "reseller_target_margin": {
+            "$ref": "#/components/schemas/TargetMargin"
+          },
+          "shown_cost": {
+            "$ref": "#/components/schemas/ShownCost"
+          },
+          "table_rows_per_page": {
+            "$ref": "#/components/schemas/Positive_i32"
+          }
+        },
+        "additionalProperties": false
+      },
       "Shade": {
         "type": "string",
         "description": "The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims\nits surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must\nalready be in lowercase."
+      },
+      "ShownCost": {
+        "type": "string",
+        "description": "Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its\nmargins.",
+        "enum": [
+          "lowest",
+          "median",
+          "average",
+          "highest"
+        ]
       },
       "Supplier": {
         "type": "object",
@@ -3764,6 +4009,10 @@
             "minimum": 0
           }
         }
+      },
+      "TargetMargin": {
+        "$ref": "#/components/schemas/Fraction",
+        "description": "The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read\nfrom and written as the exact decimal it holds, such as `0.7`."
       }
     }
   }

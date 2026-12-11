@@ -3,9 +3,13 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	import { resolve } from '$app/paths';
-	import { Autosave } from '#lib/autosave.svelte.js';
+	import { ApiError } from '#lib/api/errors.js';
+	import { ApiList } from '#lib/api-list.svelte.js';
+	import { Autosave, savesEnded } from '#lib/autosave.svelte.js';
 	import ShownValue from '#lib/components/ShownValue.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
@@ -31,17 +35,12 @@
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 
-	import { categories, materials } from '../components/example.svelte.js';
 	import {
-		collections,
 		currentVersion,
-		fileKinds,
 		optionLibrary,
-		productCategories,
 		productName,
 		products,
 		skuOf,
-		suggestedCode,
 		suggestedValueCode,
 		uniqueCode,
 		type Coded,
@@ -55,12 +54,21 @@
 		type ShownCost,
 		type SkuPart
 	} from './example.svelte.js';
+	import {
+		addValue,
+		changeValue,
+		CODED_KINDS,
+		deleteValue,
+		listLists,
+		listValues,
+		valueUses,
+		type ListKind,
+		type ListSummary,
+		type ListValue,
+		type ListValuePatch
+	} from './lists.js';
 
-	type ListType = 'collection' | 'productCategory' | 'materialCategory' | 'fileKind';
-	/** Something using an entry of a list, which follows its renaming and is emptied by its deletion. */
-	type Use = { label: string; set: (name: string) => void };
-
-	// Each change is sent as soon as it is made; the example stands in for the API.
+	// Each change is sent as soon as it is made; outside the lists, the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
 	const partLabels: Record<SkuPart, () => string> = {
@@ -92,59 +100,13 @@
 		color: m.option_kind_color
 	};
 
-	// The kinds of list are fixed: each one feeds a field of a screen. Only collections and product categories
-	// carry a code, as they make up SKUs.
-	const lists: Record<
-		ListType,
-		{ label: () => string; coded?: Coded[]; plain?: string[]; uses: (name: string) => Use[] }
-	> = {
-		collection: {
-			label: m.settings_type_collection,
-			coded: collections,
-			uses: (name) =>
-				products
-					.filter((product) => product.collection === name)
-					.map((product) => ({
-						label: productName(product),
-						set: (value) => (product.collection = value)
-					}))
-		},
-		productCategory: {
-			label: m.settings_type_product_category,
-			coded: productCategories,
-			uses: (name) =>
-				products
-					.filter((product) => product.category === name)
-					.map((product) => ({
-						label: productName(product),
-						set: (value) => (product.category = value)
-					}))
-		},
-		materialCategory: {
-			label: m.settings_type_material_category,
-			plain: categories,
-			uses: (name) =>
-				materials
-					.filter((material) => material.category === name)
-					.map((material) => ({
-						label: material.name,
-						set: (value) => (material.category = value)
-					}))
-		},
-		fileKind: {
-			label: m.settings_type_file_kind,
-			plain: fileKinds,
-			uses: (name) =>
-				products.flatMap((product) =>
-					product.versions.flatMap((version) =>
-						version.files
-							.filter((file) => file.kind === name)
-							.map((file) => ({ label: file.name, set: (value) => (file.kind = value) }))
-					)
-				)
-		}
+	const listLabels: Record<ListKind, () => string> = {
+		collection: m.settings_type_collection,
+		product_category: m.settings_type_product_category,
+		material_category: m.settings_type_material_category,
+		filament_kind: m.settings_type_filament_kind,
+		file_type: m.settings_type_file_kind
 	};
-	const listTypes = Object.keys(lists) as ListType[];
 
 	const tab = new UrlTab({
 		metadata: m.settings_tab_lists,
@@ -155,9 +117,17 @@
 
 	// A new entry stays apart until confirmed, so nothing half-filled is ever saved.
 	let newEntry = $state<{ name: string; code: string } | null>(null);
+	/** Why the API refused the new entry, until it is closed. */
+	let newEntryError = $state<string>();
 	let newOption = $state<LibraryOption | null>(null);
 	// The list and the attribute shown on the right of their section, the first ones until others are chosen.
-	let shownList = $state<ListType>('collection');
+	let shownList = $state<ListKind>('collection');
+	let lists = $state<ListSummary[]>([]);
+	const values = new ApiList(() => listValues(shownList));
+	/** Why the API refused a change to a value's field, by value, until the value is saved again. */
+	let valueErrors = $state<Record<number, { field: keyof ListValuePatch; message: string }>>({});
+	/** The text typed in a value's fields, by value, until it is saved: listing the values again never replaces it. */
+	let valueEdits = $state<Record<number, { name?: string; code?: string }>>({});
 	let selectedAttribute = $state<LibraryOption>();
 	const shownAttribute = $derived(
 		selectedAttribute && optionLibrary.includes(selectedAttribute)
@@ -169,7 +139,7 @@
 		title: string;
 		description: string;
 		affected: string[];
-		remove: () => void;
+		remove: () => Promise<unknown>;
 	}>();
 	let deleting = $state(false);
 	let patternField = $state<HTMLInputElement | null>(null);
@@ -196,24 +166,40 @@
 		void autosave.save();
 	}
 
-	function namesOf(type: ListType) {
-		const list = lists[type];
-
-		return list.coded?.map((entry) => entry.name) ?? list.plain ?? [];
+	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
+	function failed(error: unknown): never {
+		toast.error(ApiError.message(error));
+		throw error;
 	}
 
-	/** Renames an entry, and the same name wherever it is used. */
-	function rename(type: ListType, index: number, name: string) {
-		const list = lists[type];
-
-		for (const use of list.uses(namesOf(type)[index])) use.set(name);
-		if (list.coded) list.coded[index].name = name;
-		else if (list.plain) list.plain[index] = name;
+	/** Lists the shown list's values again, showing why it failed without failing what asked for it. */
+	function reloadValues() {
+		void values
+			.load()
+			.catch(failed)
+			.catch(() => {});
 	}
 
-	function chooseList(type: ListType) {
-		shownList = type;
-		newEntry = null;
+	/** Lists the lists and the shown list's values again. */
+	function reloadLists() {
+		void listLists()
+			.then((listed) => (lists = listed))
+			.catch(failed)
+			.catch(() => {});
+		reloadValues();
+	}
+
+	// Lists them again once a save ends, by this page or one left since.
+	$effect(() => {
+		void savesEnded();
+		untrack(reloadLists);
+	});
+
+	function chooseList(kind: ListKind) {
+		shownList = kind;
+		values.items = [];
+		closeEntry();
+		reloadValues();
 	}
 
 	function chooseAttribute(option: LibraryOption) {
@@ -221,57 +207,89 @@
 		newValue = null;
 	}
 
+	/** A value's field as shown: the text typed in it until saved, otherwise as listed. */
+	function shownField(value: ListValue, field: 'name' | 'code') {
+		return valueEdits[value.id]?.[field] ?? value[field] ?? '';
+	}
+
+	function editField(value: ListValue, field: 'name' | 'code', text: string) {
+		valueEdits[value.id] = { ...valueEdits[value.id], [field]: text };
+	}
+
+	/**
+	 * Saves a field of a value as typed when left. Once saved, the field shows the value as listed again; a refusal
+	 * keeps the typed text and shows its reason beside the field.
+	 */
+	function saveValue(kind: ListKind, value: ListValue, field: 'name' | 'code') {
+		const id = value.id;
+		const text = valueEdits[id]?.[field];
+
+		if (text === undefined) return;
+
+		delete valueErrors[id];
+		void autosave.save(
+			() =>
+				changeValue(kind, id, { [field]: text }).then(
+					(saved) => {
+						if (valueEdits[id]?.[field] === text) delete valueEdits[id][field];
+						values.saved(saved);
+					},
+					(error: unknown) => {
+						valueErrors[id] = { field, message: ApiError.message(error) };
+						throw error;
+					}
+				),
+			`/api/lists/${kind}/${id}`
+		);
+	}
+
 	function clash(list: Coded[], entry: Coded) {
 		return list.some((other) => other !== entry && other.code === entry.code);
 	}
 
-	function entryReady(entry: { name: string; code: string }) {
-		const name = entry.name.trim();
-		const coded = lists[shownList].coded;
-
-		return Boolean(
-			name &&
-			!namesOf(shownList).includes(name) &&
-			(!coded || (entry.code && !coded.some((other) => other.code === entry.code)))
-		);
-	}
-
-	function suggestEntryCode() {
-		const coded = lists[shownList].coded;
-
-		if (newEntry && coded && !newEntry.code)
-			newEntry.code = uniqueCode(coded, suggestedCode(newEntry.name));
-	}
-
-	function confirmEntry() {
+	async function confirmEntry() {
 		if (!newEntry) return;
 
-		const list = lists[shownList];
-		const name = newEntry.name.trim();
+		const kind = shownList;
+		const code = newEntry.code.trim();
 
-		if (list.coded) list.coded.push({ name, code: newEntry.code });
-		else list.plain?.push(name);
-		newEntry = null;
-		save();
+		try {
+			await addValue(kind, { name: newEntry.name, code: code === '' ? null : code });
+		} catch (error) {
+			newEntryError = ApiError.message(error);
+			return;
+		}
+
+		closeEntry();
+		reloadLists();
 	}
 
-	/** Deletes the entry; what used it stays, with the field to fill in again. */
-	function askEntryDeletion(type: ListType, index: number) {
-		const name = namesOf(type)[index];
-		const uses = lists[type].uses(name);
+	function closeEntry() {
+		newEntry = null;
+		newEntryError = undefined;
+	}
+
+	/** Deletes the value once confirmed; the items using it stay, with the field to fill in again. */
+	async function askEntryDeletion(kind: ListKind, value: ListValue) {
+		const affected = await valueUses(kind, value.id).catch(failed);
 
 		askDeletion({
-			title: m.delete_title({ name }),
+			title: m.delete_title({ name: value.name }),
 			description: m.settings_entry_delete_description(),
-			affected: uses.map((use) => use.label),
-			remove: () => {
-				const list = lists[type];
-
-				for (const use of uses) use.set('');
-				list.coded?.splice(index, 1);
-				list.plain?.splice(index, 1);
+			affected,
+			remove: async () => {
+				await deleteValue(kind, value.id).catch(failed);
+				values.deleted(value.id);
+				reloadLists();
 			}
 		});
+	}
+
+	/** Applies a change to the example once its fake request ends, then shows it as saved. */
+	async function changeExample(apply: () => void) {
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		apply();
+		save();
 	}
 
 	/** Puts a part where the cursor stands in the pattern, or at its end. */
@@ -322,10 +340,11 @@
 			title: m.delete_title({ name: option.name }),
 			description: m.settings_option_delete_description(),
 			affected: productsUsing(option).map(productName),
-			remove: () => {
-				for (const { item } of using) item.source = '';
-				optionLibrary.splice(optionLibrary.indexOf(option), 1);
-			}
+			remove: () =>
+				changeExample(() => {
+					for (const { item } of using) item.source = '';
+					optionLibrary.splice(optionLibrary.indexOf(option), 1);
+				})
 		});
 	}
 
@@ -345,13 +364,14 @@
 			title: m.delete_title({ name: value.name }),
 			description: m.settings_value_delete_description(),
 			affected: using.map(({ variant }) => variant.sku),
-			remove: () => {
-				for (const { item } of productOptions(option)) {
-					item.values = item.values.filter((other) => other !== value.name);
-				}
-				for (const { variant, item } of using) variant.options[item.name] = '';
-				option.values.splice(option.values.indexOf(value), 1);
-			}
+			remove: () =>
+				changeExample(() => {
+					for (const { item } of productOptions(option)) {
+						item.values = item.values.filter((other) => other !== value.name);
+					}
+					for (const { variant, item } of using) variant.options[item.name] = '';
+					option.values.splice(option.values.indexOf(value), 1);
+				})
 		});
 	}
 
@@ -401,11 +421,7 @@
 	}
 
 	async function remove() {
-		const target = deletion;
-
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		target?.remove();
-		save();
+		await deletion?.remove();
 	}
 </script>
 
@@ -430,11 +446,14 @@
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
 		</Tabs.List>
 
-		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
+		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. A row
+		being added saves once confirmed, and the lists' values save each field themselves. -->
 		<form
 			class="mt-4"
 			onchange={(event) =>
-				(event.target as Element).closest('[data-pending]') ? undefined : save()}
+				(event.target as Element).closest('[data-pending], [data-saved-alone]')
+					? undefined
+					: save()}
 			onsubmit={(event) => event.preventDefault()}
 		>
 			<Tabs.Content value="metadata" class="flex flex-col gap-8">
@@ -445,12 +464,12 @@
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
 							aria-label={m.settings_lists()}
 						>
-							{#each listTypes as type (type)}
+							{#each lists as list (list.kind)}
 								{@render navItem(
-									lists[type].label(),
-									count(namesOf(type).length, m.settings_value_one, m.settings_value_other),
-									type === shownList,
-									() => chooseList(type)
+									listLabels[list.kind](),
+									count(list.size, m.settings_value_one, m.settings_value_other),
+									list.kind === shownList,
+									() => chooseList(list.kind)
 								)}
 							{/each}
 						</div>
@@ -789,14 +808,14 @@
 	</Button>
 {/snippet}
 
-{#snippet listEntries(type: ListType)}
-	{@const list = lists[type]}
-	<div class="flex min-w-0 flex-col">
+{#snippet listEntries(kind: ListKind)}
+	{@const coded = CODED_KINDS.has(kind)}
+	<div class="flex min-w-0 flex-col" data-saved-alone>
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
 					<Table.Head>{m.option_name()}</Table.Head>
-					{#if list.coded}
+					{#if coded}
 						<Table.Head class="w-40 min-w-40">{m.settings_code()}</Table.Head>
 					{/if}
 					<Table.Head class="w-32 text-right">{m.settings_used_by()}</Table.Head>
@@ -806,30 +825,40 @@
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each namesOf(type) as name, index (`${type}-${index}`)}
-					{@const coded = list.coded?.[index]}
-					{@const id = `${type}-${index}`}
+				{#each values.items as value (value.id)}
+					{@const id = `value-${value.id}`}
+					{@const error = valueErrors[value.id]}
 					<Table.Row class={editableRow}>
 						<Table.Cell>
-							<Input
-								id={`${id}-name`}
-								aria-label={m.option_name()}
-								bind:value={() => name, (value) => rename(type, index, value)}
-							/>
+							<div class="flex flex-col gap-1">
+								<Input
+									id={`${id}-name`}
+									aria-label={m.option_name()}
+									aria-invalid={error?.field === 'name' || undefined}
+									bind:value={
+										() => shownField(value, 'name'), (text) => editField(value, 'name', text)
+									}
+									onchange={() => saveValue(kind, value, 'name')}
+								/>
+								{#if error?.field === 'name'}
+									<p class="text-xs text-destructive">{error.message}</p>
+								{/if}
+							</div>
 						</Table.Cell>
 						{#if coded}
 							<Table.Cell>
 								{@render codeField(
 									`${id}-code`,
-									() => coded.code,
-									(code) => (coded.code = code),
-									clash(list.coded ?? [], coded)
+									() => shownField(value, 'code'),
+									(code) => editField(value, 'code', code),
+									error?.field === 'code' ? error.message : undefined,
+									() => saveValue(kind, value, 'code')
 								)}
 							</Table.Cell>
 						{/if}
-						<Table.Cell class="text-right tabular-nums">{list.uses(name).length}</Table.Cell>
+						<Table.Cell class="text-right tabular-nums">{value.uses}</Table.Cell>
 						<Table.Cell>
-							<RowEditActions pending={false} onremove={() => askEntryDeletion(type, index)} />
+							<RowEditActions pending={false} onremove={() => askEntryDeletion(kind, value)} />
 						</Table.Cell>
 					</Table.Row>
 				{/each}
@@ -837,20 +866,19 @@
 					{@const entry = newEntry}
 					<Table.Row class={editableRow} data-pending>
 						<Table.Cell class={requiredCell(true)}>
-							<Input
-								id="entry-new-name"
-								aria-label={m.option_name()}
-								bind:value={entry.name}
-								onchange={suggestEntryCode}
-							/>
+							<div class="flex flex-col gap-1">
+								<Input id="entry-new-name" aria-label={m.option_name()} bind:value={entry.name} />
+								{#if newEntryError}
+									<p class="text-xs text-destructive">{newEntryError}</p>
+								{/if}
+							</div>
 						</Table.Cell>
-						{#if list.coded}
-							<Table.Cell class={requiredCell(true)}>
+						{#if coded}
+							<Table.Cell>
 								{@render codeField(
 									'entry-new-code',
 									() => entry.code,
-									(code) => (entry.code = code),
-									Boolean(list.coded.some((other) => other.code === entry.code))
+									(code) => (entry.code = code)
 								)}
 							</Table.Cell>
 						{/if}
@@ -858,16 +886,16 @@
 						<Table.Cell>
 							<RowEditActions
 								pending
-								ready={entryReady(entry)}
+								ready={entry.name.trim() !== ''}
 								onconfirm={confirmEntry}
-								oncancel={() => (newEntry = null)}
+								oncancel={closeEntry}
 								onremove={() => {}}
 							/>
 						</Table.Cell>
 					</Table.Row>
 				{:else}
 					<AddRow
-						columns={list.coded ? 4 : 3}
+						columns={coded ? 4 : 3}
 						label={m.option_value_add()}
 						onclick={() => (newEntry = { name: '', code: '' })}
 					/>
@@ -939,7 +967,7 @@
 				`${id}-code`,
 				() => value.code,
 				(code) => (value.code = code),
-				clash(option.values, value)
+				clash(option.values, value) ? m.settings_code_taken() : undefined
 			)}
 		</Table.Cell>
 		<Table.Cell class="text-right tabular-nums">
@@ -956,17 +984,24 @@
 		</Table.Cell>
 	</Table.Row>
 {/snippet}
-<!-- A code is written in capitals; no two entries of a list share one. -->
-{#snippet codeField(id: string, get: () => string, set: (code: string) => void, taken: boolean)}
+<!-- A code is written in capitals; when it is refused, the reason shows under it. -->
+{#snippet codeField(
+	id: string,
+	get: () => string,
+	set: (code: string) => void,
+	error?: string,
+	onchange?: () => void
+)}
 	<div class="flex flex-col gap-1">
 		<Input
 			{id}
 			class="w-32 font-mono"
 			aria-label={m.settings_code()}
-			aria-invalid={taken || undefined}
+			aria-invalid={error !== undefined || undefined}
 			bind:value={get, (code) => set(code.toUpperCase())}
+			{onchange}
 		/>
-		{#if taken}<p class="text-xs text-destructive">{m.settings_code_taken()}</p>{/if}
+		{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
 	</div>
 {/snippet}
 

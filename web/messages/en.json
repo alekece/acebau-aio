@@ -320,6 +320,7 @@
 	"settings_type_collection": "Collections",
 	"settings_type_product_category": "Product categories",
 	"settings_type_material_category": "Material categories",
+	"settings_type_filament_kind": "Filament kinds",
 	"settings_type_file_kind": "File types",
 	"option_kind": "Type",
 	"option_kind_text": "Text",

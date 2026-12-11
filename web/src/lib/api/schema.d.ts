@@ -339,6 +339,27 @@ export interface paths {
 		patch: operations['update_material'];
 		trace?: never;
 	};
+	'/api/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the settings, each with its default until it is set. */
+		get: operations['get_settings'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the settings the body holds and keeps the others; the next calculations use them. An empty JSON object
+		 *     changes nothing and answers the settings as they are.
+		 */
+		patch: operations['update_settings'];
+		trace?: never;
+	};
 	'/api/suppliers': {
 		parameters: {
 			query?: never;
@@ -388,6 +409,11 @@ export interface components {
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Code: string;
+		/**
+		 * @description What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:
+		 *     1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`.
+		 */
+		CostFactor: components['schemas']['Fraction'];
 		/**
 		 * @description An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and
 		 *     is a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its
@@ -508,6 +534,11 @@ export interface components {
 		 * @enum {string}
 		 */
 		LifetimeStatus: 'sound' | 'ageing' | 'worn_out';
+		/**
+		 * @description The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8
+		 *     for 80 %. Read from and written as the exact decimal it holds, such as `0.8`.
+		 */
+		LifetimeWarning: components['schemas']['Fraction'];
 		/**
 		 * @description A list fields pick from; there is no other.
 		 * @enum {string}
@@ -808,18 +839,87 @@ export interface components {
 		 * @example 0.5
 		 */
 		Positive_Time: string;
+		/** Format: int32 */
+		Positive_i32: number;
+		/**
+		 * @description The unit a duration field opens in.
+		 * @enum {string}
+		 */
+		PreferredDurationUnit: 'min' | 'h';
+		/**
+		 * @description The unit a length field opens in.
+		 * @enum {string}
+		 */
+		PreferredLengthUnit: 'mm' | 'cm' | 'm';
+		/**
+		 * @description The unit a mass field opens in.
+		 * @enum {string}
+		 */
+		PreferredMassUnit: 'g' | 'kg';
+		/**
+		 * @description The unit a power field opens in.
+		 * @enum {string}
+		 */
+		PreferredPowerUnit: 'W' | 'kW';
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/h.
 		 * @example 0.5
 		 */
 		PricePerTime: string;
+		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
+		Settings: {
+			/** @description The margin of direct sales under which it shows as a warning; 0.7 by default. */
+			direct_target_margin: components['schemas']['TargetMargin'];
+			/** @description The unit a duration field opens in; minutes by default. */
+			duration_unit: components['schemas']['PreferredDurationUnit'];
+			/** @description The unit a length field opens in; centimetres by default. */
+			length_unit: components['schemas']['PreferredLengthUnit'];
+			/** @description The share of its machine model's average lifetime from which a machine shows as ageing; 0.8 by default. */
+			lifetime_warning: components['schemas']['LifetimeWarning'];
+			/** @description How many rows a page of a list shows, above 0; 15 by default. */
+			list_rows_per_page: components['schemas']['Positive_i32'];
+			/** @description What multiplies a filament's cost for the filament lost while printing; 1.05 by default. */
+			loss_factor: components['schemas']['CostFactor'];
+			/** @description The unit a mass field opens in; grams by default. */
+			mass_unit: components['schemas']['PreferredMassUnit'];
+			/** @description What multiplies a machine's electricity and amortization for unexpected expenses; 1.3 by default. */
+			overhead_factor: components['schemas']['CostFactor'];
+			/** @description The unit a power field opens in; watts by default. */
+			power_unit: components['schemas']['PreferredPowerUnit'];
+			/** @description The margin of sales to resellers under which it shows as a warning; 0.45 by default. */
+			reseller_target_margin: components['schemas']['TargetMargin'];
+			/** @description Which of a variant's manufacturing costs is shown and gives its margins; the median by default. */
+			shown_cost: components['schemas']['ShownCost'];
+			/** @description How many rows a page of a table inside a page shows, above 0; 10 by default. */
+			table_rows_per_page: components['schemas']['Positive_i32'];
+		};
+		SettingsPatch: {
+			direct_target_margin?: components['schemas']['TargetMargin'];
+			duration_unit?: components['schemas']['PreferredDurationUnit'];
+			length_unit?: components['schemas']['PreferredLengthUnit'];
+			lifetime_warning?: components['schemas']['LifetimeWarning'];
+			list_rows_per_page?: components['schemas']['Positive_i32'];
+			loss_factor?: components['schemas']['CostFactor'];
+			mass_unit?: components['schemas']['PreferredMassUnit'];
+			overhead_factor?: components['schemas']['CostFactor'];
+			power_unit?: components['schemas']['PreferredPowerUnit'];
+			reseller_target_margin?: components['schemas']['TargetMargin'];
+			shown_cost?: components['schemas']['ShownCost'];
+			table_rows_per_page?: components['schemas']['Positive_i32'];
+		};
 		/**
 		 * @description The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims
 		 *     its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must
 		 *     already be in lowercase.
 		 */
 		Shade: string;
+		/**
+		 * @description Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its
+		 *     margins.
+		 * @enum {string}
+		 */
+		ShownCost: 'lowest' | 'median' | 'average' | 'highest';
 		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
 		Supplier: {
 			email?: components['schemas']['Email'] | null;
@@ -858,6 +958,11 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/**
+		 * @description The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read
+		 *     from and written as the exact decimal it holds, such as `0.7`.
+		 */
+		TargetMargin: components['schemas']['Fraction'];
 	};
 	responses: never;
 	parameters: never;
@@ -2457,6 +2562,77 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The settings */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Settings'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SettingsPatch'];
+			};
+		};
+		responses: {
+			/** @description The settings as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Settings'];
+				};
+			};
+			/** @description The body is malformed, names an unknown setting, or a value breaks its rule */
 			422: {
 				headers: {
 					[name: string]: unknown;
