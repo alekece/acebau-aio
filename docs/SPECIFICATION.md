@@ -202,9 +202,10 @@ as the interface describes.
 ### Filaments
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
-  cost differently. Fields: brand, type and colour, each picked from those already used or typed anew, the shade,
-  shown as a dot before the colour, and an optional one-line note.
-- Columns: brand, type, colour, best price per kilogram and number of offers.
+  cost differently. Fields: brand, kind, colour, the shade, shown as a dot before the colour, and an optional
+  one-line note. The brand and the colour are picked from those already used or typed anew. Kinds form a list,
+  seeded with the common ones (PLA, PLA Matte, PLA Silk, PETG, ABS, ASA, TPU, …), that grows by typing a new one.
+- Columns: brand, kind, colour, best price per kilogram and number of offers.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
 
 ### Suppliers
@@ -295,9 +296,9 @@ Display.
 
 - Two sections, **Lists** and **Attributes**, each listing its items on the left and showing the chosen one's
   values on the right, in a table edited in place. Each value shows how many items use it.
-- The lists are the ones fields pick from: collections, product categories, material categories and file types.
-  There is no other kind of list, since each one feeds a field of a screen. Collections and product categories
-  also have a code for SKUs. A list grows here or by typing a new value in its field.
+- The lists are the ones fields pick from: collections, product categories, material categories, filament kinds and
+  file types. There is no other kind of list, since each one feeds a field of a screen. Collections and product
+  categories also have a code for SKUs. A list grows here or by typing a new value in its field.
 - An attribute has a name, a type, text or colour, and values, each with a code; a colour value also has its
   colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and type.
 - Renaming a list value, an attribute or an attribute value renames it wherever it is used, products and variants

@@ -39,6 +39,8 @@ pub enum ListKind {
     ProductCategory,
     /// The categories of materials.
     MaterialCategory,
+    /// The kinds of filament, such as PLA Matte.
+    FilamentKind,
     /// The types of product files, such as a notice.
     FileType,
 }
@@ -55,6 +57,7 @@ impl ListKind {
             Self::Collection => "collections",
             Self::ProductCategory => "product_categories",
             Self::MaterialCategory => "material_categories",
+            Self::FilamentKind => "filament_kinds",
             Self::FileType => "file_types",
         }
     }
@@ -66,6 +69,13 @@ impl ListKind {
                 item: "material",
                 table: "materials",
                 column: "category_id",
+                name: "name",
+            }],
+            Self::FilamentKind => &[ListField {
+                item: "filament",
+                table: "filaments",
+                column: "kind_id",
+                name: "brand || ' ' || colour",
             }],
             Self::Collection | Self::ProductCategory | Self::FileType => &[],
         }
@@ -94,10 +104,12 @@ pub(crate) mod schema {
 struct ListField {
     /// The kind of item, such as `material`.
     item: &'static str,
-    /// The table of the items, each with an `id` and a `name`.
+    /// The table of the items, each with an `id`.
     table: &'static str,
     /// The column holding the value's identifier.
     column: &'static str,
+    /// The expression naming an item, such as `name`.
+    name: &'static str,
 }
 
 /// A list fields pick from, stored in its own table.
@@ -118,6 +130,10 @@ pub struct ProductCategories;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MaterialCategories;
 
+/// The kinds of filament.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FilamentKinds;
+
 /// The types of product files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileTypes;
@@ -132,6 +148,10 @@ impl List for ProductCategories {
 
 impl List for MaterialCategories {
     const KIND: ListKind = ListKind::MaterialCategory;
+}
+
+impl List for FilamentKinds {
+    const KIND: ListKind = ListKind::FilamentKind;
 }
 
 impl List for FileTypes {
@@ -378,8 +398,8 @@ impl<L: List> ListValueId<L> {
             .iter()
             .map(|field| {
                 format!(
-                    "SELECT '{}' AS item, id AS item_id, name FROM {} WHERE {} = $1",
-                    field.item, field.table, field.column
+                    "SELECT '{}' AS item, id AS item_id, {} AS name FROM {} WHERE {} = $1",
+                    field.item, field.name, field.table, field.column
                 )
             })
             .collect();
@@ -761,7 +781,7 @@ mod tests {
             (4, Some(2), 4, None)
         );
 
-        let lists = View::<ListSummary>::find(&mut database, ()).await.unwrap();
+        let lists = View::<ListSummary>::fetch_all(&mut database).await.unwrap();
 
         assert_eq!(
             lists,
@@ -777,6 +797,10 @@ mod tests {
                 ListSummary {
                     kind: ListKind::MaterialCategory,
                     size: 4
+                },
+                ListSummary {
+                    kind: ListKind::FilamentKind,
+                    size: 9
                 },
                 ListSummary {
                     kind: ListKind::FileType,

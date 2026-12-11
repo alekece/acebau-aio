@@ -2,14 +2,16 @@
 
 use std::{cmp::Ordering, num::NonZeroUsize};
 
-use acebau_unit::{Decimal, Exact, Price};
+use acebau_unit::{Decimal, Exact, Mass, Price};
+use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
+use thiserror::Error;
 use time::Date;
 
 use crate::{
     Apply, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction,
     Validated, View,
-    models::{MaterialId, MaterialUnit, SupplierId},
+    models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -18,13 +20,29 @@ use crate::{
 #[sqlx(transparent)]
 pub struct OfferId(pub i64);
 
-/// Where to buy a material and at what price, excluding VAT.
+/// Why an offer breaks a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum OfferError {
+    /// The item offered comes only in lots of a fixed quantity, which the offer's quantity per lot is not.
+    #[error("the item offered does not come in lots of this quantity")]
+    InvalidQuantityPerLot,
+}
+
+/// The item an offer sells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OfferItem {
+    Material(MaterialId),
+    Filament(FilamentId),
+}
+
+/// Where to buy a material or a filament and at what price, excluding VAT.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[patch(attribute(derive(Debug, Default, PartialEq)))]
 pub struct Offer {
-    /// The material offered; it never changes.
+    /// The item offered; it never changes.
     #[patch(skip)]
-    pub material_id: MaterialId,
+    #[sqlx(flatten)]
+    pub item: OfferItem,
     pub supplier_id: SupplierId,
     pub brand: Option<NonBlank>,
     /// The address of its page on the supplier's website.
@@ -32,7 +50,7 @@ pub struct Offer {
     /// The price of one lot.
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
-    /// metres.
+    /// metres, or 1000 for a 1 kg spool of filament, counted in grams.
     pub quantity_per_lot: Positive<Decimal>,
 }
 
@@ -53,10 +71,11 @@ pub struct UnitPrice {
     pub quantity_per_lot: Positive<Decimal>,
 }
 
-/// Which offers to find: every one, or only those of a material or a supplier.
+/// Which offers to find: every one, or only those of a material, a filament or a supplier.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct OfferFilter {
     pub material_id: Option<MaterialId>,
+    pub filament_id: Option<FilamentId>,
     pub supplier_id: Option<SupplierId>,
 }
 
@@ -66,6 +85,46 @@ pub struct OfferPriceFilter {
     pub offer_id: Option<OfferId>,
 }
 
+impl OfferItem {
+    /// The quantity every lot of the item holds, when the item imposes one: a filament comes in spools of 1 kg.
+    pub fn fixed_quantity_per_lot(self) -> Option<Mass> {
+        match self {
+            Self::Material(_) => None,
+            Self::Filament(_) => Some(Mass::from_kilograms(1)),
+        }
+    }
+
+    pub fn material_id(self) -> Option<MaterialId> {
+        match self {
+            Self::Material(id) => Some(id),
+            Self::Filament(_) => None,
+        }
+    }
+
+    pub fn filament_id(self) -> Option<FilamentId> {
+        match self {
+            Self::Material(_) => None,
+            Self::Filament(id) => Some(id),
+        }
+    }
+}
+
+impl FromRow<'_, PgRow> for OfferItem {
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        let material_id = row.try_get("material_id")?;
+        let filament_id = row.try_get("filament_id")?;
+
+        match (material_id, filament_id) {
+            (Some(id), None) => Ok(Self::Material(id)),
+            (None, Some(id)) => Ok(Self::Filament(id)),
+            _ => Err(sqlx::Error::ColumnDecode {
+                index: "material_id".to_owned(),
+                source: "an offer belongs to exactly one material or filament".into(),
+            }),
+        }
+    }
+}
+
 impl Identity for Offer {
     type Id = OfferId;
 }
@@ -73,6 +132,17 @@ impl Identity for Offer {
 impl Entity for Offer {
     type New = Validated<Self>;
     type Patch = OfferPatch;
+
+    fn validate(self) -> Result<Validated<Self>, Error> {
+        // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
+        if let Some(fixed) = self.item.fixed_quantity_per_lot()
+            && Mass::new(*self.quantity_per_lot) != fixed
+        {
+            return Err(OfferError::InvalidQuantityPerLot.into());
+        }
+
+        Ok(Validated::new(self))
+    }
 }
 
 impl Offer {
@@ -131,10 +201,12 @@ impl<D: Executor> ReadOnlyRepository<Offer> for D {
     async fn find(&mut self, filter: OfferFilter) -> Result<Vec<Record<Offer>>, Error> {
         let records = sqlx::query_as(
             "SELECT * FROM offers \
-             WHERE ($1::bigint IS NULL OR material_id = $1) AND ($2::bigint IS NULL OR supplier_id = $2) \
+             WHERE ($1::bigint IS NULL OR material_id = $1) AND ($2::bigint IS NULL OR filament_id = $2) \
+             AND ($3::bigint IS NULL OR supplier_id = $3) \
              ORDER BY id",
         )
         .bind(filter.material_id)
+        .bind(filter.filament_id)
         .bind(filter.supplier_id)
         .fetch_all(self.executor())
         .await?;
@@ -179,26 +251,33 @@ impl<D: Executor> ReadOnlyRepository<Offer> for D {
 }
 
 impl<D: Executor> Repository<Offer> for D {
-    /// Stores a new offer, starting its price history. Fails with [`Error::ForeignKeyViolation`] when its material or
+    /// Stores a new offer, starting its price history. Fails with [`Error::ForeignKeyViolation`] when its item or
     /// supplier does not exist.
     async fn insert(&mut self, entity: &Validated<Offer>) -> Result<Record<Offer>, Error> {
         let offer: &Offer = entity;
         let mut transaction = self.begin().await?;
-        let material_unit = sqlx::query_scalar::<_, MaterialUnit>("SELECT unit FROM materials WHERE id = $1")
-            .bind(offer.material_id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::ForeignKeyViolation {
-                constraint: "offers_material_id_fkey".to_owned(),
-            })?;
+
+        let material_unit = match offer.item {
+            OfferItem::Material(material_id) => Some(
+                sqlx::query_scalar::<_, MaterialUnit>("SELECT unit FROM materials WHERE id = $1")
+                    .bind(material_id)
+                    .fetch_optional(transaction.executor())
+                    .await?
+                    .ok_or(Error::ForeignKeyViolation {
+                        constraint: "offers_material_id_fkey".to_owned(),
+                    })?,
+            ),
+            OfferItem::Filament(_) => None,
+        };
 
         let id = sqlx::query_scalar(
             "INSERT INTO offers \
-             (material_id, material_unit, supplier_id, brand, link, lot_price, quantity_per_lot) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+             (material_id, material_unit, filament_id, supplier_id, brand, link, lot_price, quantity_per_lot) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
-        .bind(offer.material_id)
+        .bind(offer.item.material_id())
         .bind(material_unit)
+        .bind(offer.item.filament_id())
         .bind(offer.supplier_id)
         .bind(&offer.brand)
         .bind(&offer.link)
@@ -301,7 +380,7 @@ mod tests {
     /// An offer of the material 1 by the supplier 1 at `lot_price` € for `quantity_per_lot` of it.
     fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
         Offer {
-            material_id: MaterialId(1),
+            item: OfferItem::Material(MaterialId(1)),
             supplier_id: SupplierId(1),
             brand: None,
             link: None,
@@ -358,6 +437,23 @@ mod tests {
             offer(dec!(25.80), dec!(20)).unit_price()
         );
         assert!(offer(dec!(1), dec!(3)).unit_price() < offer(dec!(0.34), dec!(1)).unit_price());
+    }
+
+    #[test]
+    fn a_filament_offer_is_a_lot_of_one_kilogram() {
+        let material = offer(dec!(19.99), dec!(500));
+        let spool = Offer {
+            item: OfferItem::Filament(FilamentId(1)),
+            ..offer(dec!(19.99), dec!(1000))
+        };
+        let short_spool = Offer {
+            quantity_per_lot: Positive::new(dec!(500)).unwrap(),
+            ..spool.clone()
+        };
+
+        assert!(material.validate().is_ok());
+        assert!(spool.validate().is_ok());
+        assert!(matches!(short_spool.validate(), Err(Error::InvalidValue(_))));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -425,6 +521,91 @@ mod tests {
             offer(dec!(12.90), dec!(10))
         );
         assert_eq!(history(&mut database, ids[0]).await, [(dec!(12.90), dec!(10))]);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn an_offer_belongs_to_a_filament_and_goes_with_it(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+        sqlx::query(
+            "INSERT INTO filaments (brand, kind_id, colour, shade) \
+             SELECT 'Elegoo', id, 'Café', '#6f4e37' FROM filament_kinds WHERE name = 'PLA Matte'",
+        )
+        .execute(database.executor())
+        .await
+        .unwrap();
+
+        let invalid_shade =
+            sqlx::query("INSERT INTO filaments (brand, colour, shade) VALUES ('Elegoo', 'Blanc', '#FFFFFF')")
+                .execute(database.executor())
+                .await;
+
+        assert!(invalid_shade.is_err(), "a shade is lowercase #rrggbb");
+
+        let spool = Offer {
+            item: OfferItem::Filament(FilamentId(1)),
+            ..offer(dec!(19.99), dec!(1000))
+        };
+
+        let short_spool = sqlx::query(
+            "INSERT INTO offers (filament_id, supplier_id, lot_price, quantity_per_lot) \
+             VALUES (1, 1, 10, 500)",
+        )
+        .execute(database.executor())
+        .await;
+
+        assert!(short_spool.is_err(), "a filament offer is a lot of 1000 g");
+
+        let id = Repository::<Offer>::insert(&mut database, &spool.clone().validate().unwrap())
+            .await
+            .unwrap()
+            .id;
+        let short_lot = OfferPatch {
+            quantity_per_lot: Some(Positive::new(dec!(500)).unwrap()),
+            ..OfferPatch::default()
+        };
+
+        assert!(matches!(
+            Repository::<Offer>::update(&mut database, id, short_lot).await,
+            Err(Error::InvalidValue(_))
+        ));
+        assert!(
+            sqlx::query("UPDATE offers SET quantity_per_lot = 500 WHERE id = $1")
+                .bind(id)
+                .execute(database.executor())
+                .await
+                .is_err(),
+            "a stored filament offer stays a lot of 1000 g"
+        );
+
+        let filter = OfferFilter {
+            filament_id: Some(FilamentId(1)),
+            ..OfferFilter::default()
+        };
+        let offers = ReadOnlyRepository::<Offer>::find(&mut database, filter).await.unwrap();
+
+        assert_eq!(offers, [Record { id, data: spool }]);
+
+        let both = sqlx::query(
+            "INSERT INTO offers (material_id, material_unit, filament_id, supplier_id, lot_price, quantity_per_lot) \
+             VALUES (1, 'metre', 1, 1, 1, 1)",
+        )
+        .execute(database.executor())
+        .await;
+
+        assert!(both.is_err(), "an offer belongs to one item only");
+
+        Repository::<crate::models::Filament>::delete(&mut database, FilamentId(1))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            ReadOnlyRepository::<Offer>::count(&mut database).await.unwrap(),
+            1,
+            "deleting a filament deletes its offers only"
+        );
+        assert!(history(&mut database, id).await.is_empty());
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

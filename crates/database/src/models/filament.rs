@@ -1,0 +1,290 @@
+//! Filaments and their PostgreSQL storage.
+
+use std::num::NonZeroUsize;
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+
+use crate::{
+    Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, View,
+    models::{FilamentKinds, ListValueId, ListValueRef},
+    types::{NonBlank, Shade},
+};
+
+/// The identifier of a filament.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct FilamentId(pub i64);
+
+/// One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Filament {
+    /// Such as Elegoo.
+    pub brand: NonBlank,
+    /// A value of the filament kinds list, such as PLA Matte; deleting the value empties it.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ListValueId>))]
+    pub kind_id: Option<ListValueId<FilamentKinds>>,
+    /// The name of the colour, such as Café.
+    pub colour: NonBlank,
+    /// The colour it shows.
+    pub shade: Shade,
+    /// A short practical detail.
+    pub note: Option<NonBlank>,
+}
+
+/// A filament to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NewFilament {
+    pub brand: NonBlank,
+    /// Its kind, a value of the filament kinds list, which gains a value given by a name it lacks.
+    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::list::schema::ListValueRef))]
+    pub kind: ListValueRef<FilamentKinds>,
+    pub colour: NonBlank,
+    pub shade: Shade,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub note: Option<NonBlank>,
+}
+
+/// The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct FilamentPatch {
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub brand: Option<NonBlank>,
+    /// Its kind, as [`NewFilament::kind`] gives it.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(
+        feature = "utoipa",
+        schema(nullable = false, value_type = Option<crate::models::list::schema::ListValueRef>)
+    )]
+    pub kind: Option<ListValueRef<FilamentKinds>>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub colour: Option<NonBlank>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub shade: Option<Shade>,
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub note: Option<Option<NonBlank>>,
+}
+
+/// A brand filaments already use, for a field to pick from.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct FilamentBrand {
+    pub name: NonBlank,
+}
+
+/// A colour name filaments already use, with a shade it shows, for a field to pick from.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct FilamentColour {
+    pub name: NonBlank,
+    pub shade: Shade,
+}
+
+impl Identity for Filament {
+    type Id = FilamentId;
+}
+
+impl Entity for Filament {
+    type New = NewFilament;
+    type Patch = FilamentPatch;
+}
+
+impl Filament {
+    /// The query reading, ordered by brand, kind and colour, every filament or only those of `ids` when set, and at
+    /// most `size` of them from the `offset`-th when set.
+    fn query(
+        ids: Option<&[FilamentId]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
+        sqlx::query_as(
+            "SELECT filaments.* FROM filaments LEFT JOIN filament_kinds ON filament_kinds.id = filaments.kind_id \
+             WHERE ($1::bigint[] IS NULL OR filaments.id = ANY($1)) \
+             ORDER BY filaments.brand, filament_kinds.name, filaments.colour, filaments.id LIMIT $2 OFFSET $3",
+        )
+        .bind(ids)
+        .bind(size.map(|size| size.get().to_sql()))
+        .bind(offset.to_sql())
+    }
+}
+
+impl<D: Executor> ReadOnlyRepository<Filament> for D {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<Record<Filament>>, Error> {
+        Ok(Filament::query(None, 0, None).fetch_all(self.executor()).await?)
+    }
+
+    async fn fetch_by_id(&mut self, id: FilamentId) -> Result<Record<Filament>, Error> {
+        Filament::query(Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[FilamentId]) -> Result<Vec<Record<Filament>>, Error> {
+        Ok(Filament::query(Some(ids), 0, None).fetch_all(self.executor()).await?)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM filaments")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Filament>>, Error> {
+        Ok(Filament::query(None, offset, Some(size))
+            .fetch_all(self.executor())
+            .await?)
+    }
+}
+
+impl<D: Executor> Repository<Filament> for D {
+    /// Stores a new filament, adding a kind given by name to the filament kinds list when it lacks it. Fails with
+    /// [`Error::UniqueViolation`] when another filament has its brand, kind and colour, and
+    /// [`Error::ForeignKeyViolation`] when its kind is no filament kind.
+    async fn insert(&mut self, new: &NewFilament) -> Result<Record<Filament>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let filament = Filament {
+            brand: new.brand.clone(),
+            kind_id: Some(new.kind.id(&mut transaction).await?),
+            colour: new.colour.clone(),
+            shade: new.shade.clone(),
+            note: new.note.clone(),
+        }
+        .validate()?;
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO filaments (brand, kind_id, colour, shade, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(&filament.brand)
+        .bind(filament.kind_id)
+        .bind(&filament.colour)
+        .bind(&filament.shade)
+        .bind(&filament.note)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: filament.into_inner(),
+        })
+    }
+
+    /// Changes the filament as [`Repository::update`] does, adding a kind given by name to the filament kinds list
+    /// when it lacks it. Fails as [`Repository::insert`] does too.
+    async fn update(&mut self, id: FilamentId, patch: FilamentPatch) -> Result<Record<Filament>, Error> {
+        let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1";
+        let mut transaction = self.begin().await?;
+
+        let record: Record<Filament> = sqlx::query_as("SELECT * FROM filaments WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let stored = record.data;
+
+        let kind_id = match patch.kind {
+            Some(kind) => Some(kind.id(&mut transaction).await?),
+            None => stored.kind_id,
+        };
+
+        let filament = Filament {
+            brand: patch.brand.unwrap_or(stored.brand),
+            kind_id,
+            colour: patch.colour.unwrap_or(stored.colour),
+            shade: patch.shade.unwrap_or(stored.shade),
+            note: patch.note.unwrap_or(stored.note),
+        }
+        .validate()?;
+
+        sqlx::query(query)
+            .bind(id)
+            .bind(&filament.brand)
+            .bind(filament.kind_id)
+            .bind(&filament.colour)
+            .bind(&filament.shade)
+            .bind(&filament.note)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: filament.into_inner(),
+        })
+    }
+
+    async fn delete(&mut self, id: FilamentId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM filaments WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<D: Executor> View<FilamentBrand> for D {
+    type Filter = ();
+
+    /// The brands filaments use, in alphabetical order.
+    async fn find(&mut self, (): ()) -> Result<Vec<FilamentBrand>, Error> {
+        let brands = sqlx::query_as("SELECT DISTINCT brand AS name FROM filaments ORDER BY name")
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(brands)
+    }
+}
+
+impl<D: Executor> View<FilamentColour> for D {
+    type Filter = ();
+
+    /// The colour names filaments use, each with every shade it shows, in alphabetical order.
+    async fn find(&mut self, (): ()) -> Result<Vec<FilamentColour>, Error> {
+        let colours = sqlx::query_as("SELECT DISTINCT colour AS name, shade FROM filaments ORDER BY name, shade")
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(colours)
+    }
+}

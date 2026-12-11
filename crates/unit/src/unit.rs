@@ -58,7 +58,9 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::{DataSizeUnit, EnergyUnit, FractionUnit, LengthUnit, PeriodUnit, PowerUnit, PriceUnit, TimeUnit};
+    use crate::{
+        DataSizeUnit, EnergyUnit, FractionUnit, LengthUnit, MassUnit, PeriodUnit, PowerUnit, PriceUnit, TimeUnit,
+    };
 
     /// Checks that a dimension's factors count its smallest unit, that `largest()` is its largest, and that every
     /// unit has its own symbol.
@@ -77,6 +79,7 @@ mod tests {
         assert_scale::<EnergyUnit>();
         assert_scale::<PowerUnit>();
         assert_scale::<LengthUnit>();
+        assert_scale::<MassUnit>();
         assert_scale::<TimeUnit>();
         assert_scale::<PeriodUnit>();
         assert_scale::<FractionUnit>();
