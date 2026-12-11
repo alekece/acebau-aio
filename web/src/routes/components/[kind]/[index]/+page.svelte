@@ -407,15 +407,10 @@
 			piece &&
 			['piece-reference', 'piece-description'].includes(target.id)
 		) {
-			const { id, form } = $state.snapshot(piece);
+			const { form } = $state.snapshot(piece);
 			const field = target.id === 'piece-reference' ? 'reference' : 'description';
 
-			void resourceAutosave(pieceResource(id)).save(
-				() => savePiece(id, form, field),
-				pieceResource(id)
-			);
-
-			return;
+			return changePiece((id) => savePiece(id, form, field));
 		}
 
 		if (kind !== 'suppliers') return save();

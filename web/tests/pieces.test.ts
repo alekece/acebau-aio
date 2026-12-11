@@ -79,11 +79,25 @@ test('creates a piece with a file, adds a version, goes back to v1, downloads an
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 	await expect.poll(() => api.pieces[0].current_version).toBe(1);
 
-	const download = page.waitForEvent('download');
+	// A download bypasses the faked routes: the link is checked to serve the file of v1 as an attachment.
+	const download = page.getByRole('link', { name: 'Télécharger' });
 
-	await page.getByRole('link', { name: 'Télécharger' }).click();
-	expect((await download).suggestedFilename()).toBe('socle-v1.3mf');
-	expect(readFileSync(await (await download).path()).equals(SAMPLE)).toBe(true);
+	await expect(download).toHaveAttribute('download');
+
+	const downloaded = await page.evaluate(
+		async (url) => {
+			const response = await fetch(url ?? '');
+
+			return {
+				disposition: response.headers.get('content-disposition'),
+				bytes: [...new Uint8Array(await response.arrayBuffer())]
+			};
+		},
+		await download.getAttribute('href')
+	);
+
+	expect(downloaded.disposition).toBe('attachment; filename="socle-v1.3mf"');
+	expect(Buffer.from(downloaded.bytes).equals(SAMPLE)).toBe(true);
 
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
 	await expect(dialog.getByRole('img', { name: 'ONDRA-SOCLE-M · v1' })).toBeVisible();
@@ -112,9 +126,10 @@ test('creates a piece without a file, then adds its first version and replaces i
 	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
 
-	await page
-		.getByLabel('Remplacer', { exact: true })
-		.setInputFiles(file('abat-jour-corrige.3mf', 'v1 corrigée'));
+	const chooser = page.waitForEvent('filechooser');
+
+	await page.getByRole('button', { name: 'Remplacer' }).and(page.locator('button')).click();
+	await (await chooser).setFiles(file('abat-jour-corrige.3mf', 'v1 corrigée'));
 	await expect(page.getByText('abat-jour-corrige.3mf')).toBeVisible();
 	expect(api.pieces[0].versions).toHaveLength(1);
 	expect(api.files.get(api.pieces[0].versions[0].file_id)?.content.toString()).toBe('v1 corrigée');
