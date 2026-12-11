@@ -6,7 +6,7 @@ use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    AssertSqlSafe, Decode, Encode, FromRow, Postgres, Row, Type,
+    AssertSqlSafe, Decode, Encode, FromRow, Postgres, Type,
     encode::IsNull,
     error::BoxDynError,
     postgres::{PgArgumentBuffer, PgArguments, PgHasArrayType, PgRow, PgTypeInfo, PgValueRef},
@@ -48,6 +48,28 @@ impl ListKind {
     pub const fn has_codes(self) -> bool {
         matches!(self, Self::Collection | Self::ProductCategory)
     }
+
+    /// The table holding the list's values.
+    const fn table(self) -> &'static str {
+        match self {
+            Self::Collection => "collections",
+            Self::ProductCategory => "product_categories",
+            Self::MaterialCategory => "material_categories",
+            Self::FileType => "file_types",
+        }
+    }
+
+    /// The fields of items that take their value from the list.
+    const fn fields(self) -> &'static [ListField] {
+        match self {
+            Self::MaterialCategory => &[ListField {
+                item: "material",
+                table: "materials",
+                column: "category_id",
+            }],
+            Self::Collection | Self::ProductCategory | Self::FileType => &[],
+        }
+    }
 }
 
 /// The OpenAPI descriptions of the types generic over a list, the same for every list.
@@ -72,31 +94,18 @@ pub mod schema {
     }
 }
 
-mod sealed {
-    /// A field of an item that takes its value from a list, such as a material's category.
-    pub struct ListField {
-        /// The kind of item, such as `material`.
-        pub item: &'static str,
-        /// The table of the items, each with an `id` and a `name`.
-        pub table: &'static str,
-        /// The column holding the value's identifier.
-        pub column: &'static str,
-    }
-
-    /// Where a list is stored. Only this module's lists implement it, so the names below are the only ones the
-    /// lists' queries are built from.
-    pub trait Stored {
-        /// The table holding the list's values.
-        const TABLE: &'static str;
-        /// The fields of items that take their value from the list.
-        const FIELDS: &'static [ListField];
-    }
+/// A field of an item that takes its value from a list, such as a material's category.
+struct ListField {
+    /// The kind of item, such as `material`.
+    item: &'static str,
+    /// The table of the items, each with an `id` and a `name`.
+    table: &'static str,
+    /// The column holding the value's identifier.
+    column: &'static str,
 }
 
-use sealed::{ListField, Stored};
-
 /// A list fields pick from, stored in its own table.
-pub trait List: Stored + Send + Sync + Unpin + 'static {
+pub trait List: Send + Sync + Unpin + 'static {
     /// Which list it is.
     const KIND: ListKind;
 }
@@ -117,40 +126,16 @@ pub struct MaterialCategories;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileTypes;
 
-impl Stored for Collections {
-    const TABLE: &'static str = "collections";
-    const FIELDS: &'static [ListField] = &[];
-}
-
 impl List for Collections {
     const KIND: ListKind = ListKind::Collection;
-}
-
-impl Stored for ProductCategories {
-    const TABLE: &'static str = "product_categories";
-    const FIELDS: &'static [ListField] = &[];
 }
 
 impl List for ProductCategories {
     const KIND: ListKind = ListKind::ProductCategory;
 }
 
-impl Stored for MaterialCategories {
-    const TABLE: &'static str = "material_categories";
-    const FIELDS: &'static [ListField] = &[ListField {
-        item: "material",
-        table: "materials",
-        column: "category_id",
-    }];
-}
-
 impl List for MaterialCategories {
     const KIND: ListKind = ListKind::MaterialCategory;
-}
-
-impl Stored for FileTypes {
-    const TABLE: &'static str = "file_types";
-    const FIELDS: &'static [ListField] = &[];
 }
 
 impl List for FileTypes {
@@ -158,26 +143,14 @@ impl List for FileTypes {
 }
 
 /// A list with how many values it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ListSummary {
     pub kind: ListKind,
     /// How many values it holds.
+    #[sqlx(try_from = "i64")]
     pub size: u64,
-}
-
-impl FromRow<'_, PgRow> for ListSummary {
-    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
-        let size: i64 = row.try_get("size")?;
-
-        let size = u64::try_from(size).map_err(|_| sqlx::Error::Decode("the list size is below 0".into()))?;
-
-        Ok(Self {
-            kind: row.try_get("kind")?,
-            size,
-        })
-    }
 }
 
 /// The identifier of a value of the list `L`, which no other list's field takes.
@@ -221,34 +194,11 @@ impl<'r, L> Decode<'r, Postgres> for ListValueId<L> {
     }
 }
 
-#[cfg(feature = "utoipa")]
-impl<L> utoipa::PartialSchema for ListValueId<L> {
-    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
-        <schema::ListValueId as utoipa::PartialSchema>::schema()
-    }
-}
-
-#[cfg(feature = "utoipa")]
-impl<L> utoipa::ToSchema for ListValueId<L> {
-    fn name() -> std::borrow::Cow<'static, str> {
-        <schema::ListValueId as utoipa::ToSchema>::name()
-    }
-}
-
 /// How many items use a list value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
 pub struct ListValueMetadata {
+    #[sqlx(try_from = "i64")]
     pub uses: u64,
-}
-
-impl FromRow<'_, PgRow> for ListValueMetadata {
-    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
-        let uses: i64 = row.try_get("uses")?;
-
-        let uses = u64::try_from(uses).map_err(|_| sqlx::Error::Decode("the use count is below 0".into()))?;
-
-        Ok(Self { uses })
-    }
 }
 
 /// An item using a list value, such as a material of a material category.
@@ -273,24 +223,6 @@ pub enum ListValueRef<L> {
     Id(ListValueId<L>),
     /// The value of the list with this name.
     Name(NonBlank),
-}
-
-#[cfg(feature = "utoipa")]
-impl<L> utoipa::PartialSchema for ListValueRef<L> {
-    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
-        <schema::ListValueRef as utoipa::PartialSchema>::schema()
-    }
-}
-
-#[cfg(feature = "utoipa")]
-impl<L> utoipa::ToSchema for ListValueRef<L> {
-    fn name() -> std::borrow::Cow<'static, str> {
-        <schema::ListValueRef as utoipa::ToSchema>::name()
-    }
-
-    fn schemas(schemas: &mut Vec<(String, utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>)>) {
-        <schema::ListValueRef as utoipa::ToSchema>::schemas(schemas);
-    }
 }
 
 /// What a client sends to add a value to a list.
@@ -365,24 +297,61 @@ impl<L: List> ListValue<L> {
         })
     }
 
-    /// The columns a value is read from: its identifier, its name and its code, none in a list without codes.
-    fn columns() -> &'static str {
-        if L::KIND.has_codes() {
-            "id, name, code"
+    /// The query reading, by name, the values of the list as `O`, only those of `ids` when set, and at most `size` of
+    /// them from the `offset`-th when set, each with its identifier, its name, its code, none in a list without codes,
+    /// and how many items use it.
+    fn query<'q, O>(
+        ids: Option<&'q [ListValueId<L>]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'q, Postgres, O, PgArguments>
+    where
+        O: for<'r> FromRow<'r, PgRow>,
+    {
+        let table = L::KIND.table();
+        let code = if L::KIND.has_codes() {
+            "code"
         } else {
-            "id, name, NULL::text AS code"
-        }
+            "NULL::text AS code"
+        };
+
+        let counts: Vec<String> = L::KIND
+            .fields()
+            .iter()
+            .map(|field| {
+                format!(
+                    "(SELECT count(*) FROM {items} WHERE {items}.{column} = {table}.id)",
+                    items = field.table,
+                    column = field.column,
+                )
+            })
+            .collect();
+
+        let uses = if counts.is_empty() {
+            "0::bigint".to_owned()
+        } else {
+            counts.join(" + ")
+        };
+
+        sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT id, name, {code}, {uses} AS uses FROM {table} WHERE ($1::bigint[] IS NULL OR id = ANY($1)) \
+             ORDER BY name LIMIT $2 OFFSET $3"
+        )))
+        .bind(ids)
+        .bind(size.map(|size| size.get().to_sql()))
+        .bind(offset.to_sql())
     }
 }
 
 impl<L: List> ListValueId<L> {
     /// The items using this value, by kind of item and name; none for an unknown value.
     pub async fn uses(self, database: &mut impl Executor) -> Result<Vec<ListValueUse>, Error> {
-        if L::FIELDS.is_empty() {
+        if L::KIND.fields().is_empty() {
             return Ok(Vec::new());
         }
 
-        let items: Vec<String> = L::FIELDS
+        let items: Vec<String> = L::KIND
+            .fields()
             .iter()
             .map(|field| {
                 format!(
@@ -415,10 +384,13 @@ impl<L: List> ListValueRef<L> {
 
         let mut transaction = database.begin().await?;
 
-        let id = sqlx::query_scalar(AssertSqlSafe(format!("SELECT id FROM {} WHERE name = $1", L::TABLE)))
-            .bind(name)
-            .fetch_optional(transaction.executor())
-            .await?;
+        let id = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT id FROM {} WHERE name = $1",
+            L::KIND.table()
+        )))
+        .bind(name)
+        .fetch_optional(transaction.executor())
+        .await?;
 
         let id = match id {
             Some(id) => id,
@@ -459,86 +431,28 @@ impl<L: List> Entity for ListValue<L> {
     }
 }
 
-impl<L: List> Expanded<ListValue<L>> {
-    /// The query reading the values of the list by name, only those of `ids` when set, and at most `size` of them
-    /// from the `offset`-th when set, with their uses.
-    fn query<'q>(
-        ids: Option<&'q [ListValueId<L>]>,
-        offset: usize,
-        size: Option<NonZeroUsize>,
-    ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
-        let counts: Vec<String> = L::FIELDS
-            .iter()
-            .map(|field| {
-                format!(
-                    "(SELECT count(*) FROM {table} WHERE {table}.{column} = {list}.id)",
-                    table = field.table,
-                    column = field.column,
-                    list = L::TABLE
-                )
-            })
-            .collect();
-
-        let uses = if counts.is_empty() {
-            "0::bigint".to_owned()
-        } else {
-            counts.join(" + ")
-        };
-
-        sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT {columns}, {uses} AS uses FROM {list} WHERE ($1::bigint[] IS NULL OR id = ANY($1)) \
-             ORDER BY name LIMIT $2 OFFSET $3",
-            columns = ListValue::<L>::columns(),
-            list = L::TABLE
-        )))
-        .bind(ids)
-        .bind(size.map(|size| size.get().to_sql()))
-        .bind(offset.to_sql())
-    }
-}
-
 impl<D: Executor, L: List> ReadOnlyRepository<ListValue<L>> for D {
     type Filter = ();
 
     async fn find(&mut self, _: ()) -> Result<Vec<Record<ListValue<L>>>, Error> {
-        let records = sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT {} FROM {} ORDER BY name",
-            ListValue::<L>::columns(),
-            L::TABLE
-        )))
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(records)
+        Ok(ListValue::<L>::query(None, 0, None).fetch_all(self.executor()).await?)
     }
 
     async fn fetch_by_id(&mut self, id: ListValueId<L>) -> Result<Record<ListValue<L>>, Error> {
-        sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT {} FROM {} WHERE id = $1",
-            ListValue::<L>::columns(),
-            L::TABLE
-        )))
-        .bind(id)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)
+        ListValue::<L>::query(Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
     }
 
     async fn fetch_many(&mut self, ids: &[ListValueId<L>]) -> Result<Vec<Record<ListValue<L>>>, Error> {
-        let records = sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT {} FROM {} WHERE id = ANY($1) ORDER BY name",
-            ListValue::<L>::columns(),
-            L::TABLE
-        )))
-        .bind(ids)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(records)
+        Ok(ListValue::<L>::query(Some(ids), 0, None)
+            .fetch_all(self.executor())
+            .await?)
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {}", L::TABLE)))
+        let count = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {}", L::KIND.table())))
             .fetch_one(self.executor())
             .await?;
 
@@ -546,17 +460,9 @@ impl<D: Executor, L: List> ReadOnlyRepository<ListValue<L>> for D {
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<ListValue<L>>>, Error> {
-        let records = sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT {} FROM {} ORDER BY name LIMIT $1 OFFSET $2",
-            ListValue::<L>::columns(),
-            L::TABLE
-        )))
-        .bind(size.get().to_sql())
-        .bind(offset.to_sql())
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(records)
+        Ok(ListValue::<L>::query(None, offset, Some(size))
+            .fetch_all(self.executor())
+            .await?)
     }
 }
 
@@ -564,20 +470,18 @@ impl<D: Executor, L: List> ReadOnlyRepository<Expanded<ListValue<L>>> for D {
     type Filter = ();
 
     async fn find(&mut self, _: ()) -> Result<Vec<Record<Expanded<ListValue<L>>>>, Error> {
-        Ok(Expanded::<ListValue<L>>::query(None, 0, None)
-            .fetch_all(self.executor())
-            .await?)
+        Ok(ListValue::<L>::query(None, 0, None).fetch_all(self.executor()).await?)
     }
 
     async fn fetch_by_id(&mut self, id: ListValueId<L>) -> Result<Record<Expanded<ListValue<L>>>, Error> {
-        Expanded::<ListValue<L>>::query(Some(&[id]), 0, None)
+        ListValue::<L>::query(Some(&[id]), 0, None)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
     async fn fetch_many(&mut self, ids: &[ListValueId<L>]) -> Result<Vec<Record<Expanded<ListValue<L>>>>, Error> {
-        Ok(Expanded::<ListValue<L>>::query(Some(ids), 0, None)
+        Ok(ListValue::<L>::query(Some(ids), 0, None)
             .fetch_all(self.executor())
             .await?)
     }
@@ -591,7 +495,7 @@ impl<D: Executor, L: List> ReadOnlyRepository<Expanded<ListValue<L>>> for D {
         offset: usize,
         size: NonZeroUsize,
     ) -> Result<Vec<Record<Expanded<ListValue<L>>>>, Error> {
-        Ok(Expanded::<ListValue<L>>::query(None, offset, Some(size))
+        Ok(ListValue::<L>::query(None, offset, Some(size))
             .fetch_all(self.executor())
             .await?)
     }
@@ -601,42 +505,35 @@ impl<D: Executor, L: List> Repository<ListValue<L>> for D {
     /// Stores a new value, coded from its name when its list gives codes and it has none. Fails with
     /// [`Error::UniqueViolation`] when another value of its list has its name or code.
     async fn insert(&mut self, new: &Validated<ListValue<L>>) -> Result<Record<ListValue<L>>, Error> {
-        let list_value: &ListValue<L> = new;
+        let table = L::KIND.table();
         let mut transaction = self.begin().await?;
 
-        if !L::KIND.has_codes() {
-            let id = sqlx::query_scalar(AssertSqlSafe(format!(
-                "INSERT INTO {} (name) VALUES ($1) RETURNING id",
-                L::TABLE
+        let taken: HashSet<Code> = if L::KIND.has_codes() && new.code.is_none() {
+            sqlx::query_scalar(AssertSqlSafe(format!("SELECT code FROM {table}")))
+                .fetch_all(transaction.executor())
+                .await?
+                .into_iter()
+                .collect()
+        } else {
+            HashSet::new()
+        };
+
+        let list_value = ListValue::<L>::clone(new).coded(&taken)?;
+
+        let query = if L::KIND.has_codes() {
+            sqlx::query_scalar(AssertSqlSafe(format!(
+                "INSERT INTO {table} (name, code) VALUES ($1, $2) RETURNING id"
             )))
             .bind(&list_value.name)
-            .fetch_one(transaction.executor())
-            .await?;
+            .bind(&list_value.code)
+        } else {
+            sqlx::query_scalar(AssertSqlSafe(format!(
+                "INSERT INTO {table} (name) VALUES ($1) RETURNING id"
+            )))
+            .bind(&list_value.name)
+        };
 
-            transaction.commit().await?;
-
-            return Ok(Record {
-                id,
-                data: list_value.clone(),
-            });
-        }
-
-        let taken: HashSet<Code> = sqlx::query_scalar(AssertSqlSafe(format!("SELECT code FROM {}", L::TABLE)))
-            .fetch_all(transaction.executor())
-            .await?
-            .into_iter()
-            .collect();
-
-        let list_value = list_value.clone().coded(&taken)?;
-
-        let id = sqlx::query_scalar(AssertSqlSafe(format!(
-            "INSERT INTO {} (name, code) VALUES ($1, $2) RETURNING id",
-            L::TABLE
-        )))
-        .bind(&list_value.name)
-        .bind(&list_value.code)
-        .fetch_one(transaction.executor())
-        .await?;
+        let id = query.fetch_one(transaction.executor()).await?;
 
         transaction.commit().await?;
 
@@ -644,38 +541,37 @@ impl<D: Executor, L: List> Repository<ListValue<L>> for D {
     }
 
     async fn update(&mut self, id: ListValueId<L>, patch: ListValuePatch) -> Result<Record<ListValue<L>>, Error> {
+        let table = L::KIND.table();
         let mut transaction = self.begin().await?;
 
-        let stored: Record<ListValue<L>> = sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT {} FROM {} WHERE id = $1 FOR UPDATE",
-            ListValue::<L>::columns(),
-            L::TABLE
-        )))
+        let stored: Record<ListValue<L>> = if L::KIND.has_codes() {
+            sqlx::query_as(AssertSqlSafe(format!(
+                "SELECT id, name, code FROM {table} WHERE id = $1 FOR UPDATE"
+            )))
+        } else {
+            sqlx::query_as(AssertSqlSafe(format!(
+                "SELECT id, name, NULL::text AS code FROM {table} WHERE id = $1 FOR UPDATE"
+            )))
+        }
         .bind(id)
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
 
-        let validated =
+        let list_value =
             ListValue::<L>::new(patch.name.unwrap_or(stored.data.name), patch.code.or(stored.data.code)).validate()?;
-
-        let list_value: &ListValue<L> = &validated;
 
         let query = if L::KIND.has_codes() {
             sqlx::query(AssertSqlSafe(format!(
-                "UPDATE {} SET name = $2, code = $3 WHERE id = $1",
-                L::TABLE
+                "UPDATE {table} SET name = $2, code = $3 WHERE id = $1"
             )))
             .bind(id)
             .bind(&list_value.name)
             .bind(&list_value.code)
         } else {
-            sqlx::query(AssertSqlSafe(format!(
-                "UPDATE {} SET name = $2 WHERE id = $1",
-                L::TABLE
-            )))
-            .bind(id)
-            .bind(&list_value.name)
+            sqlx::query(AssertSqlSafe(format!("UPDATE {table} SET name = $2 WHERE id = $1")))
+                .bind(id)
+                .bind(&list_value.name)
         };
 
         query.execute(transaction.executor()).await?;
@@ -683,12 +579,12 @@ impl<D: Executor, L: List> Repository<ListValue<L>> for D {
 
         Ok(Record {
             id,
-            data: validated.into_inner(),
+            data: list_value.into_inner(),
         })
     }
 
     async fn delete(&mut self, id: ListValueId<L>) -> Result<(), Error> {
-        let result = sqlx::query(AssertSqlSafe(format!("DELETE FROM {} WHERE id = $1", L::TABLE)))
+        let result = sqlx::query(AssertSqlSafe(format!("DELETE FROM {} WHERE id = $1", L::KIND.table())))
             .bind(id)
             .execute(self.executor())
             .await?;

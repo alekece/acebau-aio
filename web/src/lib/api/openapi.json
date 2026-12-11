@@ -370,7 +370,7 @@
         "tags": [
           "lists"
         ],
-        "summary": "Lists the values of a list, ordered by name.",
+        "summary": "Lists the values of a list, ordered by name: every one, or a page of them, with how many the list holds.",
         "operationId": "list_list_values",
         "parameters": [
           {
@@ -381,24 +381,51 @@
             "schema": {
               "$ref": "#/components/schemas/ListKind"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The values of the list, ordered by name",
+            "description": "The values of the list, ordered by name, with how many the list holds",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ListValueReport"
-                  }
+                  "$ref": "#/components/schemas/ListValuePage"
                 }
               }
             }
           },
           "404": {
             "description": "No list has this kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, such as an offset without a limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -2199,6 +2226,35 @@
         "type": "integer",
         "format": "int64",
         "description": "The identifier of a list value within its list."
+      },
+      "ListValuePage": {
+        "type": "object",
+        "description": "Values of a list, ordered by name, with how many values the list holds.",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListValueReport"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "ListValuePatch": {
         "type": "object",

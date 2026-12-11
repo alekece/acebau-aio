@@ -125,7 +125,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{list}");
 
-        list.as_array()
+        list["records"]
+            .as_array()
             .unwrap()
             .iter()
             .map(|value| (value["name"].clone(), value["uses"].clone()))

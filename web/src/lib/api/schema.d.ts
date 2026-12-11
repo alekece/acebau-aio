@@ -85,7 +85,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the values of a list, ordered by name. */
+		/** Lists the values of a list, ordered by name: every one, or a page of them, with how many the list holds. */
 		get: operations['list_list_values'];
 		put?: never;
 		/**
@@ -414,6 +414,14 @@ export interface components {
 		 * @description The identifier of a list value within its list.
 		 */
 		ListValueId: number;
+		/** @description Values of a list, ordered by name, with how many values the list holds. */
+		ListValuePage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number | null;
+			records: components['schemas']['ListValueReport'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		/** @description The fields of a list value that a client may change. */
 		ListValuePatch: {
 			/** @description Its code for SKUs, unique within its list, in a list that gives codes. */
@@ -1026,7 +1034,12 @@ export interface operations {
 	};
 	list_list_values: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
 			header?: never;
 			path: {
 				/** @description The list */
@@ -1036,17 +1049,26 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The values of the list, ordered by name */
+			/** @description The values of the list, ordered by name, with how many the list holds */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['ListValueReport'][];
+					'application/json': components['schemas']['ListValuePage'];
 				};
 			};
 			/** @description No list has this kind */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description A query parameter is malformed, such as an offset without a limit */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

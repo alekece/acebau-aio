@@ -1,7 +1,7 @@
 //! The lists fields pick from and their values, each with how many items use it.
 
 use acebau_database::{
-    Database, Entity, Expanded, ReadOnlyRepository, Record, Repository, View,
+    Database, Entity, Expanded, Page, PageQuery, ReadOnlyRepository, Record, Repository, View,
     models::{
         Collections, FileTypes, List, ListKind, ListSummary, ListValue, ListValueId, ListValuePatch, ListValueUse,
         MaterialCategories, NewListValue, ProductCategories,
@@ -11,7 +11,7 @@ use acebau_database::{
 use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
 
-use crate::{json::Json, path::Path, response::ErrorResponse};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 /// A list value with how many items use it, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -37,12 +37,35 @@ impl<L: List> From<Record<Expanded<ListValue<L>>>> for ListValueReport {
     }
 }
 
+/// Values of a list, ordered by name, with how many values the list holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct ListValuePage {
+    pub records: Vec<ListValueReport>,
+    /// How many values the whole list holds.
+    pub total: usize,
+    /// The offset of the following page; absent on the last page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<usize>,
+}
+
+impl<L: List> From<Page<Expanded<ListValue<L>>>> for ListValuePage {
+    fn from(page: Page<Expanded<ListValue<L>>>) -> Self {
+        Self {
+            records: page.records.into_iter().map(ListValueReport::from).collect(),
+            total: page.total,
+            next: page.next,
+        }
+    }
+}
+
 /// The operations on the values of the list `L`, answered as reports.
 impl ListValueReport {
-    async fn list<L: List>(database: &mut Database) -> Result<Vec<Self>, ErrorResponse> {
-        let list_values = ReadOnlyRepository::<Expanded<ListValue<L>>>::find(database, ()).await?;
-
-        Ok(list_values.into_iter().map(Self::from).collect())
+    async fn page<L: List>(database: &mut Database, query: PageQuery) -> Result<ListValuePage, ErrorResponse> {
+        Ok(
+            ReadOnlyRepository::<Expanded<ListValue<L>>>::fetch_page(database, query)
+                .await?
+                .into(),
+        )
     }
 
     async fn create<L: List>(database: &mut Database, new: NewListValue) -> Result<Self, ErrorResponse> {
@@ -92,29 +115,31 @@ pub async fn list_lists(State(mut database): State<Database>) -> Result<Json<Vec
     Ok(Json(View::<ListSummary>::find(&mut database, ()).await?))
 }
 
-/// Lists the values of a list, ordered by name.
+/// Lists the values of a list, ordered by name: every one, or a page of them, with how many the list holds.
 #[utoipa::path(
     get,
     path = "/api/lists/{kind}",
     tag = "lists",
-    params(("kind" = ListKind, Path, description = "The list")),
+    params(("kind" = ListKind, Path, description = "The list"), PageQuery),
     responses(
-        (status = OK, description = "The values of the list, ordered by name", body = Vec<ListValueReport>),
+        (status = OK, description = "The values of the list, ordered by name, with how many the list holds", body = ListValuePage),
         (status = NOT_FOUND, description = "No list has this kind", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, such as an offset without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn list_list_values(
     State(mut database): State<Database>,
     Path(kind): Path<ListKind>,
-) -> Result<Json<Vec<ListValueReport>>, ErrorResponse> {
+    Query(query): Query<PageQuery>,
+) -> Result<Json<ListValuePage>, ErrorResponse> {
     let database = &mut database;
 
     let list_values = match kind {
-        ListKind::Collection => ListValueReport::list::<Collections>(database).await,
-        ListKind::ProductCategory => ListValueReport::list::<ProductCategories>(database).await,
-        ListKind::MaterialCategory => ListValueReport::list::<MaterialCategories>(database).await,
-        ListKind::FileType => ListValueReport::list::<FileTypes>(database).await,
+        ListKind::Collection => ListValueReport::page::<Collections>(database, query).await,
+        ListKind::ProductCategory => ListValueReport::page::<ProductCategories>(database, query).await,
+        ListKind::MaterialCategory => ListValueReport::page::<MaterialCategories>(database, query).await,
+        ListKind::FileType => ListValueReport::page::<FileTypes>(database, query).await,
     }?;
 
     Ok(Json(list_values))
@@ -308,7 +333,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{list}");
 
-        list.as_array()
+        list["records"]
+            .as_array()
             .unwrap()
             .iter()
             .map(|value| (value["name"].clone(), value["code"].clone()))
@@ -513,6 +539,42 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND);
             assert_eq!(error["code"], "not_found");
         }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn list_values_are_read_page_by_page_ordered_by_name(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for name in ["Textile", "Bois", "Électrique"] {
+            create(&app, "material_category", name).await;
+        }
+
+        create(&app, "collection", "Lumen").await;
+
+        let (status, first) = app.get("/api/lists/material_category?limit=2").await;
+        let (_, last) = app.get("/api/lists/material_category?limit=2&offset=2").await;
+        let (_, every) = app.get("/api/lists/material_category").await;
+        let names = |page: &Value| {
+            page["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value["name"].clone())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&first), ["Bois", "Textile"]);
+        assert_eq!((&first["total"], &first["next"]), (&json!(3), &json!(2)));
+        assert_eq!(names(&last), ["Électrique"]);
+        assert_eq!(last.get("next"), None, "the last page has no next offset");
+        assert_eq!(names(&every), ["Bois", "Textile", "Électrique"]);
+        assert_eq!(every["total"], 3, "only the list's own values count");
+
+        let (status, error) = app.get("/api/lists/material_category?offset=2").await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
