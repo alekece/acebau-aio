@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    models::{ListKind, ListValueId, ListValueRef},
+    models::{ListValueId, ListValueRef, MaterialCategories},
     types::NonBlank,
 };
 
@@ -54,7 +54,8 @@ pub struct Material {
     /// Unique among materials.
     pub name: NonBlank,
     /// A value of the material categories list; deleting the value empties it.
-    pub category_id: Option<ListValueId>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ListValueId>))]
+    pub category_id: Option<ListValueId<MaterialCategories>>,
     pub unit: MaterialUnit,
     pub kind: MaterialKind,
     /// A short practical detail, such as a compatibility.
@@ -70,7 +71,8 @@ pub struct NewMaterial {
     pub name: NonBlank,
     /// Its category, a value of the material categories list, which gains a value given by a name it lacks.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub category: Option<ListValueRef>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<crate::models::list::schema::ListValueRef>))]
+    pub category: Option<ListValueRef<MaterialCategories>>,
     pub unit: MaterialUnit,
     #[cfg_attr(feature = "serde", serde(default))]
     pub kind: MaterialKind,
@@ -91,8 +93,11 @@ pub struct MaterialPatch {
     pub name: Option<NonBlank>,
     /// Its category, as [`NewMaterial::category`] gives it.
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub category: Option<Option<ListValueRef>>,
+    #[cfg_attr(
+        feature = "utoipa",
+        schema(nullable = true, value_type = Option<crate::models::list::schema::ListValueRef>)
+    )]
+    pub category: Option<Option<ListValueRef<MaterialCategories>>>,
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -137,11 +142,11 @@ impl Material {
 
     /// The identifier of the material category `category` refers to, added to the list when given by a name it lacks.
     async fn category_id(
-        category: Option<&ListValueRef>,
+        category: Option<&ListValueRef<MaterialCategories>>,
         database: &mut impl Executor,
-    ) -> Result<Option<ListValueId>, Error> {
+    ) -> Result<Option<ListValueId<MaterialCategories>>, Error> {
         Ok(match category {
-            Some(category) => Some(category.id(ListKind::MaterialCategory, database).await?),
+            Some(category) => Some(category.id(database).await?),
             None => None,
         })
     }

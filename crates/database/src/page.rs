@@ -2,27 +2,21 @@
 
 use std::num::NonZeroUsize;
 
-use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::Deserialize;
 use thiserror::Error as ThisError;
-
-use crate::{Identity, Record};
 
 /// An offset without a limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ThisError)]
 #[error("an offset needs a limit")]
 pub struct OffsetWithoutLimitError;
 
-/// A page of values, in the type's natural order, and how many values the whole list holds.
-#[derive_where(Debug, Clone, PartialEq, Eq; Record<T>)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize),
-    serde(bound(serialize = "T: serde::Serialize, T::Id: serde::Serialize"))
-)]
-pub struct Page<T: Identity> {
-    pub records: Vec<Record<T>>,
+/// A page of values, such as records, and how many values the whole list holds. Its OpenAPI schema is named after
+/// the values', followed by `Page`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct Page<R> {
+    pub records: Vec<R>,
     /// How many values the whole list holds.
     pub total: usize,
     /// The offset of the following page; none on the last page.
@@ -30,30 +24,32 @@ pub struct Page<T: Identity> {
     pub next: Option<usize>,
 }
 
-impl<T: Identity> Page<T> {
+impl<R> Page<R> {
     /// The page of `records` read from the `offset`-th of `total` values. Another page follows while the values
     /// read end before `total`.
-    pub(crate) fn new(records: Vec<Record<T>>, offset: usize, total: usize) -> Self {
+    pub(crate) fn new(records: Vec<R>, offset: usize, total: usize) -> Self {
         let end = offset.saturating_add(records.len());
         let next = (!records.is_empty() && end < total).then_some(end);
 
         Self { records, total, next }
     }
+
+    /// The same page with each value turned into another by `f`.
+    pub fn map<U>(self, f: impl FnMut(R) -> U) -> Page<U> {
+        Page {
+            records: self.records.into_iter().map(f).collect(),
+            total: self.total,
+            next: self.next,
+        }
+    }
 }
 
 #[cfg(feature = "utoipa")]
-impl<T> utoipa::PartialSchema for Page<T>
-where
-    T: Identity + utoipa::ToSchema,
-    T::Id: utoipa::ToSchema,
-{
+impl<R: utoipa::ToSchema> utoipa::PartialSchema for Page<R> {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
-        use utoipa::{
-            ToSchema,
-            openapi::{
-                Ref,
-                schema::{ArrayBuilder, ObjectBuilder, Type},
-            },
+        use utoipa::openapi::{
+            Ref,
+            schema::{ArrayBuilder, ObjectBuilder, Type},
         };
 
         let total = ObjectBuilder::new()
@@ -67,10 +63,7 @@ where
             .description(Some("The offset of the following page; absent on the last page."));
 
         ObjectBuilder::new()
-            .property(
-                "records",
-                ArrayBuilder::new().items(Ref::from_schema_name(Record::<T>::name())),
-            )
+            .property("records", ArrayBuilder::new().items(Ref::from_schema_name(R::name())))
             .required("records")
             .property("total", total)
             .required("total")
@@ -80,20 +73,14 @@ where
 }
 
 #[cfg(feature = "utoipa")]
-impl<T> utoipa::ToSchema for Page<T>
-where
-    T: Identity + utoipa::ToSchema,
-    T::Id: utoipa::ToSchema,
-{
+impl<R: utoipa::ToSchema> utoipa::ToSchema for Page<R> {
     fn name() -> std::borrow::Cow<'static, str> {
-        format!("{}Page", T::name()).into()
+        format!("{}Page", R::name()).into()
     }
 
     fn schemas(schemas: &mut Vec<(String, utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>)>) {
-        use utoipa::PartialSchema;
-
-        schemas.push((Record::<T>::name().into(), Record::<T>::schema()));
-        <Record<T> as utoipa::ToSchema>::schemas(schemas);
+        schemas.push((R::name().into(), R::schema()));
+        R::schemas(schemas);
     }
 }
 

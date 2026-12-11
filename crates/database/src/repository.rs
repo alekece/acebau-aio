@@ -36,7 +36,7 @@ pub trait ReadOnlyRepository<T: Identity> {
     /// The values `query` asks for, in the type's natural order, with how many values there are: every value, as
     /// the last page, or a page of them, which sees the same values as its count. Fails with
     /// [`Error::IsolationLevel`] when it asks for a page inside a transaction weaker than repeatable read.
-    fn fetch_page(&mut self, query: PageQuery) -> impl Future<Output = Result<Page<T>, Error>> + Send
+    fn fetch_page(&mut self, query: PageQuery) -> impl Future<Output = Result<Page<Record<T>>, Error>> + Send
     where
         Self: Executor,
         T: Send,
