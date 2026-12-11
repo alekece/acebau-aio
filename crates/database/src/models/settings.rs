@@ -284,7 +284,10 @@ impl<C: Connection> Singleton<Settings> for C {
     async fn update(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
         let mut transaction = self.begin().await?;
 
-        transaction.insert_if_new(&Settings::default()).await?;
+        transaction
+            .singleton::<Settings>()
+            .insert_if_new(&Settings::default())
+            .await?;
 
         let stored: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
             .fetch_one(transaction.executor())
