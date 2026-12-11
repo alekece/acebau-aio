@@ -401,7 +401,10 @@ export interface paths {
 		/** Lists every printed piece, or a page of them with how many there are, ordered by reference. */
 		get: operations['list_printed_pieces'];
 		put?: never;
-		/** Creates a printed piece with a file received beforehand as its version 1, which is current. */
+		/**
+		 * Creates a printed piece, with a file received beforehand as its version 1, which is current, when given; without
+		 *     it, the piece has no version yet.
+		 */
 		post: operations['create_printed_piece'];
 		delete?: never;
 		options?: never;
@@ -438,11 +441,12 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the versions of a printed piece, from the first. */
+		/** Lists the versions of a printed piece, from the first; none when it has no version yet. */
 		get: operations['list_printed_piece_versions'];
 		put?: never;
 		/**
-		 * Adds a version holding a file received beforehand, numbered after the piece's last one, and makes it current.
+		 * Adds a version holding a file received beforehand, numbered after the piece's last one or 1 for its first, and
+		 *     makes it current.
 		 *     Older versions keep their files.
 		 */
 		post: operations['add_printed_piece_version'];
@@ -923,11 +927,10 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
 		};
-		/** @description A printed piece to create, with the file of its first version. */
+		/** @description A printed piece to create, with or without the file of its first version. */
 		NewPrintedPiece: {
 			description?: components['schemas']['NonBlank'] | null;
-			/** @description The file of version 1, which no other version holds. */
-			file_id: components['schemas']['FileId'];
+			file_id?: components['schemas']['FileId'] | null;
 			/** @description Unique among pieces. */
 			reference: components['schemas']['NonBlank'];
 		};
@@ -1047,9 +1050,9 @@ export interface components {
 		PrintedPieceRecord: {
 			/**
 			 * Format: int32
-			 * @description The number of the version shown and printed, one of the piece's own.
+			 * @description The number of the version shown and printed, one of the piece's own; none until the piece has a version.
 			 */
-			current_version: number;
+			current_version?: number | null;
 			description?: components['schemas']['NonBlank'] | null;
 			/** @description Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`. */
 			reference: components['schemas']['NonBlank'];
@@ -3232,7 +3235,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The versions, from the first */
+			/** @description The versions, from the first, none when the piece has no version yet */
 			200: {
 				headers: {
 					[name: string]: unknown;
