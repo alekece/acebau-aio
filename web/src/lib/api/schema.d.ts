@@ -365,11 +365,7 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
-		/**
-		 * @description What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks
-		 *     every client that knows it.
-		 * @enum {string}
-		 */
+		/** @description What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks every client that knows it. */
 		ErrorCode:
 			| 'not_found'
 			| 'method_not_allowed'
