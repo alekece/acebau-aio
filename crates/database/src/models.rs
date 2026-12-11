@@ -1,11 +1,12 @@
 //! The records the database stores: environments, machine models, machines, the values of the lists fields pick
-//! from, suppliers, materials, filaments and the shared settings.
+//! from, suppliers, materials, filaments, the shared settings and the metadata of files.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
 
 mod environment;
 mod filament;
+mod file;
 mod list;
 mod machine;
 mod machine_model;
@@ -17,6 +18,7 @@ mod supplier;
 pub use crate::models::{
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
+    file::{File, FileId, FilePatch},
     list::{
         AnyList, Collections, FilamentKinds, FileTypes, List, ListKind, ListSummary, ListValue, ListValueError,
         ListValueId, ListValueMetadata, ListValuePatch, ListValueRef, ListValueUse, MaterialCategories, NewListValue,

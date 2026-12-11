@@ -12,7 +12,7 @@ AI assistant ── MCP ────┘
 
 ## Crates
 
-All Rust code lives under `crates/` in one Cargo workspace. A crate is added when a screen needs it, not ahead.
+All Rust code lives under `crates/` in one Cargo workspace.
 
 - `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and configuration. It is the only crate
   that knows HTTP.
@@ -28,6 +28,10 @@ All Rust code lives under `crates/` in one Cargo workspace. A crate is added whe
   alone or expanded with what is read beside it, such as a machine with its model and environment, while writes
   apply to entities only. An update locks the row, applies the patch and checks the merged entity before writing
   it. Its `serde` and `utoipa` features read, write and describe its types.
+- `acebau-storage`: the content of files, kept under opaque keys. It is independent of PostgreSQL, so it can move to
+  another storage system, such as an object store, if needs evolve. The database holds only the files' metadata, and
+  the API coordinates both: it keeps the content before the metadata referring to it commits, and deletes replaced
+  content only after.
 - `acebau-unit`: exact quantities and money. A quantity or a ratio carries its units in its type and is stored in
   its canonical units. A calculation runs on exact values, rounding only its result, to ten decimal places, when a
   decimal cannot hold it.
@@ -72,8 +76,8 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
   the migration that created it, so a development database may need to be recreated; once a deployed release
   includes a table, its creating migration never changes and a new migration changes it. Destructive changes need
   an explicit command.
-- Files, such as the 3MF models of printed pieces, are stored on disk in a directory set in the configuration (a
-  Docker volume in production), with their metadata in the database. The API serves them.
+- Files, such as the 3MF models of printed pieces, are kept by `acebau-storage` on disk, in a directory set in the
+  configuration (a Docker volume in production). The API serves them.
 
 ## Configuration and deployment
 

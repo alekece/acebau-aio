@@ -672,6 +672,251 @@
         }
       }
     },
+    "/api/files": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Receives a file, kept with its name.",
+        "operationId": "upload_file",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The received file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/{id}": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Reads a file's name, size and date added.",
+        "operationId": "get_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No file has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/{id}/content": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Downloads a file's content, named as the file.",
+        "operationId": "download_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's content, as an attachment with its name",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No file has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Replaces a file's content and name with the file sent; every other file stays as it is.",
+        "operationId": "replace_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The file as replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No file has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -2438,6 +2683,14 @@
         "$ref": "#/components/schemas/Fraction",
         "description": "What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:\n1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`."
       },
+      "DataSize": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in B.",
+        "examples": [
+          "0.5"
+        ]
+      },
       "Email": {
         "type": "string",
         "description": "An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and\nis a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its\nsurrounding whitespace; one read from the database keeps the stored text exactly."
@@ -2650,6 +2903,13 @@
             "enum": [
               "unit_in_use"
             ]
+          },
+          {
+            "type": "string",
+            "description": "The file sent is larger than the API accepts.",
+            "enum": [
+              "file_too_large"
+            ]
           }
         ],
         "description": "What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks every client that knows it."
@@ -2819,6 +3079,72 @@
             "minimum": 0
           }
         }
+      },
+      "FileContent": {
+        "type": "string",
+        "contentMediaType": "application/octet-stream"
+      },
+      "FileForm": {
+        "type": "object",
+        "description": "A multipart form holding one file.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The file, sent with its name.",
+            "contentMediaType": "application/octet-stream"
+          }
+        }
+      },
+      "FileId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a file."
+      },
+      "FileName": {
+        "type": "string",
+        "description": "The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,\nand without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included."
+      },
+      "FileRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A file, such as a piece's 3MF model, as last received.",
+            "required": [
+              "name",
+              "size",
+              "added_at"
+            ],
+            "properties": {
+              "added_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When its content was received, as an RFC 3339 date and time."
+              },
+              "name": {
+                "$ref": "#/components/schemas/FileName",
+                "description": "The name it was received with, and is downloaded with."
+              },
+              "size": {
+                "$ref": "#/components/schemas/DataSize",
+                "description": "The size of its content."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/FileId"
+              }
+            }
+          }
+        ]
       },
       "Fraction": {
         "type": "string",

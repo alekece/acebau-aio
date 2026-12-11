@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 # Reads and writes the model types, validating them when read.
-serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde", "time/serde-human-readable"]
+serde = ["dep:serde", "dep:serde_with", "acebau-unit/serde", "time/serde-human-readable", "time/formatting"]
 # Describes the model types in OpenAPI documents.
 utoipa = ["dep:utoipa", "dep:serde_with", "acebau-unit/utoipa", "utoipa/time"]
 

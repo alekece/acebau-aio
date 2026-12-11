@@ -5,8 +5,12 @@
 //! details.
 
 use acebau_database::Error as DatabaseError;
+use acebau_storage::Error as StorageError;
 use axum::{
-    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
+    extract::{
+        multipart::{MultipartError, MultipartRejection},
+        rejection::{JsonRejection, PathRejection, QueryRejection},
+    },
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -40,6 +44,8 @@ pub enum ErrorCode {
     CodeTaken,
     /// The record's unit cannot change while quantities elsewhere are counted in it.
     UnitInUse,
+    /// The file sent is larger than the API accepts.
+    FileTooLarge,
 }
 
 impl PartialSchema for ErrorCode {
@@ -124,6 +130,10 @@ impl ErrorResponse {
     pub fn unit_in_use() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::UnitInUse)
     }
+
+    pub fn file_too_large() -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
+    }
 }
 
 impl IntoResponse for ErrorResponse {
@@ -155,6 +165,15 @@ impl From<DatabaseError> for ErrorResponse {
     }
 }
 
+/// Stored content that cannot be reached.
+impl From<StorageError> for ErrorResponse {
+    fn from(error: StorageError) -> Self {
+        tracing::error!(%error, "storage operation failed");
+
+        Self::unavailable().with_context("the storage operation failed")
+    }
+}
+
 /// A body that is malformed or breaks a rule of its domain type. The context never quotes the body.
 impl From<JsonRejection> for ErrorResponse {
     fn from(_rejection: JsonRejection) -> Self {
@@ -166,6 +185,24 @@ impl From<JsonRejection> for ErrorResponse {
 impl From<QueryRejection> for ErrorResponse {
     fn from(_rejection: QueryRejection) -> Self {
         Self::invalid_input().with_context("the query parameters could not be read")
+    }
+}
+
+/// A body that is not a multipart form.
+impl From<MultipartRejection> for ErrorResponse {
+    fn from(_rejection: MultipartRejection) -> Self {
+        Self::invalid_input().with_context("the request body is not a multipart form")
+    }
+}
+
+/// A multipart form that is malformed or larger than the API accepts.
+impl From<MultipartError> for ErrorResponse {
+    fn from(error: MultipartError) -> Self {
+        if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Self::file_too_large();
+        }
+
+        Self::invalid_input().with_context("the multipart form could not be read")
     }
 }
 
