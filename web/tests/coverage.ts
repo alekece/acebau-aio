@@ -1,80 +1,61 @@
 import { test as base } from '@playwright/test';
 import { CoverageReport, type CoverageReportOptions } from 'monocart-coverage-reports';
+
 import { compile } from 'svelte/compiler';
 import ts from 'typescript';
 
 export { expect } from '@playwright/test';
 
-interface UntestedEntry {
-	url: string;
-	source: string;
-	sourceMap?: unknown;
-}
+const appSource = (path: string) =>
+	/\.(ts|js|svelte)$/.test(path) && !path.endsWith('.d.ts') && !path.includes('src/lib/paraglide/');
 
-function transformUntested(entry: UntestedEntry): Promise<void> {
+/** Compiles a source no test loaded, with its source map, so its lines count as uncovered. */
+function compileUntested(entry: { url: string; source: string; sourceMap?: unknown }) {
 	const filename = new URL(entry.url).pathname;
 	if (filename.endsWith('.svelte')) {
-		const result = compile(entry.source, { filename, generate: 'client' });
-		entry.source = result.js.code;
-		result.js.map.sources = [filename];
-		entry.sourceMap = result.js.map;
+		const { js } = compile(entry.source, { filename, generate: 'client' });
+		js.map.sources = [filename];
+		entry.source = js.code;
+		entry.sourceMap = js.map;
 	} else {
-		const result = ts.transpileModule(entry.source, {
+		const { outputText, sourceMapText } = ts.transpileModule(entry.source, {
 			fileName: filename,
 			compilerOptions: {
 				module: ts.ModuleKind.ESNext,
-				sourceMap: true,
-				target: ts.ScriptTarget.ESNext
+				target: ts.ScriptTarget.ESNext,
+				sourceMap: true
 			}
 		});
-		entry.source = result.outputText;
-		entry.sourceMap = JSON.parse(result.sourceMapText ?? '{}') as object;
+		entry.source = outputText;
+		entry.sourceMap = JSON.parse(sourceMapText!) as object;
 	}
-
 	return Promise.resolve();
 }
 
-/** Where the coverage of the app's own sources is written, as `lcov.info` for Codecov and a summary in the console. */
+/**
+ * Where the coverage of the app's own sources is written, as `lcov.info` for Codecov and a summary in the console.
+ * Sources no test loads count as uncovered.
+ */
 export const coverageOptions: CoverageReportOptions = {
 	name: 'Web coverage',
 	outputDir: 'coverage',
 	reports: ['lcovonly', 'console-summary'],
 	entryFilter: (entry) => entry.url.startsWith('http://127.0.0.1:'),
-	outputFilter: ({ sourcePath }) =>
-		/^src\/.*\.(ts|js|svelte)$/.test(sourcePath) && !sourcePath.startsWith('src/lib/paraglide/'),
-	all: {
-		dir: ['./src'],
-		filter: (filePath) =>
-			/\.(ts|svelte)$/.test(filePath) &&
-			!filePath.endsWith('.d.ts') &&
-			!filePath.includes('/src/lib/paraglide/'),
-		transformer: transformUntested
-	}
+	outputFilter: ({ sourcePath }) => sourcePath.startsWith('src/') && appSource(sourcePath),
+	all: { dir: ['./src'], filter: appSource, transformer: compileUntested }
 };
 
 /** Playwright's `test`, also recording which of the app's code each test runs. */
 export const test = base.extend<{ coverage: void }>({
 	coverage: [
 		async ({ page }, use) => {
-			let recording = false;
+			await page.coverage.startJSCoverage({ resetOnNavigation: false });
+			await use();
+			// Coverage is informative: failing to record it never fails a test.
 			try {
-				await page.coverage.startJSCoverage({ resetOnNavigation: false });
-				recording = true;
+				await new CoverageReport(coverageOptions).add(await page.coverage.stopJSCoverage());
 			} catch (error) {
-				console.warn('Could not start web coverage collection', error);
-			}
-
-			try {
-				await use();
-			} finally {
-				if (recording) {
-					try {
-						const coverage = await page.coverage.stopJSCoverage();
-						await new CoverageReport(coverageOptions).add(coverage);
-					} catch (error) {
-						console.warn('Could not collect web coverage', error);
-					}
-				}
+				console.warn('Could not record the web coverage', error);
 			}
 		},
 		{ auto: true }
