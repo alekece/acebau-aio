@@ -215,7 +215,7 @@ impl<V> utoipa::PartialSchema for TermId<V> {
             .schema_type(Type::Integer)
             .format(Some(SchemaFormat::KnownFormat(KnownFormat::Int64)))
             .description(Some(
-                "The identifier of a term, which no value of another vocabulary shares.",
+                "The identifier of a term, which no term of another vocabulary shares.",
             ))
             .into()
     }
@@ -672,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn only_collections_and_product_categories_code_their_values() {
+    fn only_collections_and_product_categories_code_their_terms() {
         assert!(term::<Collections>(Some("LUM")).validate().is_ok());
         assert!(term::<ProductCategories>(None).validate().is_ok());
         assert!(term::<MaterialCategories>(None).validate().is_ok());
