@@ -442,9 +442,53 @@ export interface paths {
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
 		 *     collection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a
-		 *     product given its first name gets one. An empty JSON object changes nothing and answers the product as it is.
+		 *     product given its first name gets one. `current_version_id` chooses, among the product's versions, the one on
+		 *     sale. An empty JSON object changes nothing and answers the product as it is.
 		 */
 		patch: operations['update_product'];
+		trace?: never;
+	};
+	'/api/products/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the versions of a product by number. */
+		get: operations['list_product_versions'];
+		put?: never;
+		/**
+		 * Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
+		 *     on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
+		 *     no description and a reseller divider of 2.2.
+		 */
+		post: operations['create_product_version'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a version of a product. */
+		get: operations['get_product_version'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the description. An empty JSON object
+		 *     changes nothing and answers the version as it is.
+		 */
+		patch: operations['update_product_version'];
 		trace?: never;
 	};
 	'/api/referentials': {
@@ -953,6 +997,16 @@ export interface components {
 			collection: components['schemas']['ReferentialEntryRef'];
 			name?: components['schemas']['NonBlank'] | null;
 		};
+		/**
+		 * @description A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value
+		 *     of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
+		 */
+		NewProductVersion: {
+			description?: components['schemas']['NonBlank'] | null;
+			/** @description Its price excluding VAT, required for the product's first version. */
+			price?: components['schemas']['NonNegative_Price'];
+			reseller_divider?: components['schemas']['ResellerDivider'];
+		};
 		/** @description A referential the user creates, without entries. */
 		NewReferential: {
 			/** @description Unique among referentials. */
@@ -1128,12 +1182,15 @@ export interface components {
 			category?: components['schemas']['ReferentialEntryRef'];
 			/** @description Its collection, as [`NewProduct::collection`] gives it. */
 			collection?: components['schemas']['ReferentialEntryRef'];
+			/** @description One of the product's versions, which becomes the one on sale. */
+			current_version_id?: components['schemas']['ProductVersionId'];
 			name?: components['schemas']['NonBlank'] | null;
 		};
 		ProductRecord: {
 			category_id?: components['schemas']['ReferentialEntryId'] | null;
 			code?: components['schemas']['Code'] | null;
 			collection_id?: components['schemas']['ReferentialEntryId'] | null;
+			current_version_id?: components['schemas']['ProductVersionId'] | null;
 			name?: components['schemas']['NonBlank'] | null;
 		} & {
 			id: components['schemas']['ProductId'];
@@ -1144,6 +1201,29 @@ export interface components {
 			records: components['schemas']['ProductRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a product version.
+		 */
+		ProductVersionId: number;
+		/** @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description. */
+		ProductVersionPatch: {
+			description?: components['schemas']['NonBlank'] | null;
+			price?: components['schemas']['NonNegative_Price'];
+			reseller_divider?: components['schemas']['ResellerDivider'];
+		};
+		ProductVersionRecord: {
+			description?: components['schemas']['NonBlank'] | null;
+			/** @description Its number among the product's versions, from 1; it never changes. */
+			number: components['schemas']['Positive_i32'];
+			/** @description Its price excluding VAT. */
+			price: components['schemas']['NonNegative_Price'];
+			/** @description The product it is a version of; it never changes. */
+			product_id: components['schemas']['ProductId'];
+			reseller_divider: components['schemas']['ResellerDivider'];
+		} & {
+			id: components['schemas']['ProductVersionId'];
 		};
 		/**
 		 * Format: int64
@@ -1232,6 +1312,11 @@ export interface components {
 		 * @enum {string}
 		 */
 		ReferentialShape: 'plain' | 'code' | 'colour';
+		/**
+		 * @description What divides a price excluding VAT to give the price a reseller pays, at least 1: 2.2 by default. Read from and
+		 *     written as the exact decimal it holds, such as `2.2`.
+		 */
+		ResellerDivider: components['schemas']['Fraction'];
 		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
 		Settings: {
 			/** @description The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default. */
@@ -3453,7 +3538,201 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category, the collection no collection or the current version none of the product's (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_product_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The product's versions by number */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionRecord'][];
+				};
+			};
+			/** @description No product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_product_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProductVersion'];
+			};
+		};
+		responses: {
+			/** @description The created version */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionRecord'];
+				};
+			};
+			/** @description No product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the product's first version comes without a price */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_product_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_product_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVersionPatch'];
+			};
+		};
+		responses: {
+			/** @description The version as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule */
 			422: {
 				headers: {
 					[name: string]: unknown;

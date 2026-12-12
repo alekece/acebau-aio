@@ -247,7 +247,7 @@ its own page under it.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
   version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
-  start from the previous one's price, description and files, and from its options and variants.
+  start from the price, description and files of the version on sale until then, and from its options and variants.
 - Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Then the version with its assembled

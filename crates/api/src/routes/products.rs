@@ -1,8 +1,11 @@
-//! The products the brand sells.
+//! The products the brand sells and their versions.
 
 use acebau_database::{
-    Database, Page, PageQuery, Record,
-    models::{NewProduct, Product, ProductId, ProductPatch},
+    Connection, Database, Page, PageQuery, Record,
+    models::{
+        NewProduct, NewProductVersion, Product, ProductId, ProductPatch, ProductVersion, ProductVersionFilter,
+        ProductVersionId, ProductVersionPatch,
+    },
 };
 use axum::{extract::State, http::StatusCode};
 
@@ -10,6 +13,7 @@ use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, route
 
 type ProductRecord = Record<Product>;
 type ProductPage = Page<Record<Product>>;
+type ProductVersionRecord = Record<ProductVersion>;
 
 /// Lists every product, or a page of them with how many there are, ordered by category, collection then name.
 #[utoipa::path(
@@ -70,7 +74,8 @@ pub async fn get_product(database: State<Database>, id: Path<ProductId>) -> Resu
 
 /// Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
 /// collection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a
-/// product given its first name gets one. An empty JSON object changes nothing and answers the product as it is.
+/// product given its first name gets one. `current_version_id` chooses, among the product's versions, the one on
+/// sale. An empty JSON object changes nothing and answers the product as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{id}",
@@ -80,7 +85,7 @@ pub async fn get_product(database: State<Database>, id: Path<ProductId>) -> Resu
     responses(
         (status = OK, description = "The product as saved", body = ProductRecord),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category, the collection no collection or the current version none of the product's (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another product has this category, collection and name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -107,6 +112,126 @@ pub async fn update_product(
 )]
 pub async fn delete_product(database: State<Database>, id: Path<ProductId>) -> Result<StatusCode, ErrorResponse> {
     crud::delete::<Product>(database, id).await
+}
+
+/// Lists the versions of a product by number.
+#[utoipa::path(
+    get,
+    path = "/api/products/{id}/versions",
+    tag = "products",
+    params(("id" = ProductId, Path, description = "The product's identifier")),
+    responses(
+        (status = OK, description = "The product's versions by number", body = Vec<ProductVersionRecord>),
+        (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_product_versions(
+    State(mut database): State<Database>,
+    Path(product_id): Path<ProductId>,
+) -> Result<Json<Vec<ProductVersionRecord>>, ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Product>().ensure_exists(product_id).await?;
+
+    let versions = transaction
+        .repository::<ProductVersion>()
+        .find(ProductVersionFilter::from_product(product_id))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(versions))
+}
+
+/// Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
+/// on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
+/// no description and a reseller divider of 2.2.
+#[utoipa::path(
+    post,
+    path = "/api/products/{id}/versions",
+    tag = "products",
+    params(("id" = ProductId, Path, description = "The product's identifier")),
+    request_body = NewProductVersion,
+    responses(
+        (status = CREATED, description = "The created version", body = ProductVersionRecord),
+        (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the product's first version comes without a price", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn create_product_version(
+    State(mut database): State<Database>,
+    Path(product_id): Path<ProductId>,
+    Json(new): Json<NewProductVersion>,
+) -> Result<(StatusCode, Json<ProductVersionRecord>), ErrorResponse> {
+    let record = database
+        .repository::<ProductVersion>()
+        .insert(&(product_id, new))
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Reads a version of a product.
+#[utoipa::path(
+    get,
+    path = "/api/products/{id}/versions/{version_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The version", body = ProductVersionRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_product_version(
+    State(mut database): State<Database>,
+    Path((product_id, id)): Path<(ProductId, ProductVersionId)>,
+) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
+    let record = database.repository::<ProductVersion>().fetch_of(product_id, id).await?;
+
+    Ok(Json(record))
+}
+
+/// Changes the fields the body holds and keeps the others; `null` clears the description. An empty JSON object
+/// changes nothing and answers the version as it is.
+#[utoipa::path(
+    patch,
+    path = "/api/products/{id}/versions/{version_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    request_body = ProductVersionPatch,
+    responses(
+        (status = OK, description = "The version as saved", body = ProductVersionRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_product_version(
+    State(mut database): State<Database>,
+    Path((product_id, id)): Path<(ProductId, ProductVersionId)>,
+    Json(patch): Json<ProductVersionPatch>,
+) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, id)
+        .await?;
+
+    let record = transaction.repository::<ProductVersion>().update(id, patch).await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(record))
 }
 
 #[cfg(test)]
@@ -354,6 +479,158 @@ mod tests {
 
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}");
             assert_eq!(error["code"], "invalid_input", "{patch}");
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_new_version_starts_from_the_one_on_sale_and_goes_on_sale_until_another_is_chosen(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let ondra = create(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let product_uri = format!("/api/products/{}", ondra["id"]);
+        let versions_uri = format!("{product_uri}/versions");
+
+        assert_eq!(
+            ondra["current_version_id"],
+            Value::Null,
+            "a product starts without a version"
+        );
+
+        let (status, error) = app.json("POST", &versions_uri, &json!({})).await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a first version needs a price"
+        );
+        assert_eq!(error["code"], "invalid_input");
+
+        let (status, v1) = app
+            .json(
+                "POST",
+                &versions_uri,
+                &json!({ "price": "157.50", "description": "Abat-jour en lin" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v1}");
+        assert_eq!(
+            (&v1["number"], &v1["price"], &v1["reseller_divider"]),
+            (&json!(1), &json!("157.50"), &json!("2.2"))
+        );
+
+        let (_, product) = app.get(&product_uri).await;
+
+        assert_eq!(product["current_version_id"], v1["id"], "a first version is on sale");
+
+        let (status, v2) = app
+            .json("POST", &versions_uri, &json!({ "reseller_divider": "2.5" }))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+        assert_eq!(
+            (&v2["number"], &v2["price"], &v2["description"]),
+            (&json!(2), &json!("157.50"), &json!("Abat-jour en lin")),
+            "a new version starts from the one on sale"
+        );
+
+        let (_, product) = app.get(&product_uri).await;
+
+        assert_eq!(product["current_version_id"], v2["id"], "a new version goes on sale");
+
+        let (status, v3) = app
+            .json("POST", &versions_uri, &json!({ "price": "180", "description": null }))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v3}");
+        assert_eq!(
+            (&v3["price"], &v3["reseller_divider"], &v3["description"]),
+            (&json!("180"), &json!("2.5"), &Value::Null)
+        );
+
+        let (status, chosen) = app
+            .json("PATCH", &product_uri, &json!({ "current_version_id": v1["id"] }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{chosen}");
+        assert_eq!(
+            chosen["current_version_id"], v1["id"],
+            "choosing a version puts it on sale"
+        );
+
+        let (status, list) = app.get(&versions_uri).await;
+        let numbers: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|version| version["number"].clone())
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(numbers, [json!(1), json!(2), json!(3)]);
+
+        let v1_uri = format!("{versions_uri}/{}", v1["id"]);
+        let (status, changed) = app.json("PATCH", &v1_uri, &json!({ "price": "160" })).await;
+
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(changed["price"], "160");
+        assert_eq!(
+            changed["description"], "Abat-jour en lin",
+            "fields left out keep their value"
+        );
+
+        let (status, v4) = app.json("POST", &versions_uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v4}");
+        assert_eq!(
+            (&v4["number"], &v4["price"], &v4["reseller_divider"]),
+            (&json!(4), &json!("160"), &json!("2.2")),
+            "after going back to v1, a new version starts from v1, not from the highest one"
+        );
+
+        let other = create(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Lumen" } }),
+        )
+        .await;
+        let other_uri = format!("/api/products/{}", other["id"]);
+        let (status, error) = app
+            .json("PATCH", &other_uri, &json!({ "current_version_id": v1["id"] }))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(
+            error["code"], "unknown_reference",
+            "the version on sale is one of the product's own"
+        );
+
+        for uri in [
+            format!("{other_uri}/versions/{}", v1["id"]),
+            format!("{other_uri}/versions/{}", v1["id"]),
+        ] {
+            let (status, _) = app.get(&uri).await;
+
+            assert_eq!(
+                status,
+                StatusCode::NOT_FOUND,
+                "a version is found only under its product"
+            );
+        }
+
+        let (status, _) = app.get("/api/products/0/versions").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND, "an unknown product has no versions");
+
+        let (status, _) = app.delete(&product_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        for (status, error) in [app.get(&versions_uri).await, app.get(&v1_uri).await] {
+            assert_eq!(status, StatusCode::NOT_FOUND, "deleting a product deletes its versions");
+            assert_eq!(error["code"], "not_found");
         }
     }
 

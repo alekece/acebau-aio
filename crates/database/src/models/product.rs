@@ -11,7 +11,9 @@ use crate::models::referential_entry::schema::ReferentialEntryRef as Referential
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{Collections, ProductCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    models::{
+        Collections, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
+    },
     types::{Abbreviation, Code, NonBlank},
 };
 
@@ -39,6 +41,8 @@ pub struct Product {
     pub name: Option<NonBlank>,
     /// The code SKUs use for the name, unique among products; present exactly when the name is.
     pub code: Option<Code>,
+    /// The version on sale, one of the product's own; none until the product has a version.
+    pub current_version_id: Option<ProductVersionId>,
 }
 
 /// A product to create.
@@ -86,6 +90,13 @@ pub struct ProductPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub name: Option<Option<NonBlank>>,
+    /// One of the product's versions, which becomes the one on sale.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub current_version_id: Option<ProductVersionId>,
 }
 
 impl Identity for Product {
@@ -106,7 +117,8 @@ impl Product {
         size: Option<NonZeroUsize>,
     ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
-            "SELECT products.id, products.category_id, products.collection_id, products.name, products.code \
+            "SELECT products.id, products.category_id, products.collection_id, products.name, products.code, \
+             products.current_version_id \
              FROM products \
              LEFT JOIN referential_entries AS category ON category.id = products.category_id \
              LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
@@ -134,7 +146,7 @@ impl<C: Connection> Handle<'_, C, Product, AsRepository> {
     }
 
     /// The product `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
-    async fn lock(mut self, id: ProductId) -> Result<Product, Error> {
+    pub(super) async fn lock(mut self, id: ProductId) -> Result<Product, Error> {
         sqlx::query_as("SELECT * FROM products WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(self.executor())
@@ -203,6 +215,7 @@ impl<C: Connection> Repository<Product> for C {
             collection_id: Some(collection_id),
             name: new.name.clone(),
             code,
+            current_version_id: None,
         }
         .validate()?;
 
@@ -225,9 +238,15 @@ impl<C: Connection> Repository<Product> for C {
     }
 
     /// Changes the product as [`Repository::update`] does, adding a category or a collection given by name to its
-    /// referential when it lacks it. Clearing the name clears its code. Fails as [`Repository::insert`] does too.
+    /// referential when it lacks it. Clearing the name clears its code. Fails as [`Repository::insert`] does too, and
+    /// with [`Error::ForeignKeyViolation`] when the current version is none of its own.
     async fn update(&mut self, id: ProductId, patch: ProductPatch) -> Result<Record<Product>, Error> {
         let mut transaction = self.begin().await?;
+
+        // The current version is checked at once, so one that is none of the product's is refused as such.
+        sqlx::query("SET CONSTRAINTS products_current_version_fkey IMMEDIATE")
+            .execute(transaction.executor())
+            .await?;
 
         let stored = transaction.repository::<Product>().lock(id).await?;
 
@@ -252,15 +271,24 @@ impl<C: Connection> Repository<Product> for C {
             collection_id,
             name,
             code,
+            current_version_id: patch.current_version_id.or(stored.current_version_id),
         }
         .validate()?;
 
-        sqlx::query("UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5 WHERE id = $1")
-            .bind(id)
-            .bind(product.category_id)
-            .bind(product.collection_id)
-            .bind(&product.name)
-            .bind(&product.code)
+        sqlx::query(
+            "UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5, current_version_id = $6 \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(product.category_id)
+        .bind(product.collection_id)
+        .bind(&product.name)
+        .bind(&product.code)
+        .bind(product.current_version_id)
+        .execute(transaction.executor())
+        .await?;
+
+        sqlx::query("SET CONSTRAINTS products_current_version_fkey DEFERRED")
             .execute(transaction.executor())
             .await?;
 

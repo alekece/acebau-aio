@@ -2608,7 +2608,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a\ncollection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a\nproduct given its first name gets one. An empty JSON object changes nothing and answers the product as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a\ncollection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a\nproduct given its first name gets one. `current_version_id` chooses, among the product's versions, the one on\nsale. An empty JSON object changes nothing and answers the product as it is.",
         "operationId": "update_product",
         "parameters": [
           {
@@ -2663,7 +2663,272 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`)",
+            "description": "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category, the collection no collection or the current version none of the product's (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists the versions of a product by number.",
+        "operationId": "list_product_versions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The product's versions by number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVersionRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2.",
+        "operationId": "create_product_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProductVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVersionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the product's first version comes without a price",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Reads a version of a product.",
+        "operationId": "get_product_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVersionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description. An empty JSON object\nchanges nothing and answers the version as it is.",
+        "operationId": "update_product_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductVersionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The version as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVersionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule",
             "content": {
               "application/json": {
                 "schema": {
@@ -4853,6 +5118,30 @@
           }
         }
       },
+      "NewProductVersion": {
+        "type": "object",
+        "description": "A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value\nof the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.",
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Its description; `null` gives it none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/NonNegative_Price",
+            "description": "Its price excluding VAT, required for the product's first version."
+          },
+          "reseller_divider": {
+            "$ref": "#/components/schemas/ResellerDivider"
+          }
+        }
+      },
       "NewReferential": {
         "type": "object",
         "description": "A referential the user creates, without entries.",
@@ -5209,6 +5498,10 @@
             "$ref": "#/components/schemas/ReferentialEntryRef",
             "description": "Its collection, as [`NewProduct::collection`] gives it."
           },
+          "current_version_id": {
+            "$ref": "#/components/schemas/ProductVersionId",
+            "description": "One of the product's versions, which becomes the one on sale."
+          },
           "name": {
             "oneOf": [
               {
@@ -5255,6 +5548,17 @@
                   {
                     "$ref": "#/components/schemas/ReferentialEntryId",
                     "description": "An entry of the collections, such as Ondra; deleting the entry empties it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "current_version_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProductVersionId",
+                    "description": "The version on sale, one of the product's own; none until the product has a version."
                   },
                   {
                     "type": "null"
@@ -5311,6 +5615,85 @@
             "minimum": 0
           }
         }
+      },
+      "ProductVersionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a product version."
+      },
+      "ProductVersionPatch": {
+        "type": "object",
+        "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the description.",
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "reseller_divider": {
+            "$ref": "#/components/schemas/ResellerDivider"
+          }
+        }
+      },
+      "ProductVersionRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A version of a product, with the price it sells at. The one on sale is the product's current version.",
+            "required": [
+              "product_id",
+              "number",
+              "price",
+              "reseller_divider"
+            ],
+            "properties": {
+              "description": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "number": {
+                "$ref": "#/components/schemas/Positive_i32",
+                "description": "Its number among the product's versions, from 1; it never changes."
+              },
+              "price": {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "Its price excluding VAT."
+              },
+              "product_id": {
+                "$ref": "#/components/schemas/ProductId",
+                "description": "The product it is a version of; it never changes."
+              },
+              "reseller_divider": {
+                "$ref": "#/components/schemas/ResellerDivider"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ProductVersionId"
+              }
+            }
+          }
+        ]
       },
       "ReferentialEntryId": {
         "type": "integer",
@@ -5528,6 +5911,10 @@
           "code",
           "colour"
         ]
+      },
+      "ResellerDivider": {
+        "$ref": "#/components/schemas/Fraction",
+        "description": "What divides a price excluding VAT to give the price a reseller pays, at least 1: 2.2 by default. Read from and\nwritten as the exact decimal it holds, such as `2.2`."
       },
       "Settings": {
         "type": "object",
