@@ -3,8 +3,8 @@
 use acebau_database::{
     Connection, Database, Error, Expanded, Page, PageQuery, Record,
     models::{
-        File, NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId, PrintedPiecePatch,
-        PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
+        NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
+        PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     types::NonBlank,
 };
@@ -165,20 +165,12 @@ pub async fn delete_printed_piece(
     State(files): State<Files>,
     Path(id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let unkept_contents = {
-        let mut transaction = database.begin().await?;
-        let files = transaction.repository::<PrintedPiece>().files(id).await?;
+    let released = database
+        .repository::<PrintedPiece>()
+        .delete_releasing_contents(id)
+        .await?;
 
-        transaction.repository::<PrintedPiece>().delete(id).await?;
-
-        let unkept_contents = transaction.repository::<File>().unkept_contents(&files).await?;
-
-        transaction.commit().await?;
-
-        unkept_contents
-    };
-
-    files.discard(&unkept_contents).await;
+    files.discard(&released).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -266,32 +258,12 @@ pub async fn update_printed_piece_version(
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
-    let (version, unkept_contents) = {
-        let mut transaction = database.begin().await?;
+    let (version, released) = database
+        .repository::<PrintedPieceVersion>()
+        .update_of(id, version_id, patch)
+        .await?;
 
-        let version = transaction
-            .repository::<PrintedPieceVersion>()
-            .fetch_of(id, version_id)
-            .await?;
-
-        let files = transaction
-            .repository::<File>()
-            .fetch_many(version.data.file_id.as_slice())
-            .await?;
-
-        let version = transaction
-            .repository::<PrintedPieceVersion>()
-            .update(version_id, patch)
-            .await?;
-
-        let unkept_contents = transaction.repository::<File>().unkept_contents(&files).await?;
-
-        transaction.commit().await?;
-
-        (version, unkept_contents)
-    };
-
-    files.discard(&unkept_contents).await;
+    files.discard(&released).await;
 
     Ok(Json(version))
 }
@@ -317,39 +289,19 @@ pub async fn delete_printed_piece_version(
     State(files): State<Files>,
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let unkept_contents = {
-        let mut transaction = database.begin().await?;
+    let released = database
+        .repository::<PrintedPieceVersion>()
+        .delete_of(id, version_id)
+        .await?;
 
-        let version = transaction
-            .repository::<PrintedPieceVersion>()
-            .fetch_of(id, version_id)
-            .await?;
-
-        let files = transaction
-            .repository::<File>()
-            .fetch_many(version.data.file_id.as_slice())
-            .await?;
-
-        transaction
-            .repository::<PrintedPieceVersion>()
-            .delete(version_id)
-            .await?;
-
-        let unkept_contents = transaction.repository::<File>().unkept_contents(&files).await?;
-
-        transaction.commit().await?;
-
-        unkept_contents
-    };
-
-    files.discard(&unkept_contents).await;
+    files.discard(&released).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, time::Duration};
 
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -698,5 +650,90 @@ mod tests {
 
         assert_eq!(status, StatusCode::NOT_FOUND, "a file no version holds is deleted");
         assert_eq!(stored_contents(&app), 1, "with its content");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_failed_commit_keeps_the_file_downloadable(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let file = upload(&app, "socle.3mf", MODEL).await;
+        let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
+
+        // Refuse the deletion only at commit, after the file row has been removed.
+        sqlx::raw_sql(
+            "CREATE TABLE retained (file_id bigint REFERENCES files DEFERRABLE INITIALLY DEFERRED);
+             INSERT INTO retained SELECT id FROM files",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (status, _) = app.delete(&format!("/api/printed-pieces/{}", piece["id"])).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+
+        assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_delete_waiting_for_a_replacement_releases_the_replacement(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let file = upload(&app, "socle.3mf", MODEL).await;
+
+        create(&app, &json!({ "reference": "ORIGINAL", "file_id": file })).await;
+
+        for (target, previous) in [("piece", &Value::Null), ("piece", &file), ("version", &file)] {
+            let piece = create(&app, &json!({ "reference": target, "file_id": previous })).await;
+            let version = &piece["current_version"]["id"];
+            let replacement = upload(&app, "replacement.3mf", b"v2").await;
+            let mut transaction = pool.begin().await.unwrap();
+
+            sqlx::query("UPDATE printed_piece_versions SET file_id = $1 WHERE id = $2")
+                .bind(replacement.as_i64().unwrap())
+                .bind(version.as_i64().unwrap())
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+
+            let uri = format!("/api/printed-pieces/{}", piece["id"]);
+            let uri = if target == "piece" {
+                uri
+            } else {
+                format!("{uri}/versions/{version}")
+            };
+
+            let commit = async {
+                // Commit only once the delete is blocked on this transaction.
+                while !sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted \
+                     AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))",
+                )
+                .fetch_one(&mut *transaction)
+                .await
+                .unwrap()
+                {
+                    tokio::task::yield_now().await;
+                }
+
+                transaction.commit().await.unwrap();
+            };
+
+            let ((status, _), _) =
+                tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(app.delete(&uri), commit) })
+                    .await
+                    .unwrap();
+
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            assert_eq!(
+                app.get(&format!("/api/files/{replacement}")).await.0,
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(stored_contents(&app), 1, "{target}");
+
+            let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+
+            assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
+        }
     }
 }

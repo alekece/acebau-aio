@@ -127,19 +127,6 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
         .await?
         .ok_or(Error::NotFound)
     }
-
-    /// Deletes those of the files `file_ids` that no version holds any more.
-    pub(super) async fn delete_unheld_files(mut self, file_ids: &[FileId]) -> Result<(), Error> {
-        sqlx::query(
-            "DELETE FROM files WHERE id = ANY($1) \
-             AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id)",
-        )
-        .bind(file_ids)
-        .execute(self.executor())
-        .await?;
-
-        Ok(())
-    }
 }
 
 impl<C: Connection> ReadOnlyRepository<PrintedPieceVersion> for C {
@@ -242,16 +229,56 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         id: PrintedPieceVersionId,
         patch: PrintedPieceVersionPatch,
     ) -> Result<Record<PrintedPieceVersion>, Error> {
+        let piece_id = self
+            .repository::<PrintedPieceVersion>()
+            .fetch_by_id(id)
+            .await?
+            .printed_piece_id;
+
+        let (version, _) = self
+            .repository::<PrintedPieceVersion>()
+            .update_of(piece_id, id, patch)
+            .await?;
+
+        Ok(version)
+    }
+
+    /// Deletes the version for good, with its file when no other version holds it. When it was current, the piece's
+    /// highest remaining version becomes current; when it was the last, the piece is deleted. Fails with
+    /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile.
+    async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
+        let piece_id = self
+            .repository::<PrintedPieceVersion>()
+            .fetch_by_id(id)
+            .await?
+            .printed_piece_id;
+
+        self.repository::<PrintedPieceVersion>().delete_of(piece_id, id).await?;
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
+    /// Changes the version as [`Repository::update`] does and returns the storage keys no file keeps.
+    /// Fails with [`Error::NotFound`] for another piece's version. Discard contents only after commit.
+    pub async fn update_of(
+        mut self,
+        printed_piece_id: PrintedPieceId,
+        id: PrintedPieceVersionId,
+        patch: PrintedPieceVersionPatch,
+    ) -> Result<(Record<PrintedPieceVersion>, Vec<String>), Error> {
         let mut transaction = self.begin().await?;
 
         let stored: PrintedPieceVersion =
-            sqlx::query_as("SELECT * FROM printed_piece_versions WHERE id = $1 FOR UPDATE")
+            sqlx::query_as("SELECT * FROM printed_piece_versions WHERE id = $1 AND printed_piece_id = $2 FOR UPDATE")
                 .bind(id)
+                .bind(printed_piece_id)
                 .fetch_optional(transaction.executor())
                 .await?
                 .ok_or(Error::NotFound)?;
 
-        let record = sqlx::query_as(
+        let record: Record<PrintedPieceVersion> = sqlx::query_as(
             "UPDATE printed_piece_versions SET description = $2, file_id = $3 WHERE id = $1 RETURNING *",
         )
         .bind(id)
@@ -260,37 +287,38 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         .fetch_one(transaction.executor())
         .await?;
 
-        transaction
-            .repository::<PrintedPieceVersion>()
-            .delete_unheld_files(stored.file_id.as_slice())
-            .await?;
+        let released = if stored.file_id == record.file_id {
+            Vec::new()
+        } else {
+            transaction
+                .repository::<File>()
+                .delete_unheld(stored.file_id.as_slice())
+                .await?
+        };
 
         transaction.commit().await?;
 
-        Ok(record)
+        Ok((record, released))
     }
 
-    /// Deletes the version for good, with its file when no other version holds it. When it was current, the piece's
-    /// highest remaining version becomes current; when it was the last, the piece is deleted. Fails with
-    /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile.
-    async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
+    /// Deletes the version as [`Repository::delete`] does and returns the storage keys no file keeps.
+    /// Fails with [`Error::NotFound`] for another piece's version. Discard contents only after commit.
+    pub async fn delete_of(
+        mut self,
+        printed_piece_id: PrintedPieceId,
+        id: PrintedPieceVersionId,
+    ) -> Result<Vec<String>, Error> {
         let mut transaction = self.begin().await?;
-
-        let printed_piece_id = transaction
-            .repository::<PrintedPieceVersion>()
-            .fetch_by_id(id)
-            .await?
-            .data
-            .printed_piece_id;
-
         let piece = transaction.repository::<PrintedPiece>().lock(printed_piece_id).await?;
 
-        let stored: PrintedPieceVersion =
-            sqlx::query_as("DELETE FROM printed_piece_versions WHERE id = $1 RETURNING *")
-                .bind(id)
-                .fetch_optional(transaction.executor())
-                .await?
-                .ok_or(Error::NotFound)?;
+        let file_id: Option<FileId> = sqlx::query_scalar(
+            "DELETE FROM printed_piece_versions WHERE id = $1 AND printed_piece_id = $2 RETURNING file_id",
+        )
+        .bind(id)
+        .bind(printed_piece_id)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
 
         if piece.current_version_id == id {
             let highest_version_id: Option<PrintedPieceVersionId> = sqlx::query_scalar(
@@ -317,13 +345,13 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             }
         }
 
-        transaction
-            .repository::<PrintedPieceVersion>()
-            .delete_unheld_files(stored.file_id.as_slice())
+        let released = transaction
+            .repository::<File>()
+            .delete_unheld(file_id.as_slice())
             .await?;
 
         transaction.commit().await?;
 
-        Ok(())
+        Ok(released)
     }
 }

@@ -74,17 +74,14 @@ impl Files {
         };
 
         let mut transaction = self.database.begin().await?;
-        let replaced_file = transaction.repository::<File>().fetch_by_id(id).await?;
-        let record = transaction.repository::<File>().update(id, patch).await?;
-
-        let unkept_contents = transaction
+        let (record, released) = transaction
             .repository::<File>()
-            .unkept_contents(&[replaced_file])
+            .update_releasing_contents(id, patch)
             .await?;
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;
-        self.discard(&unkept_contents).await;
+        self.discard(&released).await;
 
         Ok(record)
     }

@@ -110,30 +110,9 @@ impl<C: Connection> Repository<File> for C {
     }
 
     async fn update(&mut self, id: FileId, patch: FilePatch) -> Result<Record<File>, Error> {
-        let mut transaction = self.begin().await?;
+        let (file, _) = self.repository::<File>().update_releasing_contents(id, patch).await?;
 
-        let record: Record<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
-
-        let file = patch.apply(record.data).validate()?;
-
-        let record = sqlx::query_as(
-            "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
-        )
-        .bind(id)
-        .bind(&file.name)
-        .bind(file.size)
-        .bind(file.added_at)
-        .bind(&file.storage_key)
-        .fetch_one(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
+        Ok(file)
     }
 
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
@@ -164,15 +143,78 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         .ok_or(Error::NotFound)
     }
 
+    /// Changes the file as [`Repository::update`] does and returns the keys no copy keeps after the change.
+    /// Discard their contents only after the outermost transaction commits.
+    pub async fn update_releasing_contents(
+        mut self,
+        id: FileId,
+        patch: FilePatch,
+    ) -> Result<(Record<File>, Vec<String>), Error> {
+        let mut transaction = self.begin().await?;
+
+        let record: Record<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let previous_key = record.data.storage_key.clone();
+        let file = patch.apply(record.data).validate()?;
+
+        let updated = sqlx::query_as(
+            "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(&file.name)
+        .bind(file.size)
+        .bind(file.added_at)
+        .bind(&file.storage_key)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        let released = transaction.repository::<File>().unkept_keys(&[&previous_key]).await?;
+
+        transaction.commit().await?;
+
+        Ok((updated, released))
+    }
+
+    /// Deletes the files no version holds and returns the storage keys no copy keeps.
+    pub(super) async fn delete_unheld(mut self, file_ids: &[FileId]) -> Result<Vec<String>, Error> {
+        if file_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let deleted: Vec<String> = sqlx::query_scalar(
+            "DELETE FROM files WHERE id = ANY($1) \
+             AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id) RETURNING storage_key",
+        )
+        .bind(file_ids)
+        .fetch_all(self.executor())
+        .await?;
+
+        let keys: Vec<&str> = deleted.iter().map(String::as_str).collect();
+
+        self.unkept_keys(&keys).await
+    }
+
     /// The storage keys of `files` that no stored file keeps any more, once each.
-    pub async fn unkept_contents(mut self, files: &[Record<File>]) -> Result<Vec<String>, Error> {
-        let storage_keys: Vec<&str> = files.iter().map(|file| file.data.storage_key.as_str()).collect();
+    pub async fn unkept_contents(self, files: &[Record<File>]) -> Result<Vec<String>, Error> {
+        let keys: Vec<&str> = files.iter().map(|file| file.storage_key.as_str()).collect();
+
+        self.unkept_keys(&keys).await
+    }
+
+    async fn unkept_keys(mut self, keys: &[&str]) -> Result<Vec<String>, Error> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
 
         let unkept = sqlx::query_scalar(
             "SELECT DISTINCT storage_key FROM unnest($1::text[]) AS storage_key \
              WHERE NOT EXISTS (SELECT FROM files WHERE files.storage_key = storage_key.storage_key)",
         )
-        .bind(&storage_keys)
+        .bind(keys)
         .fetch_all(self.executor())
         .await?;
 

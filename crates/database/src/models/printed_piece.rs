@@ -255,36 +255,40 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
     /// Deletes the piece for good, with its versions and the files no other version holds.
     async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let file_ids: Vec<FileId> = sqlx::query_scalar(
-            "SELECT file_id FROM printed_piece_versions WHERE printed_piece_id = $1 AND file_id IS NOT NULL",
-        )
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        let result = sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        transaction
-            .repository::<PrintedPieceVersion>()
-            .delete_unheld_files(&file_ids)
-            .await?;
-
-        transaction.commit().await?;
+        self.repository::<PrintedPiece>().delete_releasing_contents(id).await?;
 
         Ok(())
     }
 }
 
 impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
+    /// Deletes the piece as [`Repository::delete`] does and returns the storage keys no file keeps.
+    /// Discard their contents only after the outermost transaction commits.
+    pub async fn delete_releasing_contents(mut self, id: PrintedPieceId) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction.repository::<PrintedPiece>().lock(id).await?;
+
+        let file_ids: Vec<FileId> = sqlx::query_scalar(
+            "WITH deleted AS (DELETE FROM printed_piece_versions WHERE printed_piece_id = $1 RETURNING file_id) \
+             SELECT file_id FROM deleted WHERE file_id IS NOT NULL",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        let released = transaction.repository::<File>().delete_unheld(&file_ids).await?;
+
+        transaction.commit().await?;
+
+        Ok(released)
+    }
+
     /// The files of the versions of the piece `id`, each once; none when it does not exist.
     pub async fn files(mut self, id: PrintedPieceId) -> Result<Vec<Record<File>>, Error> {
         let records = sqlx::query_as(
