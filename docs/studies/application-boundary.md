@@ -3,6 +3,8 @@
 Keep use-case coordination inside `acebau-api`. In the planned path, an MCP tool calls the same REST endpoints
 as the web app. Each request runs the corresponding API workflow. [Architecture](../ARCHITECTURE.md)
 
+Both traces describe [the implementation at 6f6006b](https://github.com/alekece/acebau-aio/tree/6f6006b).
+
 ## Read a machine's hourly cost
 
 - **HTTP.** `GET /api/machines/{id}` extracts the machine ID and returns a `MachineResponse` as JSON.
@@ -29,10 +31,14 @@ as the web app. Each request runs the corresponding API workflow. [Architecture]
   `acebau-storage` to delete unreferenced content by key. A deletion failure is logged and leaves the
   content unreachable. [File coordination](../../crates/api/src/files.rs)
 
+The metadata read precedes the version lock, so a concurrent replacement can change which file the operation
+releases. [The cleanup proposal](https://github.com/alekece/acebau-aio/pull/174) moves this transaction into
+the repository. It identifies released keys from the actual mutation. The API still coordinates storage after commit.
+
 ## Recommendation
 
 Keep the cost calculation on the model and the persistence rules in the repositories. The machine read is
-small enough to assemble in the handler. If the version workflow needs reuse, put its transaction and
+small enough to assemble in the handler. If the version workflow needs reuse, coordinate the repository call and
 post-commit cleanup in a private API operation taking typed inputs. The route can handle Axum extraction,
 response shaping and error conversion.
 
