@@ -11,7 +11,7 @@ function rows(page: Page) {
 	return page.getByRole('table').first().getByRole('row');
 }
 
-/** The row of the term at `index` of the shown vocabulary, ordered by name. */
+/** The row of the value at `index` of the shown vocabulary, in order. */
 function row(page: Page, index: number) {
 	return rows(page).nth(index + 1);
 }
@@ -37,7 +37,7 @@ test('adds a collection, renames a material category and deletes a collection', 
 	await page.locator('#entry-new-name').fill('Lumen');
 	await page.getByRole('button', { name: 'Valider la ligne' }).click();
 
-	await expect(row(page, 0).getByLabel('Code')).toHaveValue('LUM');
+	await expect(row(page, 1).getByLabel('Code')).toHaveValue('LUM');
 	await expect(vocabularies(page)).toContainText('Collections 2 valeurs');
 
 	await vocabularies(page)
@@ -47,14 +47,14 @@ test('adds a collection, renames a material category and deletes a collection', 
 	await row(page, 0).getByLabel('Nom').fill('Électricité');
 	await row(page, 0).getByLabel('Nom').press('Tab');
 
-	await expect.poll(() => api.listTerms('material_category')[0].name).toBe('Électricité');
+	await expect.poll(() => api.entries('material_category')[0].name).toBe('Électricité');
 	await expect(row(page, 0).getByRole('cell').nth(1)).toHaveText('2');
 
 	await vocabularies(page)
 		.getByRole('button', { name: /Collections/ })
 		.click();
-	await expect(row(page, 1).getByLabel('Nom')).toHaveValue('Vela');
-	await row(page, 1).getByRole('button', { name: 'Retirer' }).click();
+	await expect(row(page, 0).getByLabel('Nom')).toHaveValue('Vela');
+	await row(page, 0).getByRole('button', { name: 'Retirer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
@@ -63,7 +63,7 @@ test('adds a collection, renames a material category and deletes a collection', 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(vocabularies(page)).toContainText('Collections 1 valeur');
-	expect(api.listTerms('collection').map((value) => value.name)).toEqual(['Lumen']);
+	expect(api.entries('collection').map((value) => value.name)).toEqual(['Lumen']);
 });
 
 test('shows why a code is refused', async ({ page }) => {
@@ -88,7 +88,7 @@ test('shows why a code is refused', async ({ page }) => {
 		'Ce code est déjà utilisé dans cette liste ; choisissez-en un autre.'
 	);
 	await expect(code).toHaveValue('LAM');
-	expect(api.listTerms('product_category')[1].code).toBe('SUS');
+	expect(api.entries('product_category')[1].code).toBe('SUS');
 
 	await page.getByRole('table').first().getByRole('button', { name: 'Nouvelle valeur' }).click();
 	await page.locator('#entry-new-name').fill('Lampe');
@@ -97,7 +97,136 @@ test('shows why a code is refused', async ({ page }) => {
 	await expect(rows(page).last()).toContainText(
 		'Ce nom est déjà utilisé ; choisissez-en un autre.'
 	);
-	expect(api.listTerms('product_category')).toHaveLength(2);
+	expect(api.entries('product_category')).toHaveLength(2);
+});
+
+function attributes(page: Page) {
+	return page.getByRole('group', { name: 'Attributs' });
+}
+
+/** The row of the value at `index` of the shown attribute, in order. */
+function attributeValue(page: Page, index: number) {
+	return page
+		.getByRole('table')
+		.nth(1)
+		.getByRole('row')
+		.nth(index + 1);
+}
+
+async function addAttributeValue(page: Page, name: string) {
+	await page.getByRole('table').nth(1).getByRole('button', { name: 'Nouvelle valeur' }).click();
+	await page.locator('#attribute-value-new-name').fill(name);
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+}
+
+test('creates a colour attribute, shades a value and deletes another', async ({ page }) => {
+	const api = new FakeApi();
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouvel attribut' }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await dialog.getByLabel('Nom').fill('Couleur');
+	await dialog.getByLabel('Type').click();
+	await page.getByRole('option', { name: 'Couleur' }).click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(attributes(page)).toContainText('Couleur');
+	await expect(page.locator('#attribute-kind')).toHaveText('Couleur');
+	await expect(page.locator('#attribute-kind')).not.toHaveRole('combobox');
+
+	await addAttributeValue(page, 'Café');
+	await expect(attributeValue(page, 0).getByLabel('Code')).toHaveValue('CA');
+	await addAttributeValue(page, 'Bleu ciel');
+	await expect(attributeValue(page, 1).getByLabel('Code')).toHaveValue('BLCI');
+	await expect(attributes(page)).toContainText('Couleur · 2 valeurs');
+	expect(api.referentials[0].entries.map((entry) => entry.shade)).toEqual([null, null]);
+
+	await attributeValue(page, 0).getByLabel('Couleur de la valeur').fill('#8b5a2b');
+	await expect.poll(() => api.referentials[0].entries[0].shade).toBe('#8b5a2b');
+
+	await attributeValue(page, 1).getByRole('button', { name: 'Retirer' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(attributeValue(page, 1)).not.toContainText('Bleu ciel');
+	expect(api.referentials[0].entries.map((entry) => entry.name)).toEqual(['Café']);
+	await expect(attributeValue(page, 0).getByLabel('Couleur de la valeur')).toHaveValue('#8b5a2b');
+
+	await attributeValue(page, 0).getByRole('button', { name: 'Effacer la couleur' }).click();
+	await expect.poll(() => api.referentials[0].entries[0].shade).toBeNull();
+	await expect(
+		attributeValue(page, 0).getByRole('button', { name: 'Effacer la couleur' })
+	).toBeHidden();
+
+	await attributes(page).getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Ces valeurs sont supprimées avec lui :');
+	await expect(confirmation).toContainText('Café');
+	await expect(confirmation).not.toContainText('Ces éléments restent');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(attributes(page)).not.toContainText('Couleur');
+	expect(api.referentials).toEqual([]);
+});
+
+test('shows why an attribute change is refused', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{ name: 'Finition', shape: 'code', entries: [{ name: 'Mat' }] },
+		{
+			name: 'Taille',
+			shape: 'code',
+			entries: [
+				{ name: 'Petit', code: 'S' },
+				{ name: 'Moyen', code: 'M' }
+			]
+		}
+	]);
+
+	await open(page, api);
+	await attributes(page)
+		.getByRole('button', { name: /Taille/ })
+		.click();
+
+	const code = attributeValue(page, 1).getByLabel('Code');
+
+	await code.fill('s');
+	await code.press('Tab');
+
+	await expect(attributeValue(page, 1)).toContainText('Ce code est déjà utilisé');
+	await expect(code).toHaveValue('S');
+	expect(api.referentials[1].entries[1].code).toBe('M');
+
+	const name = page.locator('#attribute-name');
+
+	await name.fill('Finition');
+	await name.press('Tab');
+
+	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
+	await expect(name).toHaveValue('Finition');
+	expect(api.referentials[1].name).toBe('Taille');
+});
+
+test('keeps showing an attribute renamed past another', async ({ page }) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{ name: 'Finition', shape: 'code', entries: [{ name: 'Mat' }] },
+		{ name: 'Taille', shape: 'code', entries: [{ name: 'Petit' }] }
+	]);
+
+	await open(page, api);
+
+	const name = page.locator('#attribute-name');
+
+	await name.fill('Volume');
+	await name.press('Tab');
+
+	await expect
+		.poll(() => api.referentials.map((referential) => referential.name))
+		.toContain('Volume');
+	await expect(name).toHaveValue('Volume');
+	await expect(attributeValue(page, 0).getByLabel('Valeur', { exact: true })).toHaveValue('Mat');
 });
 
 test('keeps the theme and language in the browser and the page sizes and units in the API', async ({

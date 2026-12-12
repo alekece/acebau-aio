@@ -8,9 +8,15 @@ import { FakeApi } from './fake-api.js';
 /** Opens the page of a piece whose only version holds the sample 3MF model. */
 async function openPiece(page: Page) {
 	const content = readFileSync('static/samples/sample.3mf');
-	const api = new FakeApi([], [], [], [], {}, [
-		{ reference: 'ONDRA-SOCLE-L', files: [{ name: 'socle-l.3mf', content }] }
-	]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[{ reference: 'ONDRA-SOCLE-L', files: [{ name: 'socle-l.3mf', content }] }]
+	);
 
 	await api.install(page);
 	await page.goto('/components/pieces/1');

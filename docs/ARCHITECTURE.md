@@ -20,7 +20,7 @@ All Rust code lives under `crates/` in one Cargo workspace.
   different tables never mix, a type that creates it and a patch type: usually the entity itself and a generated
   patch, or types of their own when a client may give a referenced value by name, which the write resolves in its
   transaction. A stored value is read with its identifier beside its flattened data. A rule the schema can hold,
-  such as a field taking the terms of one vocabulary only, is held by the schema. Field types enforce their own
+  such as a field taking the entries of one referential only, is held by the schema. Field types enforce their own
   invariants, and an entity checks the rules spanning its fields before it can be persisted, so the API rejects an
   invalid body when extracting it. It also holds the migrations.
   Repositories are written once for both the connection pool and a transaction; an operation of several steps runs

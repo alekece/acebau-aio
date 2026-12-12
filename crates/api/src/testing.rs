@@ -116,6 +116,22 @@ impl TestApp {
         (status, body)
     }
 
+    /// The path of the built-in referential `builtin`, such as `/api/referentials/3` for `material_category`.
+    pub async fn referential(&self, builtin: &str) -> String {
+        let (status, referentials) = self.get("/api/referentials").await;
+
+        assert_eq!(status, StatusCode::OK, "{referentials}");
+
+        let referential = referentials
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|referential| referential["builtin"] == builtin)
+            .unwrap();
+
+        format!("/api/referentials/{}", referential["id"])
+    }
+
     /// Sends `request`, answering its JSON body, or null when the body is not JSON.
     pub async fn send(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
         let response = self.router.clone().oneshot(request).await.unwrap();

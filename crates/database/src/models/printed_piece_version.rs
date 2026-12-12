@@ -66,6 +66,19 @@ pub struct PrintedPieceVersionFilter {
     pub printed_piece: Option<PrintedPieceId>,
 }
 
+impl PrintedPieceVersionFilter {
+    /// The versions of the printed piece `printed_piece_id`.
+    pub fn from_printed_piece(printed_piece_id: PrintedPieceId) -> Self {
+        Self::default().with_printed_piece(printed_piece_id)
+    }
+
+    /// This filter narrowed to the versions of the printed piece `printed_piece_id`.
+    pub const fn with_printed_piece(mut self, printed_piece_id: PrintedPieceId) -> Self {
+        self.printed_piece = Some(printed_piece_id);
+        self
+    }
+}
+
 impl Identity for PrintedPieceVersion {
     type Id = PrintedPieceVersionId;
 }
@@ -104,14 +117,15 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
         printed_piece_id: PrintedPieceId,
         id: PrintedPieceVersionId,
     ) -> Result<Record<PrintedPieceVersion>, Error> {
-        let filter = PrintedPieceVersionFilter {
-            printed_piece: Some(printed_piece_id),
-        };
-
-        PrintedPieceVersion::query(filter, Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+        PrintedPieceVersion::query(
+            PrintedPieceVersionFilter::from_printed_piece(printed_piece_id),
+            Some(&[id]),
+            0,
+            None,
+        )
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
     }
 
     /// Deletes those of the files `file_ids` that no version holds any more.

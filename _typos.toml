@@ -7,6 +7,8 @@ extend-exclude = ["web/messages/fr.json"]
 
 [default.extend-words]
 # French interface text quoted by tests and the specification.
+attribut = "attribut"
+attributs = "attributs"
 brillant = "brillant"
 copie = "copie"
 environnement = "environnement"

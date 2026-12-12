@@ -257,7 +257,8 @@ its own page under it.
 
 - Options come from **attributes**, defined once for every product: an attribute, such as Couleur, and its values,
   each with a short code for SKUs, such as Café `CA`. The settings manage the attributes; a product can add an
-  attribute or a value on the way, with a code suggested from its name.
+  attribute or a value on the way, with a code suggested from its name. Deleting an attribute deletes its values;
+  its confirmation lists the options using it.
 - A product takes an attribute as an option, under a name of its own, and picks the values it uses: a lamp in two
   colours has the options « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value
   used by variants deletes them, after a confirmation listing them.
@@ -301,17 +302,22 @@ Products, Machines and Display.
 
 ### Reference data
 
-- Two sections, **Vocabularies** and **Attributes**, each listing its items on the left and showing the chosen
-  one's terms or values on the right, in a table edited in place. Each shows how many items use it.
-- The vocabularies are the ones fields pick from: collections, product categories, material categories, filament
-  kinds and file types. There is no other vocabulary, since each one feeds a field of a screen. The terms of
-  collections and product categories also have a code for SKUs. A vocabulary grows here or by typing a new term in
-  its field.
-- An attribute has a name, a type, text or colour, and values, each with a code; a colour value also has its
-  colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and type.
+- Vocabularies and attributes are both **referentials**: lists whose entries, kept in the order they were added,
+  each hold a name, unique in its list, and, as the list's shape says, a code for SKUs, unique in its list, and a
+  shade.
+- Two sections, **Vocabularies** and **Attributes**, each listing its referentials on the left with how many
+  entries each holds, and showing the chosen one's terms or values on the right, in a table edited in place. Each
+  shows how many items use it.
+- The vocabularies are the built-in referentials fields pick from: collections, product categories, material
+  categories, filament kinds and file types. There is no other vocabulary, since each one feeds a field of a screen;
+  they can be neither created, renamed nor deleted. The terms of collections and product categories also have a
+  code for SKUs. A vocabulary grows here or by typing a new term in its field.
+- An attribute has a name, a type, text or colour, kept once created, and values, each with a code; a colour value
+  also has its colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and
+  type.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
-  included. Any of them can be deleted: what uses it stays, to complete, as the interface describes. A product
-  option whose attribute is deleted keeps its values and asks for another attribute.
+  included. Any of them can be deleted: what uses a term or a value stays, to complete, as the interface describes.
+  Deleting an attribute deletes its values; once products exist, its confirmation lists the options using it.
 
 ### Products
 

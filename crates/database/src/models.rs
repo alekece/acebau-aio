@@ -1,10 +1,11 @@
-//! The records the database stores: environments, machine models, machines, the terms of the vocabularies fields
-//! pick from, suppliers, materials, filaments, the shared settings, the metadata of files, and printed pieces with
-//! the versions of their model.
+//! The records the database stores: environments, machine models, machines, the referentials fields pick from and
+//! their entries, suppliers, materials, filaments, the shared settings, the metadata of files, and printed pieces
+//! with the versions of their model.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
 
+mod builtin_referential;
 mod environment;
 mod filament;
 mod file;
@@ -14,11 +15,15 @@ mod material;
 mod offer;
 mod printed_piece;
 mod printed_piece_version;
+mod referential;
+mod referential_entry;
 mod settings;
 mod supplier;
-mod vocabulary;
 
 pub use crate::models::{
+    builtin_referential::{
+        Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
+    },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},
     file::{File, FileId, FilePatch},
@@ -31,13 +36,18 @@ pub use crate::models::{
         NewPrintedPieceVersion, PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId,
         PrintedPieceVersionPatch,
     },
+    referential::{
+        NewReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,
+        ReferentialPatch, ReferentialShape,
+    },
+    referential_entry::{
+        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryError, ReferentialEntryFilter,
+        ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch, ReferentialEntryRef,
+        ReferentialEntryShape, ReferentialEntryUse,
+    },
     settings::{
         PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,
         ShownCost,
     },
     supplier::{Supplier, SupplierId, SupplierPatch},
-    vocabulary::{
-        AnyVocabulary, Collections, FilamentKinds, FileTypes, MaterialCategories, NewTerm, ProductCategories, Term,
-        TermError, TermId, TermMetadata, TermPatch, TermRef, TermUse, Vocabulary, VocabularyKind, VocabularySummary,
-    },
 };
