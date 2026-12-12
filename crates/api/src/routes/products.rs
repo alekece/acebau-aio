@@ -144,9 +144,9 @@ pub async fn list_product_versions(
     Ok(Json(versions))
 }
 
-/// Adds a version to a product, numbered after its latest one, which becomes the product's current version, the one
-/// on sale. A field the body leaves out takes the value of the latest version, or for the first version, no
-/// description and a reseller divider of 2.2.
+/// Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
+/// on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
+/// no description and a reseller divider of 2.2.
 #[utoipa::path(
     post,
     path = "/api/products/{id}/versions",
@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_new_version_starts_from_the_latest_and_goes_on_sale_until_another_is_chosen(pool: PgPool) {
+    async fn a_new_version_starts_from_the_one_on_sale_and_goes_on_sale_until_another_is_chosen(pool: PgPool) {
         let app = TestApp::new(pool);
         let ondra = create(
             &app,
@@ -534,7 +534,7 @@ mod tests {
         assert_eq!(
             (&v2["number"], &v2["price"], &v2["description"]),
             (&json!(2), &json!("157.50"), &json!("Abat-jour en lin")),
-            "a new version starts from the latest one"
+            "a new version starts from the one on sale"
         );
 
         let (_, product) = app.get(&product_uri).await;
@@ -580,6 +580,15 @@ mod tests {
         assert_eq!(
             changed["description"], "Abat-jour en lin",
             "fields left out keep their value"
+        );
+
+        let (status, v4) = app.json("POST", &versions_uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v4}");
+        assert_eq!(
+            (&v4["number"], &v4["price"], &v4["reseller_divider"]),
+            (&json!(4), &json!("160"), &json!("2.2")),
+            "after going back to v1, a new version starts from v1, not from the highest one"
         );
 
         let other = create(

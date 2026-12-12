@@ -2743,7 +2743,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered after its latest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the latest version, or for the first version, no\ndescription and a reseller divider of 2.2.",
+        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -5120,7 +5120,7 @@
       },
       "NewProductVersion": {
         "type": "object",
-        "description": "A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value of the product's\nlatest version, or for its first version, no description and a reseller divider of 2.2.",
+        "description": "A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value\nof the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.",
         "properties": {
           "description": {
             "oneOf": [

@@ -459,9 +459,9 @@ export interface paths {
 		get: operations['list_product_versions'];
 		put?: never;
 		/**
-		 * Adds a version to a product, numbered after its latest one, which becomes the product's current version, the one
-		 *     on sale. A field the body leaves out takes the value of the latest version, or for the first version, no
-		 *     description and a reseller divider of 2.2.
+		 * Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
+		 *     on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
+		 *     no description and a reseller divider of 2.2.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -998,8 +998,8 @@ export interface components {
 			name?: components['schemas']['NonBlank'] | null;
 		};
 		/**
-		 * @description A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value of the product's
-		 *     latest version, or for its first version, no description and a reseller divider of 2.2.
+		 * @description A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value
+		 *     of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
 		 */
 		NewProductVersion: {
 			description?: components['schemas']['NonBlank'] | null;
