@@ -3,7 +3,7 @@ name: Coverage review
 description: Reviews main's test coverage and proposes targeted regression tests.
 on:
   schedule:
-    - cron: "0 9 * * 6"
+    - cron: "0 9 * * *"
       timezone: Europe/Paris
   workflow_dispatch:
 if: github.ref == 'refs/heads/main'
