@@ -265,6 +265,8 @@ its own page under it.
 - A product takes an attribute as an option, under a name of its own, and picks the values it uses: a lamp in two
   colours has the options « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value
   used by variants deletes them, after a confirmation listing them.
+- An edition of a product, such as « Origine », is an option, not a part of the product's name: each variant of the
+  edition has its own recipe.
 
 ### Variants
 
@@ -282,6 +284,8 @@ its own page under it.
   variants cannot share their options, so neither their SKU.
 - A SKU is set when the variant is created and kept: the shop, labels and stock use it. When the options change, a
   button regenerates it, shown only when the new SKU is free.
+- A variant can be archived instead of deleted: it keeps its SKU, characteristics and recipe, and can be restored.
+  The product page lists the archived variants last, greyed out, and each still opens its page.
 - Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
   another one's recipe; a copy takes, unless unticked, the recipe, characteristics and price of its source.
 - Its page shows its price (the reseller price on hover), its manufacturing cost (split on hover between printing,
