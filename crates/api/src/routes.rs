@@ -9,6 +9,7 @@ pub mod machine_models;
 pub mod machines;
 pub mod materials;
 pub mod printed_pieces;
+pub mod products;
 pub mod referentials;
 pub mod settings;
 pub mod suppliers;
@@ -69,6 +70,12 @@ impl Default for Routes {
                     materials::get_material,
                     materials::update_material,
                     materials::delete_material
+                ))
+                .routes(routes!(products::list_products, products::create_product))
+                .routes(routes!(
+                    products::get_product,
+                    products::update_product,
+                    products::delete_product
                 ))
                 .routes(routes!(
                     printed_pieces::list_printed_pieces,

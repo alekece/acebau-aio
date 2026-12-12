@@ -1,0 +1,287 @@
+//! Products and their PostgreSQL storage.
+
+use std::{collections::HashSet, num::NonZeroUsize};
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+
+#[cfg(feature = "utoipa")]
+use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
+use crate::{
+    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    handle::AsRepository,
+    models::{Collections, ProductCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    types::{Abbreviation, Code, NonBlank},
+};
+
+/// The identifier of a product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ProductId(pub i64);
+
+/// A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».
+/// Unique among products: its category, its collection and its name, of which only one product per category and
+/// collection may lack it.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Product {
+    /// An entry of the product categories, such as Lampe; deleting the entry empties it.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
+    pub category_id: Option<ReferentialEntryId<ProductCategories>>,
+    /// An entry of the collections, such as Ondra; deleting the entry empties it.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
+    pub collection_id: Option<ReferentialEntryId<Collections>>,
+    /// What tells the product apart from the others of its category and collection, such as Mira.
+    pub name: Option<NonBlank>,
+    /// The code SKUs use for the name, unique among products; present exactly when the name is.
+    pub code: Option<Code>,
+}
+
+/// A product to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NewProduct {
+    /// Its category, an entry of the product categories, which gain an entry given by a name they lack.
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryRefSchema))]
+    pub category: ReferentialEntryRef<ProductCategories>,
+    /// Its collection, an entry of the collections, which gain an entry given by a name they lack.
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryRefSchema))]
+    pub collection: ReferentialEntryRef<Collections>,
+    /// Its own name, which gets a code: its first three letters in capitals, numbered when another product has them.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub name: Option<NonBlank>,
+}
+
+/// The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ProductPatch {
+    /// Its category, as [`NewProduct::category`] gives it.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(
+        feature = "utoipa",
+        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
+    )]
+    pub category: Option<ReferentialEntryRef<ProductCategories>>,
+    /// Its collection, as [`NewProduct::collection`] gives it.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(
+        feature = "utoipa",
+        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
+    )]
+    pub collection: Option<ReferentialEntryRef<Collections>>,
+    /// Its own name. A renamed product keeps its code; a product given its first name gets one.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub name: Option<Option<NonBlank>>,
+}
+
+impl Identity for Product {
+    type Id = ProductId;
+}
+
+impl Entity for Product {
+    type New = NewProduct;
+    type Patch = ProductPatch;
+}
+
+impl Product {
+    /// The query reading, ordered by category, collection then name, every product or only those of `ids` when set,
+    /// and at most `size` of them from the `offset`-th when set.
+    fn query(
+        ids: Option<&[ProductId]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
+        sqlx::query_as(
+            "SELECT products.id, products.category_id, products.collection_id, products.name, products.code \
+             FROM products \
+             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
+             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
+             WHERE ($1::bigint[] IS NULL OR products.id = ANY($1)) \
+             ORDER BY category.name, collection.name, products.name NULLS FIRST, products.id \
+             LIMIT $2 OFFSET $3",
+        )
+        .bind(ids)
+        .bind(size.map(|size| size.get().to_sql()))
+        .bind(offset.to_sql())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Product, AsRepository> {
+    /// The code of a product newly named `name`: its abbreviation, numbered when another product has it. Fails with
+    /// [`Error::InvalidValue`] when `name` has no letter to make a code from.
+    async fn code_of(mut self, name: &NonBlank) -> Result<Code, Error> {
+        let taken: HashSet<Code> = sqlx::query_scalar("SELECT code FROM products WHERE code IS NOT NULL")
+            .fetch_all(self.executor())
+            .await?
+            .into_iter()
+            .collect();
+
+        Ok(Code::abbreviate(name, &taken, Abbreviation::Letters)?)
+    }
+
+    /// The product `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
+    async fn lock(mut self, id: ProductId) -> Result<Product, Error> {
+        sqlx::query_as("SELECT * FROM products WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+}
+
+impl<C: Connection> ReadOnlyRepository<Product> for C {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<Record<Product>>, Error> {
+        Ok(Product::query(None, 0, None).fetch_all(self.executor()).await?)
+    }
+
+    async fn fetch_by_id(&mut self, id: ProductId) -> Result<Record<Product>, Error> {
+        Product::query(Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[ProductId]) -> Result<Vec<Record<Product>>, Error> {
+        Ok(Product::query(Some(ids), 0, None).fetch_all(self.executor()).await?)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM products")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Product>>, Error> {
+        Ok(Product::query(None, offset, Some(size))
+            .fetch_all(self.executor())
+            .await?)
+    }
+}
+
+impl<C: Connection> Repository<Product> for C {
+    /// Stores a new product, adding a category or a collection given by name to its referential when it lacks it, and
+    /// coding its name. Fails with [`Error::ForeignKeyViolation`] when its category is no product category or its
+    /// collection no collection, [`Error::InvalidValue`] when its name has no letter to make a code from, and
+    /// [`Error::UniqueViolation`] when another product has its category, collection and name.
+    async fn insert(&mut self, new: &NewProduct) -> Result<Record<Product>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let category_id = transaction
+            .repository::<ReferentialEntry>()
+            .resolve(&new.category)
+            .await?;
+        let collection_id = transaction
+            .repository::<ReferentialEntry>()
+            .resolve(&new.collection)
+            .await?;
+
+        let code = match &new.name {
+            Some(name) => Some(transaction.repository::<Product>().code_of(name).await?),
+            None => None,
+        };
+
+        let product = Product {
+            category_id: Some(category_id),
+            collection_id: Some(collection_id),
+            name: new.name.clone(),
+            code,
+        }
+        .validate()?;
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO products (category_id, collection_id, name, code) VALUES ($1, $2, $3, $4) RETURNING id",
+        )
+        .bind(product.category_id)
+        .bind(product.collection_id)
+        .bind(&product.name)
+        .bind(&product.code)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: product.into_inner(),
+        })
+    }
+
+    /// Changes the product as [`Repository::update`] does, adding a category or a collection given by name to its
+    /// referential when it lacks it. Clearing the name clears its code. Fails as [`Repository::insert`] does too.
+    async fn update(&mut self, id: ProductId, patch: ProductPatch) -> Result<Record<Product>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let stored = transaction.repository::<Product>().lock(id).await?;
+
+        let category_id = match &patch.category {
+            Some(category) => Some(transaction.repository::<ReferentialEntry>().resolve(category).await?),
+            None => stored.category_id,
+        };
+        let collection_id = match &patch.collection {
+            Some(collection) => Some(transaction.repository::<ReferentialEntry>().resolve(collection).await?),
+            None => stored.collection_id,
+        };
+
+        let name = patch.name.unwrap_or(stored.name);
+        let code = match (&name, stored.code) {
+            (None, _) => None,
+            (Some(_), Some(code)) => Some(code),
+            (Some(name), None) => Some(transaction.repository::<Product>().code_of(name).await?),
+        };
+
+        let product = Product {
+            category_id,
+            collection_id,
+            name,
+            code,
+        }
+        .validate()?;
+
+        sqlx::query("UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5 WHERE id = $1")
+            .bind(id)
+            .bind(product.category_id)
+            .bind(product.collection_id)
+            .bind(&product.name)
+            .bind(&product.code)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: product.into_inner(),
+        })
+    }
+
+    async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM products WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}

@@ -240,7 +240,10 @@ its own page under it.
 
 - A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
   of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
-  Categories and collections form vocabularies that grow by typing a new term.
+  Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
+  unique together: a category and a collection hold one product without a name. A product whose category or
+  collection was deleted is to complete, and is no longer compared, so that deleting never fails because two products
+  have become alike.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
   version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
@@ -276,8 +279,9 @@ its own page under it.
   `OND-LAM-M-CA`. A pattern without `{options}` numbers the variants of a product that would share a SKU.
 - A collection, a category, a product's name and an option value get a code when they are created: the first three
   letters of their name in capitals, two letters of each word for an option value (Bleu ciel is `BLCI`), with a
-  number when another one already has it. The settings list the collections, categories and attribute values to
-  change their code, for instance to the English word. Two variants cannot share their options, so neither their SKU.
+  number when another one already has it. A renamed product keeps its code, so its SKUs stay the same. The settings
+  list the collections, categories and attribute values to change their code, for instance to the English word. Two
+  variants cannot share their options, so neither their SKU.
 - A SKU is set when the variant is created and kept: the shop, labels and stock use it. When the options change, a
   button regenerates it, shown only when the new SKU is free.
 - A variant can be archived instead of deleted: it keeps its SKU, characteristics and recipe, and can be restored.

@@ -316,7 +316,9 @@ impl Expanded<ReferentialEntry> {
         sqlx::query_as(
             "SELECT id, referential_id, name, shape, code, shade, \
              (SELECT count(*) FROM materials WHERE category_id = referential_entries.id) \
-             + (SELECT count(*) FROM filaments WHERE kind_id = referential_entries.id) AS uses \
+             + (SELECT count(*) FROM filaments WHERE kind_id = referential_entries.id) \
+             + (SELECT count(*) FROM products \
+                WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) AS uses \
              FROM referential_entries \
              WHERE ($1::bigint IS NULL OR referential_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              ORDER BY referential_id, position, id LIMIT $3 OFFSET $4",
@@ -403,6 +405,11 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         let uses = sqlx::query_as(
             "SELECT 'material' AS item, id AS item_id, name FROM materials WHERE category_id = $1 \
              UNION ALL SELECT 'filament', id, brand || ' ' || colour FROM filaments WHERE kind_id = $1 \
+             UNION ALL SELECT 'product', products.id, concat_ws(' ', category.name, collection.name, products.name) \
+             FROM products \
+             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
+             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
+             WHERE products.category_id = $1 OR products.collection_id = $1 \
              ORDER BY item, name",
         )
         .bind(id)
