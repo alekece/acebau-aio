@@ -275,8 +275,9 @@ its own page under it.
   `OND-LAM-M-CA`. A pattern without `{options}` numbers the variants of a product that would share a SKU.
 - A collection, a category, a product's name and an option value get a code when they are created: the first three
   letters of their name in capitals, two letters of each word for an option value (Bleu ciel is `BLCI`), with a
-  number when another one already has it. The settings list the collections, categories and attribute values to
-  change their code, for instance to the English word. Two variants cannot share their options, so neither their SKU.
+  number when another one already has it. A renamed product keeps its code, so its SKUs stay the same. The settings
+  list the collections, categories and attribute values to change their code, for instance to the English word. Two
+  variants cannot share their options, so neither their SKU.
 - A SKU is set when the variant is created and kept: the shop, labels and stock use it. When the options change, a
   button regenerates it, shown only when the new SKU is free.
 - Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
