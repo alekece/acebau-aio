@@ -241,7 +241,9 @@ its own page under it.
 - A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
   of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
-  unique together: a category and a collection hold one product without a name.
+  unique together: a category and a collection hold one product without a name. A product whose category or
+  collection was deleted is to complete, and is no longer compared, so that deleting never fails because two products
+  have become alike.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
   version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
