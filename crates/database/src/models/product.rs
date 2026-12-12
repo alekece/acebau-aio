@@ -6,6 +6,8 @@ use std::{collections::HashSet, num::NonZeroUsize};
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
+#[cfg(feature = "utoipa")]
+use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
@@ -45,10 +47,10 @@ pub struct Product {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct NewProduct {
     /// Its category, an entry of the product categories, which gain an entry given by a name they lack.
-    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::referential_entry::schema::ReferentialEntryRef))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryRefSchema))]
     pub category: ReferentialEntryRef<ProductCategories>,
     /// Its collection, an entry of the collections, which gain an entry given by a name they lack.
-    #[cfg_attr(feature = "utoipa", schema(value_type = crate::models::referential_entry::schema::ReferentialEntryRef))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryRefSchema))]
     pub collection: ReferentialEntryRef<Collections>,
     /// Its own name, which gets a code: its first three letters in capitals, numbered when another product has them.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -67,7 +69,7 @@ pub struct ProductPatch {
     )]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = false, value_type = Option<crate::models::referential_entry::schema::ReferentialEntryRef>)
+        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
     )]
     pub category: Option<ReferentialEntryRef<ProductCategories>>,
     /// Its collection, as [`NewProduct::collection`] gives it.
@@ -77,7 +79,7 @@ pub struct ProductPatch {
     )]
     #[cfg_attr(
         feature = "utoipa",
-        schema(nullable = false, value_type = Option<crate::models::referential_entry::schema::ReferentialEntryRef>)
+        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
     )]
     pub collection: Option<ReferentialEntryRef<Collections>>,
     /// Its own name. A renamed product keeps its code; a product given its first name gets one.
