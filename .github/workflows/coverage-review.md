@@ -24,12 +24,65 @@ tools:
   github:
     toolsets: [pull_requests]
 jobs:
+  changes:
+    runs-on: ubuntu-slim
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - name: Check whether main needs a review
+        id: check
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const pulls = github.paginate.iterator(github.rest.pulls.list, {
+              ...context.repo, state: 'open', base: 'main', per_page: 100,
+            });
+            for await (const { data } of pulls) {
+              const proposal = data.find(pr => pr.title.startsWith('chore: cover regression in '));
+              if (proposal) {
+                core.setOutput('needed', false);
+                await core.summary.addRaw(`Waiting for [the open coverage proposal](${proposal.html_url}).`).write();
+                return;
+              }
+            }
+
+            if (context.eventName === 'workflow_dispatch') {
+              core.setOutput('needed', true);
+              return;
+            }
+
+            const { data } = await github.rest.actions.listArtifactsForRepo({
+              ...context.repo,
+              name: `coverage-reviewed-${context.sha}`,
+            });
+            const reviewed = data.artifacts.some(artifact => !artifact.expired);
+            core.setOutput('needed', !reviewed);
+            if (reviewed) {
+              await core.summary.addRaw('Main is unchanged since a successful coverage review.').write();
+            }
   coverage:
+    needs: [changes]
+    if: needs.changes.outputs.needed == 'true'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
     with:
       coverage_only: true
+  record_review:
+    needs: [agent, detection, safe_outputs]
+    runs-on: ubuntu-slim
+    steps:
+      - name: Record the reviewed commit
+        run: printf '%s\n' "$GITHUB_SHA" > reviewed-commit.txt
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-reviewed-${{ github.sha }}
+          path: reviewed-commit.txt
+          if-no-files-found: error
+          overwrite: true
 sandbox:
   agent:
     runtime: docker-sudo-iptables
