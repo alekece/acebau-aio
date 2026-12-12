@@ -413,9 +413,9 @@ export interface paths {
 		get: operations['list_products'];
 		put?: never;
 		/**
-		 * Creates a product. Its category and its collection are entries of the product categories and of the collections, given by their
-		 *     identifier, or by their name, which the referential gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,
-		 *     numbered from 2 when another product already has them.
+		 * Creates a product. Its category and its collection are entries of the product categories and of the collections,
+		 *     given by their identifier, or by their name, which the referential gains with the product when it lacks it. Its
+		 *     name gets a code: its first three letters in capitals, numbered from 2 when another product already has them.
 		 */
 		post: operations['create_product'];
 		delete?: never;

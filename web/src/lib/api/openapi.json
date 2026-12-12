@@ -2454,7 +2454,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Creates a product. Its category and its collection are entries of the product categories and of the collections, given by their\nidentifier, or by their name, which the referential gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,\nnumbered from 2 when another product already has them.",
+        "summary": "Creates a product. Its category and its collection are entries of the product categories and of the collections,\ngiven by their identifier, or by their name, which the referential gains with the product when it lacks it. Its\nname gets a code: its first three letters in capitals, numbered from 2 when another product already has them.",
         "operationId": "create_product",
         "requestBody": {
           "content": {

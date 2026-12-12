@@ -34,9 +34,9 @@ pub async fn list_products(
     crud::list::<Product>(database, query).await
 }
 
-/// Creates a product. Its category and its collection are entries of the product categories and of the collections, given by their
-/// identifier, or by their name, which the referential gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,
-/// numbered from 2 when another product already has them.
+/// Creates a product. Its category and its collection are entries of the product categories and of the collections,
+/// given by their identifier, or by their name, which the referential gains with the product when it lacks it. Its
+/// name gets a code: its first three letters in capitals, numbered from 2 when another product already has them.
 #[utoipa::path(
     post,
     path = "/api/products",
@@ -623,5 +623,33 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND, "deleting a product deletes its versions");
             assert_eq!(error["code"], "not_found");
         }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_entries_empties_products_even_when_they_become_alike(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let lampe = create(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let applique = create(
+            &app,
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let categories = app.referential("product_category").await;
+
+        for product in [&lampe, &applique] {
+            let (status, _) = app
+                .delete(&format!("{categories}/entries/{}", product["category_id"]))
+                .await;
+
+            assert_eq!(status, StatusCode::NO_CONTENT, "an entry in use can be deleted");
+        }
+
+        let (_, list) = app.get("/api/products").await;
+
+        assert_eq!(list["total"], 2, "the products stay, without their category");
     }
 }
