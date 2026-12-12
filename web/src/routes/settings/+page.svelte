@@ -652,17 +652,17 @@
 								</Select.Content>
 							</Select.Root>
 						</Field.Field>
-						{@render factor(
-							'loss-factor',
-							m.settings_loss_factor(),
-							m.settings_loss_factor_hint(),
-							'lossFactor'
+						{@render rate(
+							'loss-rate',
+							m.settings_loss_rate(),
+							m.settings_loss_rate_hint(),
+							'lossRate'
 						)}
-						{@render factor(
-							'overhead-factor',
-							m.settings_overhead_factor(),
-							m.settings_overhead_factor_hint(),
-							'overheadFactor'
+						{@render rate(
+							'overhead-rate',
+							m.settings_overhead_rate(),
+							m.settings_overhead_rate_hint(),
+							'overheadRate'
 						)}
 					</div>
 				</Section>
@@ -810,10 +810,10 @@
 	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-{#snippet factor(id: string, label: string, hint: string, key: 'lossFactor' | 'overheadFactor')}
+{#snippet rate(id: string, label: string, hint: string, key: 'lossRate' | 'overheadRate')}
 	<Field.Field>
 		<HintedLabel for={id} {label} {hint} />
-		<QuantityInput {id} bind:value={settings[key]} units={[{ label: '×', factor: 1 }]} />
+		<QuantityInput {id} bind:value={settings[key]} units={[{ label: '%', factor: 1 }]} />
 	</Field.Field>
 {/snippet}
 

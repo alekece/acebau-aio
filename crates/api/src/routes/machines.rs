@@ -30,7 +30,7 @@ impl MachineResponse {
     /// The figures of `machine`, calculated with `settings`.
     pub fn new(machine: Record<Expanded<Machine>>, settings: &Settings) -> Self {
         Self {
-            hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
+            hourly_cost: machine.hourly_cost(settings.overhead_rate).ok(),
             lifetime_used: machine.lifetime_used().ok(),
             lifetime: machine.lifetime_status(settings.lifetime_warning),
             id: machine.id,
@@ -366,7 +366,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn machine_figures_use_the_stored_settings(pool: PgPool) {
         let app = TestApp::new(pool);
-        let settings = json!({ "overhead_factor": "2", "lifetime_warning": "0.5" });
+        let settings = json!({ "overhead_rate": "1", "lifetime_warning": "0.5" });
         let (status, _) = app.json("PATCH", "/api/settings", &settings).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -395,7 +395,7 @@ mod tests {
 
             let created = create(&app, "/api/machines", &used).await;
 
-            // 1 kW at 0.5 €/kWh, doubled.
+            // 1 kW at 0.5 €/kWh, increased by 100 %.
             assert_eq!(created["hourly_cost"], "1", "{printed}");
             assert_eq!(created["lifetime_used"], lifetime_used, "{printed}");
             assert_eq!(created["lifetime"], lifetime, "{printed}");
