@@ -356,7 +356,13 @@ impl<C: Connection> Repository<Referential> for C {
 
 #[cfg(test)]
 mod tests {
+    use sqlx::PgPool;
+
     use super::*;
+    use crate::{
+        Database,
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name, referential},
+    };
 
     #[test]
     fn only_built_in_referentials_are_plain() {
@@ -379,5 +385,34 @@ mod tests {
             .validate()
             .is_ok()
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let rows = assert_repository_contract::<Referential, _, _>(
+            &mut database,
+            ["Size", "Finish", "Colour"].map(|label| {
+                let new = referential(label);
+                let expected = Referential {
+                    kind: ReferentialKind::Custom(new.name.clone()),
+                    shape: new.shape,
+                };
+
+                (new, expected)
+            }),
+            Clone::clone,
+            || ReferentialPatch {
+                name: Some(name("Surface")),
+            },
+            |row| row.kind = ReferentialKind::Custom(name("Surface")),
+            |row| match &row.kind {
+                ReferentialKind::Custom(label) => label,
+                ReferentialKind::Builtin(_) => unreachable!(),
+            },
+        )
+        .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
     }
 }

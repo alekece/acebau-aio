@@ -175,3 +175,40 @@ impl<C: Connection> Repository<Supplier> for C {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name, validated},
+    };
+
+    fn supplier(label: &str) -> Supplier {
+        Supplier {
+            name: name(label),
+            website: None,
+            email: None,
+            phone: None,
+            note: None,
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        assert_repository_contract::<Supplier, _, _>(
+            &mut Database::from(pool),
+            ["Delta", "Beta", "Alpha"].map(|label| validated(supplier(label))),
+            Clone::clone,
+            || SupplierPatch {
+                note: Some(Some(name("Local"))),
+                ..Default::default()
+            },
+            |row| row.note = Some(name("Local")),
+            |row| &row.name,
+        )
+        .await;
+    }
+}

@@ -25,3 +25,25 @@ impl<C: Connection> View<FilamentBrand> for C {
         Ok(brands)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_view_contract, name, store_filaments},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_view_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store_filaments(&mut database).await;
+
+        let brands = ["Elegoo", "Polymaker"].map(|brand| FilamentBrand { name: name(brand) });
+
+        assert_view_contract(&mut database, &brands, (), &brands).await;
+    }
+}

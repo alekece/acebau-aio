@@ -16,6 +16,8 @@ mod record;
 mod repository;
 mod singleton;
 mod sql;
+#[cfg(test)]
+mod testing;
 pub mod types;
 pub mod views;
 

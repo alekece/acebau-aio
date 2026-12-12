@@ -307,3 +307,33 @@ impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
             .ok_or(Error::NotFound)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name, piece},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let rows = assert_repository_contract::<PrintedPiece, _, _>(
+            &mut database,
+            ["Foot", "Base", "Arm"].map(|label| (piece(label), name(label))),
+            |row| row.reference.clone(),
+            || PrintedPiecePatch {
+                reference: Some(name("Stand")),
+                ..Default::default()
+            },
+            |row| row.reference = name("Stand"),
+            |row| &row.reference,
+        )
+        .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
+    }
+}

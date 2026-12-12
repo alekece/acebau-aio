@@ -391,8 +391,13 @@ impl<C: Connection> Repository<ProductVersion> for C {
 #[cfg(test)]
 mod tests {
     use rust_decimal::dec;
+    use sqlx::PgPool;
 
     use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name, product},
+    };
 
     #[test]
     fn reseller_dividers_are_exact_decimals_of_at_least_1() {
@@ -406,5 +411,44 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let versions = [(1, 50), (2, 60), (3, 70)].map(|(number, price)| {
+            let price = NonNegative::new(Price::new(price)).unwrap();
+
+            (
+                (
+                    desk.id,
+                    NewProductVersion {
+                        price: Some(price),
+                        ..Default::default()
+                    },
+                ),
+                ProductVersion {
+                    product_id: desk.id,
+                    number: Positive::new(number).unwrap(),
+                    price,
+                    reseller_divider: ResellerDivider::DEFAULT,
+                    description: None,
+                },
+            )
+        });
+
+        assert_repository_contract::<ProductVersion, _, _>(
+            &mut database,
+            versions,
+            Clone::clone,
+            || ProductVersionPatch {
+                description: Some(Some(name("Wide"))),
+                ..Default::default()
+            },
+            |row| row.description = Some(name("Wide")),
+            |row| &row.number,
+        )
+        .await;
     }
 }

@@ -179,3 +179,39 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         Ok(unkept)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, validated},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let files = ["tmp", "base", "arm"].map(|label| {
+            validated(File {
+                name: FileName::new(label).unwrap(),
+                storage_key: label.to_owned(),
+                size: DataSize::from_bytes(12),
+                added_at: OffsetDateTime::UNIX_EPOCH,
+            })
+        });
+
+        assert_repository_contract::<File, _, _>(
+            &mut Database::from(pool),
+            files,
+            Clone::clone,
+            || FilePatch {
+                size: Some(DataSize::from_bytes(42)),
+                ..Default::default()
+            },
+            |row| row.size = DataSize::from_bytes(42),
+            |row| &row.name,
+        )
+        .await;
+    }
+}

@@ -29,3 +29,26 @@ impl<C: Connection> View<FilamentColour> for C {
         Ok(colours)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_view_contract, name, store_filaments},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_view_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let shade = store_filaments(&mut database).await;
+        let colours = ["Pearl", "Silver"].map(|colour| FilamentColour {
+            name: name(colour),
+            shade: shade.clone(),
+        });
+
+        assert_view_contract(&mut database, &colours, (), &colours).await;
+    }
+}

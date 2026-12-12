@@ -327,3 +327,50 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name, piece},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let base = database
+            .repository::<PrintedPiece>()
+            .insert(&piece("Base"))
+            .await
+            .unwrap();
+
+        assert_repository_contract::<PrintedPieceVersion, _, _>(
+            &mut database,
+            [2, 3, 4].map(|number| {
+                (
+                    NewPrintedPieceVersion {
+                        printed_piece_id: base.id,
+                        copy_from: None,
+                    },
+                    PrintedPieceVersion {
+                        printed_piece_id: base.id,
+                        number: Positive::new(number).unwrap(),
+                        description: None,
+                        file_id: None,
+                    },
+                )
+            }),
+            Clone::clone,
+            || PrintedPieceVersionPatch {
+                description: Some(Some(name("Wide"))),
+                ..Default::default()
+            },
+            |row| row.description = Some(name("Wide")),
+            |row| &row.number,
+        )
+        .await;
+    }
+}
