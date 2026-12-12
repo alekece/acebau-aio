@@ -12,6 +12,18 @@ Run the change and observe the issue's expected result, then report the commands
 never report success without running them. Every change gets the same verification, and it must stay fast: reuse
 what is already built and running rather than rebuilding.
 
+## Choose the evidence
+
+Read only the guides for guarantees the issue asks you to prove. Combine them when a scenario crosses boundaries.
+Use the commands below and check that the filter actually ran the intended test.
+
+- [Repository](references/repository.md) for reads, filters and writes
+- [Transaction](references/transaction.md) for atomicity and rollback
+- [Calculation](references/calculation.md) for exact quantities and ratios
+- [API](references/api.md) for HTTP contracts
+- [Storage](references/storage.md) for file contents and ownership
+- [Browser](references/browser.md) for user interactions and delayed responses
+
 ## Rules, calculations and API routes
 
 Run the affected tests with `cargo test --workspace --locked <filter>`, using `#[sqlx::test]` for anything that
