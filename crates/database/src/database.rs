@@ -209,8 +209,9 @@ mod tests {
     use super::*;
     use crate::{
         Entity, PageQuery,
-        models::{Environment, EnvironmentId, EnvironmentPatch, FilamentBrand, Settings},
+        models::{Environment, EnvironmentId, EnvironmentPatch, Settings},
         types::{NonBlank, NonNegative, Percentage},
+        views::FilamentBrand,
     };
 
     /// `future`, which must be `Send`, as an API handler's or a spawned task's is.

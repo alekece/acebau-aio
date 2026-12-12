@@ -14,6 +14,7 @@ mod machine_model;
 mod material;
 mod offer;
 mod printed_piece;
+mod printed_piece_version;
 mod referential;
 mod referential_entry;
 mod settings;
@@ -22,15 +23,16 @@ mod supplier;
 pub use crate::models::{
     builtin::{Builtin, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories},
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
-    filament::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
+    filament::{Filament, FilamentId, FilamentPatch, NewFilament},
     file::{File, FileId, FilePatch},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
-    offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, OfferPrice, OfferPriceFilter, UnitPrice},
-    printed_piece::{
-        NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch,
-        PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
+    offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, UnitPrice},
+    printed_piece::{NewPrintedPiece, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch},
+    printed_piece_version::{
+        NewPrintedPieceVersion, PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId,
+        PrintedPieceVersionPatch,
     },
     referential::{
         BuiltinReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,

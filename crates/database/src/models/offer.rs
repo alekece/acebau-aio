@@ -6,11 +6,10 @@ use acebau_unit::{Decimal, Exact, Mass, Price};
 use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 use thiserror::Error;
-use time::Date;
 
 use crate::{
     Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Transaction, Validated, View,
+    Transaction, Validated,
     models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
     types::{NonBlank, NonNegative, Positive},
 };
@@ -54,15 +53,6 @@ pub struct Offer {
     pub quantity_per_lot: Positive<Decimal>,
 }
 
-/// A lot price and quantity per lot an offer has had, from the day it took them.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-pub struct OfferPrice {
-    pub offer_id: OfferId,
-    pub changed_on: Date,
-    pub lot_price: NonNegative<Price>,
-    pub quantity_per_lot: Positive<Decimal>,
-}
-
 /// The price of one unit of an offer's item: its lot price over its quantity per lot. Two unit prices are equal when
 /// they hold the same price per unit, such as 12.90 € for 10 m and 25.80 € for 20 m.
 #[derive(Debug, Clone, Copy)]
@@ -77,12 +67,6 @@ pub struct OfferFilter {
     pub material_id: Option<MaterialId>,
     pub filament_id: Option<FilamentId>,
     pub supplier_id: Option<SupplierId>,
-}
-
-/// Which price history entries to find: every one, or only those of an offer.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct OfferPriceFilter {
-    pub offer_id: Option<OfferId>,
 }
 
 impl OfferItem {
@@ -352,30 +336,17 @@ impl<C: Connection> Repository<Offer> for C {
     }
 }
 
-impl<C: Connection> View<OfferPrice> for C {
-    type Filter = OfferPriceFilter;
-
-    /// The price history entries `filter` keeps, by offer, oldest first.
-    async fn find(&mut self, filter: OfferPriceFilter) -> Result<Vec<OfferPrice>, Error> {
-        let prices = sqlx::query_as(
-            "SELECT offer_id, changed_on, lot_price, quantity_per_lot FROM offer_prices \
-             WHERE $1::bigint IS NULL OR offer_id = $1 ORDER BY offer_id, id",
-        )
-        .bind(filter.offer_id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(prices)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rust_decimal::dec;
     use sqlx::PgPool;
 
     use super::*;
-    use crate::{Database, models::Supplier};
+    use crate::{
+        Database,
+        models::Supplier,
+        views::{OfferPrice, OfferPriceFilter},
+    };
 
     /// An offer of the material 1 by the supplier 1 at `lot_price` € for `quantity_per_lot` of it.
     fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {

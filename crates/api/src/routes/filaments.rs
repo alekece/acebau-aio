@@ -2,7 +2,8 @@
 
 use acebau_database::{
     Database, Page, PageQuery, Record,
-    models::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
+    models::{Filament, FilamentId, FilamentPatch, NewFilament},
+    views::{FilamentBrand, FilamentColour},
 };
 use axum::{extract::State, http::StatusCode};
 
