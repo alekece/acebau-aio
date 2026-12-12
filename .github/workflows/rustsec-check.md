@@ -2,7 +2,9 @@
 name: RustSec check
 description: Scans the dependencies daily for RustSec advisories and proposes a fix, or the options, for each new one.
 on:
-  schedule: daily
+  schedule:
+    - cron: "0 7 * * *"
+      timezone: Europe/Paris
   workflow_dispatch:
 permissions:
   contents: read
