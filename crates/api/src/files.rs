@@ -74,25 +74,37 @@ impl Files {
         };
 
         let mut transaction = self.database.begin().await?;
-        let replaced_file = transaction.repository::<File>().fetch_by_id(id).await?;
-        let record = transaction.repository::<File>().update(id, patch).await?;
-
-        let unkept_contents = transaction
+        let (record, previous_key) = transaction
             .repository::<File>()
-            .unkept_contents(&[replaced_file])
+            .update_with_previous_key(id, patch)
             .await?;
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;
-        self.discard(&unkept_contents).await;
+        self.discard_unkept(previous_key.as_slice()).await;
 
         Ok(record)
     }
 
-    /// Deletes the contents stored under `storage_keys`, which no file keeps any more; a content that cannot be
-    /// deleted stays in the storage, unreachable.
-    pub async fn discard(&self, storage_keys: &[String]) {
-        for storage_key in storage_keys {
+    /// Deletes contents under the candidate keys that no committed file keeps. Call after the outermost
+    /// transaction commits. If the check or a deletion fails, the affected contents stay in storage.
+    pub async fn discard_unkept(&self, storage_keys: &[String]) {
+        let unkept_keys = self
+            .database
+            .clone()
+            .repository::<File>()
+            .unkept_keys(storage_keys)
+            .await;
+        let unkept_keys = match unkept_keys {
+            Ok(keys) => keys,
+            Err(error) => {
+                tracing::warn!(%error, "cannot check which file contents are still kept");
+
+                return;
+            }
+        };
+
+        for storage_key in unkept_keys {
             let content_deletion: Result<(), StorageError> =
                 async { self.storage.delete(&storage_key.parse()?).await }.await;
 

@@ -9,8 +9,8 @@ use struct_patch::Patch;
 use time::OffsetDateTime;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated, handle::AsRepository, types::FileName,
+    Apply, Connection, Database, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Validated, handle::AsRepository, types::FileName,
 };
 
 /// The identifier of a file.
@@ -110,30 +110,9 @@ impl<C: Connection> Repository<File> for C {
     }
 
     async fn update(&mut self, id: FileId, patch: FilePatch) -> Result<Record<File>, Error> {
-        let mut transaction = self.begin().await?;
+        let (file, _) = self.repository::<File>().update_with_previous_key(id, patch).await?;
 
-        let record: Record<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
-
-        let file = patch.apply(record.data).validate()?;
-
-        let record = sqlx::query_as(
-            "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
-        )
-        .bind(id)
-        .bind(&file.name)
-        .bind(file.size)
-        .bind(file.added_at)
-        .bind(&file.storage_key)
-        .fetch_one(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
+        Ok(file)
     }
 
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
@@ -164,15 +143,76 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         .ok_or(Error::NotFound)
     }
 
-    /// The storage keys of `files` that no stored file keeps any more, once each.
-    pub async fn unkept_contents(mut self, files: &[Record<File>]) -> Result<Vec<String>, Error> {
-        let storage_keys: Vec<&str> = files.iter().map(|file| file.data.storage_key.as_str()).collect();
+    /// Changes the file as [`Repository::update`] does and returns its previous storage key when the key changes.
+    /// After the outermost transaction commits, check whether any file still keeps that key before discarding it.
+    pub async fn update_with_previous_key(
+        mut self,
+        id: FileId,
+        patch: FilePatch,
+    ) -> Result<(Record<File>, Option<String>), Error> {
+        let mut transaction = self.begin().await?;
+
+        let record: Record<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let previous_key = patch
+            .storage_key
+            .as_deref()
+            .filter(|&key| key != record.storage_key)
+            .map(|_| record.storage_key.clone());
+
+        let file = patch.apply(record.data).validate()?;
+
+        let updated = sqlx::query_as(
+            "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(&file.name)
+        .bind(file.size)
+        .bind(file.added_at)
+        .bind(&file.storage_key)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok((updated, previous_key))
+    }
+
+    /// Deletes the files no version holds and returns their storage keys.
+    pub(super) async fn delete_unheld(mut self, file_ids: &[FileId]) -> Result<Vec<String>, Error> {
+        if file_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let deleted = sqlx::query_scalar(
+            "DELETE FROM files WHERE id = ANY($1) \
+             AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id) RETURNING storage_key",
+        )
+        .bind(file_ids)
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(deleted)
+    }
+}
+
+impl Handle<'_, Database, File, AsRepository> {
+    /// The candidate storage keys that no committed file keeps, once each.
+    /// Call after committing the transaction that removed or replaced their references.
+    pub async fn unkept_keys(mut self, keys: &[String]) -> Result<Vec<String>, Error> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
 
         let unkept = sqlx::query_scalar(
             "SELECT DISTINCT storage_key FROM unnest($1::text[]) AS storage_key \
              WHERE NOT EXISTS (SELECT FROM files WHERE files.storage_key = storage_key.storage_key)",
         )
-        .bind(&storage_keys)
+        .bind(keys)
         .fetch_all(self.executor())
         .await?;
 
