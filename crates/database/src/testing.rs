@@ -1,29 +1,36 @@
-//! Register each repository in a named SQLx test in `contracts/fixtures.rs`. Supply three inputs with their
-//! expected persisted data, a projection for that data, a patch, its expected effect and the natural sort key.
-//! The first record is deleted, the second is patched, and the third inserted. The second must also be deletable
-//! after all three writes. Choose values whose natural order differs from insertion order where possible.
-//! Any seeded rows must sort before the two survivors. Call `expanded` for every expanded representation.
+//! Shared database contract checks and reusable test fixtures.
 //!
-//! Register views with `view` and singletons with `singleton`. To audit omissions, compare the fixture calls
-//! against `rg '^impl.*(Repository|View|Singleton)<' crates/database/src/{models,views}`.
-//! Keep domain-specific validation, filter semantics and metadata calculations in their own tests.
-
-mod fixtures;
+//! Register each check in the owning model or view's `tests` module. Repository fixtures supply three inputs
+//! with their expected persisted data, a projection for that data, a patch, its expected effect, and the natural
+//! sort key. The first record is deleted, the second is patched, and the third inserted. The second must also
+//! be deletable after those writes without changing the expanded metadata of the remaining rows. Any seeded
+//! rows must sort before the two survivors. Choose values whose natural order differs from insertion order.
+//!
+//! Call `assert_expanded_repository_contract` for every expanded representation, `assert_view_contract`
+//! for every view, and `assert_singleton_contract` for every singleton. To audit omissions, compare these
+//! calls against `rg '^impl.*(Repository|View|Singleton)<' crates/database/src/{models,views}`.
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
+use acebau_unit::{Decimal, Price};
+
 use crate::{
-    Connection, Database, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, PageQuery, ReadOnlyRepository,
-    Record, Repository, Singleton, Transaction, View,
+    Connection, Database, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, PageQuery,
+    ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
+    models::{
+        Filament, MaterialId, NewFilament, NewPrintedPiece, NewProduct, NewReferential, Offer, OfferId, OfferItem,
+        ReferentialEntryRef, ReferentialShape, SupplierId,
+    },
+    types::{NonBlank, NonNegative, Positive, Shade},
 };
 
-struct RepositoryRows<E: Entity> {
+pub(crate) struct RepositoryRows<E: Entity> {
     records: Vec<Record<E>>,
     deleted: E::Id,
     updated: E::Id,
 }
 
-async fn repository<E: Entity + Clone + Debug + Eq + Send, K: Ord, D: Debug + Eq>(
+pub(crate) async fn assert_repository_contract<E: Entity + Clone + Debug + Eq + Send, K: Ord, D: Debug + Eq>(
     database: &mut Database,
     [remove, change, add]: [(E::New, D); 3],
     inserted_data: fn(&E) -> D,
@@ -109,7 +116,7 @@ where
     added
 }
 
-async fn expanded<E>(
+pub(crate) async fn assert_expanded_repository_contract<E>(
     database: &mut Database,
     RepositoryRows {
         records,
@@ -266,8 +273,12 @@ async fn check_reads<T>(
     }
 }
 
-async fn view<T: Eq + Debug, F: Clone>(database: &mut Database, all: &[T], filter: F, filtered: &[T])
-where
+pub(crate) async fn assert_view_contract<T: Eq + Debug, F: Clone>(
+    database: &mut Database,
+    all: &[T],
+    filter: F,
+    filtered: &[T],
+) where
     Database: View<T, Filter = F>,
     for<'a> Transaction<'a>: View<T, Filter = F>,
 {
@@ -280,7 +291,7 @@ where
     assert_eq!(transaction.view::<T>().find(filter).await.unwrap(), filtered);
 }
 
-async fn singleton<T: Default + Debug + Eq, P>(
+pub(crate) async fn assert_singleton_contract<T: Default + Debug + Eq, P>(
     connection: &mut (impl Connection + Singleton<T, Patch = P>),
     initial: &T,
     patch: P,
@@ -292,4 +303,92 @@ async fn singleton<T: Default + Debug + Eq, P>(
     assert_eq!(&connection.fetch().await.unwrap(), initial);
     assert_eq!(&connection.update(patch).await.unwrap(), expected);
     assert_eq!(&connection.fetch().await.unwrap(), expected);
+}
+
+pub(crate) fn name(text: &str) -> NonBlank {
+    NonBlank::new(text).unwrap()
+}
+
+pub(crate) fn validated<E: Entity + Clone>(entity: E) -> (Validated<E>, E) {
+    (entity.clone().validate().unwrap(), entity)
+}
+
+pub(crate) fn piece(reference: &str) -> NewPrintedPiece {
+    NewPrintedPiece {
+        reference: name(reference),
+        description: None,
+        file_id: None,
+    }
+}
+
+pub(crate) fn product(label: &str) -> NewProduct {
+    NewProduct {
+        category: ReferentialEntryRef::Name(name("Lamp")),
+        collection: ReferentialEntryRef::Name(name("Ondra")),
+        name: Some(name(label)),
+    }
+}
+
+pub(crate) fn referential(label: &str) -> NewReferential {
+    NewReferential {
+        name: name(label),
+        shape: ReferentialShape::Code,
+    }
+}
+
+pub(crate) async fn store_filaments(database: &mut Database) -> Shade {
+    let shade = Shade::new("#cccccc").unwrap();
+
+    for (brand, colour) in [("Polymaker", "Silver"), ("Elegoo", "Pearl")] {
+        database
+            .repository::<Filament>()
+            .insert(&NewFilament {
+                brand: name(brand),
+                kind: ReferentialEntryRef::Name(name("PLA")),
+                colour: name(colour),
+                shade: shade.clone(),
+                note: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    shade
+}
+
+/// An offer of the material 1 by the supplier 1 at `lot_price` € for `quantity_per_lot` of it.
+pub(crate) fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
+    Offer {
+        item: OfferItem::Material(MaterialId(1)),
+        supplier_id: SupplierId(1),
+        brand: None,
+        link: None,
+        lot_price: NonNegative::new(Price::new(lot_price)).unwrap(),
+        quantity_per_lot: Positive::new(quantity_per_lot).unwrap(),
+    }
+}
+
+/// Stores the supplier 1, the material 1 counted in metres, then `offers` in their order.
+pub(crate) async fn store_offers(database: &mut Database, offers: &[Offer]) -> Vec<OfferId> {
+    store_offer_dependencies(database).await;
+
+    let mut ids = Vec::new();
+
+    for offer in offers {
+        let validated = offer.clone().validate().unwrap();
+
+        ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
+    }
+
+    ids
+}
+
+pub(crate) async fn store_offer_dependencies(database: &mut Database) {
+    sqlx::raw_sql(
+        "INSERT INTO suppliers (name) VALUES ('Leroy Merlin'); \
+         INSERT INTO materials (name, unit) VALUES ('Câble textile', 'metre')",
+    )
+    .execute(database.executor())
+    .await
+    .unwrap();
 }

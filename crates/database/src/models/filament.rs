@@ -245,3 +245,57 @@ impl<C: Connection> Repository<Filament> for C {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let shade = Shade::new("#cccccc").unwrap();
+        let kind_id = database
+            .repository::<ReferentialEntry>()
+            .resolve::<FilamentKinds>(&ReferentialEntryRef::Name(name("PLA")))
+            .await
+            .unwrap();
+
+        let filaments = [("Prusa", "Grey"), ("Polymaker", "Silver"), ("Elegoo", "Pearl")].map(|(brand, colour)| {
+            let expected = Filament {
+                brand: name(brand),
+                kind_id: Some(kind_id),
+                colour: name(colour),
+                shade: shade.clone(),
+                note: None,
+            };
+            let new = NewFilament {
+                brand: expected.brand.clone(),
+                kind: ReferentialEntryRef::Id(kind_id),
+                colour: expected.colour.clone(),
+                shade: expected.shade.clone(),
+                note: expected.note.clone(),
+            };
+
+            (new, expected)
+        });
+
+        assert_repository_contract::<Filament, _, _>(
+            &mut database,
+            filaments,
+            Clone::clone,
+            || FilamentPatch {
+                note: Some(Some(name("Matte"))),
+                ..Default::default()
+            },
+            |row| row.note = Some(name("Matte")),
+            |row| &row.brand,
+        )
+        .await;
+    }
+}

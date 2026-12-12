@@ -248,7 +248,7 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
-    use crate::Database;
+    use crate::{Database, testing::assert_singleton_contract};
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn settings_keep_their_defaults_until_set_then_keep_what_is_set(pool: PgPool) {
@@ -293,5 +293,27 @@ mod tests {
             changed,
             "settings already set are kept"
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_singleton_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let initial = Settings {
+            shown_cost: ShownCost::Highest,
+            ..Default::default()
+        };
+        let patch = || SettingsPatch {
+            length_unit: Some(PreferredLengthUnit::Metre),
+            ..Default::default()
+        };
+        let expected = Settings {
+            length_unit: PreferredLengthUnit::Metre,
+            ..initial.clone()
+        };
+        let mut transaction = database.begin().await.unwrap();
+
+        assert_singleton_contract(&mut transaction, &initial, patch(), &expected).await;
+        transaction.rollback().await.unwrap();
+        assert_singleton_contract(&mut database, &initial, patch(), &expected).await;
     }
 }

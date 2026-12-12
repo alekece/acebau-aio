@@ -4,8 +4,6 @@
 //! The `serde` feature reads and writes the model types, and the `utoipa` feature describes them in OpenAPI
 //! documents.
 
-#[cfg(test)]
-mod contracts;
 mod database;
 mod entity;
 mod error;
@@ -18,6 +16,8 @@ mod record;
 mod repository;
 mod singleton;
 mod sql;
+#[cfg(test)]
+mod testing;
 pub mod types;
 pub mod views;
 

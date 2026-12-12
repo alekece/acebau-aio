@@ -281,3 +281,51 @@ impl<C: Connection> Repository<Material> for C {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name},
+    };
+
+    fn material(label: &str) -> NewMaterial {
+        NewMaterial {
+            name: name(label),
+            category: None,
+            unit: MaterialUnit::Metre,
+            kind: MaterialKind::Component,
+            note: None,
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        assert_repository_contract::<Material, _, _>(
+            &mut Database::from(pool),
+            ["Tape", "Cord", "Cable"].map(|label| {
+                let new = material(label);
+                let expected = Material {
+                    name: new.name.clone(),
+                    category_id: None,
+                    unit: new.unit,
+                    kind: new.kind,
+                    note: new.note.clone(),
+                };
+
+                (new, expected)
+            }),
+            Clone::clone,
+            || MaterialPatch {
+                kind: Some(MaterialKind::Packaging),
+                ..Default::default()
+            },
+            |row| row.kind = MaterialKind::Packaging,
+            |row| &row.name,
+        )
+        .await;
+    }
+}

@@ -40,3 +40,64 @@ impl<C: Connection> View<OfferPrice> for C {
         Ok(prices)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rust_decimal::dec;
+    use sqlx::PgPool;
+    use time::OffsetDateTime;
+
+    use super::*;
+    use crate::{
+        Database, Executor,
+        models::{Offer, OfferPatch},
+        testing::{assert_view_contract, offer, store_offers},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_view_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let offers = [offer(dec!(15), dec!(10)), offer(dec!(10), dec!(10))];
+        let ids = store_offers(&mut database, &offers).await;
+        let offer_id = ids[1];
+        let new_price = NonNegative::new(Price::new(12)).unwrap();
+
+        database
+            .repository::<Offer>()
+            .update(
+                offer_id,
+                OfferPatch {
+                    lot_price: Some(new_price),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        // Give the prices the same day so their order depends on when they were recorded.
+        let changed_on = OffsetDateTime::UNIX_EPOCH.date();
+
+        sqlx::query("UPDATE offer_prices SET changed_on = $1")
+            .bind(changed_on)
+            .execute(database.executor())
+            .await
+            .unwrap();
+
+        let [first, second] = [0, 1].map(|index| OfferPrice {
+            offer_id: ids[index],
+            changed_on,
+            lot_price: offers[index].lot_price,
+            quantity_per_lot: offers[index].quantity_per_lot,
+        });
+        let latest = OfferPrice {
+            lot_price: new_price,
+            ..second.clone()
+        };
+        let prices = [first, second, latest];
+        let filter = OfferPriceFilter {
+            offer_id: Some(offer_id),
+        };
+
+        assert_view_contract(&mut database, &prices, filter, &prices[1..]).await;
+    }
+}

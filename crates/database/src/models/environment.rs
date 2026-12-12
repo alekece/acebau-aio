@@ -208,8 +208,13 @@ impl<C: Connection> Repository<Environment> for C {
 mod tests {
     use acebau_unit::Decimal;
     use rust_decimal::dec;
+    use sqlx::PgPool;
 
     use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name, validated},
+    };
 
     fn environment(usage: Decimal) -> Environment {
         Environment {
@@ -285,5 +290,26 @@ mod tests {
                 .fixed_costs,
             Some(None)
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        assert_repository_contract::<Environment, _, _>(
+            &mut Database::from(pool),
+            ["Rennes", "Lorient", "Brest"].map(|label| {
+                validated(Environment {
+                    name: name(label),
+                    ..environment(dec!(0.35))
+                })
+            }),
+            Clone::clone,
+            || EnvironmentPatch {
+                name: Some(name("Vannes")),
+                ..Default::default()
+            },
+            |row| row.name = name("Vannes"),
+            |row| &row.name,
+        )
+        .await;
     }
 }

@@ -313,3 +313,54 @@ impl<C: Connection> Repository<Product> for C {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name, product},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let category_id = database
+            .repository::<ReferentialEntry>()
+            .resolve::<ProductCategories>(&ReferentialEntryRef::Name(name("Lamp")))
+            .await
+            .unwrap();
+
+        let collection_id = database
+            .repository::<ReferentialEntry>()
+            .resolve::<Collections>(&ReferentialEntryRef::Name(name("Ondra")))
+            .await
+            .unwrap();
+
+        assert_repository_contract::<Product, _, _>(
+            &mut database,
+            [("Desk", "DES"), ("Floor", "FLO"), ("Bed", "BED")].map(|(label, code)| {
+                (
+                    product(label),
+                    Product {
+                        category_id: Some(category_id),
+                        collection_id: Some(collection_id),
+                        name: Some(name(label)),
+                        code: Some(Code::new(code).unwrap()),
+                        current_version_id: None,
+                    },
+                )
+            }),
+            Clone::clone,
+            || ProductPatch {
+                name: Some(Some(name("Wall"))),
+                ..Default::default()
+            },
+            |row| row.name = Some(name("Wall")),
+            |row| &row.name,
+        )
+        .await;
+    }
+}

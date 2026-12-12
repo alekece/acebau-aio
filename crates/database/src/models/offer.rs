@@ -345,41 +345,9 @@ mod tests {
     use crate::{
         Database,
         models::Supplier,
+        testing::{assert_repository_contract, name, offer, store_offer_dependencies, store_offers, validated},
         views::{OfferPrice, OfferPriceFilter},
     };
-
-    /// An offer of the material 1 by the supplier 1 at `lot_price` € for `quantity_per_lot` of it.
-    fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
-        Offer {
-            item: OfferItem::Material(MaterialId(1)),
-            supplier_id: SupplierId(1),
-            brand: None,
-            link: None,
-            lot_price: NonNegative::new(Price::new(lot_price)).unwrap(),
-            quantity_per_lot: Positive::new(quantity_per_lot).unwrap(),
-        }
-    }
-
-    /// Stores the supplier 1, the material 1 counted in metres, then `offers` in their order.
-    async fn store(database: &mut Database, offers: &[Offer]) -> Vec<OfferId> {
-        sqlx::raw_sql(
-            "INSERT INTO suppliers (name) VALUES ('Leroy Merlin'); \
-             INSERT INTO materials (name, unit) VALUES ('Câble textile', 'metre')",
-        )
-        .execute(database.executor())
-        .await
-        .unwrap();
-
-        let mut ids = Vec::new();
-
-        for offer in offers {
-            let validated = offer.clone().validate().unwrap();
-
-            ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
-        }
-
-        ids
-    }
 
     /// The lot prices and quantities per lot in the price history of the offer `id`, oldest first.
     async fn history(database: &mut Database, id: OfferId) -> Vec<(Decimal, Decimal)> {
@@ -432,7 +400,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_change_of_lot_price_or_quantity_adds_to_the_price_history(pool: PgPool) {
         let mut database = Database::from(pool);
-        let ids = store(
+        let ids = store_offers(
             &mut database,
             &[offer(dec!(12.90), dec!(10)), offer(dec!(25), dec!(20))],
         )
@@ -472,7 +440,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn changing_the_unit_of_a_material_with_offers_fails_without_changing_the_offer(pool: PgPool) {
         let mut database = Database::from(pool);
-        let ids = store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+        let ids = store_offers(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
         let patch = crate::models::MaterialPatch {
             unit: Some(MaterialUnit::Piece),
             ..crate::models::MaterialPatch::default()
@@ -496,7 +464,7 @@ mod tests {
     async fn an_offer_belongs_to_a_filament_and_goes_with_it(pool: PgPool) {
         let mut database = Database::from(pool);
 
-        store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+        store_offers(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
         sqlx::query(
             "INSERT INTO filaments (brand, kind_id, colour, shade) \
              SELECT 'Elegoo', id, 'Café', '#6f4e37' FROM referential_entries \
@@ -586,11 +554,30 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn deleting_a_supplier_deletes_its_offers_and_their_history(pool: PgPool) {
         let mut database = Database::from(pool);
-        let ids = store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+        let ids = store_offers(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
 
         database.repository::<Supplier>().delete(SupplierId(1)).await.unwrap();
 
         assert!(database.repository::<Offer>().fetch_all().await.unwrap().is_empty());
         assert!(history(&mut database, ids[0]).await.is_empty());
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store_offer_dependencies(&mut database).await;
+        assert_repository_contract::<Offer, _, _>(
+            &mut database,
+            [dec!(20), dec!(15), dec!(10)].map(|price| validated(offer(price, dec!(10)))),
+            Clone::clone,
+            || OfferPatch {
+                brand: Some(Some(name("Acme"))),
+                ..Default::default()
+            },
+            |row| row.brand = Some(name("Acme")),
+            |row| &row.id,
+        )
+        .await;
     }
 }

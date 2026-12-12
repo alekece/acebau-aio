@@ -185,12 +185,19 @@ impl<C: Connection> Repository<MachineModel> for C {
     }
 }
 
-#[cfg(all(test, feature = "serde"))]
+#[cfg(test)]
 mod tests {
+    #[cfg(feature = "serde")]
     use rust_decimal::dec;
+    use sqlx::PgPool;
 
     use super::*;
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, name, validated},
+    };
 
+    #[cfg(feature = "serde")]
     #[test]
     fn models_deserialize_only_when_valid_with_maintenance_defaulting_to_none() {
         let model: MachineModel = serde_json::from_str(
@@ -214,6 +221,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "serde")]
     #[test]
     fn patches_hold_only_the_fields_sent_each_validated() {
         let patch: MachineModelPatch = serde_json::from_str(r#"{"maintenance_cost": "165"}"#).unwrap();
@@ -233,5 +241,31 @@ mod tests {
                 .maintenance_cost,
             Some(None)
         );
+    }
+
+    fn model(label: &str) -> MachineModel {
+        MachineModel {
+            brand: name("Bambu Lab"),
+            name: name(label),
+            power_consumption: Positive::new(Power::from_watts(100)).unwrap(),
+            average_lifetime: Positive::new(Time::from_hours(500)).unwrap(),
+            maintenance_cost: None,
+        }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        assert_repository_contract::<MachineModel, _, _>(
+            &mut Database::from(pool),
+            ["A1", "P1S", "H2D"].map(|label| validated(model(label))),
+            Clone::clone,
+            || MachineModelPatch {
+                name: Some(name("X1")),
+                ..Default::default()
+            },
+            |row| row.name = name("X1"),
+            |row| &row.name,
+        )
+        .await;
     }
 }

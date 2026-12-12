@@ -473,7 +473,12 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
-    use crate::{Database, PageQuery, models::Settings, types::Percentage};
+    use crate::{
+        Database, PageQuery,
+        models::Settings,
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name, validated},
+        types::Percentage,
+    };
 
     /// A machine bought `price` € with `parts` € of parts, having printed `printed` hours.
     fn machine(price: u32, parts: u32, printed: u32) -> Machine {
@@ -823,5 +828,60 @@ mod tests {
         assert_eq!(nicknames(&last.records), ["Zeta"]);
         assert_eq!((first.total, last.total), (3, 3));
         assert_eq!((first.next, last.next), (Some(2), None));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut places = Vec::new();
+
+        // Each expanded row keeps the same machine count when another machine is deleted.
+        for city in ["Brest", "Lorient", "Rennes"] {
+            let place = database
+                .repository::<Environment>()
+                .insert(
+                    &Environment {
+                        name: name(city),
+                        ..environment(dec!(0.2), dec!(0.35), 0)
+                    }
+                    .validate()
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            places.push(place.id);
+        }
+
+        let printer = database
+            .repository::<MachineModel>()
+            .insert(&machine_model(100, 500, 0).validate().unwrap())
+            .await
+            .unwrap();
+
+        let machines =
+            [("Rose", places[0]), ("Vert", places[1]), ("Bleu", places[2])].map(|(nickname, environment_id)| {
+                validated(Machine {
+                    nickname: name(nickname),
+                    machine_model_id: printer.id,
+                    environment_id,
+                    ..machine(200, 0, 1)
+                })
+            });
+
+        let rows = assert_repository_contract::<Machine, _, _>(
+            &mut database,
+            machines,
+            Clone::clone,
+            || MachinePatch {
+                state: Some(MachineState::Maintenance),
+                ..Default::default()
+            },
+            |row| row.state = MachineState::Maintenance,
+            |row| &row.nickname,
+        )
+        .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
     }
 }

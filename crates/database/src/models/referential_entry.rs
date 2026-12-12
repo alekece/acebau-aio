@@ -659,6 +659,10 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
+    use crate::{
+        Database,
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name, referential},
+    };
 
     fn code(text: &str) -> Code {
         Code::new(text).unwrap()
@@ -759,5 +763,47 @@ mod tests {
             ),
             "a material's category is a material category"
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn follows_the_repository_contract(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let sizes = database
+            .repository::<Referential>()
+            .insert(&referential("Size"))
+            .await
+            .unwrap();
+        let entries = [("Small", "SMA"), ("Medium", "MED"), ("Large", "LAR")].map(|(label, abbreviation)| {
+            let code = code(abbreviation);
+
+            (
+                NewReferentialEntry {
+                    referential_id: sizes.id,
+                    name: name(label),
+                    code: Some(code.clone()),
+                    shade: None,
+                },
+                ReferentialEntry {
+                    referential_id: sizes.id,
+                    name: name(label),
+                    shape: ReferentialEntryShape::Code(code),
+                },
+            )
+        });
+
+        let rows = assert_repository_contract::<ReferentialEntry, _, _>(
+            &mut database,
+            entries,
+            Clone::clone,
+            || ReferentialEntryPatch {
+                name: Some(name("Regular")),
+                ..Default::default()
+            },
+            |row| row.name = name("Regular"),
+            |row| &row.id,
+        )
+        .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
     }
 }
