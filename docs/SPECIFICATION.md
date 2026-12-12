@@ -95,15 +95,15 @@ Each screen's design refines these rules.
   - its electricity: its model's average power at the environment's electricity price;
   - its amortization: its purchase price and additional parts over its model's lifetime in printing hours, plus its
     model's yearly maintenance over its expected printing hours per year;
-  - both multiplied by the overhead factor for unexpected expenses;
+  - both increased by the overhead rate for unexpected expenses;
   - its share of the environment's fixed costs: the yearly fixed costs spread over the expected printing hours of
     the environment's machines.
 
 ### Products
 
 - A **printed piece** takes a mass of filament and a printing time, both depending on the machine that prints it.
-  Its cost is the filament's mass times its price per kilogram times the loss factor, plus the printing time times
-  the machine's hourly cost.
+  Its cost is the filament's mass, increased by the loss rate for failed prints and purges, times its price per
+  kilogram, plus the printing time times the machine's hourly cost.
 - Each printed piece of a recipe is printed in the filament chosen for it on that line.
 - A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
   among the places selling it. The stock will later record what each purchase actually cost.
@@ -115,7 +115,7 @@ Each screen's design refines these rules.
 - The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
   that price divided by a divider, 2.2 by default and set per version.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
-- The loss factor and the overhead factor are global settings.
+- The loss rate and the overhead rate are global settings.
 
 ## Machines screen
 
@@ -166,21 +166,28 @@ as the interface describes.
 
 - A printed piece is known by a unique reference made of the product, the piece and the size, such as
   `ONDRA-SOCLE-L`, written in the monospaced font of references and SKUs. Each size is its own piece, with its own
-  file, versions and profiles; searching `ONDRA-SOCLE` finds every size.
+  versions; searching `ONDRA-SOCLE` finds every size.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
 - A piece without any profile shows a warning among its row's actions; clicking it adds a profile in a dialog.
-- Creating asks for the reference, the 3MF file, which becomes the first version, and an optional description.
-- A piece keeps every **version** of its 3MF file, so an old piece can be reprinted, for instance to repair a
-  customer's lamp. Its page shows the current version and its file first: choosing another version makes it
-  current at once, and a new version makes itself current. The file can be viewed in 3D, downloaded, or replaced
-  to correct the current version, for instance a small printing defect; a real change is a new version.
+- Creating asks for the reference, an optional description and an optional 3MF file, and makes the piece with its
+  version 1, which is current.
+- A piece keeps every **version** of its model, so an old piece can be reprinted, for instance to repair a customer's
+  lamp. Each version has its own description, for notes such as printing it upside down, its own 3MF file when it
+  has one, and its own profiles. The piece's page shows the current version first: choosing another version makes it
+  current at once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for
+  instance a small printing defect; a real change is a new version.
+- **New version** adds the version numbered after the piece's highest and makes it current. It starts blank, or
+  « Copier à partir de » copies a chosen version but for its number: its description, file and profiles. A copied
+  file is not uploaded again, and replacing it leaves the version it came from unchanged.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
-  profile for its model and nozzle; among available machines, the best rated profile wins. A new version offers,
-  ticked by default, to start from the previous version's profiles. The profiles are a table edited in place.
-- Deleting a piece deletes its versions, their files and their profiles.
+  profile for its model and nozzle; among available machines, the best rated profile wins. The profiles are a table
+  edited in place.
+- Deleting a version, after a confirmation, deletes its file and profiles; when it was current, the highest remaining
+  version becomes current, and deleting the last version deletes the piece. Deleting a piece deletes its versions,
+  their files and their profiles.
 
 ### Materials
 
@@ -233,7 +240,8 @@ its own page under it.
 
 - A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
   of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
-  Categories and collections form vocabularies that grow by typing a new term.
+  Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
+  unique together: a category and a collection hold one product without a name.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
   version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
@@ -250,7 +258,8 @@ its own page under it.
 
 - Options come from **attributes**, defined once for every product: an attribute, such as Couleur, and its values,
   each with a short code for SKUs, such as Café `CA`. The settings manage the attributes; a product can add an
-  attribute or a value on the way, with a code suggested from its name.
+  attribute or a value on the way, with a code suggested from its name. Deleting an attribute deletes its values;
+  its confirmation lists the options using it.
 - A product takes an attribute as an option, under a name of its own, and picks the values it uses: a lamp in two
   colours has the options « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value
   used by variants deletes them, after a confirmation listing them.
@@ -294,17 +303,22 @@ Products, Machines and Display.
 
 ### Reference data
 
-- Two sections, **Vocabularies** and **Attributes**, each listing its items on the left and showing the chosen
-  one's terms or values on the right, in a table edited in place. Each shows how many items use it.
-- The vocabularies are the ones fields pick from: collections, product categories, material categories, filament
-  kinds and file types. There is no other vocabulary, since each one feeds a field of a screen. The terms of
-  collections and product categories also have a code for SKUs. A vocabulary grows here or by typing a new term in
-  its field.
-- An attribute has a name, a type, text or colour, and values, each with a code; a colour value also has its
-  colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and type.
+- Vocabularies and attributes are both **referentials**: lists whose entries, kept in the order they were added,
+  each hold a name, unique in its list, and, as the list's shape says, a code for SKUs, unique in its list, and a
+  shade.
+- Two sections, **Vocabularies** and **Attributes**, each listing its referentials on the left with how many
+  entries each holds, and showing the chosen one's terms or values on the right, in a table edited in place. Each
+  shows how many items use it.
+- The vocabularies are the built-in referentials fields pick from: collections, product categories, material
+  categories, filament kinds and file types. There is no other vocabulary, since each one feeds a field of a screen;
+  they can be neither created, renamed nor deleted. The terms of collections and product categories also have a
+  code for SKUs. A vocabulary grows here or by typing a new term in its field.
+- An attribute has a name, a type, text or colour, kept once created, and values, each with a code; a colour value
+  also has its colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and
+  type.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
-  included. Any of them can be deleted: what uses it stays, to complete, as the interface describes. A product
-  option whose attribute is deleted keeps its values and asks for another attribute.
+  included. Any of them can be deleted: what uses a term or a value stays, to complete, as the interface describes.
+  Deleting an attribute deletes its values; once products exist, its confirmation lists the options using it.
 
 ### Products
 
@@ -312,7 +326,7 @@ Products, Machines and Display.
   code; the text around them stays, so a prefix or another separator can be set. A button per part inserts it
   where the cursor stands, another restores the default pattern, and the SKU it makes for a variant of the
   catalogue shows beside it.
-- **Costs:** the cost shown, the loss factor and the overhead factor.
+- **Costs:** the cost shown, and the loss and overhead rates, in percent added.
 - **Target margins:** the direct and reseller margins, in percent, under which a margin shows as a warning.
 
 ### Machines

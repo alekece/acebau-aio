@@ -30,8 +30,8 @@ pub async fn list_products(
     crud::list::<Product>(database, query).await
 }
 
-/// Creates a product. Its category and its collection are terms given by their identifier, or by their name, which
-/// the vocabulary gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,
+/// Creates a product. Its category and its collection are entries of the product categories and of the collections, given by their
+/// identifier, or by their name, which the referential gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,
 /// numbered from 2 when another product already has them.
 #[utoipa::path(
     post,
@@ -41,7 +41,7 @@ pub async fn list_products(
     responses(
         (status = CREATED, description = "The created product", body = ProductRecord),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`)", body = ErrorResponse),
-        (status = CONFLICT, description = "Another product took the same code at the same time (`code_taken`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another product has this category, collection and name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -69,7 +69,7 @@ pub async fn get_product(database: State<Database>, id: Path<ProductId>) -> Resu
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
-/// collection given by a name its vocabulary lacks joins it with the change. A renamed product keeps its code, and a
+/// collection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a
 /// product given its first name gets one. An empty JSON object changes nothing and answers the product as it is.
 #[utoipa::path(
     patch,
@@ -81,7 +81,7 @@ pub async fn get_product(database: State<Database>, id: Path<ProductId>) -> Resu
         (status = OK, description = "The product as saved", body = ProductRecord),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`)", body = ErrorResponse),
-        (status = CONFLICT, description = "Another product took the same code at the same time (`code_taken`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another product has this category, collection and name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -117,17 +117,17 @@ mod tests {
 
     use crate::testing::TestApp;
 
-    /// The terms of `vocabulary`, each with its code and its number of uses, in order.
-    async fn terms(app: &TestApp, vocabulary: &str) -> Vec<Value> {
-        let (status, list) = app.get(&format!("/api/vocabularies/{vocabulary}/terms")).await;
+    /// The entries of the built-in referential `builtin`, each with its code and its number of uses, in order.
+    async fn entries(app: &TestApp, builtin: &str) -> Vec<Value> {
+        let referential = app.referential(builtin).await;
+        let (status, list) = app.get(&format!("{referential}/entries")).await;
 
         assert_eq!(status, StatusCode::OK, "{list}");
 
-        list["records"]
-            .as_array()
+        list.as_array()
             .unwrap()
             .iter()
-            .map(|term| json!([term["name"], term["code"], term["uses"]]))
+            .map(|entry| json!([entry["name"], entry["code"], entry["uses"]]))
             .collect()
     }
 
@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn products_grow_the_vocabularies_and_code_their_names(pool: PgPool) {
+    async fn products_grow_the_referentials_and_code_their_names(pool: PgPool) {
         let app = TestApp::new(pool);
         let mira = create(
             &app,
@@ -151,8 +151,8 @@ mod tests {
 
         assert_eq!(mira["name"], "Mira");
         assert_eq!(mira["code"], "MIR");
-        assert_eq!(terms(&app, "collection").await, [json!(["Ondra", "OND", 1])]);
-        assert_eq!(terms(&app, "product_category").await, [json!(["Lampe", "LAM", 1])]);
+        assert_eq!(entries(&app, "collection").await, [json!(["Ondra", "OND", 1])]);
+        assert_eq!(entries(&app, "product_category").await, [json!(["Lampe", "LAM", 1])]);
 
         let mirage = create(
             &app,
@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(mirage["code"], "MIR2", "a code another product has is numbered");
         assert_eq!(
             mirage["collection_id"], mira["collection_id"],
-            "a known name takes its term"
+            "a known name takes its entry"
         );
 
         let unnamed = create(
@@ -207,15 +207,51 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn products_count_in_the_uses_of_their_terms_and_follow_their_renames_and_deletion(pool: PgPool) {
+    async fn a_category_and_a_collection_hold_one_product_without_a_name(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let ondra = json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } });
+
+        create(&app, ondra.clone()).await;
+
+        let (status, error) = app.json("POST", "/api/products", &ondra).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+
+        let named = json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "Mira" });
+
+        create(&app, named.clone()).await;
+
+        let (status, _) = app.json("POST", "/api/products", &named).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "a name is unique too");
+
+        let other = create(
+            &app,
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+
+        assert_ne!(other["category_id"], Value::Null, "another category may have it");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn products_count_in_the_uses_of_their_entries_and_follow_their_renames_and_deletion(pool: PgPool) {
         let app = TestApp::new(pool);
         let mira = create(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "Mira" }),
         )
         .await;
-        let collection_uri = format!("/api/vocabularies/collection/terms/{}", mira["collection_id"]);
-        let category_uri = format!("/api/vocabularies/product_category/terms/{}", mira["category_id"]);
+        let collection_uri = format!(
+            "{}/entries/{}",
+            app.referential("collection").await,
+            mira["collection_id"]
+        );
+        let category_uri = format!(
+            "{}/entries/{}",
+            app.referential("product_category").await,
+            mira["category_id"]
+        );
 
         let (status, renamed) = app.json("PATCH", &collection_uri, &json!({ "name": "Ondine" })).await;
 
@@ -240,8 +276,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_ne!(moved["collection_id"], mira["collection_id"]);
         assert_eq!(
-            terms(&app, "collection").await,
-            [json!(["Lumen", "LUM", 1]), json!(["Ondine", "OND", 0])]
+            entries(&app, "collection").await,
+            [json!(["Ondine", "OND", 0]), json!(["Lumen", "LUM", 1])]
         );
 
         let (status, _) = app.delete(&category_uri).await;
@@ -250,12 +286,12 @@ mod tests {
 
         let (_, read) = app.get(&product_uri).await;
 
-        assert_eq!(read["category_id"], Value::Null, "deleting a term empties it");
+        assert_eq!(read["category_id"], Value::Null, "deleting an entry empties it");
 
         let (status, body) = app.delete(&product_uri).await;
 
         assert_eq!((status, body), (StatusCode::NO_CONTENT, Value::Null));
-        assert_eq!(terms(&app, "collection").await[0], json!(["Lumen", "LUM", 0]));
+        assert_eq!(entries(&app, "collection").await[1], json!(["Lumen", "LUM", 0]));
 
         for (status, error) in [
             app.get(&product_uri).await,
@@ -270,13 +306,14 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_products_are_rejected(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (_, material_category) = app
-            .json(
-                "POST",
-                "/api/vocabularies/material_category/terms",
-                &json!({ "name": "Bois" }),
-            )
-            .await;
+        let material_category = {
+            let referential = app.referential("material_category").await;
+            let (_, entry) = app
+                .json("POST", &format!("{referential}/entries"), &json!({ "name": "Bois" }))
+                .await;
+
+            entry
+        };
 
         for body in [
             json!({ "collection": { "name": "Ondra" } }),

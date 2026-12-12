@@ -4,7 +4,10 @@ use deranged::RangedU32;
 use sqlx::{Connection as _, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
-use crate::{Error, IsolationLevel, MIGRATOR};
+use crate::{
+    Error, Handle, IsolationLevel, MIGRATOR,
+    handle::{AsRepository, AsSingleton, AsView},
+};
 
 /// How the connection pool behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +65,30 @@ pub trait Connection: Send + for<'e> Executor<'e> {
     /// does. Fails with [`Error::IsolationLevel`] when the current transaction runs at a weaker level than
     /// `isolation`.
     fn begin_with(&mut self, isolation: IsolationLevel) -> impl Future<Output = Result<Transaction<'_>, Error>> + Send;
+
+    /// The repository of the values of type `T`, read through this connection and written when they are entities.
+    fn repository<T>(&mut self) -> Handle<'_, Self, T, AsRepository>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
+
+    /// The view of the values of type `T`, read through this connection.
+    fn view<T>(&mut self) -> Handle<'_, Self, T, AsView>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
+
+    /// The value of type `T` stored at most once, read and written through this connection.
+    fn singleton<T>(&mut self) -> Handle<'_, Self, T, AsSingleton>
+    where
+        Self: Sized,
+    {
+        Handle::new(self)
+    }
 }
 
 impl Database {
@@ -181,9 +208,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        Entity, PageQuery, ReadOnlyRepository, Repository,
-        models::{Environment, EnvironmentId, EnvironmentPatch},
+        Entity, PageQuery,
+        models::{Environment, EnvironmentId, EnvironmentPatch, Settings},
         types::{NonBlank, NonNegative, Percentage},
+        views::FilamentBrand,
     };
 
     /// `future`, which must be `Send`, as an API handler's or a spawned task's is.
@@ -208,7 +236,9 @@ mod tests {
         let mut transaction = database.begin().await.unwrap();
         let lorient = environment("Lorient").validate().unwrap();
 
-        let id = Repository::<Environment>::insert(&mut transaction, &lorient)
+        let id = transaction
+            .repository::<Environment>()
+            .insert(&lorient)
             .await
             .unwrap()
             .id;
@@ -218,17 +248,13 @@ mod tests {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()
         };
-        let updated = Repository::<Environment>::update(&mut transaction, id, patch)
-            .await
-            .unwrap();
+        let updated = transaction.repository::<Environment>().update(id, patch).await.unwrap();
 
         assert_eq!(updated.data.name, NonBlank::new("Brest").unwrap());
 
         transaction.rollback().await.unwrap();
 
-        let environments = ReadOnlyRepository::<Environment>::fetch_all(&mut database)
-            .await
-            .unwrap();
+        let environments = database.repository::<Environment>().fetch_all().await.unwrap();
 
         assert!(environments.is_empty());
     }
@@ -245,11 +271,11 @@ mod tests {
             async move {
                 let mut transaction = database.begin().await?;
 
-                Repository::<Environment>::insert(&mut transaction, &lorient).await?;
+                transaction.repository::<Environment>().insert(&lorient).await?;
 
                 let mut savepoint = transaction.begin().await?;
 
-                Repository::<Environment>::insert(&mut savepoint, &brest).await?;
+                savepoint.repository::<Environment>().insert(&brest).await?;
                 savepoint.commit().await?;
                 transaction.commit().await
             }
@@ -257,9 +283,7 @@ mod tests {
 
         task.await.unwrap();
 
-        let environments = ReadOnlyRepository::<Environment>::fetch_all(&mut database)
-            .await
-            .unwrap();
+        let environments = database.repository::<Environment>().fetch_all().await.unwrap();
 
         assert_eq!(
             environments
@@ -271,6 +295,45 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_handle_reads_and_writes_the_values_of_the_type_it_is_asked_for(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let lorient = environment("Lorient").validate().unwrap();
+        let patch = EnvironmentPatch {
+            name: Some(NonBlank::new("Brest").unwrap()),
+            ..Default::default()
+        };
+
+        let task = send({
+            let mut database = database.clone();
+
+            async move {
+                let mut transaction = database.begin().await?;
+                let id = transaction.repository::<Environment>().insert(&lorient).await?.id;
+
+                transaction.repository::<Environment>().update(id, patch).await?;
+                transaction.commit().await?;
+
+                Ok::<_, Error>(id)
+            }
+        });
+
+        let id = task.await.unwrap();
+        let brest = database.repository::<Environment>().fetch_by_id(id).await.unwrap();
+
+        assert_eq!(brest.data.name, NonBlank::new("Brest").unwrap());
+        assert_eq!(database.repository::<Environment>().count().await.unwrap(), 1);
+        assert!(database.view::<FilamentBrand>().fetch_all().await.unwrap().is_empty());
+        assert_eq!(
+            database.singleton::<Settings>().fetch().await.unwrap(),
+            Settings::default()
+        );
+
+        database.repository::<Environment>().delete(id).await.unwrap();
+
+        assert_eq!(database.repository::<Environment>().count().await.unwrap(), 0);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn many_records_are_read_by_their_ids_each_once_skipping_missing_ones(pool: PgPool) {
         let mut database = Database::from(pool);
         let mut ids = Vec::new();
@@ -278,18 +341,11 @@ mod tests {
         for name in ["Lorient", "Brest", "Vannes"] {
             let entity = environment(name).validate().unwrap();
 
-            ids.push(
-                Repository::<Environment>::insert(&mut database, &entity)
-                    .await
-                    .unwrap()
-                    .id,
-            );
+            ids.push(database.repository::<Environment>().insert(&entity).await.unwrap().id);
         }
 
         let wanted = [ids[2], ids[0], ids[2], EnvironmentId(0)];
-        let read = ReadOnlyRepository::<Environment>::fetch_many(&mut database, &wanted)
-            .await
-            .unwrap();
+        let read = database.repository::<Environment>().fetch_many(&wanted).await.unwrap();
 
         assert_eq!(
             read.iter().map(|record| record.id).collect::<Vec<_>>(),
@@ -356,7 +412,7 @@ mod tests {
             offset: 0,
         };
 
-        let refused = ReadOnlyRepository::<Environment>::fetch_page(&mut read_committed, page).await;
+        let refused = read_committed.repository::<Environment>().fetch_page(page).await;
 
         assert!(matches!(
             refused,
@@ -373,21 +429,22 @@ mod tests {
         let lorient = environment("Lorient").validate().unwrap();
         let brest = environment("Brest").validate().unwrap();
 
-        Repository::<Environment>::insert(&mut database, &lorient)
-            .await
-            .unwrap();
+        database.repository::<Environment>().insert(&lorient).await.unwrap();
 
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
-        let total = ReadOnlyRepository::<Environment>::count(&mut transaction)
-            .await
-            .unwrap();
+        let total = transaction.repository::<Environment>().count().await.unwrap();
 
-        Repository::<Environment>::insert(&mut Database::from(pool), &brest)
+        Database::from(pool)
+            .repository::<Environment>()
+            .insert(&brest)
             .await
             .unwrap();
 
         let size = NonZeroUsize::new(10).unwrap();
-        let records = ReadOnlyRepository::<Environment>::fetch_scan(&mut transaction, 0, size)
+
+        let records = transaction
+            .repository::<Environment>()
+            .fetch_scan(0, size)
             .await
             .unwrap();
 

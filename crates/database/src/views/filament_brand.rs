@@ -1,0 +1,27 @@
+//! The brands filaments use.
+
+#[cfg(feature = "serde")]
+use serde::Serialize;
+
+use crate::{Connection, Error, View, types::NonBlank};
+
+/// A brand filaments already use, for a field to pick from.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct FilamentBrand {
+    pub name: NonBlank,
+}
+
+impl<C: Connection> View<FilamentBrand> for C {
+    type Filter = ();
+
+    /// The brands filaments use, in alphabetical order.
+    async fn find(&mut self, (): ()) -> Result<Vec<FilamentBrand>, Error> {
+        let brands = sqlx::query_as("SELECT DISTINCT brand AS name FROM filaments ORDER BY name")
+            .fetch_all(self.executor())
+            .await?;
+
+        Ok(brands)
+    }
+}

@@ -1,12 +1,22 @@
 -- Products, named by their category, their collection and an optional name of their own, such as « Lampe Ondra Mira ».
--- A product's name has a code for SKUs, unique among products. Deleting a category or a collection empties that field
--- of its products.
+-- The category is an entry of the product categories and the collection an entry of the collections; deleting an entry
+-- empties that field of its products. A product's name has a code for SKUs, unique among products. Products of one
+-- category and collection are told apart by their name, of which only one may be missing.
 CREATE TABLE products (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    category_id bigint REFERENCES product_categories ON DELETE SET NULL,
-    collection_id bigint REFERENCES collections ON DELETE SET NULL,
+    category_id bigint,
+    category_referential builtin_referential NOT NULL DEFAULT 'product_category'
+        CHECK (category_referential = 'product_category'),
+    collection_id bigint,
+    collection_referential builtin_referential NOT NULL DEFAULT 'collection'
+        CHECK (collection_referential = 'collection'),
     name text,
-    code text UNIQUE
+    code text UNIQUE,
+    FOREIGN KEY (category_id, category_referential) REFERENCES referential_entries (id, builtin)
+        ON DELETE SET NULL (category_id),
+    FOREIGN KEY (collection_id, collection_referential) REFERENCES referential_entries (id, builtin)
+        ON DELETE SET NULL (collection_id),
+    UNIQUE NULLS NOT DISTINCT (category_id, collection_id, name)
 );
 
 CREATE INDEX products_category_id ON products (category_id);

@@ -6,11 +6,10 @@ use acebau_unit::{Decimal, Exact, Mass, Price};
 use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 use thiserror::Error;
-use time::Date;
 
 use crate::{
     Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Transaction, Validated, View,
+    Transaction, Validated,
     models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
     types::{NonBlank, NonNegative, Positive},
 };
@@ -54,15 +53,6 @@ pub struct Offer {
     pub quantity_per_lot: Positive<Decimal>,
 }
 
-/// A lot price and quantity per lot an offer has had, from the day it took them.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-pub struct OfferPrice {
-    pub offer_id: OfferId,
-    pub changed_on: Date,
-    pub lot_price: NonNegative<Price>,
-    pub quantity_per_lot: Positive<Decimal>,
-}
-
 /// The price of one unit of an offer's item: its lot price over its quantity per lot. Two unit prices are equal when
 /// they hold the same price per unit, such as 12.90 € for 10 m and 25.80 € for 20 m.
 #[derive(Debug, Clone, Copy)]
@@ -77,12 +67,6 @@ pub struct OfferFilter {
     pub material_id: Option<MaterialId>,
     pub filament_id: Option<FilamentId>,
     pub supplier_id: Option<SupplierId>,
-}
-
-/// Which price history entries to find: every one, or only those of an offer.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct OfferPriceFilter {
-    pub offer_id: Option<OfferId>,
 }
 
 impl OfferItem {
@@ -352,30 +336,17 @@ impl<C: Connection> Repository<Offer> for C {
     }
 }
 
-impl<C: Connection> View<OfferPrice> for C {
-    type Filter = OfferPriceFilter;
-
-    /// The price history entries `filter` keeps, by offer, oldest first.
-    async fn find(&mut self, filter: OfferPriceFilter) -> Result<Vec<OfferPrice>, Error> {
-        let prices = sqlx::query_as(
-            "SELECT offer_id, changed_on, lot_price, quantity_per_lot FROM offer_prices \
-             WHERE $1::bigint IS NULL OR offer_id = $1 ORDER BY offer_id, id",
-        )
-        .bind(filter.offer_id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(prices)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rust_decimal::dec;
     use sqlx::PgPool;
 
     use super::*;
-    use crate::{Database, models::Supplier};
+    use crate::{
+        Database,
+        models::Supplier,
+        views::{OfferPrice, OfferPriceFilter},
+    };
 
     /// An offer of the material 1 by the supplier 1 at `lot_price` € for `quantity_per_lot` of it.
     fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
@@ -404,7 +375,7 @@ mod tests {
         for offer in offers {
             let validated = offer.clone().validate().unwrap();
 
-            ids.push(Repository::<Offer>::insert(database, &validated).await.unwrap().id);
+            ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
         }
 
         ids
@@ -414,7 +385,9 @@ mod tests {
     async fn history(database: &mut Database, id: OfferId) -> Vec<(Decimal, Decimal)> {
         let filter = OfferPriceFilter { offer_id: Some(id) };
 
-        View::<OfferPrice>::find(database, filter)
+        database
+            .view::<OfferPrice>()
+            .find(filter)
             .await
             .unwrap()
             .into_iter()
@@ -475,19 +448,15 @@ mod tests {
             ..OfferPatch::default()
         };
 
-        Repository::<Offer>::update(&mut database, ids[0], lot_price)
-            .await
-            .unwrap();
-        Repository::<Offer>::update(&mut database, ids[1], brand).await.unwrap();
+        database.repository::<Offer>().update(ids[0], lot_price).await.unwrap();
+        database.repository::<Offer>().update(ids[1], brand).await.unwrap();
 
         let quantity = OfferPatch {
             quantity_per_lot: Some(Positive::new(dec!(12)).unwrap()),
             ..OfferPatch::default()
         };
 
-        Repository::<Offer>::update(&mut database, ids[0], quantity)
-            .await
-            .unwrap();
+        database.repository::<Offer>().update(ids[0], quantity).await.unwrap();
 
         assert_eq!(
             history(&mut database, ids[0]).await,
@@ -510,14 +479,14 @@ mod tests {
         };
 
         assert!(matches!(
-            Repository::<crate::models::Material>::update(&mut database, MaterialId(1), patch).await,
+            database
+                .repository::<crate::models::Material>()
+                .update(MaterialId(1), patch)
+                .await,
             Err(Error::ForeignKeyViolation { .. })
         ));
         assert_eq!(
-            ReadOnlyRepository::<Offer>::fetch_by_id(&mut database, ids[0])
-                .await
-                .unwrap()
-                .data,
+            database.repository::<Offer>().fetch_by_id(ids[0]).await.unwrap().data,
             offer(dec!(12.90), dec!(10))
         );
         assert_eq!(history(&mut database, ids[0]).await, [(dec!(12.90), dec!(10))]);
@@ -530,7 +499,8 @@ mod tests {
         store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
         sqlx::query(
             "INSERT INTO filaments (brand, kind_id, colour, shade) \
-             SELECT 'Elegoo', id, 'Café', '#6f4e37' FROM filament_kinds WHERE name = 'PLA Matte'",
+             SELECT 'Elegoo', id, 'Café', '#6f4e37' FROM referential_entries \
+             WHERE builtin = 'filament_kind' AND name = 'PLA Matte'",
         )
         .execute(database.executor())
         .await
@@ -557,17 +527,20 @@ mod tests {
 
         assert!(short_spool.is_err(), "a filament offer is a lot of 1000 g");
 
-        let id = Repository::<Offer>::insert(&mut database, &spool.clone().validate().unwrap())
+        let id = database
+            .repository::<Offer>()
+            .insert(&spool.clone().validate().unwrap())
             .await
             .unwrap()
             .id;
+
         let short_lot = OfferPatch {
             quantity_per_lot: Some(Positive::new(dec!(500)).unwrap()),
             ..OfferPatch::default()
         };
 
         assert!(matches!(
-            Repository::<Offer>::update(&mut database, id, short_lot).await,
+            database.repository::<Offer>().update(id, short_lot).await,
             Err(Error::InvalidValue(_))
         ));
         assert!(
@@ -583,7 +556,7 @@ mod tests {
             filament_id: Some(FilamentId(1)),
             ..OfferFilter::default()
         };
-        let offers = ReadOnlyRepository::<Offer>::find(&mut database, filter).await.unwrap();
+        let offers = database.repository::<Offer>().find(filter).await.unwrap();
 
         assert_eq!(offers, [Record { id, data: spool }]);
 
@@ -596,12 +569,14 @@ mod tests {
 
         assert!(both.is_err(), "an offer belongs to one item only");
 
-        Repository::<crate::models::Filament>::delete(&mut database, FilamentId(1))
+        database
+            .repository::<crate::models::Filament>()
+            .delete(FilamentId(1))
             .await
             .unwrap();
 
         assert_eq!(
-            ReadOnlyRepository::<Offer>::count(&mut database).await.unwrap(),
+            database.repository::<Offer>().count().await.unwrap(),
             1,
             "deleting a filament deletes its offers only"
         );
@@ -613,16 +588,9 @@ mod tests {
         let mut database = Database::from(pool);
         let ids = store(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
 
-        Repository::<Supplier>::delete(&mut database, SupplierId(1))
-            .await
-            .unwrap();
+        database.repository::<Supplier>().delete(SupplierId(1)).await.unwrap();
 
-        assert!(
-            ReadOnlyRepository::<Offer>::fetch_all(&mut database)
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        assert!(database.repository::<Offer>().fetch_all().await.unwrap().is_empty());
         assert!(history(&mut database, ids[0]).await.is_empty());
     }
 }

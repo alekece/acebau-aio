@@ -18,8 +18,8 @@ use time::Date;
 use crate::{
     Apply, Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
     SqlCompat, Validated,
-    models::{CostFactor, Environment, EnvironmentId, LifetimeWarning, MachineModel, MachineModelId},
-    types::{NonBlank, NonNegative, Positive},
+    models::{Environment, EnvironmentId, MachineModel, MachineModelId},
+    types::{NonBlank, NonNegative, Percentage, Positive},
 };
 
 /// The hours in a year of 365 days.
@@ -79,7 +79,7 @@ pub struct MachineMetadata {
 }
 
 impl Expanded<Machine> {
-    /// What an hour of printing on it costs: its electricity and amortization, multiplied by `overhead_factor`, plus
+    /// What an hour of printing on it costs: its electricity and amortization, increased by `overhead_rate`, plus
     /// its share of its environment's fixed costs over the expected printing hours of the machines running there,
     /// itself included.
     ///
@@ -89,7 +89,7 @@ impl Expanded<Machine> {
     /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact,
     /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
     /// divisor is 0.
-    pub fn hourly_cost(&self, overhead_factor: CostFactor) -> Result<PricePerTime, InexactError> {
+    pub fn hourly_cost(&self, overhead_rate: NonNegative<Fraction>) -> Result<PricePerTime, InexactError> {
         let Self {
             entity: machine,
             metadata:
@@ -124,7 +124,9 @@ impl Expanded<Machine> {
         let shared_hours = expected_hours.scaled(Decimal::from(machines_in_environment.get()));
         let fixed_share = Exact::from(fixed_costs).checked_per(shared_hours)?;
 
-        ((electricity + amortization).scaled(overhead_factor.get()) + fixed_share).carried()
+        let machine_costs = electricity + amortization;
+
+        (machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share).carried()
     }
 
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal
@@ -137,13 +139,13 @@ impl Expanded<Machine> {
 
     /// How much of its machine model's average lifetime it has printed: ageing from the `warning` share, worn out from
     /// the whole of it.
-    pub fn lifetime_status(&self, warning: LifetimeWarning) -> LifetimeStatus {
+    pub fn lifetime_status(&self, warning: Positive<Percentage>) -> LifetimeStatus {
         let printed = Exact::from(*self.entity.printed_time);
         let lifetime = Exact::from(*self.metadata.machine_model.average_lifetime);
 
         if printed >= lifetime {
             LifetimeStatus::WornOut
-        } else if printed >= lifetime.scaled(warning.get().value()) {
+        } else if printed >= lifetime.scaled(warning.value()) {
             LifetimeStatus::Ageing
         } else {
             LifetimeStatus::Sound
@@ -366,7 +368,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Machine>> for C {
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
-        ReadOnlyRepository::<Machine>::count(self).await
+        self.repository::<Machine>().count().await
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Expanded<Machine>>>, Error> {
@@ -534,7 +536,7 @@ mod tests {
         let bambi = machine(549, 45, 0);
         let p1s = machine_model(110, 21_900, 55);
         let lorient = environment(dec!(0.21), dec!(0.35), 450);
-        let overhead = Settings::default().overhead_factor;
+        let overhead = Settings::default().overhead_rate;
 
         let shared = expanded(bambi.clone(), p1s.clone(), lorient.clone(), 2)
             .hourly_cost(overhead)
@@ -547,7 +549,7 @@ mod tests {
             .hourly_cost(overhead)
             .unwrap();
 
-        // (0.11 kW × 0.21 + 594 / 21900 + 55 / 3066) × 1.3 + 5400 / (2 × 3066), exactly, then carried.
+        // (0.11 kW × 0.21 + 594 / 21900 + 55 / 3066) × (1 + 0.3) + 5400 / (2 × 3066), exactly, then carried.
         assert_eq!(shared, PricePerTime::new(dec!(0.9692367841)));
         assert_eq!(alone, PricePerTime::new(dec!(1.8498630072)));
         assert_eq!(machine_only, PricePerTime::new(dec!(0.0886105610)));
@@ -558,9 +560,9 @@ mod tests {
     #[test]
     fn hourly_cost_applies_the_overhead_to_the_machine_but_not_the_fixed_costs() {
         let model = machine_model(100, 8760, 0);
-        let overhead = CostFactor::new(dec!(2)).unwrap();
+        let overhead = NonNegative::new(Fraction::new(1)).unwrap();
 
-        // 0.1 kW × 0.2 + 8760 / 8760 + 0, doubled.
+        // 0.1 kW × 0.2 + 8760 / 8760 + 0, increased by 100 %.
         assert_eq!(
             expanded(
                 machine(8760, 0, 0),
@@ -583,7 +585,7 @@ mod tests {
         let mut bambi = machine(8760, 0, 0);
         let mut model = machine_model(100, 8760, 0);
         let mut place = environment(dec!(0.2), dec!(1), 0);
-        let overhead = CostFactor::new(dec!(2)).unwrap();
+        let overhead = NonNegative::new(Fraction::new(1)).unwrap();
 
         bambi.additional_parts = None;
         model.maintenance_cost = None;
@@ -604,10 +606,7 @@ mod tests {
 
         let costly = expanded(costly, model, environment(dec!(0.21), dec!(0.35), 450), 1);
 
-        assert_eq!(
-            costly.hourly_cost(Settings::default().overhead_factor),
-            Err(InexactError)
-        );
+        assert_eq!(costly.hourly_cost(Settings::default().overhead_rate), Err(InexactError));
         assert_eq!(costly.lifetime_used(), Ok(Fraction::default()));
     }
 
@@ -686,6 +685,82 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn accessors_insert_update_and_read_expanded_machines(pool: PgPool) {
+        sqlx::raw_sql(
+            "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
+             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             VALUES ('Lorient', 0.2, 0.5, 20)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut database = Database::from(pool);
+        let new = machine(549, 45, 0).validate().unwrap();
+
+        let inserted = database.repository::<Machine>().insert_then_expand(&new).await.unwrap();
+
+        assert_eq!(inserted.entity.nickname, NonBlank::new("Bambi").unwrap());
+        assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P1S").unwrap());
+        assert_eq!(inserted.metadata.environment.name, NonBlank::new("Lorient").unwrap());
+
+        let patch = MachinePatch {
+            nickname: Some(NonBlank::new("Pool machine").unwrap()),
+            ..Default::default()
+        };
+
+        let updated = database
+            .repository::<Machine>()
+            .update_then_expand(inserted.id, patch)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.entity.nickname, NonBlank::new("Pool machine").unwrap());
+
+        let fetched = database
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(inserted.id)
+            .await
+            .unwrap();
+
+        assert_eq!(fetched, updated);
+
+        let mut transaction = database.begin().await.unwrap();
+
+        let inserted = transaction
+            .repository::<Machine>()
+            .insert_then_expand(&new)
+            .await
+            .unwrap();
+
+        assert_eq!(inserted.metadata.machines_in_environment.get(), 2);
+
+        let patch = MachinePatch {
+            nickname: Some(NonBlank::new("Transaction machine").unwrap()),
+            ..Default::default()
+        };
+
+        let updated = transaction
+            .repository::<Machine>()
+            .update_then_expand(inserted.id, patch)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.entity.nickname, NonBlank::new("Transaction machine").unwrap());
+
+        let fetched = transaction
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(inserted.id)
+            .await
+            .unwrap();
+
+        assert_eq!(fetched, updated);
+
+        transaction.commit().await.unwrap();
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn expanded_machines_are_read_by_their_ids_and_page_by_page(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
@@ -707,29 +782,29 @@ mod tests {
         let mut database = Database::from(pool);
         let page_size = NonZeroUsize::new(2).unwrap();
 
-        let many = ReadOnlyRepository::<Expanded<Machine>>::fetch_many(&mut database, &[ids[2], ids[0], MachineId(0)])
+        let many = database
+            .repository::<Expanded<Machine>>()
+            .fetch_many(&[ids[2], ids[0], MachineId(0)])
             .await
             .unwrap();
 
-        let first = ReadOnlyRepository::<Expanded<Machine>>::fetch_page(
-            &mut database,
-            PageQuery::Page {
+        let first = database
+            .repository::<Expanded<Machine>>()
+            .fetch_page(PageQuery::Page {
                 limit: page_size,
                 offset: 0,
-            },
-        )
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
 
-        let last = ReadOnlyRepository::<Expanded<Machine>>::fetch_page(
-            &mut database,
-            PageQuery::Page {
+        let last = database
+            .repository::<Expanded<Machine>>()
+            .fetch_page(PageQuery::Page {
                 limit: page_size,
                 offset: 2,
-            },
-        )
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
 
         let nicknames = |records: &[Record<Expanded<Machine>>]| {
             records

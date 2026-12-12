@@ -1602,7 +1602,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Creates a material. Its category is a material category given by its identifier, or by its name, which the\nvocabulary gains with the material when it lacks it.",
+        "summary": "Creates a material. Its category is a material category given by its identifier, or by its name, which the\nmaterial categories gain with the material when they lack it.",
         "operationId": "create_material",
         "requestBody": {
           "content": {
@@ -1756,7 +1756,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name\nthe material categories vocabulary lacks joins it with the change. An empty JSON object changes nothing and answers\nthe material as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name\nthe material categories lack joins them with the change. An empty JSON object changes nothing and answers the\nmaterial as it is.",
         "operationId": "update_material",
         "parameters": [
           {
@@ -1812,6 +1812,561 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/printed-pieces": {
+      "get": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Lists every printed piece with its current version, or a page of them with how many there are, ordered by\nreference.",
+        "operationId": "list_printed_pieces",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The printed pieces or a page of them, ordered by reference, with how many there are",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintedPieceResponsePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed, or an offset comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Creates a printed piece with its version 1, which is current, holding the description and the file received\nbeforehand when given.",
+        "operationId": "create_printed_piece",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPrintedPiece"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created printed piece",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintedPieceResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another printed piece has this reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/printed-pieces/{id}": {
+      "get": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Reads a printed piece with its current version.",
+        "operationId": "get_printed_piece",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The printed piece",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintedPieceResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No printed piece has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one.",
+        "operationId": "delete_printed_piece",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The printed piece, its versions and their files are deleted"
+          },
+          "404": {
+            "description": "No printed piece has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others: the reference, and the current version, one of the\npiece's own. An empty JSON object changes nothing and answers the printed piece as it is.",
+        "operationId": "update_printed_piece",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintedPiecePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The printed piece as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintedPieceResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No printed piece has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another printed piece has this reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the current version is none of the piece's (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/printed-pieces/{id}/versions": {
+      "get": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Lists the versions of a printed piece, from the first.",
+        "operationId": "list_printed_piece_versions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions, from the first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PrintedPieceVersionRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No printed piece has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes\nit current. A copied file is a copy sharing its content, which either can replace without changing the other.",
+        "operationId": "add_printed_piece_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPrintedPieceVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added version, now current",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintedPieceVersionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No printed piece has this identifier, or the version to copy is none of its own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/printed-pieces/{id}/versions/{version_id}": {
+      "delete": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Deletes a version for good, with its file unless another version holds it. When it was current, the piece's\nhighest remaining version becomes current; when it was the last, the piece is deleted.",
+        "operationId": "delete_printed_piece_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The version is deleted"
+          },
+          "404": {
+            "description": "The printed piece has no version with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the\nversion gives up is deleted unless another version holds it.",
+        "operationId": "update_printed_piece_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintedPieceVersionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The version as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintedPieceVersionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The printed piece has no version with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1899,7 +2454,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Creates a product. Its category and its collection are terms given by their identifier, or by their name, which\nthe vocabulary gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,\nnumbered from 2 when another product already has them.",
+        "summary": "Creates a product. Its category and its collection are entries of the product categories and of the collections, given by their\nidentifier, or by their name, which the referential gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,\nnumbered from 2 when another product already has them.",
         "operationId": "create_product",
         "requestBody": {
           "content": {
@@ -1923,7 +2478,7 @@
             }
           },
           "409": {
-            "description": "Another product took the same code at the same time (`code_taken`)",
+            "description": "Another product has this category, collection and name",
             "content": {
               "application/json": {
                 "schema": {
@@ -2053,7 +2608,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a\ncollection given by a name its vocabulary lacks joins it with the change. A renamed product keeps its code, and a\nproduct given its first name gets one. An empty JSON object changes nothing and answers the product as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a\ncollection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a\nproduct given its first name gets one. An empty JSON object changes nothing and answers the product as it is.",
         "operationId": "update_product",
         "parameters": [
           {
@@ -2098,7 +2653,7 @@
             }
           },
           "409": {
-            "description": "Another product took the same code at the same time (`code_taken`)",
+            "description": "Another product has this category, collection and name",
             "content": {
               "application/json": {
                 "schema": {
@@ -2109,6 +2664,685 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/referentials": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Lists the referentials, the built-in ones first, then the others by name, each with how many entries it holds.",
+        "operationId": "list_referentials",
+        "responses": {
+          "200": {
+            "description": "Every referential, with how many entries it holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReferentialResponse"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Creates a referential, without entries.",
+        "operationId": "create_referential",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewReferential"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created referential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentialResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another referential has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a blank name or the shape `plain`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/referentials/{id}": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Reads a referential.",
+        "operationId": "get_referential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The referential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentialResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No referential has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Deletes a referential created by the user and its entries for good.",
+        "operationId": "delete_referential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The referential and its entries are deleted"
+          },
+          "404": {
+            "description": "No referential has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The referential is built in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Renames a referential created by the user, wherever it is used; its shape is kept. An empty JSON object changes\nnothing and answers the referential as it is.",
+        "operationId": "update_referential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferentialPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The referential as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentialResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No referential has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another referential has this name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, such as a blank name, or the referential is built in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/referentials/{id}/entries": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Lists a referential's entries, in their order, from the first one created.",
+        "operationId": "list_entries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The referential's entries, in their order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReferentialEntryResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No referential has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Adds an entry after a referential's other entries.",
+        "operationId": "create_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewReferentialEntryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentialEntryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No referential has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another entry of the referential has this name (`name_taken`) or this code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a code in a plain referential, a shade outside a colour one, or a name without a letter to make a code from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/referentials/{id}/entries/{entry_id}": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Reads an entry of a referential.",
+        "operationId": "get_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "The entry's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentialEntryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Deletes an entry of a referential for good; the items using it keep the field it filled, emptied.",
+        "operationId": "delete_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "The entry's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The entry is deleted"
+          },
+          "404": {
+            "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others: a rename reaches wherever the entry is used, and `null`\nclears the shade. An empty JSON object changes nothing and answers the entry as it is.",
+        "operationId": "update_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "The entry's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferentialEntryPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The entry as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferentialEntryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another entry of the referential has this name (`name_taken`) or this code (`code_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, such as a code in a plain referential or a shade outside a colour one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/referentials/{id}/entries/{entry_id}/uses": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Lists the items using an entry of a referential, such as for a confirmation before deleting it.",
+        "operationId": "list_entry_uses",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "The entry's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The items using the entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReferentialEntryUse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The referential has no entry with this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -2506,479 +3740,24 @@
           }
         }
       }
-    },
-    "/api/vocabularies": {
-      "get": {
-        "tags": [
-          "vocabularies"
-        ],
-        "summary": "Lists the vocabularies fields pick from, each with how many terms it holds.",
-        "operationId": "list_vocabularies",
-        "responses": {
-          "200": {
-            "description": "Every vocabulary, with how many terms it holds",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/VocabularySummary"
-                  }
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/vocabularies/{kind}/terms": {
-      "get": {
-        "tags": [
-          "vocabularies"
-        ],
-        "summary": "Lists the terms of a vocabulary: every one, or a page of them, with how many the vocabulary holds.",
-        "operationId": "list_terms",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The vocabulary",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/VocabularyKind"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "The most values to read, at least 1; every value when left out.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The terms of the vocabulary, with how many the vocabulary holds",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TermResponsePage"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No vocabulary has this kind",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A query parameter is malformed, such as an offset without a limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "vocabularies"
-        ],
-        "summary": "Adds a term to a vocabulary. A collection or a product category left without a code gets the first three letters of\nits name in capitals, followed by a number from 2 when another term of its vocabulary has them.",
-        "operationId": "create_term",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The vocabulary",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/VocabularyKind"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewTerm"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "The created term",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TermResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No vocabulary has this kind",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The body is malformed, a value breaks a rule, a vocabulary without codes is given one, or no code can be made from the name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/vocabularies/{kind}/terms/{id}": {
-      "get": {
-        "tags": [
-          "vocabularies"
-        ],
-        "summary": "Reads a term of a vocabulary.",
-        "operationId": "get_term",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The vocabulary",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/VocabularyKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The term's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/TermId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The term",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TermResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No vocabulary has this kind, or no term of the vocabulary has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "vocabularies"
-        ],
-        "summary": "Deletes a term for good; the items using it keep the field it filled, emptied.",
-        "operationId": "delete_term",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The vocabulary",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/VocabularyKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The term's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/TermId"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "The term is deleted"
-          },
-          "404": {
-            "description": "No vocabulary has this kind, or no term of the vocabulary has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "vocabularies"
-        ],
-        "summary": "Renames a term wherever it is used or changes its code, keeping the fields the body leaves out. An empty\nJSON object changes nothing and answers the term as it is.",
-        "operationId": "update_term",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The vocabulary",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/VocabularyKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The term's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/TermId"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TermPatch"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The term as saved",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TermResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No vocabulary has this kind, or no term of the vocabulary has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The body is malformed, a value breaks a rule, or a vocabulary without codes is given one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/vocabularies/{kind}/terms/{id}/uses": {
-      "get": {
-        "tags": [
-          "vocabularies"
-        ],
-        "summary": "Lists the items using a term, such as for a confirmation before deleting it. An unknown term has\nnone.",
-        "operationId": "list_term_uses",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "description": "The vocabulary",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/VocabularyKind"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The term's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/TermId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The items using the term; none for an unknown term",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/TermUse"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No vocabulary has this kind, or the identifier is not a number",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
     "schemas": {
+      "BuiltinReferential": {
+        "type": "string",
+        "description": "A referential the application defines; there is no other.",
+        "enum": [
+          "collection",
+          "product_category",
+          "material_category",
+          "filament_kind",
+          "file_type"
+        ]
+      },
       "Code": {
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
-      },
-      "CostFactor": {
-        "$ref": "#/components/schemas/Fraction",
-        "description": "What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:\n1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`."
       },
       "DataSize": {
         "type": "string",
@@ -3189,7 +3968,7 @@
           },
           {
             "type": "string",
-            "description": "Another term of the same vocabulary already has this code.",
+            "description": "Another entry of the same referential already has this code.",
             "enum": [
               "code_taken"
             ]
@@ -3274,7 +4053,7 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "kind": {
-            "$ref": "#/components/schemas/TermRef",
+            "$ref": "#/components/schemas/ReferentialEntryRef",
             "description": "Its kind, as [`NewFilament::kind`] gives it."
           },
           "note": {
@@ -3314,8 +4093,8 @@
               "kind_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/TermId",
-                    "description": "A term of the filament kinds vocabulary, such as PLA Matte; deleting the term empties it."
+                    "$ref": "#/components/schemas/ReferentialEntryId",
+                    "description": "An entry of the filament kinds, such as PLA Matte; deleting the entry empties it."
                   },
                   {
                     "type": "null"
@@ -3459,10 +4238,6 @@
           "ageing",
           "worn_out"
         ]
-      },
-      "LifetimeWarning": {
-        "$ref": "#/components/schemas/Fraction",
-        "description": "The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8\nfor 80 %. Read from and written as the exact decimal it holds, such as `0.8`."
       },
       "Machine": {
         "type": "object",
@@ -3800,7 +4575,7 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TermRef",
+                "$ref": "#/components/schemas/ReferentialEntryRef",
                 "description": "Its category, as [`NewMaterial::category`] gives it."
               },
               {
@@ -3843,8 +4618,8 @@
               "category_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/TermId",
-                    "description": "A term of the material categories vocabulary; deleting the term empties it."
+                    "$ref": "#/components/schemas/ReferentialEntryId",
+                    "description": "An entry of the material categories; deleting the entry empties it."
                   },
                   {
                     "type": "null"
@@ -3938,8 +4713,8 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "kind": {
-            "$ref": "#/components/schemas/TermRef",
-            "description": "Its kind, a term of the filament kinds vocabulary, which gains a term given by a name it lacks."
+            "$ref": "#/components/schemas/ReferentialEntryRef",
+            "description": "Its kind, an entry of the filament kinds, which gain an entry given by a name they lack."
           },
           "note": {
             "oneOf": [
@@ -3967,8 +4742,8 @@
           "category": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TermRef",
-                "description": "Its category, a term of the material categories vocabulary, which gains a term given by a name it lacks."
+                "$ref": "#/components/schemas/ReferentialEntryRef",
+                "description": "Its category, an entry of the material categories, which gain an entry given by a name they lack."
               },
               {
                 "type": "null"
@@ -3997,6 +4772,58 @@
           }
         }
       },
+      "NewPrintedPiece": {
+        "type": "object",
+        "description": "A printed piece to create, with its version 1, which is current.",
+        "required": [
+          "reference"
+        ],
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The description of version 1."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "The file of version 1, when it has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among pieces."
+          }
+        }
+      },
+      "NewPrintedPieceVersion": {
+        "type": "object",
+        "description": "A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.",
+        "properties": {
+          "copy_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintedPieceVersionId",
+                "description": "The version of the same piece to copy: its description, and its file as a copy sharing its content. Without\nit, the version starts blank."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewProduct": {
         "type": "object",
         "description": "A product to create.",
@@ -4006,12 +4833,12 @@
         ],
         "properties": {
           "category": {
-            "$ref": "#/components/schemas/TermRef",
-            "description": "Its category, a term of the product categories vocabulary, which gains a term given by a name it lacks."
+            "$ref": "#/components/schemas/ReferentialEntryRef",
+            "description": "Its category, an entry of the product categories, which gain an entry given by a name they lack."
           },
           "collection": {
-            "$ref": "#/components/schemas/TermRef",
-            "description": "Its collection, a term of the collections vocabulary, which gains a term given by a name it lacks."
+            "$ref": "#/components/schemas/ReferentialEntryRef",
+            "description": "Its collection, an entry of the collections, which gain an entry given by a name they lack."
           },
           "name": {
             "oneOf": [
@@ -4026,9 +4853,27 @@
           }
         }
       },
-      "NewTerm": {
+      "NewReferential": {
         "type": "object",
-        "description": "What a client sends to add a term to a vocabulary.",
+        "description": "A referential the user creates, without entries.",
+        "required": [
+          "name",
+          "shape"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among referentials."
+          },
+          "shape": {
+            "$ref": "#/components/schemas/ReferentialShape",
+            "description": "What its entries hold beside their name: `code` or `colour`, kept once created."
+          }
+        }
+      },
+      "NewReferentialEntryRequest": {
+        "type": "object",
+        "description": "What a client sends to add an entry to a referential.",
         "required": [
           "name"
         ],
@@ -4037,7 +4882,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Code",
-                "description": "Its code for SKUs, unique within its vocabulary, given only by collections and product categories, which make\none from its name when left out."
+                "description": "Its code for SKUs, unique within its referential, only in a code or colour referential. Left out there, it is\nmade from the name: its first three letters in capitals in a built-in referential, the first two letters of\neach of its words in capitals in another one, followed by a number from 2 when another entry of the\nreferential has them."
               },
               {
                 "type": "null"
@@ -4046,13 +4891,32 @@
           },
           "name": {
             "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its vocabulary."
+            "description": "Unique within its referential."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The shade of its colour, only in a colour referential."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
       "NonBlank": {
         "type": "string",
         "description": "Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing\none trims its surrounding whitespace; one read from the database keeps the stored text exactly."
+      },
+      "NonNegative_Fraction": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, without unit.",
+        "examples": [
+          "0.5"
+        ]
       },
       "NonNegative_Price": {
         "type": "string",
@@ -4109,6 +4973,10 @@
         "examples": [
           "0.5"
         ]
+      },
+      "Positive_Percentage": {
+        "$ref": "#/components/schemas/Fraction",
+        "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
       },
       "Positive_Power": {
         "type": "string",
@@ -4171,6 +5039,159 @@
           "0.5"
         ]
       },
+      "PrintedPieceId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a printed piece."
+      },
+      "PrintedPiecePatch": {
+        "type": "object",
+        "description": "The fields of a printed piece to change; a field left out keeps its value.",
+        "properties": {
+          "current_version_id": {
+            "$ref": "#/components/schemas/PrintedPieceVersionId",
+            "description": "One of the piece's versions, which becomes current."
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        }
+      },
+      "PrintedPieceResponse": {
+        "type": "object",
+        "description": "A printed piece with its current version.",
+        "required": [
+          "id",
+          "reference",
+          "current_version"
+        ],
+        "properties": {
+          "current_version": {
+            "$ref": "#/components/schemas/PrintedPieceVersionRecord",
+            "description": "The version shown and printed, one of the piece's own."
+          },
+          "id": {
+            "$ref": "#/components/schemas/PrintedPieceId"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`."
+          }
+        }
+      },
+      "PrintedPieceResponsePage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintedPieceResponse"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
+      "PrintedPieceVersionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a version of a printed piece."
+      },
+      "PrintedPieceVersionPatch": {
+        "type": "object",
+        "description": "The fields of a version to change; a field left out keeps its value, and `null` clears it.",
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PrintedPieceVersionRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A version of a printed piece's model.",
+            "required": [
+              "printed_piece_id",
+              "number"
+            ],
+            "properties": {
+              "description": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank",
+                    "description": "Notes that hold for this version, such as how to lay it on the plate."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "Its 3MF model, when it has one."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "number": {
+                "type": "integer",
+                "format": "int32",
+                "description": "1 for the piece's first version, then one more than its highest.",
+                "minimum": 1
+              },
+              "printed_piece_id": {
+                "$ref": "#/components/schemas/PrintedPieceId",
+                "description": "The piece it is a version of."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId"
+              }
+            }
+          }
+        ]
+      },
       "ProductId": {
         "type": "integer",
         "format": "int64",
@@ -4181,11 +5202,11 @@
         "description": "The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code.",
         "properties": {
           "category": {
-            "$ref": "#/components/schemas/TermRef",
+            "$ref": "#/components/schemas/ReferentialEntryRef",
             "description": "Its category, as [`NewProduct::category`] gives it."
           },
           "collection": {
-            "$ref": "#/components/schemas/TermRef",
+            "$ref": "#/components/schemas/ReferentialEntryRef",
             "description": "Its collection, as [`NewProduct::collection`] gives it."
           },
           "name": {
@@ -4205,13 +5226,13 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».",
+            "description": "A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».\nUnique among products: its category, its collection and its name, of which only one product per category and\ncollection may lack it.",
             "properties": {
               "category_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/TermId",
-                    "description": "A term of the product categories vocabulary, such as Lampe; deleting the term empties it."
+                    "$ref": "#/components/schemas/ReferentialEntryId",
+                    "description": "An entry of the product categories, such as Lampe; deleting the entry empties it."
                   },
                   {
                     "type": "null"
@@ -4232,8 +5253,8 @@
               "collection_id": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/TermId",
-                    "description": "A term of the collections vocabulary, such as Ondra; deleting the term empties it."
+                    "$ref": "#/components/schemas/ReferentialEntryId",
+                    "description": "An entry of the collections, such as Ondra; deleting the entry empties it."
                   },
                   {
                     "type": "null"
@@ -4291,13 +5312,230 @@
           }
         }
       },
+      "ReferentialEntryId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an entry, which no entry of another referential shares."
+      },
+      "ReferentialEntryPatch": {
+        "type": "object",
+        "description": "The fields of an entry that a client may change.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Code",
+            "description": "Its code for SKUs, unique within its referential, only in a code or colour referential."
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its referential."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The shade of its colour, only in a colour referential; `null` clears it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReferentialEntryRef": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The entry of the referential with this identifier.",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "The entry of the referential with this identifier."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The entry of the referential with this name.",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The entry of the referential with this name."
+              }
+            }
+          }
+        ],
+        "description": "An entry a field takes from its referential: an existing one by its identifier, or one by its name, added to\nthe referential when it has none."
+      },
+      "ReferentialEntryResponse": {
+        "type": "object",
+        "description": "An entry with how many items use it, counted each time it is read.",
+        "required": [
+          "id",
+          "name",
+          "uses"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Code",
+                "description": "Its code for SKUs, unique within its referential, only in a code or colour referential."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/ReferentialEntryId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique within its referential."
+          },
+          "shade": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The shade of its colour, only in a colour referential."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items use it.",
+            "minimum": 0
+          }
+        }
+      },
+      "ReferentialEntryUse": {
+        "type": "object",
+        "description": "An item using an entry, such as a material of a material category.",
+        "required": [
+          "item",
+          "item_id",
+          "name"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "The kind of item, such as `material`."
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The item's identifier among the items of its kind."
+          },
+          "name": {
+            "type": "string",
+            "description": "The item's name."
+          }
+        }
+      },
+      "ReferentialId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a referential."
+      },
+      "ReferentialKind": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A referential the application defines, which the interface names in each language.",
+            "required": [
+              "builtin"
+            ],
+            "properties": {
+              "builtin": {
+                "$ref": "#/components/schemas/BuiltinReferential",
+                "description": "A referential the application defines, which the interface names in each language."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A referential the user created, such as Couleur, under its name, unique among referentials.",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "A referential the user created, such as Couleur, under its name, unique among referentials."
+              }
+            }
+          }
+        ],
+        "description": "Which referential it is: a built-in one, or one the user created."
+      },
+      "ReferentialPatch": {
+        "type": "object",
+        "description": "The fields of a referential the user created that a client may change.",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among referentials."
+          }
+        }
+      },
+      "ReferentialResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReferentialKind"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "shape",
+              "size"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ReferentialId"
+              },
+              "shape": {
+                "$ref": "#/components/schemas/ReferentialShape",
+                "description": "What its entries hold beside their name, set when it is created and kept."
+              },
+              "size": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many entries it holds.",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "A referential with how many entries it holds, counted each time it is read."
+      },
+      "ReferentialShape": {
+        "type": "string",
+        "description": "What the entries of a referential hold beside their name.",
+        "enum": [
+          "plain",
+          "code",
+          "colour"
+        ]
+      },
       "Settings": {
         "type": "object",
         "description": "The settings shared by every screen and the MCP server, each with its default until it is set.",
         "required": [
           "shown_cost",
-          "loss_factor",
-          "overhead_factor",
+          "loss_rate",
+          "overhead_rate",
           "direct_target_margin",
           "reseller_target_margin",
           "lifetime_warning",
@@ -4310,8 +5548,8 @@
         ],
         "properties": {
           "direct_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin",
-            "description": "The margin of direct sales under which it shows as a warning; 0.7 by default."
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default."
           },
           "duration_unit": {
             "$ref": "#/components/schemas/PreferredDurationUnit",
@@ -4322,32 +5560,32 @@
             "description": "The unit a length field opens in; centimetres by default."
           },
           "lifetime_warning": {
-            "$ref": "#/components/schemas/LifetimeWarning",
-            "description": "The share of its machine model's average lifetime from which a machine shows as ageing; 0.8 by default."
+            "$ref": "#/components/schemas/Positive_Percentage",
+            "description": "The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1;\n0.8 by default."
           },
           "list_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32",
             "description": "How many rows a page of a list shows, above 0; 15 by default."
           },
-          "loss_factor": {
-            "$ref": "#/components/schemas/CostFactor",
-            "description": "What multiplies a filament's cost for the filament lost while printing; 1.05 by default."
+          "loss_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction",
+            "description": "The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %\nmore by default."
           },
           "mass_unit": {
             "$ref": "#/components/schemas/PreferredMassUnit",
             "description": "The unit a mass field opens in; grams by default."
           },
-          "overhead_factor": {
-            "$ref": "#/components/schemas/CostFactor",
-            "description": "What multiplies a machine's electricity and amortization for unexpected expenses; 1.3 by default."
+          "overhead_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction",
+            "description": "The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3\nfor 30 % more by default."
           },
           "power_unit": {
             "$ref": "#/components/schemas/PreferredPowerUnit",
             "description": "The unit a power field opens in; watts by default."
           },
           "reseller_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin",
-            "description": "The margin of sales to resellers under which it shows as a warning; 0.45 by default."
+            "$ref": "#/components/schemas/Percentage",
+            "description": "The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default."
           },
           "shown_cost": {
             "$ref": "#/components/schemas/ShownCost",
@@ -4363,7 +5601,7 @@
         "type": "object",
         "properties": {
           "direct_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin"
+            "$ref": "#/components/schemas/Percentage"
           },
           "duration_unit": {
             "$ref": "#/components/schemas/PreferredDurationUnit"
@@ -4372,25 +5610,25 @@
             "$ref": "#/components/schemas/PreferredLengthUnit"
           },
           "lifetime_warning": {
-            "$ref": "#/components/schemas/LifetimeWarning"
+            "$ref": "#/components/schemas/Positive_Percentage"
           },
           "list_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32"
           },
-          "loss_factor": {
-            "$ref": "#/components/schemas/CostFactor"
+          "loss_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction"
           },
           "mass_unit": {
             "$ref": "#/components/schemas/PreferredMassUnit"
           },
-          "overhead_factor": {
-            "$ref": "#/components/schemas/CostFactor"
+          "overhead_rate": {
+            "$ref": "#/components/schemas/NonNegative_Fraction"
           },
           "power_unit": {
             "$ref": "#/components/schemas/PreferredPowerUnit"
           },
           "reseller_target_margin": {
-            "$ref": "#/components/schemas/TargetMargin"
+            "$ref": "#/components/schemas/Percentage"
           },
           "shown_cost": {
             "$ref": "#/components/schemas/ShownCost"
@@ -4614,174 +5852,6 @@
           "total": {
             "type": "integer",
             "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
-      "TargetMargin": {
-        "$ref": "#/components/schemas/Fraction",
-        "description": "The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read\nfrom and written as the exact decimal it holds, such as `0.7`."
-      },
-      "TermId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "The identifier of a term, which no term of another vocabulary shares."
-      },
-      "TermPatch": {
-        "type": "object",
-        "description": "The fields of a term that a client may change.",
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/Code",
-            "description": "Its code for SKUs, unique within its vocabulary, in a vocabulary that gives codes."
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its vocabulary."
-          }
-        }
-      },
-      "TermRef": {
-        "oneOf": [
-          {
-            "type": "object",
-            "description": "The term of the vocabulary with this identifier.",
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/TermId",
-                "description": "The term of the vocabulary with this identifier."
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "The term of the vocabulary with this name.",
-            "required": [
-              "name"
-            ],
-            "properties": {
-              "name": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "The term of the vocabulary with this name."
-              }
-            }
-          }
-        ],
-        "description": "A term a field takes from its vocabulary: an existing one by its identifier, or one by its name, added to the\nvocabulary when it has none."
-      },
-      "TermResponse": {
-        "type": "object",
-        "description": "A term with how many items use it, counted each time it is read.",
-        "required": [
-          "id",
-          "name",
-          "uses"
-        ],
-        "properties": {
-          "code": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Code",
-                "description": "Its code for SKUs, unique within its vocabulary, given only by collections and product categories."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "$ref": "#/components/schemas/TermId"
-          },
-          "name": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique within its vocabulary."
-          },
-          "uses": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many items use it.",
-            "minimum": 0
-          }
-        }
-      },
-      "TermResponsePage": {
-        "type": "object",
-        "required": [
-          "records",
-          "total"
-        ],
-        "properties": {
-          "next": {
-            "type": "integer",
-            "description": "The offset of the following page; absent on the last page.",
-            "minimum": 0
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TermResponse"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many values the whole list holds.",
-            "minimum": 0
-          }
-        }
-      },
-      "TermUse": {
-        "type": "object",
-        "description": "An item using a term, such as a material of a material category.",
-        "required": [
-          "item",
-          "item_id",
-          "name"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "description": "The kind of item, such as `material`."
-          },
-          "item_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The item's identifier among the items of its kind."
-          },
-          "name": {
-            "type": "string",
-            "description": "The item's name."
-          }
-        }
-      },
-      "VocabularyKind": {
-        "type": "string",
-        "description": "A vocabulary fields pick from; there is no other.",
-        "enum": [
-          "collection",
-          "product_category",
-          "material_category",
-          "filament_kind",
-          "file_type"
-        ]
-      },
-      "VocabularySummary": {
-        "type": "object",
-        "description": "A vocabulary with how many terms it holds.",
-        "required": [
-          "kind",
-          "size"
-        ],
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/VocabularyKind"
-          },
-          "size": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many terms it holds.",
             "minimum": 0
           }
         }
