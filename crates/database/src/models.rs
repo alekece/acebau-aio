@@ -32,8 +32,8 @@ pub use crate::models::{
         PrintedPieceVersionPatch,
     },
     settings::{
-        CostFactor, LifetimeWarning, PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit,
-        SettingError, Settings, SettingsPatch, ShownCost, TargetMargin,
+        PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,
+        ShownCost,
     },
     supplier::{Supplier, SupplierId, SupplierPatch},
     vocabulary::{

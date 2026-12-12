@@ -18,8 +18,8 @@ use time::Date;
 use crate::{
     Apply, Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
     SqlCompat, Validated,
-    models::{CostFactor, Environment, EnvironmentId, LifetimeWarning, MachineModel, MachineModelId},
-    types::{NonBlank, NonNegative, Positive},
+    models::{Environment, EnvironmentId, MachineModel, MachineModelId},
+    types::{NonBlank, NonNegative, Percentage, Positive},
 };
 
 /// The hours in a year of 365 days.
@@ -79,7 +79,7 @@ pub struct MachineMetadata {
 }
 
 impl Expanded<Machine> {
-    /// What an hour of printing on it costs: its electricity and amortization, multiplied by `overhead_factor`, plus
+    /// What an hour of printing on it costs: its electricity and amortization, increased by `overhead_rate`, plus
     /// its share of its environment's fixed costs over the expected printing hours of the machines running there,
     /// itself included.
     ///
@@ -89,7 +89,7 @@ impl Expanded<Machine> {
     /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact,
     /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
     /// divisor is 0.
-    pub fn hourly_cost(&self, overhead_factor: CostFactor) -> Result<PricePerTime, InexactError> {
+    pub fn hourly_cost(&self, overhead_rate: NonNegative<Fraction>) -> Result<PricePerTime, InexactError> {
         let Self {
             entity: machine,
             metadata:
@@ -124,7 +124,9 @@ impl Expanded<Machine> {
         let shared_hours = expected_hours.scaled(Decimal::from(machines_in_environment.get()));
         let fixed_share = Exact::from(fixed_costs).checked_per(shared_hours)?;
 
-        ((electricity + amortization).scaled(overhead_factor.get()) + fixed_share).carried()
+        let machine_costs = electricity + amortization;
+
+        (machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share).carried()
     }
 
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal
@@ -137,13 +139,13 @@ impl Expanded<Machine> {
 
     /// How much of its machine model's average lifetime it has printed: ageing from the `warning` share, worn out from
     /// the whole of it.
-    pub fn lifetime_status(&self, warning: LifetimeWarning) -> LifetimeStatus {
+    pub fn lifetime_status(&self, warning: Positive<Percentage>) -> LifetimeStatus {
         let printed = Exact::from(*self.entity.printed_time);
         let lifetime = Exact::from(*self.metadata.machine_model.average_lifetime);
 
         if printed >= lifetime {
             LifetimeStatus::WornOut
-        } else if printed >= lifetime.scaled(warning.get().value()) {
+        } else if printed >= lifetime.scaled(warning.value()) {
             LifetimeStatus::Ageing
         } else {
             LifetimeStatus::Sound
@@ -534,7 +536,7 @@ mod tests {
         let bambi = machine(549, 45, 0);
         let p1s = machine_model(110, 21_900, 55);
         let lorient = environment(dec!(0.21), dec!(0.35), 450);
-        let overhead = Settings::default().overhead_factor;
+        let overhead = Settings::default().overhead_rate;
 
         let shared = expanded(bambi.clone(), p1s.clone(), lorient.clone(), 2)
             .hourly_cost(overhead)
@@ -547,7 +549,7 @@ mod tests {
             .hourly_cost(overhead)
             .unwrap();
 
-        // (0.11 kW × 0.21 + 594 / 21900 + 55 / 3066) × 1.3 + 5400 / (2 × 3066), exactly, then carried.
+        // (0.11 kW × 0.21 + 594 / 21900 + 55 / 3066) × (1 + 0.3) + 5400 / (2 × 3066), exactly, then carried.
         assert_eq!(shared, PricePerTime::new(dec!(0.9692367841)));
         assert_eq!(alone, PricePerTime::new(dec!(1.8498630072)));
         assert_eq!(machine_only, PricePerTime::new(dec!(0.0886105610)));
@@ -558,9 +560,9 @@ mod tests {
     #[test]
     fn hourly_cost_applies_the_overhead_to_the_machine_but_not_the_fixed_costs() {
         let model = machine_model(100, 8760, 0);
-        let overhead = CostFactor::new(dec!(2)).unwrap();
+        let overhead = NonNegative::new(Fraction::new(1)).unwrap();
 
-        // 0.1 kW × 0.2 + 8760 / 8760 + 0, doubled.
+        // 0.1 kW × 0.2 + 8760 / 8760 + 0, increased by 100 %.
         assert_eq!(
             expanded(
                 machine(8760, 0, 0),
@@ -583,7 +585,7 @@ mod tests {
         let mut bambi = machine(8760, 0, 0);
         let mut model = machine_model(100, 8760, 0);
         let mut place = environment(dec!(0.2), dec!(1), 0);
-        let overhead = CostFactor::new(dec!(2)).unwrap();
+        let overhead = NonNegative::new(Fraction::new(1)).unwrap();
 
         bambi.additional_parts = None;
         model.maintenance_cost = None;
@@ -604,10 +606,7 @@ mod tests {
 
         let costly = expanded(costly, model, environment(dec!(0.21), dec!(0.35), 450), 1);
 
-        assert_eq!(
-            costly.hourly_cost(Settings::default().overhead_factor),
-            Err(InexactError)
-        );
+        assert_eq!(costly.hourly_cost(Settings::default().overhead_rate), Err(InexactError));
         assert_eq!(costly.lifetime_used(), Ok(Fraction::default()));
     }
 

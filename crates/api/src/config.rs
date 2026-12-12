@@ -2,10 +2,11 @@ use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::{
     Apply, DatabaseOptions,
-    models::{CostFactor, LifetimeWarning, Settings, SettingsPatch},
+    models::{Settings, SettingsPatch},
+    types::{NonNegative, Percentage, Positive},
 };
-use acebau_unit::DataSize;
-use clap::Args;
+use acebau_unit::{DataSize, Fraction};
+use clap::{Args, builder::TypedValueParser};
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
 
@@ -36,26 +37,30 @@ pub struct ApiConfig {
     #[command(flatten)]
     pub files: FilesConfig,
 
-    /// The overhead factor the shared settings start from, at least 1, such as `1.3`. Used only while no setting has
-    /// been set; the settings change through the API.
-    #[arg(long, env = "ACEBAU_OVERHEAD_FACTOR")]
-    pub overhead_factor: Option<CostFactor>,
+    /// The overhead rate the shared settings start from, at least 0, such as `0.3` for 30 % more. Used only while no
+    /// setting has been set; the settings change through the API.
+    #[arg(long, env = "ACEBAU_OVERHEAD_RATE", value_parser = str::parse::<Fraction>.try_map(NonNegative::new))]
+    pub overhead_rate: Option<NonNegative<Fraction>>,
 
     /// The lifetime warning the shared settings start from, above 0 and at most 1, such as `0.8`. Used only while no
     /// setting has been set; the settings change through the API.
-    #[arg(long, env = "ACEBAU_LIFETIME_WARNING")]
-    pub lifetime_warning: Option<LifetimeWarning>,
+    #[arg(
+        long,
+        env = "ACEBAU_LIFETIME_WARNING",
+        value_parser = str::parse::<Fraction>.try_map(Percentage::new).try_map(Positive::new)
+    )]
+    pub lifetime_warning: Option<Positive<Percentage>>,
 }
 
 impl ApiConfig {
     /// The settings the configuration sets, each other one at its default; none when it sets no setting.
     pub fn settings(&self) -> Option<Settings> {
-        if self.overhead_factor.is_none() && self.lifetime_warning.is_none() {
+        if self.overhead_rate.is_none() && self.lifetime_warning.is_none() {
             return None;
         }
 
         let patch = SettingsPatch {
-            overhead_factor: self.overhead_factor,
+            overhead_rate: self.overhead_rate,
             lifetime_warning: self.lifetime_warning,
             ..SettingsPatch::default()
         };
@@ -114,6 +119,48 @@ mod tests {
     struct TestConfig {
         #[command(flatten)]
         database: DatabaseConfig,
+    }
+
+    #[derive(Parser)]
+    struct TestApiConfig {
+        #[command(flatten)]
+        api: ApiConfig,
+    }
+
+    impl TestApiConfig {
+        /// The configuration of the API with `settings` among its arguments.
+        fn parse(settings: &[&str]) -> Result<ApiConfig, clap::Error> {
+            let required = [
+                "test",
+                "--database-url",
+                "postgres://localhost/acebau",
+                "--storage-dir",
+                "storage",
+            ];
+
+            Self::try_parse_from(required.iter().chain(settings)).map(|config| config.api)
+        }
+    }
+
+    #[test]
+    fn settings_start_from_the_configured_values_within_their_bounds() {
+        let config = TestApiConfig::parse(&["--overhead-rate", "0.5", "--lifetime-warning", "1"]).unwrap();
+
+        let settings = config.settings().unwrap();
+
+        assert_eq!(settings.overhead_rate.to_string(), "0.5");
+        assert_eq!(settings.lifetime_warning.to_string(), "1");
+        assert_eq!(settings.loss_rate, Settings::default().loss_rate);
+        assert!(TestApiConfig::parse(&[]).unwrap().settings().is_none());
+
+        for invalid in [
+            ["--overhead-rate", "-0.1"],
+            ["--overhead-rate", "high"],
+            ["--lifetime-warning", "0"],
+            ["--lifetime-warning", "1.01"],
+        ] {
+            assert!(TestApiConfig::parse(&invalid).is_err(), "{invalid:?}");
+        }
     }
 
     #[test]

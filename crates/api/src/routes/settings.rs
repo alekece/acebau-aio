@@ -70,8 +70,8 @@ mod tests {
             settings,
             json!({
                 "shown_cost": "median",
-                "loss_factor": "1.05",
-                "overhead_factor": "1.3",
+                "loss_rate": "0.05",
+                "overhead_rate": "0.3",
                 "direct_target_margin": "0.7",
                 "reseller_target_margin": "0.45",
                 "lifetime_warning": "0.8",
@@ -86,7 +86,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_changed_overhead_factor_applies_to_the_next_hourly_cost(pool: PgPool) {
+    async fn a_changed_overhead_rate_applies_to_the_next_hourly_cost(pool: PgPool) {
         let app = TestApp::new(pool);
         let model =
             json!({ "brand": "Brand", "name": "A", "power_consumption": "1000", "average_lifetime": "3600000" });
@@ -105,18 +105,38 @@ mod tests {
 
         let uri = format!("/api/machines/{}", create(&app, "/api/machines", &machine).await["id"]);
 
-        // 1 kW at 0.5 €/kWh, times the overhead factor.
+        // 1 kW at 0.5 €/kWh, increased by the overhead rate.
         assert_eq!(app.get(&uri).await.1["hourly_cost"], "0.65");
 
         let (status, settings) = app
-            .json("PATCH", "/api/settings", &json!({ "overhead_factor": "1.5" }))
+            .json("PATCH", "/api/settings", &json!({ "overhead_rate": "0.5" }))
             .await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(settings["overhead_factor"], "1.5");
-        assert_eq!(settings["loss_factor"], "1.05", "settings left out keep their value");
+        assert_eq!(settings["overhead_rate"], "0.5");
+        assert_eq!(settings["loss_rate"], "0.05", "settings left out keep their value");
         assert_eq!(app.get("/api/settings").await.1, settings);
         assert_eq!(app.get(&uri).await.1["hourly_cost"], "0.75");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn settings_accept_the_ends_of_their_bounds(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let ends = json!({
+            "loss_rate": "0",
+            "overhead_rate": "0",
+            "direct_target_margin": "1",
+            "reseller_target_margin": "0",
+            "lifetime_warning": "1",
+        });
+
+        let (status, settings) = app.json("PATCH", "/api/settings", &ends).await;
+
+        assert_eq!(status, StatusCode::OK, "{settings}");
+
+        for (name, value) in ends.as_object().unwrap() {
+            assert_eq!(&settings[name], value, "{name}");
+        }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -125,10 +145,12 @@ mod tests {
         let (_, defaults) = app.get("/api/settings").await;
 
         for patch in [
-            json!({ "overhead_factor": "0.9" }),
-            json!({ "loss_factor": 1.1 }),
-            json!({ "direct_target_margin": "1" }),
+            json!({ "overhead_rate": "-0.1" }),
+            json!({ "loss_rate": 0.1 }),
+            json!({ "direct_target_margin": "1.01" }),
+            json!({ "reseller_target_margin": "-0.01" }),
             json!({ "lifetime_warning": "0" }),
+            json!({ "lifetime_warning": "1.01" }),
             json!({ "list_rows_per_page": 0 }),
             json!({ "shown_cost": "cheapest" }),
             json!({ "length_unit": "km" }),

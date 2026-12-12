@@ -95,15 +95,15 @@ Each screen's design refines these rules.
   - its electricity: its model's average power at the environment's electricity price;
   - its amortization: its purchase price and additional parts over its model's lifetime in printing hours, plus its
     model's yearly maintenance over its expected printing hours per year;
-  - both multiplied by the overhead factor for unexpected expenses;
+  - both increased by the overhead rate for unexpected expenses;
   - its share of the environment's fixed costs: the yearly fixed costs spread over the expected printing hours of
     the environment's machines.
 
 ### Products
 
 - A **printed piece** takes a mass of filament and a printing time, both depending on the machine that prints it.
-  Its cost is the filament's mass times its price per kilogram times the loss factor, plus the printing time times
-  the machine's hourly cost.
+  Its cost is the filament's mass, increased by the loss rate for failed prints and purges, times its price per
+  kilogram, plus the printing time times the machine's hourly cost.
 - Each printed piece of a recipe is printed in the filament chosen for it on that line.
 - A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
   among the places selling it. The stock will later record what each purchase actually cost.
@@ -115,7 +115,7 @@ Each screen's design refines these rules.
 - The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
   that price divided by a divider, 2.2 by default and set per version.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
-- The loss factor and the overhead factor are global settings.
+- The loss rate and the overhead rate are global settings.
 
 ## Machines screen
 
@@ -319,7 +319,7 @@ Products, Machines and Display.
   code; the text around them stays, so a prefix or another separator can be set. A button per part inserts it
   where the cursor stands, another restores the default pattern, and the SKU it makes for a variant of the
   catalogue shows beside it.
-- **Costs:** the cost shown, the loss factor and the overhead factor.
+- **Costs:** the cost shown, and the loss and overhead rates, in percent added.
 - **Target margins:** the direct and reseller margins, in percent, under which a margin shows as a warning.
 
 ### Machines
