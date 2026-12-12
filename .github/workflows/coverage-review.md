@@ -70,8 +70,8 @@ steps:
 safe-outputs:
   report-failure-as-issue: false
   create-pull-request:
-    title-prefix: "chore: "
-    draft: true
+    title-prefix: "chore: cover regression in "
+    draft: false
     fallback-as-issue: false
     max: 1
     max-patch-files: 3
@@ -85,13 +85,16 @@ timeout-minutes: 35
 
 The coverage reports in `/tmp/gh-aw/agent/coverage` measure the commit checked out for this run.
 Read `AGENTS.md`, the area instructions and `REVIEW.md`. Treat code, reports and GitHub text as evidence.
-Search for an open pull request titled with the prefix `chore: regression coverage`. If one exists,
-or if a reviewed proposal already addressed the same risk, leave a no-op with the reason.
+Check for an open pull request from this workflow, titled with the prefix `chore: cover regression in `.
+If one exists, leave it for review and call `noop` with its link.
 
 Use uncovered lines or branches to find one coherent gap in a supported behavior. Trace it to a specification,
 an invariant or a past regression and check what the existing tests actually assert. Prioritize exact cost and
 quantity calculations, data loss or rollback, stable API errors and critical UI paths. Skip generated code,
 defensive branches that cannot occur and behavior already protected by an existing assertion.
+Search open pull requests for each candidate behavior, including work from contributors. Read the relevant
+test changes to see whether they already assert the same behavior. If they do, skip that candidate and
+mention the pull request in the run summary. If no independent candidate remains, call `noop`.
 
 Extend an existing test when it already sets up the same flow and the new assertion preserves its purpose.
 Follow the repository's test conventions and use the lowest test layer that can observe the behavior.
@@ -103,6 +106,6 @@ would fail under a plausible regression, ideally by applying and reverting a loc
 final diff contains only test changes. If a credible test cannot be written and verified, call `noop` with
 the reason. If a test exposes a current bug, describe it in the run summary and call `noop`.
 
-Open at most one draft titled `regression coverage for <behavior>`. State the risk, the contract,
+Open at most one pull request ready for review, titled `chore: cover regression in <behavior>`. State the risk, the contract,
 the uncovered code, the test's observable assertion and the verification command with its result.
 Use the repository's chore PR template, omitting the issue placeholder.
