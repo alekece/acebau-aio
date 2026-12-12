@@ -31,7 +31,7 @@ pub async fn list_materials(
 }
 
 /// Creates a material. Its category is a material category given by its identifier, or by its name, which the
-/// vocabulary gains with the material when it lacks it.
+/// material categories gain with the material when they lack it.
 #[utoipa::path(
     post,
     path = "/api/materials",
@@ -71,8 +71,8 @@ pub async fn get_material(
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
-/// the material categories vocabulary lacks joins it with the change. An empty JSON object changes nothing and answers
-/// the material as it is.
+/// the material categories lack joins them with the change. An empty JSON object changes nothing and answers the
+/// material as it is.
 #[utoipa::path(
     patch,
     path = "/api/materials/{id}",
@@ -121,12 +121,12 @@ mod tests {
 
     /// The material categories, each with its number of uses, in order.
     async fn material_categories(app: &TestApp) -> Vec<(Value, Value)> {
-        let (status, list) = app.get("/api/vocabularies/material_category/terms").await;
+        let referential = app.referential("material_category").await;
+        let (status, list) = app.get(&format!("{referential}/entries")).await;
 
         assert_eq!(status, StatusCode::OK, "{list}");
 
-        list["records"]
-            .as_array()
+        list.as_array()
             .unwrap()
             .iter()
             .map(|value| (value["name"].clone(), value["uses"].clone()))
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(wago["category_id"], electrique, "a known name takes its value");
         assert_eq!(material_categories(&app).await, [(json!("Électrique"), json!(3))]);
 
-        let electrique_uri = format!("/api/vocabularies/material_category/terms/{electrique}");
+        let electrique_uri = format!("{}/entries/{electrique}", app.referential("material_category").await);
         let (status, uses) = app.get(&format!("{electrique_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -272,7 +272,7 @@ mod tests {
         assert_ne!(moved["category_id"], electrique);
         assert_eq!(
             material_categories(&app).await,
-            [(json!("Textile"), json!(1)), (json!("Électricité"), json!(2))]
+            [(json!("Électricité"), json!(2)), (json!("Textile"), json!(1))]
         );
 
         let (status, _) = app.delete(&electrique_uri).await;
@@ -293,22 +293,29 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_category_must_be_a_material_category(pool: PgPool) {
         let app = TestApp::new(pool);
+        let collections = app.referential("collection").await;
+        let categories = app.referential("material_category").await;
+        let couleur = json!({ "name": "Couleur", "shape": "colour" });
+        let (_, couleur) = app.json("POST", "/api/referentials", &couleur).await;
         let (_, collection) = app
+            .json("POST", &format!("{collections}/entries"), &json!({ "name": "Lumen" }))
+            .await;
+        let (_, cafe) = app
             .json(
                 "POST",
-                "/api/vocabularies/collection/terms",
-                &json!({ "name": "Lumen" }),
+                &format!("/api/referentials/{}/entries", couleur["id"]),
+                &json!({ "name": "Café" }),
             )
             .await;
 
-        app.json(
-            "POST",
-            "/api/vocabularies/material_category/terms",
-            &json!({ "name": "Bois" }),
-        )
-        .await;
+        app.json("POST", &format!("{categories}/entries"), &json!({ "name": "Bois" }))
+            .await;
 
-        for category in [json!({ "id": collection["id"] }), json!({ "id": 999_999 })] {
+        for category in [
+            json!({ "id": collection["id"] }),
+            json!({ "id": cafe["id"] }),
+            json!({ "id": 999_999 }),
+        ] {
             let body = json!({ "name": "Douille E14", "unit": "piece", "category": category });
             let (status, error) = app.json("POST", "/api/materials", &body).await;
 

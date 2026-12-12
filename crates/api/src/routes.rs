@@ -8,10 +8,11 @@ pub mod health;
 pub mod machine_models;
 pub mod machines;
 pub mod materials;
+pub mod printed_pieces;
 pub mod products;
+pub mod referentials;
 pub mod settings;
 pub mod suppliers;
-pub mod vocabularies;
 
 use axum::{Router, extract::DefaultBodyLimit, routing::get};
 use tower_http::trace::TraceLayer;
@@ -49,14 +50,6 @@ impl Default for Routes {
                     filaments::update_filament,
                     filaments::delete_filament
                 ))
-                .routes(routes!(vocabularies::list_vocabularies))
-                .routes(routes!(vocabularies::list_terms, vocabularies::create_term))
-                .routes(routes!(
-                    vocabularies::get_term,
-                    vocabularies::update_term,
-                    vocabularies::delete_term
-                ))
-                .routes(routes!(vocabularies::list_term_uses))
                 .routes(routes!(
                     machine_models::list_machine_models,
                     machine_models::create_machine_model
@@ -89,6 +82,39 @@ impl Default for Routes {
                     products::create_product_version
                 ))
                 .routes(routes!(products::get_product_version, products::update_product_version))
+                .routes(routes!(
+                    printed_pieces::list_printed_pieces,
+                    printed_pieces::create_printed_piece
+                ))
+                .routes(routes!(
+                    printed_pieces::get_printed_piece,
+                    printed_pieces::update_printed_piece,
+                    printed_pieces::delete_printed_piece
+                ))
+                .routes(routes!(
+                    printed_pieces::list_printed_piece_versions,
+                    printed_pieces::add_printed_piece_version
+                ))
+                .routes(routes!(
+                    printed_pieces::update_printed_piece_version,
+                    printed_pieces::delete_printed_piece_version
+                ))
+                .routes(routes!(
+                    referentials::list_referentials,
+                    referentials::create_referential
+                ))
+                .routes(routes!(
+                    referentials::get_referential,
+                    referentials::update_referential,
+                    referentials::delete_referential
+                ))
+                .routes(routes!(referentials::list_entries, referentials::create_entry))
+                .routes(routes!(
+                    referentials::get_entry,
+                    referentials::update_entry,
+                    referentials::delete_entry
+                ))
+                .routes(routes!(referentials::list_entry_uses))
                 .routes(routes!(settings::get_settings, settings::update_settings))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(

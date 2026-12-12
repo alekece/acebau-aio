@@ -3,14 +3,16 @@
 use std::{num::NonZeroUsize, str::FromStr};
 
 use acebau_unit::{Decimal, Price};
-use derive_more::Display;
+use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    models::ProductId,
+    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    handle::AsRepository,
+    models::{Product, ProductId},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -23,9 +25,9 @@ pub enum ProductVersionError {
     /// A reseller divider is not an exact decimal number of at least 1.
     #[error("a reseller divider is an exact decimal number of at least 1")]
     InvalidResellerDivider,
-    /// The version on sale would stop being so without another version chosen in its place.
-    #[error("the version on sale stays so until another version of its product is chosen")]
-    StaysOnSale,
+    /// The version on sale cannot be deleted while it is the product's current version.
+    #[error("the version on sale stays until another version of its product is chosen")]
+    OnSale,
 }
 
 /// The identifier of a product version.
@@ -37,7 +39,7 @@ pub struct ProductVersionId(pub i64);
 
 /// What divides a price excluding VAT to give the price a reseller pays, at least 1: 2.2 by default. Read from and
 /// written as the exact decimal it holds, such as `2.2`.
-#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(Debug, Deref, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent, no_pg_array)]
 #[cfg_attr(
     feature = "serde",
@@ -46,7 +48,7 @@ pub struct ProductVersionId(pub i64);
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = acebau_unit::Fraction))]
 pub struct ResellerDivider(Decimal);
 
-/// A version of a product, with the price it sells at.
+/// A version of a product, with the price it sells at. The one on sale is the product's current version.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -59,11 +61,9 @@ pub struct ProductVersion {
     pub price: NonNegative<Price>,
     pub reseller_divider: ResellerDivider,
     pub description: Option<NonBlank>,
-    /// Whether it is the version of its product on sale, which exactly one version of a product is.
-    pub on_sale: bool,
 }
 
-/// A version to add to a product, which becomes the one on sale. A field left out takes the value of the product's
+/// A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value of the product's
 /// latest version, or for its first version, no description and a reseller divider of 2.2.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
@@ -108,23 +108,30 @@ pub struct ProductVersionPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
-    /// `true` chooses the version as the one on sale in place of the product's other versions; the version on sale
-    /// stays so until another version is chosen.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub on_sale: Option<bool>,
 }
 
 /// Which product versions to find: every one, or only those of a product.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ProductVersionFilter {
-    pub product_id: Option<ProductId>,
+    /// Only the versions of the product with this identifier.
+    pub product: Option<ProductId>,
+}
+
+impl ProductVersionFilter {
+    /// The versions of the product `product_id`.
+    pub fn from_product(product_id: ProductId) -> Self {
+        Self::default().with_product(product_id)
+    }
+
+    /// This filter narrowed to the versions of the product `product_id`.
+    pub const fn with_product(mut self, product_id: ProductId) -> Self {
+        self.product = Some(product_id);
+        self
+    }
 }
 
 impl ResellerDivider {
+    /// 2.2.
     pub const DEFAULT: Self = Self(Decimal::from_parts(22, 0, 0, false, 1));
 
     pub fn new(divider: Decimal) -> Result<Self, ProductVersionError> {
@@ -133,10 +140,6 @@ impl ResellerDivider {
         }
 
         Ok(Self(divider))
-    }
-
-    pub fn get(self) -> Decimal {
-        self.0
     }
 }
 
@@ -159,36 +162,75 @@ impl Entity for ProductVersion {
     type Patch = ProductVersionPatch;
 }
 
+impl ProductVersion {
+    /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by product then number,
+    /// from `offset`, at most `limit`.
+    fn query<'q>(
+        filter: ProductVersionFilter,
+        ids: Option<&'q [ProductVersionId]>,
+        offset: usize,
+        limit: Option<NonZeroUsize>,
+    ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
+        sqlx::query_as(
+            "SELECT * FROM product_versions \
+             WHERE ($1::bigint IS NULL OR product_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             ORDER BY product_id, number LIMIT $3 OFFSET $4",
+        )
+        .bind(filter.product)
+        .bind(ids)
+        .bind(limit.map(|limit| limit.get().to_sql()))
+        .bind(offset.to_sql())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
+    /// The version `id` of the product `product_id`. Fails with [`Error::NotFound`] when the product has no such
+    /// version.
+    pub async fn fetch_of(
+        mut self,
+        product_id: ProductId,
+        id: ProductVersionId,
+    ) -> Result<Record<ProductVersion>, Error> {
+        ProductVersion::query(ProductVersionFilter::from_product(product_id), Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    /// The highest numbered version of the product `product_id`; none when it has no version.
+    async fn latest_of(mut self, product_id: ProductId) -> Result<Option<ProductVersion>, Error> {
+        let version =
+            sqlx::query_as("SELECT * FROM product_versions WHERE product_id = $1 ORDER BY number DESC LIMIT 1")
+                .bind(product_id)
+                .fetch_optional(self.executor())
+                .await?;
+
+        Ok(version)
+    }
+}
+
 impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
     type Filter = ProductVersionFilter;
 
-    /// The versions `filter` keeps, by product then number.
     async fn find(&mut self, filter: ProductVersionFilter) -> Result<Vec<Record<ProductVersion>>, Error> {
-        let records = sqlx::query_as(
-            "SELECT * FROM product_versions WHERE $1::bigint IS NULL OR product_id = $1 ORDER BY product_id, number",
-        )
-        .bind(filter.product_id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(records)
+        Ok(ProductVersion::query(filter, None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
     }
 
     async fn fetch_by_id(&mut self, id: ProductVersionId) -> Result<Record<ProductVersion>, Error> {
-        sqlx::query_as("SELECT * FROM product_versions WHERE id = $1")
-            .bind(id)
+        ProductVersion::query(ProductVersionFilter::default(), Some(&[id]), 0, None)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
     async fn fetch_many(&mut self, ids: &[ProductVersionId]) -> Result<Vec<Record<ProductVersion>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM product_versions WHERE id = ANY($1) ORDER BY product_id, number")
-            .bind(ids)
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
+        Ok(
+            ProductVersion::query(ProductVersionFilter::default(), Some(ids), 0, None)
+                .fetch_all(self.executor())
+                .await?,
+        )
     }
 
     async fn count(&mut self) -> Result<usize, Error> {
@@ -200,18 +242,16 @@ impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<ProductVersion>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM product_versions ORDER BY product_id, number LIMIT $1 OFFSET $2")
-            .bind(size.get().to_sql())
-            .bind(offset.to_sql())
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
+        Ok(
+            ProductVersion::query(ProductVersionFilter::default(), None, offset, Some(size))
+                .fetch_all(self.executor())
+                .await?,
+        )
     }
 }
 
 impl<C: Connection> Repository<ProductVersion> for C {
-    /// Adds a version to the product, numbered after its latest one, and puts it on sale in place of the others.
+    /// Adds a version to the product, numbered after its latest one, and makes it the product's current version.
     /// Fails with [`Error::NotFound`] when the product does not exist, and with [`Error::InvalidValue`] when its
     /// first version comes without a price.
     async fn insert(
@@ -220,22 +260,16 @@ impl<C: Connection> Repository<ProductVersion> for C {
     ) -> Result<Record<ProductVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        sqlx::query("SELECT id FROM products WHERE id = $1 FOR UPDATE")
-            .bind(product_id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+        transaction.repository::<Product>().lock(*product_id).await?;
 
-        let latest: Option<ProductVersion> =
-            sqlx::query_as("SELECT * FROM product_versions WHERE product_id = $1 ORDER BY number DESC LIMIT 1")
-                .bind(product_id)
-                .fetch_optional(transaction.executor())
-                .await?;
+        let latest = transaction
+            .repository::<ProductVersion>()
+            .latest_of(*product_id)
+            .await?;
 
-        let number = latest.as_ref().map_or(1, |version| *version.number + 1);
         let version = ProductVersion {
             product_id: *product_id,
-            number: Positive::new(number)?,
+            number: Positive::new(latest.as_ref().map_or(1, |version| *version.number + 1))?,
             price: new
                 .price
                 .or(latest.as_ref().map(|version| version.price))
@@ -248,76 +282,57 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .description
                 .clone()
                 .unwrap_or_else(|| latest.and_then(|version| version.description)),
-            on_sale: true,
         };
 
-        sqlx::query("UPDATE product_versions SET on_sale = false WHERE product_id = $1 AND on_sale")
-            .bind(product_id)
-            .execute(transaction.executor())
-            .await?;
-
         let id = sqlx::query_scalar(
-            "INSERT INTO product_versions (product_id, number, price, reseller_divider, description, on_sale) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            "INSERT INTO product_versions (product_id, number, price, reseller_divider, description) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
         .bind(version.price)
         .bind(version.reseller_divider)
         .bind(&version.description)
-        .bind(version.on_sale)
         .fetch_one(transaction.executor())
         .await?;
+
+        sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
+            .bind(product_id)
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
 
         transaction.commit().await?;
 
         Ok(Record { id, data: version })
     }
 
-    /// Changes the version as [`Repository::update`] does; choosing it as the one on sale takes the others off sale.
-    /// Fails with [`Error::InvalidValue`] when it would take the version on sale off sale.
+    /// Changes the version as [`Repository::update`] does.
     async fn update(
         &mut self,
         id: ProductVersionId,
         patch: ProductVersionPatch,
     ) -> Result<Record<ProductVersion>, Error> {
-        let query = "UPDATE product_versions SET price = $2, reseller_divider = $3, description = $4, on_sale = $5 \
-                     WHERE id = $1";
         let mut transaction = self.begin().await?;
 
-        let record: Record<ProductVersion> = sqlx::query_as("SELECT * FROM product_versions WHERE id = $1 FOR UPDATE")
+        let stored: ProductVersion = sqlx::query_as("SELECT * FROM product_versions WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(transaction.executor())
             .await?
             .ok_or(Error::NotFound)?;
 
-        let stored = record.data;
-        let was_on_sale = stored.on_sale;
         let version = ProductVersion {
             price: patch.price.unwrap_or(stored.price),
             reseller_divider: patch.reseller_divider.unwrap_or(stored.reseller_divider),
             description: patch.description.unwrap_or(stored.description),
-            on_sale: patch.on_sale.unwrap_or(stored.on_sale),
             ..stored
         };
 
-        if was_on_sale && !version.on_sale {
-            return Err(ProductVersionError::StaysOnSale.into());
-        }
-
-        if version.on_sale && !was_on_sale {
-            sqlx::query("UPDATE product_versions SET on_sale = false WHERE product_id = $1 AND on_sale")
-                .bind(version.product_id)
-                .execute(transaction.executor())
-                .await?;
-        }
-
-        sqlx::query(query)
+        sqlx::query("UPDATE product_versions SET price = $2, reseller_divider = $3, description = $4 WHERE id = $1")
             .bind(id)
             .bind(version.price)
             .bind(version.reseller_divider)
             .bind(&version.description)
-            .bind(version.on_sale)
             .execute(transaction.executor())
             .await?;
 
@@ -327,18 +342,21 @@ impl<C: Connection> Repository<ProductVersion> for C {
     }
 
     /// Deletes a version that is not on sale for good. Fails with [`Error::NotFound`] when it does not exist, and
-    /// with [`Error::InvalidValue`] when it is on sale.
+    /// with [`Error::InvalidValue`] when it is its product's current version.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
-        let on_sale: bool = sqlx::query_scalar("SELECT on_sale FROM product_versions WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+        let on_sale: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM products WHERE current_version_id = $1) \
+             FROM product_versions WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
 
         if on_sale {
-            return Err(ProductVersionError::StaysOnSale.into());
+            return Err(ProductVersionError::OnSale.into());
         }
 
         sqlx::query("DELETE FROM product_versions WHERE id = $1")
@@ -360,8 +378,8 @@ mod tests {
 
     #[test]
     fn reseller_dividers_are_exact_decimals_of_at_least_1() {
-        assert_eq!(ResellerDivider::DEFAULT.get(), dec!(2.2));
-        assert_eq!("1".parse::<ResellerDivider>().unwrap().get(), dec!(1));
+        assert_eq!(*ResellerDivider::DEFAULT, dec!(2.2));
+        assert_eq!(*"1".parse::<ResellerDivider>().unwrap(), dec!(1));
 
         for invalid in ["0.99", "-2", "deux", ""] {
             assert_eq!(

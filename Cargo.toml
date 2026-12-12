@@ -12,7 +12,7 @@ publish = false
 acebau-database = { path = "crates/database" }
 acebau-storage = { path = "crates/storage" }
 acebau-unit = { path = "crates/unit" }
-derive_more = { version = "2.1.1", features = ["deref", "display"] }
+derive_more = { version = "2.1.1", features = ["deref", "deref_mut", "display"] }
 deranged = "0.5.9"
 serde_with = { version = "3.25.0", default-features = false, features = ["alloc", "macros"] }
 struct-patch = { version = "0.14.5", default-features = false }

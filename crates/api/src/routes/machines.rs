@@ -1,7 +1,7 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Database, Expanded, ReadOnlyRepository, Record, Repository, Singleton, Validated,
+    Connection, Database, Expanded, Record, Validated,
     models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings},
 };
 use acebau_unit::{Fraction, PricePerTime};
@@ -30,7 +30,7 @@ impl MachineResponse {
     /// The figures of `machine`, calculated with `settings`.
     pub fn new(machine: Record<Expanded<Machine>>, settings: &Settings) -> Self {
         Self {
-            hourly_cost: machine.hourly_cost(settings.overhead_factor).ok(),
+            hourly_cost: machine.hourly_cost(settings.overhead_rate).ok(),
             lifetime_used: machine.lifetime_used().ok(),
             lifetime: machine.lifetime_status(settings.lifetime_warning),
             id: machine.id,
@@ -55,8 +55,8 @@ pub async fn list_machines(
     State(mut database): State<Database>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineResponse>>, ErrorResponse> {
-    let machines = ReadOnlyRepository::<Expanded<Machine>>::find(&mut database, filter).await?;
-    let settings = Singleton::<Settings>::fetch(&mut database).await?;
+    let machines = database.repository::<Expanded<Machine>>().find(filter).await?;
+    let settings = database.singleton::<Settings>().fetch().await?;
 
     Ok(Json(
         machines
@@ -83,8 +83,8 @@ pub async fn create_machine(
     State(mut database): State<Database>,
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineResponse>), ErrorResponse> {
-    let settings = Singleton::<Settings>::fetch(&mut database).await?;
-    let machine = Repository::<Machine>::insert_then_expand(&mut database, &entity).await?;
+    let settings = database.singleton::<Settings>().fetch().await?;
+    let machine = database.repository::<Machine>().insert_then_expand(&entity).await?;
 
     Ok((StatusCode::CREATED, Json(MachineResponse::new(machine, &settings))))
 }
@@ -105,8 +105,8 @@ pub async fn get_machine(
     State(mut database): State<Database>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
-    let machine = ReadOnlyRepository::<Expanded<Machine>>::fetch_by_id(&mut database, id).await?;
-    let settings = Singleton::<Settings>::fetch(&mut database).await?;
+    let machine = database.repository::<Expanded<Machine>>().fetch_by_id(id).await?;
+    let settings = database.singleton::<Settings>().fetch().await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
 }
@@ -132,8 +132,8 @@ pub async fn update_machine(
     Path(id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
-    let settings = Singleton::<Settings>::fetch(&mut database).await?;
-    let machine = Repository::<Machine>::update_then_expand(&mut database, id, patch).await?;
+    let settings = database.singleton::<Settings>().fetch().await?;
+    let machine = database.repository::<Machine>().update_then_expand(id, patch).await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
 }
@@ -366,7 +366,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn machine_figures_use_the_stored_settings(pool: PgPool) {
         let app = TestApp::new(pool);
-        let settings = json!({ "overhead_factor": "2", "lifetime_warning": "0.5" });
+        let settings = json!({ "overhead_rate": "1", "lifetime_warning": "0.5" });
         let (status, _) = app.json("PATCH", "/api/settings", &settings).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -395,7 +395,7 @@ mod tests {
 
             let created = create(&app, "/api/machines", &used).await;
 
-            // 1 kW at 0.5 €/kWh, doubled.
+            // 1 kW at 0.5 €/kWh, increased by 100 %.
             assert_eq!(created["hourly_cost"], "1", "{printed}");
             assert_eq!(created["lifetime_used"], lifetime_used, "{printed}");
             assert_eq!(created["lifetime"], lifetime, "{printed}");

@@ -14,8 +14,8 @@ export const settings = $state<{
 	skuPattern: string;
 	shownCost: ShownCost;
 	targetMargins: { direct: string; reseller: string };
-	lossFactor: string;
-	overheadFactor: string;
+	lossRate: string;
+	overheadRate: string;
 	lifetimeWarning: string;
 }>({
 	/** How every SKU is made: each part in braces becomes its code, and the text around it stays. */
@@ -23,8 +23,10 @@ export const settings = $state<{
 	shownCost: 'median',
 	/** In percent, under which a margin turns to a warning. */
 	targetMargins: { direct: '70', reseller: '45' },
-	lossFactor: '1.05',
-	overheadFactor: '1.3',
+	/** In percent added to the filament mass. */
+	lossRate: '5',
+	/** In percent added to the machines' electricity and amortization. */
+	overheadRate: '30',
 	/** In percent of a model's lifetime. */
 	lifetimeWarning: '80'
 });

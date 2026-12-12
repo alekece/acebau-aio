@@ -11,7 +11,7 @@ mod shade;
 mod string;
 
 pub use crate::types::{
-    code::{Code, CodeError},
+    code::{Abbreviation, Code, CodeError},
     email::{Email, EmailError},
     file_name::{FileName, FileNameError},
     non_negative::{NonNegative, NonNegativeError},

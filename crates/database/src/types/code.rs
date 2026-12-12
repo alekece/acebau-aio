@@ -21,6 +21,42 @@ pub enum CodeError {
     Unabbreviable,
 }
 
+/// How a name is shortened into a code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Abbreviation {
+    /// Its first three letters, Lumen making `LUM`.
+    Letters,
+    /// The first two letters of each of its words, Bleu ciel making `BLCI`.
+    Words,
+}
+
+impl Abbreviation {
+    /// The number of letters of a name [`Abbreviation::Letters`] keeps.
+    const LETTERS_LEN: usize = 3;
+    /// The number of letters of each word of a name [`Abbreviation::Words`] keeps.
+    const WORD_LEN: usize = 2;
+
+    /// The letters of `name` this abbreviation keeps, in capitals.
+    fn apply(self, name: &str) -> String {
+        match self {
+            Self::Letters => Self::capitals(name, Self::LETTERS_LEN),
+            Self::Words => name
+                .split_whitespace()
+                .map(|word| Self::capitals(word, Self::WORD_LEN))
+                .collect(),
+        }
+    }
+
+    /// The first `count` letters of `text` in capitals.
+    fn capitals(text: &str, count: usize) -> String {
+        text.chars()
+            .filter(|character| character.is_alphabetic())
+            .take(count)
+            .flat_map(char::to_uppercase)
+            .collect()
+    }
+}
+
 /// A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
 /// or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 #[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -29,26 +65,21 @@ pub enum CodeError {
 pub struct Code(String);
 
 impl Code {
-    /// The number of letters of a name a code keeps.
-    const ABBREVIATION_MAX_LEN: usize = 3;
-
     /// Validates `text` once its surrounding whitespace is dropped.
     pub fn new(text: &str) -> Result<Self, CodeError> {
         Self::try_from_sql(text.trim().to_owned())
     }
 
-    /// The code of a new value named `name` among values coded `taken`: the first three letters of `name` in
-    /// capitals, followed by the smallest number from 2 that makes it absent from `taken` when they already are.
+    /// The code of a new value named `name` among values coded `taken`: the letters of `name` `abbreviation` keeps,
+    /// in capitals, followed by the smallest number from 2 that makes it absent from `taken` when they already are.
     /// Fails with [`CodeError::Unabbreviable`] when `name` has no letter.
-    pub fn abbreviate(name: &NonBlank, taken: &HashSet<Code>) -> Result<Self, CodeError> {
-        let abbreviation: String = name
-            .as_str()
-            .chars()
-            .filter(|character| character.is_alphabetic())
-            .take(Self::ABBREVIATION_MAX_LEN)
-            .flat_map(char::to_uppercase)
-            .collect();
+    pub fn abbreviate(name: &NonBlank, taken: &HashSet<Code>, abbreviation: Abbreviation) -> Result<Self, CodeError> {
+        Self::numbered(abbreviation.apply(name.as_str()), taken)
+    }
 
+    /// `abbreviation` as a code, followed by the smallest number from 2 that makes it absent from `taken` when it
+    /// already is. Fails with [`CodeError::Unabbreviable`] when it is empty.
+    fn numbered(abbreviation: String, taken: &HashSet<Code>) -> Result<Self, CodeError> {
         if abbreviation.is_empty() {
             return Err(CodeError::Unabbreviable);
         }
@@ -135,10 +166,10 @@ mod tests {
         Code::new(text).unwrap()
     }
 
-    fn abbreviate(name: &str, taken: &[&str]) -> Result<Code, CodeError> {
+    fn abbreviate(name: &str, taken: &[&str], abbreviation: Abbreviation) -> Result<Code, CodeError> {
         let taken = taken.iter().map(|text| code(text)).collect();
 
-        Code::abbreviate(&NonBlank::new(name).unwrap(), &taken)
+        Code::abbreviate(&NonBlank::new(name).unwrap(), &taken, abbreviation)
     }
 
     #[test]
@@ -167,13 +198,36 @@ mod tests {
 
     #[test]
     fn names_are_abbreviated_to_their_first_three_letters_in_capitals_numbered_when_taken() {
-        assert_eq!(abbreviate("Lumen", &[]), Ok(code("LUM")));
-        assert_eq!(abbreviate("Lumière", &["LUM"]), Ok(code("LUM2")));
-        assert_eq!(abbreviate("Lumineux", &["LUM", "LUM2", "LUM4"]), Ok(code("LUM3")));
-        assert_eq!(abbreviate("l'été", &[]), Ok(code("LÉT")));
-        assert_eq!(abbreviate("A2ble", &[]), Ok(code("ABL")));
-        assert_eq!(abbreviate("O 2", &[]), Ok(code("O")));
-        assert_eq!(abbreviate("123", &[]), Err(CodeError::Unabbreviable));
-        assert_eq!(abbreviate("—", &[]), Err(CodeError::Unabbreviable));
+        assert_eq!(abbreviate("Lumen", &[], Abbreviation::Letters), Ok(code("LUM")));
+        assert_eq!(abbreviate("Lumière", &["LUM"], Abbreviation::Letters), Ok(code("LUM2")));
+        assert_eq!(
+            abbreviate("Lumineux", &["LUM", "LUM2", "LUM4"], Abbreviation::Letters),
+            Ok(code("LUM3"))
+        );
+        assert_eq!(abbreviate("l'été", &[], Abbreviation::Letters), Ok(code("LÉT")));
+        assert_eq!(abbreviate("A2ble", &[], Abbreviation::Letters), Ok(code("ABL")));
+        assert_eq!(abbreviate("O 2", &[], Abbreviation::Letters), Ok(code("O")));
+        assert_eq!(
+            abbreviate("123", &[], Abbreviation::Letters),
+            Err(CodeError::Unabbreviable)
+        );
+        assert_eq!(
+            abbreviate("—", &[], Abbreviation::Letters),
+            Err(CodeError::Unabbreviable)
+        );
+    }
+
+    #[test]
+    fn names_are_abbreviated_to_two_capital_letters_of_each_word_numbered_when_taken() {
+        assert_eq!(abbreviate("Café", &[], Abbreviation::Words), Ok(code("CA")));
+        assert_eq!(abbreviate("Blé", &[], Abbreviation::Words), Ok(code("BL")));
+        assert_eq!(abbreviate("Bleu ciel", &[], Abbreviation::Words), Ok(code("BLCI")));
+        assert_eq!(abbreviate("Cachou", &["CA"], Abbreviation::Words), Ok(code("CA2")));
+        assert_eq!(abbreviate("Vert d'eau", &[], Abbreviation::Words), Ok(code("VEDE")));
+        assert_eq!(abbreviate("M 2", &[], Abbreviation::Words), Ok(code("M")));
+        assert_eq!(
+            abbreviate("12 — 3", &[], Abbreviation::Words),
+            Err(CodeError::Unabbreviable)
+        );
     }
 }

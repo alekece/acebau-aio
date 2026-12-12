@@ -8,13 +8,16 @@ mod database;
 mod entity;
 mod error;
 mod expand;
+pub mod handle;
 mod isolation;
 pub mod models;
 mod page;
 mod record;
 mod repository;
+mod singleton;
 mod sql;
 pub mod types;
+pub mod views;
 
 use sqlx::migrate::Migrator;
 
@@ -24,11 +27,14 @@ pub use crate::{
     entity::{Apply, Entity, Identity, Validated},
     error::Error,
     expand::{Expandable, Expanded},
+    handle::Handle,
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
-    repository::{ReadOnlyRepository, Repository, Singleton, View},
+    repository::{ReadOnlyRepository, Repository},
+    singleton::Singleton,
     sql::TryFromSql,
+    views::View,
 };
 
 /// The migrations that bring a database to the current schema. They only add to it.

@@ -279,7 +279,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Creates a material. Its category is a material category given by its identifier, or by its name, which the
-		 *     vocabulary gains with the material when it lacks it.
+		 *     material categories gain with the material when they lack it.
 		 */
 		post: operations['create_material'];
 		delete?: never;
@@ -305,10 +305,101 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
-		 *     the material categories vocabulary lacks joins it with the change. An empty JSON object changes nothing and answers
-		 *     the material as it is.
+		 *     the material categories lack joins them with the change. An empty JSON object changes nothing and answers the
+		 *     material as it is.
 		 */
 		patch: operations['update_material'];
+		trace?: never;
+	};
+	'/api/printed-pieces': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists every printed piece with its current version, or a page of them with how many there are, ordered by
+		 *     reference.
+		 */
+		get: operations['list_printed_pieces'];
+		put?: never;
+		/**
+		 * Creates a printed piece with its version 1, which is current, holding the description and the file received
+		 *     beforehand when given.
+		 */
+		post: operations['create_printed_piece'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a printed piece with its current version. */
+		get: operations['get_printed_piece'];
+		put?: never;
+		post?: never;
+		/** Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one. */
+		delete: operations['delete_printed_piece'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others: the reference, and the current version, one of the
+		 *     piece's own. An empty JSON object changes nothing and answers the printed piece as it is.
+		 */
+		patch: operations['update_printed_piece'];
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}/versions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the versions of a printed piece, from the first. */
+		get: operations['list_printed_piece_versions'];
+		put?: never;
+		/**
+		 * Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
+		 *     it current. A copied file is a copy sharing its content, which either can replace without changing the other.
+		 */
+		post: operations['add_printed_piece_version'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}/versions/{version_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Deletes a version for good, with its file unless another version holds it. When it was current, the piece's
+		 *     highest remaining version becomes current; when it was the last, the piece is deleted.
+		 */
+		delete: operations['delete_printed_piece_version'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the
+		 *     version gives up is deleted unless another version holds it.
+		 */
+		patch: operations['update_printed_piece_version'];
 		trace?: never;
 	};
 	'/api/products': {
@@ -322,8 +413,8 @@ export interface paths {
 		get: operations['list_products'];
 		put?: never;
 		/**
-		 * Creates a product. Its category and its collection are terms given by their identifier, or by their name, which
-		 *     the vocabulary gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,
+		 * Creates a product. Its category and its collection are entries of the product categories and of the collections, given by their
+		 *     identifier, or by their name, which the referential gains with the product when it lacks it. Its name gets a code: its first three letters in capitals,
 		 *     numbered from 2 when another product already has them.
 		 */
 		post: operations['create_product'];
@@ -344,14 +435,15 @@ export interface paths {
 		get: operations['get_product'];
 		put?: never;
 		post?: never;
-		/** Deletes a product and its versions for good. */
+		/** Deletes a product for good. */
 		delete: operations['delete_product'];
 		options?: never;
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
-		 *     collection given by a name its vocabulary lacks joins it with the change. A renamed product keeps its code, and a
-		 *     product given its first name gets one. An empty JSON object changes nothing and answers the product as it is.
+		 *     collection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a
+		 *     product given its first name gets one. `current_version_id` chooses, among the product's versions, the one on
+		 *     sale. An empty JSON object changes nothing and answers the product as it is.
 		 */
 		patch: operations['update_product'];
 		trace?: never;
@@ -367,9 +459,9 @@ export interface paths {
 		get: operations['list_product_versions'];
 		put?: never;
 		/**
-		 * Adds a version to a product, numbered after its latest one, which becomes the version on sale. A field the body
-		 *     leaves out takes the value of the latest version, or for the first version, no description and a reseller divider
-		 *     of 2.2.
+		 * Adds a version to a product, numbered after its latest one, which becomes the product's current version, the one
+		 *     on sale. A field the body leaves out takes the value of the latest version, or for the first version, no
+		 *     description and a reseller divider of 2.2.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -393,11 +485,107 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the description. `"on_sale": true` makes
-		 *     the version the one on sale in place of the product's other versions. An empty JSON object changes nothing and
-		 *     answers the version as it is.
+		 * Changes the fields the body holds and keeps the others; `null` clears the description. An empty JSON object
+		 *     changes nothing and answers the version as it is.
 		 */
 		patch: operations['update_product_version'];
+		trace?: never;
+	};
+	'/api/referentials': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the referentials, the built-in ones first, then the others by name, each with how many entries it holds. */
+		get: operations['list_referentials'];
+		put?: never;
+		/** Creates a referential, without entries. */
+		post: operations['create_referential'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/referentials/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a referential. */
+		get: operations['get_referential'];
+		put?: never;
+		post?: never;
+		/** Deletes a referential created by the user and its entries for good. */
+		delete: operations['delete_referential'];
+		options?: never;
+		head?: never;
+		/**
+		 * Renames a referential created by the user, wherever it is used; its shape is kept. An empty JSON object changes
+		 *     nothing and answers the referential as it is.
+		 */
+		patch: operations['update_referential'];
+		trace?: never;
+	};
+	'/api/referentials/{id}/entries': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists a referential's entries, in their order, from the first one created. */
+		get: operations['list_entries'];
+		put?: never;
+		/** Adds an entry after a referential's other entries. */
+		post: operations['create_entry'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/referentials/{id}/entries/{entry_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads an entry of a referential. */
+		get: operations['get_entry'];
+		put?: never;
+		post?: never;
+		/** Deletes an entry of a referential for good; the items using it keep the field it filled, emptied. */
+		delete: operations['delete_entry'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others: a rename reaches wherever the entry is used, and `null`
+		 *     clears the shade. An empty JSON object changes nothing and answers the entry as it is.
+		 */
+		patch: operations['update_entry'];
+		trace?: never;
+	};
+	'/api/referentials/{id}/entries/{entry_id}/uses': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the items using an entry of a referential, such as for a confirmation before deleting it. */
+		get: operations['list_entry_uses'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/settings': {
@@ -461,100 +649,21 @@ export interface paths {
 		patch: operations['update_supplier'];
 		trace?: never;
 	};
-	'/api/vocabularies': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the vocabularies fields pick from, each with how many terms it holds. */
-		get: operations['list_vocabularies'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/vocabularies/{kind}/terms': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the terms of a vocabulary: every one, or a page of them, with how many the vocabulary holds. */
-		get: operations['list_terms'];
-		put?: never;
-		/**
-		 * Adds a term to a vocabulary. A collection or a product category left without a code gets the first three letters of
-		 *     its name in capitals, followed by a number from 2 when another term of its vocabulary has them.
-		 */
-		post: operations['create_term'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/vocabularies/{kind}/terms/{id}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Reads a term of a vocabulary. */
-		get: operations['get_term'];
-		put?: never;
-		post?: never;
-		/** Deletes a term for good; the items using it keep the field it filled, emptied. */
-		delete: operations['delete_term'];
-		options?: never;
-		head?: never;
-		/**
-		 * Renames a term wherever it is used or changes its code, keeping the fields the body leaves out. An empty
-		 *     JSON object changes nothing and answers the term as it is.
-		 */
-		patch: operations['update_term'];
-		trace?: never;
-	};
-	'/api/vocabularies/{kind}/terms/{id}/uses': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * Lists the items using a term, such as for a confirmation before deleting it. An unknown term has
-		 *     none.
-		 */
-		get: operations['list_term_uses'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
 		/**
+		 * @description A referential the application defines; there is no other.
+		 * @enum {string}
+		 */
+		BuiltinReferential:
+			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
+		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Code: string;
-		/**
-		 * @description What multiplies a cost to cover what it leaves out, such as filament lost while printing or unexpected expenses:
-		 *     1.3 for 30 % more. At least 1. Read from and written as the exact decimal it holds, such as `1.3`.
-		 */
-		CostFactor: components['schemas']['Fraction'];
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in B.
@@ -648,7 +757,7 @@ export interface components {
 			brand?: components['schemas']['NonBlank'];
 			colour?: components['schemas']['NonBlank'];
 			/** @description Its kind, as [`NewFilament::kind`] gives it. */
-			kind?: components['schemas']['TermRef'];
+			kind?: components['schemas']['ReferentialEntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade?: components['schemas']['Shade'];
 		};
@@ -657,7 +766,7 @@ export interface components {
 			brand: components['schemas']['NonBlank'];
 			/** @description The name of the colour, such as Café. */
 			colour: components['schemas']['NonBlank'];
-			kind_id?: components['schemas']['TermId'] | null;
+			kind_id?: components['schemas']['ReferentialEntryId'] | null;
 			note?: components['schemas']['NonBlank'] | null;
 			/** @description The colour it shows. */
 			shade: components['schemas']['Shade'];
@@ -711,11 +820,6 @@ export interface components {
 		 * @enum {string}
 		 */
 		LifetimeStatus: 'sound' | 'ageing' | 'worn_out';
-		/**
-		 * @description The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1: 0.8
-		 *     for 80 %. Read from and written as the exact decimal it holds, such as `0.8`.
-		 */
-		LifetimeWarning: components['schemas']['Fraction'];
 		/** @description A physical printer of a machine model, running in an environment. Prices exclude VAT. */
 		Machine: {
 			additional_parts?: components['schemas']['NonNegative_Price'] | null;
@@ -828,14 +932,14 @@ export interface components {
 		MaterialKind: 'component' | 'packaging';
 		/** @description The fields of a material to change; a field left out keeps its value, and `null` clears an optional one. */
 		MaterialPatch: {
-			category?: components['schemas']['TermRef'] | null;
+			category?: components['schemas']['ReferentialEntryRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			name?: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
 		MaterialRecord: {
-			category_id?: components['schemas']['TermId'] | null;
+			category_id?: components['schemas']['ReferentialEntryId'] | null;
 			kind: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
@@ -860,30 +964,41 @@ export interface components {
 		NewFilament: {
 			brand: components['schemas']['NonBlank'];
 			colour: components['schemas']['NonBlank'];
-			/** @description Its kind, a term of the filament kinds vocabulary, which gains a term given by a name it lacks. */
-			kind: components['schemas']['TermRef'];
+			/** @description Its kind, an entry of the filament kinds, which gain an entry given by a name they lack. */
+			kind: components['schemas']['ReferentialEntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
 			shade: components['schemas']['Shade'];
 		};
 		/** @description A material to create. */
 		NewMaterial: {
-			category?: components['schemas']['TermRef'] | null;
+			category?: components['schemas']['ReferentialEntryRef'] | null;
 			kind?: components['schemas']['MaterialKind'];
 			/** @description Unique among materials. */
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
 		};
+		/** @description A printed piece to create, with its version 1, which is current. */
+		NewPrintedPiece: {
+			description?: components['schemas']['NonBlank'] | null;
+			file_id?: components['schemas']['FileId'] | null;
+			/** @description Unique among pieces. */
+			reference: components['schemas']['NonBlank'];
+		};
+		/** @description A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number. */
+		NewPrintedPieceVersion: {
+			copy_from?: components['schemas']['PrintedPieceVersionId'] | null;
+		};
 		/** @description A product to create. */
 		NewProduct: {
-			/** @description Its category, a term of the product categories vocabulary, which gains a term given by a name it lacks. */
-			category: components['schemas']['TermRef'];
-			/** @description Its collection, a term of the collections vocabulary, which gains a term given by a name it lacks. */
-			collection: components['schemas']['TermRef'];
+			/** @description Its category, an entry of the product categories, which gain an entry given by a name they lack. */
+			category: components['schemas']['ReferentialEntryRef'];
+			/** @description Its collection, an entry of the collections, which gain an entry given by a name they lack. */
+			collection: components['schemas']['ReferentialEntryRef'];
 			name?: components['schemas']['NonBlank'] | null;
 		};
 		/**
-		 * @description A version to add to a product, which becomes the one on sale. A field left out takes the value of the product's
+		 * @description A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value of the product's
 		 *     latest version, or for its first version, no description and a reseller divider of 2.2.
 		 */
 		NewProductVersion: {
@@ -892,17 +1007,31 @@ export interface components {
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
-		/** @description What a client sends to add a term to a vocabulary. */
-		NewTerm: {
-			code?: components['schemas']['Code'] | null;
-			/** @description Unique within its vocabulary. */
+		/** @description A referential the user creates, without entries. */
+		NewReferential: {
+			/** @description Unique among referentials. */
 			name: components['schemas']['NonBlank'];
+			/** @description What its entries hold beside their name: `code` or `colour`, kept once created. */
+			shape: components['schemas']['ReferentialShape'];
+		};
+		/** @description What a client sends to add an entry to a referential. */
+		NewReferentialEntryRequest: {
+			code?: components['schemas']['Code'] | null;
+			/** @description Unique within its referential. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
 		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
 		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		NonBlank: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		NonNegative_Fraction: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €.
@@ -951,6 +1080,8 @@ export interface components {
 		 * @example 0.5
 		 */
 		Positive_Length: string;
+		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
+		Positive_Percentage: components['schemas']['Fraction'];
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in W.
@@ -993,21 +1124,73 @@ export interface components {
 		PricePerTime: string;
 		/**
 		 * Format: int64
+		 * @description The identifier of a printed piece.
+		 */
+		PrintedPieceId: number;
+		/** @description The fields of a printed piece to change; a field left out keeps its value. */
+		PrintedPiecePatch: {
+			/** @description One of the piece's versions, which becomes current. */
+			current_version_id?: components['schemas']['PrintedPieceVersionId'];
+			reference?: components['schemas']['NonBlank'];
+		};
+		/** @description A printed piece with its current version. */
+		PrintedPieceResponse: {
+			/** @description The version shown and printed, one of the piece's own. */
+			current_version: components['schemas']['PrintedPieceVersionRecord'];
+			id: components['schemas']['PrintedPieceId'];
+			/** @description Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`. */
+			reference: components['schemas']['NonBlank'];
+		};
+		PrintedPieceResponsePage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['PrintedPieceResponse'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a version of a printed piece.
+		 */
+		PrintedPieceVersionId: number;
+		/** @description The fields of a version to change; a field left out keeps its value, and `null` clears it. */
+		PrintedPieceVersionPatch: {
+			description?: components['schemas']['NonBlank'] | null;
+			file_id?: components['schemas']['FileId'] | null;
+		};
+		PrintedPieceVersionRecord: {
+			description?: components['schemas']['NonBlank'] | null;
+			file_id?: components['schemas']['FileId'] | null;
+			/**
+			 * Format: int32
+			 * @description 1 for the piece's first version, then one more than its highest.
+			 */
+			number: number;
+			/** @description The piece it is a version of. */
+			printed_piece_id: components['schemas']['PrintedPieceId'];
+		} & {
+			id: components['schemas']['PrintedPieceVersionId'];
+		};
+		/**
+		 * Format: int64
 		 * @description The identifier of a product.
 		 */
 		ProductId: number;
 		/** @description The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code. */
 		ProductPatch: {
 			/** @description Its category, as [`NewProduct::category`] gives it. */
-			category?: components['schemas']['TermRef'];
+			category?: components['schemas']['ReferentialEntryRef'];
 			/** @description Its collection, as [`NewProduct::collection`] gives it. */
-			collection?: components['schemas']['TermRef'];
+			collection?: components['schemas']['ReferentialEntryRef'];
+			/** @description One of the product's versions, which becomes the one on sale. */
+			current_version_id?: components['schemas']['ProductVersionId'];
 			name?: components['schemas']['NonBlank'] | null;
 		};
 		ProductRecord: {
-			category_id?: components['schemas']['TermId'] | null;
+			category_id?: components['schemas']['ReferentialEntryId'] | null;
 			code?: components['schemas']['Code'] | null;
-			collection_id?: components['schemas']['TermId'] | null;
+			collection_id?: components['schemas']['ReferentialEntryId'] | null;
+			current_version_id?: components['schemas']['ProductVersionId'] | null;
 			name?: components['schemas']['NonBlank'] | null;
 		} & {
 			id: components['schemas']['ProductId'];
@@ -1027,11 +1210,6 @@ export interface components {
 		/** @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description. */
 		ProductVersionPatch: {
 			description?: components['schemas']['NonBlank'] | null;
-			/**
-			 * @description `true` chooses the version as the one on sale in place of the product's other versions; the version on sale
-			 *     stays so until another version is chosen.
-			 */
-			on_sale?: boolean;
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
@@ -1039,8 +1217,6 @@ export interface components {
 			description?: components['schemas']['NonBlank'] | null;
 			/** @description Its number among the product's versions, from 1; it never changes. */
 			number: components['schemas']['Positive_i32'];
-			/** @description Whether it is the version of its product on sale, which exactly one version of a product is. */
-			on_sale: boolean;
 			/** @description Its price excluding VAT. */
 			price: components['schemas']['NonNegative_Price'];
 			/** @description The product it is a version of; it never changes. */
@@ -1050,48 +1226,144 @@ export interface components {
 			id: components['schemas']['ProductVersionId'];
 		};
 		/**
+		 * Format: int64
+		 * @description The identifier of an entry, which no entry of another referential shares.
+		 */
+		ReferentialEntryId: number;
+		/** @description The fields of an entry that a client may change. */
+		ReferentialEntryPatch: {
+			/** @description Its code for SKUs, unique within its referential, only in a code or colour referential. */
+			code?: components['schemas']['Code'];
+			/** @description Unique within its referential. */
+			name?: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+		};
+		/**
+		 * @description An entry a field takes from its referential: an existing one by its identifier, or one by its name, added to
+		 *     the referential when it has none.
+		 */
+		ReferentialEntryRef:
+			| {
+					/** @description The entry of the referential with this identifier. */
+					id: components['schemas']['ReferentialEntryId'];
+			  }
+			| {
+					/** @description The entry of the referential with this name. */
+					name: components['schemas']['NonBlank'];
+			  };
+		/** @description An entry with how many items use it, counted each time it is read. */
+		ReferentialEntryResponse: {
+			code?: components['schemas']['Code'] | null;
+			id: components['schemas']['ReferentialEntryId'];
+			/** @description Unique within its referential. */
+			name: components['schemas']['NonBlank'];
+			shade?: components['schemas']['Shade'] | null;
+			/**
+			 * Format: int64
+			 * @description How many items use it.
+			 */
+			uses: number;
+		};
+		/** @description An item using an entry, such as a material of a material category. */
+		ReferentialEntryUse: {
+			/** @description The kind of item, such as `material`. */
+			item: string;
+			/**
+			 * Format: int64
+			 * @description The item's identifier among the items of its kind.
+			 */
+			item_id: number;
+			/** @description The item's name. */
+			name: string;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a referential.
+		 */
+		ReferentialId: number;
+		/** @description Which referential it is: a built-in one, or one the user created. */
+		ReferentialKind:
+			| {
+					/** @description A referential the application defines, which the interface names in each language. */
+					builtin: components['schemas']['BuiltinReferential'];
+			  }
+			| {
+					/** @description A referential the user created, such as Couleur, under its name, unique among referentials. */
+					name: components['schemas']['NonBlank'];
+			  };
+		/** @description The fields of a referential the user created that a client may change. */
+		ReferentialPatch: {
+			/** @description Unique among referentials. */
+			name?: components['schemas']['NonBlank'];
+		};
+		/** @description A referential with how many entries it holds, counted each time it is read. */
+		ReferentialResponse: components['schemas']['ReferentialKind'] & {
+			id: components['schemas']['ReferentialId'];
+			/** @description What its entries hold beside their name, set when it is created and kept. */
+			shape: components['schemas']['ReferentialShape'];
+			/**
+			 * Format: int64
+			 * @description How many entries it holds.
+			 */
+			size: number;
+		};
+		/**
+		 * @description What the entries of a referential hold beside their name.
+		 * @enum {string}
+		 */
+		ReferentialShape: 'plain' | 'code' | 'colour';
+		/**
 		 * @description What divides a price excluding VAT to give the price a reseller pays, at least 1: 2.2 by default. Read from and
 		 *     written as the exact decimal it holds, such as `2.2`.
 		 */
 		ResellerDivider: components['schemas']['Fraction'];
 		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
 		Settings: {
-			/** @description The margin of direct sales under which it shows as a warning; 0.7 by default. */
-			direct_target_margin: components['schemas']['TargetMargin'];
+			/** @description The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default. */
+			direct_target_margin: components['schemas']['Percentage'];
 			/** @description The unit a duration field opens in; minutes by default. */
 			duration_unit: components['schemas']['PreferredDurationUnit'];
 			/** @description The unit a length field opens in; centimetres by default. */
 			length_unit: components['schemas']['PreferredLengthUnit'];
-			/** @description The share of its machine model's average lifetime from which a machine shows as ageing; 0.8 by default. */
-			lifetime_warning: components['schemas']['LifetimeWarning'];
+			/**
+			 * @description The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1;
+			 *     0.8 by default.
+			 */
+			lifetime_warning: components['schemas']['Positive_Percentage'];
 			/** @description How many rows a page of a list shows, above 0; 15 by default. */
 			list_rows_per_page: components['schemas']['Positive_i32'];
-			/** @description What multiplies a filament's cost for the filament lost while printing; 1.05 by default. */
-			loss_factor: components['schemas']['CostFactor'];
+			/**
+			 * @description The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %
+			 *     more by default.
+			 */
+			loss_rate: components['schemas']['NonNegative_Fraction'];
 			/** @description The unit a mass field opens in; grams by default. */
 			mass_unit: components['schemas']['PreferredMassUnit'];
-			/** @description What multiplies a machine's electricity and amortization for unexpected expenses; 1.3 by default. */
-			overhead_factor: components['schemas']['CostFactor'];
+			/**
+			 * @description The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3
+			 *     for 30 % more by default.
+			 */
+			overhead_rate: components['schemas']['NonNegative_Fraction'];
 			/** @description The unit a power field opens in; watts by default. */
 			power_unit: components['schemas']['PreferredPowerUnit'];
-			/** @description The margin of sales to resellers under which it shows as a warning; 0.45 by default. */
-			reseller_target_margin: components['schemas']['TargetMargin'];
+			/** @description The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default. */
+			reseller_target_margin: components['schemas']['Percentage'];
 			/** @description Which of a variant's manufacturing costs is shown and gives its margins; the median by default. */
 			shown_cost: components['schemas']['ShownCost'];
 			/** @description How many rows a page of a table inside a page shows, above 0; 10 by default. */
 			table_rows_per_page: components['schemas']['Positive_i32'];
 		};
 		SettingsPatch: {
-			direct_target_margin?: components['schemas']['TargetMargin'];
+			direct_target_margin?: components['schemas']['Percentage'];
 			duration_unit?: components['schemas']['PreferredDurationUnit'];
 			length_unit?: components['schemas']['PreferredLengthUnit'];
-			lifetime_warning?: components['schemas']['LifetimeWarning'];
+			lifetime_warning?: components['schemas']['Positive_Percentage'];
 			list_rows_per_page?: components['schemas']['Positive_i32'];
-			loss_factor?: components['schemas']['CostFactor'];
+			loss_rate?: components['schemas']['NonNegative_Fraction'];
 			mass_unit?: components['schemas']['PreferredMassUnit'];
-			overhead_factor?: components['schemas']['CostFactor'];
+			overhead_rate?: components['schemas']['NonNegative_Fraction'];
 			power_unit?: components['schemas']['PreferredPowerUnit'];
-			reseller_target_margin?: components['schemas']['TargetMargin'];
+			reseller_target_margin?: components['schemas']['Percentage'];
 			shown_cost?: components['schemas']['ShownCost'];
 			table_rows_per_page?: components['schemas']['Positive_i32'];
 		};
@@ -1144,82 +1416,6 @@ export interface components {
 			records: components['schemas']['SupplierRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;
-		};
-		/**
-		 * @description The margin of a sales channel under which a margin shows as a warning, at least 0 and below 1: 0.7 for 70 %. Read
-		 *     from and written as the exact decimal it holds, such as `0.7`.
-		 */
-		TargetMargin: components['schemas']['Fraction'];
-		/**
-		 * Format: int64
-		 * @description The identifier of a term, which no term of another vocabulary shares.
-		 */
-		TermId: number;
-		/** @description The fields of a term that a client may change. */
-		TermPatch: {
-			/** @description Its code for SKUs, unique within its vocabulary, in a vocabulary that gives codes. */
-			code?: components['schemas']['Code'];
-			/** @description Unique within its vocabulary. */
-			name?: components['schemas']['NonBlank'];
-		};
-		/**
-		 * @description A term a field takes from its vocabulary: an existing one by its identifier, or one by its name, added to the
-		 *     vocabulary when it has none.
-		 */
-		TermRef:
-			| {
-					/** @description The term of the vocabulary with this identifier. */
-					id: components['schemas']['TermId'];
-			  }
-			| {
-					/** @description The term of the vocabulary with this name. */
-					name: components['schemas']['NonBlank'];
-			  };
-		/** @description A term with how many items use it, counted each time it is read. */
-		TermResponse: {
-			code?: components['schemas']['Code'] | null;
-			id: components['schemas']['TermId'];
-			/** @description Unique within its vocabulary. */
-			name: components['schemas']['NonBlank'];
-			/**
-			 * Format: int64
-			 * @description How many items use it.
-			 */
-			uses: number;
-		};
-		TermResponsePage: {
-			/** @description The offset of the following page; absent on the last page. */
-			next?: number;
-			records: components['schemas']['TermResponse'][];
-			/** @description How many values the whole list holds. */
-			total: number;
-		};
-		/** @description An item using a term, such as a material of a material category. */
-		TermUse: {
-			/** @description The kind of item, such as `material`. */
-			item: string;
-			/**
-			 * Format: int64
-			 * @description The item's identifier among the items of its kind.
-			 */
-			item_id: number;
-			/** @description The item's name. */
-			name: string;
-		};
-		/**
-		 * @description A vocabulary fields pick from; there is no other.
-		 * @enum {string}
-		 */
-		VocabularyKind:
-			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
-		/** @description A vocabulary with how many terms it holds. */
-		VocabularySummary: {
-			kind: components['schemas']['VocabularyKind'];
-			/**
-			 * Format: int64
-			 * @description How many terms it holds.
-			 */
-			size: number;
 		};
 	};
 	responses: never;
@@ -2696,6 +2892,435 @@ export interface operations {
 			};
 		};
 	};
+	list_printed_pieces: {
+		parameters: {
+			query?: {
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The printed pieces or a page of them, ordered by reference, with how many there are */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponsePage'];
+				};
+			};
+			/** @description A query parameter is malformed, or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPrintedPiece'];
+			};
+		};
+		responses: {
+			/** @description The created printed piece */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponse'];
+				};
+			};
+			/** @description Another printed piece has this reference */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The printed piece */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponse'];
+				};
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The printed piece, its versions and their files are deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_printed_piece: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PrintedPiecePatch'];
+			};
+		};
+		responses: {
+			/** @description The printed piece as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceResponse'];
+				};
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another printed piece has this reference */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the current version is none of the piece's (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_printed_piece_versions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The versions, from the first */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceVersionRecord'][];
+				};
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_printed_piece_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPrintedPieceVersion'];
+			};
+		};
+		responses: {
+			/** @description The added version, now current */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceVersionRecord'];
+				};
+			};
+			/** @description No printed piece has this identifier, or the version to copy is none of its own */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_printed_piece_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The printed piece has no version with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_printed_piece_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PrintedPieceVersionPatch'];
+			};
+		};
+		responses: {
+			/** @description The version as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintedPieceVersionRecord'];
+				};
+			};
+			/** @description The printed piece has no version with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_products: {
 		parameters: {
 			query?: {
@@ -2761,7 +3386,7 @@ export interface operations {
 					'application/json': components['schemas']['ProductRecord'];
 				};
 			};
-			/** @description Another product took the same code at the same time (`code_taken`) */
+			/** @description Another product has this category, collection and name */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -2843,7 +3468,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The product and its versions are deleted */
+			/** @description The product is deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -2904,7 +3529,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another product took the same code at the same time (`code_taken`) */
+			/** @description Another product has this category, collection and name */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -2913,7 +3538,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category or the collection no collection (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, such as a name with no letter to make a code from, or the category is no product category, the collection no collection or the current version none of the product's (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -3107,8 +3732,536 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, or `"on_sale": false` would leave the product with no version on sale */
+			/** @description The body is malformed, a value breaks a rule */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_referentials: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Every referential, with how many entries it holds */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewReferential'];
+			};
+		};
+		responses: {
+			/** @description The created referential */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'];
+				};
+			};
+			/** @description Another referential has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a blank name or the shape `plain` */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The referential */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The referential and its entries are deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The referential is built in */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_referential: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReferentialPatch'];
+			};
+		};
+		responses: {
+			/** @description The referential as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialResponse'];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another referential has this name */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as a blank name, or the referential is built in */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_entries: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The referential's entries, in their order */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialEntryResponse'][];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewReferentialEntryRequest'];
+			};
+		};
+		responses: {
+			/** @description The created entry */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialEntryResponse'];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another entry of the referential has this name (`name_taken`) or this code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a code in a plain referential, a shade outside a colour one, or a name without a letter to make a code from */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['ReferentialEntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The entry */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialEntryResponse'];
+				};
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['ReferentialEntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The entry is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_entry: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['ReferentialEntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReferentialEntryPatch'];
+			};
+		};
+		responses: {
+			/** @description The entry as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialEntryResponse'];
+				};
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another entry of the referential has this name (`name_taken`) or this code (`code_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, such as a code in a plain referential or a shade outside a colour one */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_entry_uses: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				entry_id: components['schemas']['ReferentialEntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The items using the entry */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialEntryUse'][];
+				};
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3417,345 +4570,6 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
 			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_vocabularies: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description Every vocabulary, with how many terms it holds */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['VocabularySummary'][];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_terms: {
-		parameters: {
-			query?: {
-				/** @description The most values to read, at least 1; every value when left out. */
-				limit?: number;
-				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
-				offset?: number;
-			};
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The terms of the vocabulary, with how many the vocabulary holds */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponsePage'];
-				};
-			};
-			/** @description No vocabulary has this kind */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description A query parameter is malformed, such as an offset without a limit */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	create_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['NewTerm'];
-			};
-		};
-		responses: {
-			/** @description The created term */
-			201: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponse'];
-				};
-			};
-			/** @description No vocabulary has this kind */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`) */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, a vocabulary without codes is given one, or no code can be made from the name */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	get_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The term */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponse'];
-				};
-			};
-			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	delete_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The term is deleted */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	update_term: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['TermPatch'];
-			};
-		};
-		responses: {
-			/** @description The term as saved */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermResponse'];
-				};
-			};
-			/** @description No vocabulary has this kind, or no term of the vocabulary has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another term of the vocabulary has this name (`name_taken`) or code (`code_taken`) */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, or a vocabulary without codes is given one */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_term_uses: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The vocabulary */
-				kind: components['schemas']['VocabularyKind'];
-				/** @description The term's identifier */
-				id: components['schemas']['TermId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The items using the term; none for an unknown term */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['TermUse'][];
-				};
-			};
-			/** @description No vocabulary has this kind, or the identifier is not a number */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};

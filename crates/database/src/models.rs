@@ -1,10 +1,11 @@
-//! The records the database stores: environments, machine models, machines, the terms of the vocabularies fields
-//! pick from, suppliers, materials, filaments, products and their versions, the shared settings and the metadata of
-//! files.
+//! The records the database stores: environments, machine models, machines, the referentials fields pick from and
+//! their entries, suppliers, materials, filaments, products with their versions, the shared settings, the metadata of files, and
+//! printed pieces with the versions of their model.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
 
+mod builtin_referential;
 mod environment;
 mod filament;
 mod file;
@@ -12,32 +13,48 @@ mod machine;
 mod machine_model;
 mod material;
 mod offer;
+mod printed_piece;
+mod printed_piece_version;
 mod product;
 mod product_version;
+mod referential;
+mod referential_entry;
 mod settings;
 mod supplier;
-mod vocabulary;
 
 pub use crate::models::{
+    builtin_referential::{
+        Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
+    },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
-    filament::{Filament, FilamentBrand, FilamentColour, FilamentId, FilamentPatch, NewFilament},
+    filament::{Filament, FilamentId, FilamentPatch, NewFilament},
     file::{File, FileId, FilePatch},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
-    offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, OfferPrice, OfferPriceFilter, UnitPrice},
+    offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, UnitPrice},
+    printed_piece::{NewPrintedPiece, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch},
+    printed_piece_version::{
+        NewPrintedPieceVersion, PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId,
+        PrintedPieceVersionPatch,
+    },
     product::{NewProduct, Product, ProductId, ProductPatch},
     product_version::{
         NewProductVersion, ProductVersion, ProductVersionError, ProductVersionFilter, ProductVersionId,
         ProductVersionPatch, ResellerDivider,
     },
+    referential::{
+        NewReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,
+        ReferentialPatch, ReferentialShape,
+    },
+    referential_entry::{
+        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryError, ReferentialEntryFilter,
+        ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch, ReferentialEntryRef,
+        ReferentialEntryShape, ReferentialEntryUse,
+    },
     settings::{
-        CostFactor, LifetimeWarning, PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit,
-        SettingError, Settings, SettingsPatch, ShownCost, TargetMargin,
+        PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,
+        ShownCost,
     },
     supplier::{Supplier, SupplierId, SupplierPatch},
-    vocabulary::{
-        AnyVocabulary, Collections, FilamentKinds, FileTypes, MaterialCategories, NewTerm, ProductCategories, Term,
-        TermError, TermId, TermMetadata, TermPatch, TermRef, TermUse, Vocabulary, VocabularyKind, VocabularySummary,
-    },
 };

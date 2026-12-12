@@ -15,28 +15,76 @@ type MachinePatch = components['schemas']['MachinePatch'];
 type Supplier = components['schemas']['SupplierRecord'];
 type NewSupplier = components['schemas']['Supplier'];
 type SupplierPatch = components['schemas']['SupplierPatch'];
+type StoredFile = components['schemas']['FileRecord'];
+type PrintedPiece = components['schemas']['PrintedPieceResponse'];
+type NewPrintedPiece = components['schemas']['NewPrintedPiece'];
+type PrintedPiecePatch = components['schemas']['PrintedPiecePatch'];
+type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
+type NewPrintedPieceVersion = components['schemas']['NewPrintedPieceVersion'];
+type PrintedPieceVersionPatch = components['schemas']['PrintedPieceVersionPatch'];
 type ErrorCode = components['schemas']['ErrorCode'];
-type VocabularyKind = components['schemas']['VocabularyKind'];
-type NewTerm = components['schemas']['NewTerm'];
-type TermPatch = components['schemas']['TermPatch'];
-type TermUse = components['schemas']['TermUse'];
+type BuiltinReferential = components['schemas']['BuiltinReferential'];
+type ReferentialShape = components['schemas']['ReferentialShape'];
+type NewReferential = components['schemas']['NewReferential'];
+type NewEntry = components['schemas']['NewReferentialEntryRequest'];
+type EntryPatch = components['schemas']['ReferentialEntryPatch'];
+type EntryUse = components['schemas']['ReferentialEntryUse'];
 type Settings = components['schemas']['Settings'];
 type SettingsPatch = components['schemas']['SettingsPatch'];
 
-/** A term to start with: its name, its code in a vocabulary that gives codes, and the names of the items using it. */
-export type TermSeed = { name: string; code?: string; uses?: string[] };
+/** An entry to start with: its name, its code and shade as its referential's shape gives them, and the names of the
+ * items using it. */
+export type EntrySeed = { name: string; code?: string; shade?: string; uses?: string[] };
 
-/** A term as the fake API stores it. */
-type StoredTerm = { id: number; name: string; code: string | null; uses: string[] };
+/** A referential the user created to start with: its name, its shape and its entries, in order. */
+export type ReferentialSeed = { name: string; shape: ReferentialShape; entries?: EntrySeed[] };
 
-const VOCABULARY_KINDS: VocabularyKind[] = [
-	'collection',
-	'product_category',
-	'material_category',
-	'filament_kind',
-	'file_type'
-];
-const CODED_KINDS: VocabularyKind[] = ['collection', 'product_category'];
+/** An entry as the fake API stores it. */
+type StoredEntry = {
+	id: number;
+	name: string;
+	code: string | null;
+	shade: string | null;
+	uses: string[];
+};
+
+/** A referential as the fake API stores it, with its entries in order. */
+type StoredReferential = {
+	id: number;
+	builtin?: BuiltinReferential;
+	name?: string;
+	shape: ReferentialShape;
+	entries: StoredEntry[];
+};
+
+const BUILTIN_SHAPES: Record<BuiltinReferential, ReferentialShape> = {
+	collection: 'code',
+	product_category: 'code',
+	material_category: 'plain',
+	filament_kind: 'plain',
+	file_type: 'plain'
+};
+
+/** A file as the fake API stores it: its record and its content. */
+export type FakeFile = { record: StoredFile; content: Buffer };
+
+/**
+ * A printed piece to start with: its reference, the description of its version 1, and the name and content of each
+ * version's file, from the first; without files, its only version has none.
+ */
+export type PieceSeed = {
+	reference: string;
+	description?: string;
+	files?: Array<{ name: string; content: Buffer | string }>;
+};
+
+/** A printed piece as the fake API stores it, with its versions, from the first. */
+export type StoredPiece = {
+	id: number;
+	reference: string;
+	current_version_id: number;
+	versions: PrintedPieceVersion[];
+};
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
@@ -136,8 +184,8 @@ export class FakeApi {
 	/** The shared settings, the API's defaults until changed. */
 	readonly settings: Settings = {
 		shown_cost: 'median',
-		loss_factor: '1.05',
-		overhead_factor: '1.3',
+		loss_rate: '0.05',
+		overhead_rate: '0.3',
 		direct_target_margin: '0.7',
 		reseller_target_margin: '0.45',
 		lifetime_warning: '0.8',
@@ -149,35 +197,77 @@ export class FakeApi {
 		duration_unit: 'min'
 	};
 
-	readonly #vocabularies = new Map<VocabularyKind, StoredTerm[]>(
-		VOCABULARY_KINDS.map((kind) => [kind, []])
-	);
-	// One sequence for every vocabulary, as an identifier names a term of one vocabulary only.
-	#nextTermId = 1;
+	readonly #referentials: StoredReferential[] = (
+		Object.entries(BUILTIN_SHAPES) as Array<[BuiltinReferential, ReferentialShape]>
+	).map(([builtin, shape], index) => ({ id: index + 1, builtin, shape, entries: [] }));
+	#nextReferentialId = this.#referentials.length + 1;
+	// One sequence for every referential, as an identifier names an entry of one referential only.
+	#nextEntryId = 1;
+
+	/** The stored files, by identifier. */
+	readonly files = new Map<number, FakeFile>();
+	readonly pieces: StoredPiece[] = [];
+	#nextFileId = 1;
+	#nextPieceId = 1;
+	#nextVersionId = 1;
 
 	constructor(
 		environments: NewEnvironment[] = [],
 		models: NewModel[] = [],
 		machines: MachineSeed[] = [],
 		suppliers: NewSupplier[] = [],
-		vocabularies: Partial<Record<VocabularyKind, TermSeed[]>> = {}
+		builtins: Partial<Record<BuiltinReferential, EntrySeed[]>> = {},
+		referentials: ReferentialSeed[] = [],
+		pieces: PieceSeed[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
 		for (const body of machines) this.#machines.create(body);
 		for (const body of suppliers) this.#suppliers.create(body);
-		for (const [kind, seeds] of Object.entries(vocabularies) as Array<
-			[VocabularyKind, TermSeed[]]
+		for (const [builtin, seeds] of Object.entries(builtins) as Array<
+			[BuiltinReferential, EntrySeed[]]
 		>) {
-			for (const { name, code, uses = [] } of seeds) {
-				this.#valuesOf(kind).push({ id: this.#nextTermId++, name, code: code ?? null, uses });
-			}
+			this.#seed(
+				this.#referentials.find((item) => item.builtin === builtin)!,
+				seeds
+			);
+		}
+		for (const { name, shape, entries = [] } of referentials) {
+			const referential = { id: this.#nextReferentialId++, name, shape, entries: [] };
+
+			this.#referentials.push(referential);
+			this.#seed(referential, entries);
+		}
+		for (const { reference, description, files = [] } of pieces) {
+			const fileIds = files.map(
+				({ name, content }) => this.#storeFile(name, Buffer.from(content)).id
+			);
+			const piece = this.#createPiece({ reference, description, file_id: fileIds[0] });
+
+			for (const file_id of fileIds.slice(1)) this.#addVersion(piece, { file_id });
 		}
 	}
 
-	/** The terms of a vocabulary, with the names of the items using each one. */
-	listTerms(kind: VocabularyKind) {
-		return this.#valuesOf(kind);
+	#seed(referential: StoredReferential, seeds: EntrySeed[]) {
+		for (const { name, code, shade, uses = [] } of seeds) {
+			referential.entries.push({
+				id: this.#nextEntryId++,
+				name,
+				code: code ?? FakeApi.#code(referential, name),
+				shade: shade ?? null,
+				uses
+			});
+		}
+	}
+
+	/** The referentials the user created, in the order they were created. */
+	get referentials() {
+		return this.#referentials.filter((referential) => referential.builtin === undefined);
+	}
+
+	/** The entries of the built-in referential `builtin`, in order, with the names of the items using each one. */
+	entries(builtin: BuiltinReferential) {
+		return this.#referentials.find((referential) => referential.builtin === builtin)!.entries;
 	}
 
 	get environments() {
@@ -229,11 +319,281 @@ export class FakeApi {
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
-		if (path === '/api/vocabularies' || path.startsWith('/api/vocabularies/'))
-			return this.#answerForVocabularies(route, path);
+		if (path === '/api/referentials' || path.startsWith('/api/referentials/'))
+			return this.#answerForReferentials(route, path);
+		if (path.startsWith('/api/files')) return this.#answerForFiles(route, path);
+		if (path.startsWith('/api/printed-pieces')) return this.#answerForPieces(route, path);
 		if (path === '/api/settings') return this.#answerForSettings(route);
 
 		return FakeApi.#error(route, 404, 'not_found');
+	}
+
+	/** The file routes: storing a file from a multipart form, reading it, downloading and replacing its content. */
+	#answerForFiles(route: Route, path: string) {
+		const request = route.request();
+		const method = request.method();
+
+		if (path === '/api/files' && method === 'POST') {
+			const sent = FakeApi.#sentFile(request.postDataBuffer());
+
+			if (!sent) return FakeApi.#error(route, 422, 'invalid_input');
+
+			return route.fulfill({ status: 201, json: this.#storeFile(sent.name, sent.content) });
+		}
+
+		const [, id, content] = /^\/api\/files\/(\d+)(\/content)?$/.exec(path) ?? [];
+		const file = this.files.get(Number(id));
+
+		if (!file) return FakeApi.#error(route, 404, 'not_found');
+
+		if (!content && method === 'GET') return route.fulfill({ json: file.record });
+
+		if (content && method === 'GET') {
+			return route.fulfill({
+				body: file.content,
+				headers: {
+					'content-type': 'application/octet-stream',
+					'content-disposition': `attachment; filename="${file.record.name}"`
+				}
+			});
+		}
+
+		if (content && method === 'PUT') {
+			const sent = FakeApi.#sentFile(request.postDataBuffer());
+
+			if (!sent) return FakeApi.#error(route, 422, 'invalid_input');
+
+			file.content = sent.content;
+			file.record = { ...file.record, name: sent.name, size: String(sent.content.length) };
+
+			return route.fulfill({ json: file.record });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	#storeFile(name: string, content: Buffer) {
+		const record = {
+			id: this.#nextFileId++,
+			name,
+			size: String(content.length),
+			added_at: new Date().toISOString()
+		};
+
+		this.files.set(record.id, { record, content });
+
+		return record;
+	}
+
+	/** The name and content of the `file` field of a multipart body, or `undefined` when it has none. */
+	static #sentFile(body: Buffer | null) {
+		if (!body) return undefined;
+
+		const boundary = body.subarray(0, body.indexOf('\r\n'));
+		const headersEnd = body.indexOf('\r\n\r\n');
+		const name = /name="file"; filename="([^"]+)"/.exec(body.subarray(0, headersEnd).toString());
+		const end = body.indexOf(Buffer.concat([Buffer.from('\r\n'), boundary]), headersEnd);
+
+		if (!name || headersEnd < 0 || end < 0) return undefined;
+
+		return { name: name[1], content: body.subarray(headersEnd + 4, end) };
+	}
+
+	/** The version of `piece` that is current. */
+	currentOf(piece: StoredPiece) {
+		return piece.versions.find((version) => version.id === piece.current_version_id)!;
+	}
+
+	/** The printed piece routes: the list, each piece, and its versions. */
+	#answerForPieces(route: Route, path: string) {
+		const request = route.request();
+		const method = request.method();
+		const shown = (piece: StoredPiece): PrintedPiece => ({
+			id: piece.id,
+			reference: piece.reference,
+			current_version: this.currentOf(piece)
+		});
+
+		if (path === '/api/printed-pieces') {
+			if (method === 'GET') {
+				const records = this.pieces
+					.toSorted((a, b) => a.reference.localeCompare(b.reference))
+					.map(shown);
+
+				return route.fulfill({ json: { records, total: records.length } });
+			}
+
+			const body = request.postDataJSON() as NewPrintedPiece;
+			const refusal =
+				this.#referenceRefusal(body.reference) ??
+				FakeApi.#descriptionRefusal(body.description) ??
+				this.#fileRefusal(body.file_id);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			return route.fulfill({ status: 201, json: shown(this.#createPiece(body)) });
+		}
+
+		const [, id, versions, versionId] =
+			/^\/api\/printed-pieces\/(\d+)(\/versions(?:\/(\d+))?)?$/.exec(path) ?? [];
+		const piece = this.pieces.find((item) => item.id === Number(id));
+
+		if (!piece) return FakeApi.#error(route, 404, 'not_found');
+
+		if (versionId) return this.#answerForVersion(route, piece, Number(versionId));
+
+		if (versions && method === 'GET') return route.fulfill({ json: piece.versions });
+
+		if (versions && method === 'POST') {
+			const { copy_from } = request.postDataJSON() as NewPrintedPieceVersion;
+			const source = piece.versions.find((version) => version.id === copy_from);
+
+			if (copy_from != null && !source) return FakeApi.#error(route, 404, 'not_found');
+
+			const file = source?.file_id ? this.files.get(source.file_id) : undefined;
+			const copy = file && this.#storeFile(file.record.name, file.content);
+			const added = this.#addVersion(piece, {
+				description: source?.description ?? null,
+				file_id: copy?.id ?? null
+			});
+
+			return route.fulfill({ status: 201, json: added });
+		}
+
+		if (method === 'GET') return route.fulfill({ json: shown(piece) });
+
+		if (method === 'PATCH') {
+			const patch = request.postDataJSON() as PrintedPiecePatch;
+			const refusal =
+				patch.reference === undefined
+					? undefined
+					: this.#referenceRefusal(patch.reference, piece.id);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			if (
+				patch.current_version_id !== undefined &&
+				!piece.versions.some((version) => version.id === patch.current_version_id)
+			) {
+				return FakeApi.#error(route, 422, 'unknown_reference');
+			}
+
+			if (patch.reference) piece.reference = patch.reference.trim();
+			if (patch.current_version_id) piece.current_version_id = patch.current_version_id;
+
+			return route.fulfill({ json: shown(piece) });
+		}
+
+		if (method === 'DELETE') {
+			for (const version of piece.versions) this.#deleteFileOf(version);
+			this.pieces.splice(this.pieces.indexOf(piece), 1);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** The routes of one version: changing its description or file, and deleting it. */
+	#answerForVersion(route: Route, piece: StoredPiece, id: number) {
+		const request = route.request();
+		const version = piece.versions.find((item) => item.id === id);
+
+		if (!version) return FakeApi.#error(route, 404, 'not_found');
+
+		if (request.method() === 'PATCH') {
+			const patch = request.postDataJSON() as PrintedPieceVersionPatch;
+			const refusal =
+				FakeApi.#descriptionRefusal(patch.description) ?? this.#fileRefusal(patch.file_id);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			if (patch.file_id !== undefined && patch.file_id !== version.file_id) {
+				this.#deleteFileOf(version);
+				version.file_id = patch.file_id;
+			}
+			if (patch.description !== undefined) version.description = patch.description?.trim() || null;
+
+			return route.fulfill({ json: version });
+		}
+
+		if (request.method() === 'DELETE') {
+			this.#deleteFileOf(version);
+			piece.versions.splice(piece.versions.indexOf(version), 1);
+
+			if (piece.versions.length === 0) this.pieces.splice(this.pieces.indexOf(piece), 1);
+			else if (piece.current_version_id === id) {
+				piece.current_version_id = piece.versions.toSorted((a, b) => b.number - a.number)[0].id;
+			}
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** Creates the piece with its version 1, current, holding the description and file given. */
+	#createPiece({ reference, description, file_id }: NewPrintedPiece) {
+		const piece = {
+			id: this.#nextPieceId++,
+			reference: reference.trim(),
+			current_version_id: 0,
+			versions: []
+		};
+
+		this.pieces.push(piece);
+		this.#addVersion(piece, { description, file_id });
+
+		return piece;
+	}
+
+	/** Adds the piece's version numbered after its highest, which becomes current. */
+	#addVersion(piece: StoredPiece, fields: PrintedPieceVersionPatch) {
+		const version = {
+			id: this.#nextVersionId++,
+			printed_piece_id: piece.id,
+			number: Math.max(0, ...piece.versions.map((item) => item.number)) + 1,
+			description: fields.description?.trim() || null,
+			file_id: fields.file_id ?? null
+		};
+
+		piece.versions.push(version);
+		piece.current_version_id = version.id;
+
+		return version;
+	}
+
+	#deleteFileOf(version: PrintedPieceVersion) {
+		if (version.file_id) this.files.delete(version.file_id);
+	}
+
+	/** Why the API refuses a piece's reference, if it does: blank, or another piece's. */
+	#referenceRefusal(reference: string, id?: number) {
+		if (reference.trim() === '') return { status: 422, code: 'invalid_input' as const };
+
+		if (this.pieces.some((piece) => piece.reference === reference.trim() && piece.id !== id)) {
+			return { status: 409, code: 'name_taken' as const };
+		}
+
+		return undefined;
+	}
+
+	/** Why the API refuses a description, if it does: blank text rather than none. */
+	static #descriptionRefusal(description: string | null | undefined) {
+		if (typeof description === 'string' && description.trim() === '') {
+			return { status: 422, code: 'invalid_input' as const };
+		}
+
+		return undefined;
+	}
+
+	/** Why the API refuses a file for a version, if it does: it does not exist. */
+	#fileRefusal(id: number | null | undefined) {
+		if (id != null && !this.files.has(id)) {
+			return { status: 422, code: 'unknown_reference' as const };
+		}
+
+		return undefined;
 	}
 
 	/** The settings route: the settings, and a change to some of them; a page size must be a whole number above 0. */
@@ -257,58 +617,104 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
-	#valuesOf(kind: VocabularyKind) {
-		return this.#vocabularies.get(kind) ?? [];
-	}
-
-	/** The vocabulary routes: the vocabularies with their sizes, and each vocabulary's terms with their uses. */
-	#answerForVocabularies(route: Route, path: string) {
+	/**
+	 * The referential routes: the referentials, the built-in ones first, then the others by name, each with its size,
+	 * and each referential's entries, in order, with their uses.
+	 */
+	#answerForReferentials(route: Route, path: string) {
 		const request = route.request();
 		const method = request.method();
-
-		if (path === '/api/vocabularies') {
-			return route.fulfill({
-				json: VOCABULARY_KINDS.map((kind) => ({ kind, size: this.#valuesOf(kind).length }))
-			});
-		}
-
-		const [, kind, id, uses] =
-			/^\/api\/vocabularies\/([a-z_]+)\/terms(?:\/(\d+)(\/uses)?)?$/.exec(path) ?? [];
-
-		if (!VOCABULARY_KINDS.includes(kind as VocabularyKind))
-			return FakeApi.#error(route, 404, 'not_found');
-
-		const values = this.#valuesOf(kind as VocabularyKind);
-		const coded = CODED_KINDS.includes(kind as VocabularyKind);
-		const shown = (value: StoredTerm) => ({ ...value, uses: value.uses.length });
+		const shownReferential = ({ id, builtin, name, shape, entries }: StoredReferential) => ({
+			id,
+			...(builtin === undefined ? { name } : { builtin }),
+			shape,
+			size: entries.length
+		});
+		const shownEntry = (entry: StoredEntry) => ({ ...entry, uses: entry.uses.length });
+		const [, id, entries, entryId, uses] =
+			/^\/api\/referentials(?:\/(\d+)(\/entries)?(?:\/(\d+))?(\/uses)?)?$/.exec(path) ?? [];
 
 		if (id === undefined) {
 			if (method === 'GET') {
-				const records = values.toSorted((a, b) => a.name.localeCompare(b.name)).map(shown);
+				const listed = [
+					...this.#referentials.filter((referential) => referential.builtin !== undefined),
+					...this.referentials.toSorted((a, b) => a.name!.localeCompare(b.name!))
+				];
 
-				return route.fulfill({ json: { records, total: records.length } });
+				return route.fulfill({ json: listed.map(shownReferential) });
 			}
 
-			const body = request.postDataJSON() as NewTerm;
-			const name = body.name.trim();
-			const code = coded ? (body.code?.trim() ?? FakeApi.#abbreviate(name, values)) : null;
-			const refusal = FakeApi.#termRefusal(values, { id: 0, name, code, uses: [] });
+			const body = request.postDataJSON() as NewReferential;
+			const referential = { ...body, name: body.name.trim(), id: 0, entries: [] };
+			const refusal = this.#referentialRefusal(referential);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
-			const value = { id: this.#nextTermId++, name, code, uses: [] };
+			referential.id = this.#nextReferentialId++;
+			this.#referentials.push(referential);
 
-			values.push(value);
-
-			return route.fulfill({ status: 201, json: shown(value) });
+			return route.fulfill({ status: 201, json: shownReferential(referential) });
 		}
 
-		const value = values.find((item) => item.id === Number(id));
+		const referential = this.#referentials.find((item) => item.id === Number(id));
 
-		if (!value) return FakeApi.#error(route, 404, 'not_found');
+		if (!referential) return FakeApi.#error(route, 404, 'not_found');
+
+		if (entries === undefined) {
+			if (method === 'GET') return route.fulfill({ json: shownReferential(referential) });
+
+			if (referential.builtin !== undefined) return FakeApi.#error(route, 422, 'invalid_input');
+
+			if (method === 'PATCH') {
+				const name = (request.postDataJSON() as { name: string }).name.trim();
+				const refusal = this.#referentialRefusal({ ...referential, name });
+
+				if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+				referential.name = name;
+
+				return route.fulfill({ json: shownReferential(referential) });
+			}
+
+			if (method === 'DELETE') {
+				this.#referentials.splice(this.#referentials.indexOf(referential), 1);
+
+				return route.fulfill({ status: 204 });
+			}
+
+			return FakeApi.#error(route, 405, 'method_not_allowed');
+		}
+
+		const stored = referential.entries;
+
+		if (entryId === undefined) {
+			if (method === 'GET') return route.fulfill({ json: stored.map(shownEntry) });
+
+			const body = request.postDataJSON() as NewEntry;
+			const name = body.name.trim();
+			const entry = {
+				id: 0,
+				name,
+				code: body.code?.trim() ?? FakeApi.#code(referential, name),
+				shade: body.shade ?? null,
+				uses: []
+			};
+			const refusal = FakeApi.#entryRefusal(referential, entry);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			entry.id = this.#nextEntryId++;
+			stored.push(entry);
+
+			return route.fulfill({ status: 201, json: shownEntry(entry) });
+		}
+
+		const entry = stored.find((item) => item.id === Number(entryId));
+
+		if (!entry) return FakeApi.#error(route, 404, 'not_found');
 
 		if (uses) {
-			const listed: TermUse[] = value.uses.map((name, index) => ({
+			const listed: EntryUse[] = entry.uses.map((name, index) => ({
 				item: 'product',
 				item_id: index + 1,
 				name
@@ -317,26 +723,27 @@ export class FakeApi {
 			return route.fulfill({ json: listed });
 		}
 
-		if (method === 'GET') return route.fulfill({ json: shown(value) });
+		if (method === 'GET') return route.fulfill({ json: shownEntry(entry) });
 
 		if (method === 'PATCH') {
-			const patch = request.postDataJSON() as TermPatch;
+			const patch = request.postDataJSON() as EntryPatch;
 			const changed = {
-				...value,
-				name: patch.name?.trim() ?? value.name,
-				code: coded ? (patch.code?.trim() ?? value.code) : null
+				...entry,
+				name: patch.name?.trim() ?? entry.name,
+				code: patch.code?.trim() ?? entry.code,
+				shade: patch.shade === undefined ? entry.shade : patch.shade
 			};
-			const refusal = FakeApi.#termRefusal(values, changed);
+			const refusal = FakeApi.#entryRefusal(referential, changed);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
-			Object.assign(value, changed);
+			Object.assign(entry, changed);
 
-			return route.fulfill({ json: shown(value) });
+			return route.fulfill({ json: shownEntry(entry) });
 		}
 
 		if (method === 'DELETE') {
-			values.splice(values.indexOf(value), 1);
+			stored.splice(stored.indexOf(entry), 1);
 
 			return route.fulfill({ status: 204 });
 		}
@@ -344,33 +751,71 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
-	/** Why the API refuses a term, if it does: a blank name or code, or one another term already has. */
-	static #termRefusal(values: StoredTerm[], value: StoredTerm) {
-		const others = values.filter((other) => other.id !== value.id);
-
-		if (value.name === '' || value.code === '') {
+	/** Why the API refuses a referential, if it does: a blank name, the plain shape, or a name another one has. */
+	#referentialRefusal(referential: StoredReferential) {
+		if (referential.name === '' || referential.shape === 'plain') {
 			return { status: 422, code: 'invalid_input' as const };
 		}
 
-		if (others.some((other) => other.name === value.name)) {
+		if (
+			this.#referentials.some(
+				(other) => other.id !== referential.id && other.name === referential.name
+			)
+		) {
 			return { status: 409, code: 'name_taken' as const };
 		}
 
-		if (value.code !== null && others.some((other) => other.code === value.code)) {
+		return undefined;
+	}
+
+	/**
+	 * Why the API refuses an entry, if it does: a blank name or code, a code or shade its referential's shape does not
+	 * give, or a name or code another entry of its referential has.
+	 */
+	static #entryRefusal(referential: StoredReferential, entry: StoredEntry) {
+		const others = referential.entries.filter((other) => other.id !== entry.id);
+		const unexpected =
+			(referential.shape === 'plain' && entry.code !== null) ||
+			(referential.shape !== 'colour' && entry.shade !== null);
+
+		if (entry.name === '' || entry.code === '' || unexpected) {
+			return { status: 422, code: 'invalid_input' as const };
+		}
+
+		if (others.some((other) => other.name === entry.name)) {
+			return { status: 409, code: 'name_taken' as const };
+		}
+
+		if (entry.code !== null && others.some((other) => other.code === entry.code)) {
 			return { status: 409, code: 'code_taken' as const };
 		}
 
 		return undefined;
 	}
 
-	/** The code the API makes from a name: its first three letters in capitals, numbered from 2 on a clash. */
-	static #abbreviate(name: string, values: StoredTerm[]) {
-		const code = [...name]
-			.filter((character) => /\p{L}/u.test(character))
-			.slice(0, 3)
-			.join('')
-			.toUpperCase();
-		const taken = (candidate: string) => values.some((value) => value.code === candidate);
+	/**
+	 * The code the API makes from a new entry's name, none in a plain referential: the first three letters of the name
+	 * in a built-in referential, the first two letters of each word in another one, in capitals and numbered from 2 on
+	 * a clash.
+	 */
+	static #code(referential: StoredReferential, name: string) {
+		if (referential.shape === 'plain') return null;
+
+		const letters = (text: string, count: number) =>
+			[...text]
+				.filter((character) => /\p{L}/u.test(character))
+				.slice(0, count)
+				.join('');
+		const code = (
+			referential.builtin === undefined
+				? name
+						.split(/\s+/)
+						.map((word) => letters(word, 2))
+						.join('')
+				: letters(name, 3)
+		).toUpperCase();
+		const taken = (candidate: string) =>
+			referential.entries.some((entry) => entry.code === candidate);
 
 		if (!taken(code)) return code;
 

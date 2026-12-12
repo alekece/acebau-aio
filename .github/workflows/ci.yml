@@ -6,6 +6,12 @@ on:
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      coverage_only:
+        description: Run the test suites and retain their LCOV reports
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,7 +37,12 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          COVERAGE_ONLY: ${{ inputs.coverage_only }}
         run: |
+          if [[ "$COVERAGE_ONLY" == true ]]; then
+            echo 'code=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git diff --check "$BASE" HEAD -- '*.md' docs/
           # Count both sides of renames: moving code under docs/ is still a code change.
           code_files=$(git diff --no-renames --name-only "$BASE" HEAD -- . ':(exclude)*.md' ':(exclude)docs/')
@@ -39,6 +50,7 @@ jobs:
 
   typos:
     name: Spelling
+    if: ${{ !inputs.coverage_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +59,7 @@ jobs:
   fmt:
     name: Rust format
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -60,7 +72,7 @@ jobs:
   clippy:
     name: Rust clippy
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -70,7 +82,7 @@ jobs:
   deny:
     name: Rust dependencies
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -109,10 +121,18 @@ jobs:
           tool: cargo-llvm-cov,cargo-nextest
       - run: cargo llvm-cov nextest --workspace --locked --no-report
       - name: Generate Rust coverage report
-        continue-on-error: true
+        continue-on-error: ${{ !inputs.coverage_only }}
         run: cargo llvm-cov report --lcov --output-path lcov.info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.coverage_only
+        with:
+          name: rust-lcov
+          path: lcov.info
+          if-no-files-found: error
+          retention-days: 7
       # Coverage is informative: a failed upload never fails the tests.
       - uses: codecov/codecov-action@v7
+        if: ${{ !inputs.coverage_only }}
         with:
           files: lcov.info
           flags: rust
@@ -138,8 +158,19 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm verify
+      - if: ${{ !inputs.coverage_only }}
+        run: pnpm verify
+      - if: inputs.coverage_only
+        run: pnpm test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.coverage_only
+        with:
+          name: web-lcov
+          path: web/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
       - uses: codecov/codecov-action@v7
+        if: ${{ !inputs.coverage_only }}
         with:
           files: web/coverage/lcov.info
           flags: web
@@ -148,7 +179,7 @@ jobs:
   image:
     name: Docker images
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -166,7 +197,7 @@ jobs:
 
   required-checks:
     name: Required checks
-    if: always()
+    if: always() && !inputs.coverage_only
     needs: [changes, typos, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
     steps:
