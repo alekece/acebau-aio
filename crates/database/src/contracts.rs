@@ -1,7 +1,8 @@
-//! Register each repository in a named SQLx test in `contracts/fixtures.rs`. Supply three inputs, a patch,
-//! its expected effect and the natural sort key. The first record is deleted, the second is patched and the
-//! third inserted. Choose values whose natural order differs from insertion order where possible. Any seeded
-//! rows must sort before the two survivors. Call `expanded` too for every expanded representation.
+//! Register each repository in a named SQLx test in `contracts/fixtures.rs`. Supply three inputs with their
+//! expected persisted data, a projection for that data, a patch, its expected effect and the natural sort key.
+//! The first record is deleted, the second is patched, and the third inserted. The second must also be deletable
+//! after all three writes. Choose values whose natural order differs from insertion order where possible.
+//! Any seeded rows must sort before the two survivors. Call `expanded` for every expanded representation.
 //!
 //! Register views with `view` and singletons with `singleton`. To audit omissions, compare the fixture calls
 //! against `rg '^impl.*(Repository|View|Singleton)<' crates/database/src/{models,views}`.
@@ -16,44 +17,77 @@ use crate::{
     Record, Repository, Singleton, Transaction, View,
 };
 
-async fn repository<E: Entity + Debug + Eq + Send, K: Ord>(
+struct RepositoryRows<E: Entity> {
+    records: Vec<Record<E>>,
+    deleted: E::Id,
+    updated: E::Id,
+}
+
+async fn repository<E: Entity + Clone + Debug + Eq + Send, K: Ord, D: Debug + Eq>(
     database: &mut Database,
-    [remove, change, add]: [E::New; 3],
+    [remove, change, add]: [(E::New, D); 3],
+    inserted_data: fn(&E) -> D,
     patch: fn() -> E::Patch,
     apply: fn(&mut E),
     key: fn(&Record<E>) -> &K,
-) -> (Vec<Record<E>>, E::Id)
+) -> RepositoryRows<E>
 where
     E::Id: Copy + Debug + Eq + Send,
     Database: Repository<E>,
     for<'a> Transaction<'a>: Repository<E>,
 {
     let mut expected = database.repository::<E>().fetch_all().await.unwrap();
-    let removed = database.repository::<E>().insert(&remove).await.unwrap();
-    let mut changed = database.repository::<E>().insert(&change).await.unwrap();
+    let removed = check_insert(database, &remove, inserted_data).await;
+    let mut changed = check_insert(database, &change, inserted_data).await;
     let before = database.repository::<E>().fetch_all().await.unwrap();
     let mut observer = database.clone();
     let mut transaction = database.begin().await.unwrap();
 
     apply(&mut changed.data);
-    writes(&mut transaction, &add, &changed, patch, removed.id).await;
+    writes(&mut transaction, &add, inserted_data, &changed, patch, removed.id).await;
     assert_eq!(observer.repository::<E>().fetch_all().await.unwrap(), before);
     transaction.rollback().await.unwrap();
     assert_eq!(database.repository::<E>().fetch_all().await.unwrap(), before);
 
-    let added = writes(database, &add, &changed, patch, removed.id).await;
+    let added = writes(database, &add, inserted_data, &changed, patch, removed.id).await;
+    let updated = changed.id;
     let mut survivors = [changed, added];
 
     survivors.sort_by(|left, right| key(left).cmp(key(right)));
     expected.extend(survivors);
-    read_across_connections(database, &expected, removed.id).await;
+    let rows = RepositoryRows {
+        records: expected,
+        deleted: removed.id,
+        updated,
+    };
 
-    (expected, removed.id)
+    read_across_connections::<E, E>(database, &rows.records, rows.deleted, rows.updated).await;
+
+    rows
 }
 
-async fn writes<E: Entity + Debug + Eq>(
+async fn check_insert<E: Entity + Debug + Eq, D: Debug + Eq>(
     connection: &mut (impl Connection + Repository<E>),
-    new: &E::New,
+    (new, expected): &(E::New, D),
+    inserted_data: fn(&E) -> D,
+) -> Record<E>
+where
+    E::Id: Copy + Debug + Eq,
+{
+    let inserted = connection.insert(new).await.unwrap();
+    let stored = connection.fetch_by_id(inserted.id).await.unwrap();
+
+    assert_eq!(&inserted_data(&inserted.data), expected, "{}", type_name::<E>());
+    assert_eq!(&inserted_data(&stored.data), expected, "{}", type_name::<E>());
+    assert_eq!(stored, inserted);
+
+    inserted
+}
+
+async fn writes<E: Entity + Debug + Eq, D: Debug + Eq>(
+    connection: &mut (impl Connection + Repository<E>),
+    new: &(E::New, D),
+    inserted_data: fn(&E) -> D,
     expected: &Record<E>,
     patch: fn() -> E::Patch,
     remove: E::Id,
@@ -61,10 +95,9 @@ async fn writes<E: Entity + Debug + Eq>(
 where
     E::Id: Copy + Debug + Eq,
 {
-    let added = connection.insert(new).await.unwrap();
+    let added = check_insert(connection, new, inserted_data).await;
     let updated = connection.update(expected.id, patch()).await.unwrap();
 
-    assert_eq!(connection.fetch_by_id(added.id).await.unwrap(), added);
     assert_eq!(&updated, expected);
     assert_eq!(connection.fetch_by_id(updated.id).await.unwrap(), updated);
 
@@ -76,13 +109,19 @@ where
     added
 }
 
-async fn expanded<E>(database: &mut Database, (records, missing): (Vec<Record<E>>, E::Id))
-where
-    E: Expandable + Debug + Eq + Send,
-    E::Metadata: Debug + Eq + Send,
+async fn expanded<E>(
+    database: &mut Database,
+    RepositoryRows {
+        records,
+        deleted,
+        updated,
+    }: RepositoryRows<E>,
+) where
+    E: Expandable + Clone + Debug + Eq + Send,
+    E::Metadata: Clone + Debug + Eq + Send,
     E::Id: Copy + Debug + Eq + Send,
     Database: ReadOnlyRepository<Expanded<E>>,
-    for<'a> Transaction<'a>: ReadOnlyRepository<Expanded<E>>,
+    for<'a> Transaction<'a>: ReadOnlyRepository<Expanded<E>> + Repository<E>,
 {
     let mut expected = Vec::with_capacity(records.len());
 
@@ -98,23 +137,40 @@ where
         expected.push(row);
     }
 
-    read_across_connections(database, &expected, missing).await;
+    read_across_connections::<Expanded<E>, E>(database, &expected, deleted, updated).await;
 }
 
-async fn read_across_connections<T>(database: &mut Database, expected: &[Record<T>], missing: T::Id)
-where
-    T: Identity + Debug + Eq + Send,
+async fn read_across_connections<T, E>(
+    database: &mut Database,
+    expected: &[Record<T>],
+    missing: T::Id,
+    delete_in_transaction: T::Id,
+) where
+    T: Identity + Clone + Debug + Eq + Send,
     T::Id: Copy + Debug + Eq + Send,
+    E: Entity<Id = T::Id>,
     Database: ReadOnlyRepository<T>,
-    for<'a> Transaction<'a>: ReadOnlyRepository<T>,
+    for<'a> Transaction<'a>: ReadOnlyRepository<T> + Repository<E>,
 {
     check_reads(database, expected, missing).await;
 
+    let remaining: Vec<_> = expected
+        .iter()
+        .filter(|row| row.id != delete_in_transaction)
+        .cloned()
+        .collect();
+
+    // A read routed through the pool would still see this row.
     for level in [IsolationLevel::RepeatableRead, IsolationLevel::Serializable] {
         let mut transaction = database.begin_with(level).await.unwrap();
 
-        check_reads(&mut transaction, expected, missing).await;
-        transaction.commit().await.unwrap();
+        transaction
+            .repository::<E>()
+            .delete(delete_in_transaction)
+            .await
+            .unwrap();
+        check_reads(&mut transaction, &remaining, delete_in_transaction).await;
+        transaction.rollback().await.unwrap();
     }
 
     let mut transaction = database.begin().await.unwrap();
@@ -123,6 +179,11 @@ where
         offset: 0,
     };
 
+    transaction
+        .repository::<E>()
+        .delete(delete_in_transaction)
+        .await
+        .unwrap();
     assert!(matches!(
         transaction.repository::<T>().fetch_page(page).await,
         Err(Error::IsolationLevel {
@@ -137,8 +198,9 @@ where
             .await
             .unwrap()
             .records,
-        expected
+        remaining
     );
+    transaction.rollback().await.unwrap();
 }
 
 async fn check_reads<T>(
@@ -175,9 +237,9 @@ async fn check_reads<T>(
 
     let found = connection.fetch_many(&requested).await.unwrap();
 
-    assert_eq!(found.len(), 2, "{model}");
-    assert_eq!(&found[0], first, "{model}");
-    assert_eq!(&found[1], last, "{model}");
+    let endpoints = if total == 1 { vec![first] } else { vec![first, last] };
+
+    assert_eq!(found.iter().collect::<Vec<_>>(), endpoints, "{model}");
     assert!(connection.fetch_many(&[]).await.unwrap().is_empty());
     assert!(connection.fetch_many(&[missing]).await.unwrap().is_empty());
 
@@ -190,7 +252,7 @@ async fn check_reads<T>(
     let limit = NonZeroUsize::MIN;
 
     for (offset, records, next) in [
-        (0, &expected[..1], Some(1)),
+        (0, &expected[..1], (total > 1).then_some(1)),
         (total - 1, &expected[total - 1..], None),
         (total, &expected[total..], None),
     ] {

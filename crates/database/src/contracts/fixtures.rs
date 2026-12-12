@@ -7,7 +7,7 @@ use super::{expanded, repository, singleton, view};
 use crate::{
     Connection, Database, Entity, Executor, Validated,
     models::*,
-    types::{FileName, NonBlank, NonNegative, Percentage, Positive, Shade},
+    types::{Code, FileName, NonBlank, NonNegative, Percentage, Positive, Shade},
     views::{FilamentBrand, FilamentColour, OfferPrice, OfferPriceFilter},
 };
 
@@ -15,7 +15,11 @@ fn name(text: &str) -> NonBlank {
     NonBlank::new(text).unwrap()
 }
 
-fn environment(city: &str) -> Validated<Environment> {
+fn validated<E: Entity + Clone>(entity: E) -> (Validated<E>, E) {
+    (entity.clone().validate().unwrap(), entity)
+}
+
+fn environment(city: &str) -> Environment {
     Environment {
         name: name(city),
         electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2))).unwrap(),
@@ -23,11 +27,9 @@ fn environment(city: &str) -> Validated<Environment> {
         fixed_costs: None,
         labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
     }
-    .validate()
-    .unwrap()
 }
 
-fn model(label: &str) -> Validated<MachineModel> {
+fn model(label: &str) -> MachineModel {
     MachineModel {
         brand: name("Bambu Lab"),
         name: name(label),
@@ -35,15 +37,14 @@ fn model(label: &str) -> Validated<MachineModel> {
         average_lifetime: Positive::new(Time::from_hours(500)).unwrap(),
         maintenance_cost: None,
     }
-    .validate()
-    .unwrap()
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn environments(pool: PgPool) {
-    repository::<Environment, _>(
+    repository::<Environment, _, _>(
         &mut Database::from(pool),
-        ["Rennes", "Lorient", "Brest"].map(environment),
+        ["Rennes", "Lorient", "Brest"].map(|label| validated(environment(label))),
+        Clone::clone,
         || EnvironmentPatch {
             name: Some(name("Vannes")),
             ..Default::default()
@@ -56,9 +57,10 @@ async fn environments(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn machine_models(pool: PgPool) {
-    repository::<MachineModel, _>(
+    repository::<MachineModel, _, _>(
         &mut Database::from(pool),
-        ["A1", "P1S", "H2D"].map(model),
+        ["A1", "P1S", "H2D"].map(|label| validated(model(label))),
+        Clone::clone,
         || MachineModelPatch {
             name: Some(name("X1")),
             ..Default::default()
@@ -72,37 +74,43 @@ async fn machine_models(pool: PgPool) {
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn machines(pool: PgPool) {
     let mut database = Database::from(pool);
-    let place = database
-        .repository::<Environment>()
-        .insert(&environment("Brest"))
-        .await
-        .unwrap();
+    let mut places = Vec::new();
+
+    // Each expanded row keeps the same machine count when another machine is deleted.
+    for city in ["Brest", "Lorient", "Rennes"] {
+        let place = database
+            .repository::<Environment>()
+            .insert(&environment(city).validate().unwrap())
+            .await
+            .unwrap();
+
+        places.push(place.id);
+    }
 
     let printer = database
         .repository::<MachineModel>()
-        .insert(&model("P1S"))
+        .insert(&model("P1S").validate().unwrap())
         .await
         .unwrap();
 
-    let machines = ["Rose", "Vert", "Bleu"].map(|nickname| {
-        Machine {
+    let machines = [("Rose", places[0]), ("Vert", places[1]), ("Bleu", places[2])].map(|(nickname, environment_id)| {
+        validated(Machine {
             nickname: name(nickname),
             machine_model_id: printer.id,
-            environment_id: place.id,
+            environment_id,
             purchase_price: NonNegative::new(Price::new(200)).unwrap(),
             additional_parts: None,
             nozzle_diameter: Positive::new(Length::from_micrometres(400)).unwrap(),
             purchase_date: None,
             printed_time: NonNegative::new(Time::from_hours(1)).unwrap(),
             state: MachineState::Available,
-        }
-        .validate()
-        .unwrap()
+        })
     });
 
-    let rows = repository::<Machine, _>(
+    let rows = repository::<Machine, _, _>(
         &mut database,
         machines,
+        Clone::clone,
         || MachinePatch {
             state: Some(MachineState::Maintenance),
             ..Default::default()
@@ -115,7 +123,7 @@ async fn machines(pool: PgPool) {
     expanded(&mut database, rows).await;
 }
 
-fn supplier(label: &str) -> Validated<Supplier> {
+fn supplier(label: &str) -> Supplier {
     Supplier {
         name: name(label),
         website: None,
@@ -123,8 +131,6 @@ fn supplier(label: &str) -> Validated<Supplier> {
         phone: None,
         note: None,
     }
-    .validate()
-    .unwrap()
 }
 
 fn material(label: &str) -> NewMaterial {
@@ -139,9 +145,10 @@ fn material(label: &str) -> NewMaterial {
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn suppliers(pool: PgPool) {
-    repository::<Supplier, _>(
+    repository::<Supplier, _, _>(
         &mut Database::from(pool),
-        ["Delta", "Beta", "Alpha"].map(supplier),
+        ["Delta", "Beta", "Alpha"].map(|label| validated(supplier(label))),
+        Clone::clone,
         || SupplierPatch {
             note: Some(Some(name("Local"))),
             ..Default::default()
@@ -154,9 +161,21 @@ async fn suppliers(pool: PgPool) {
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn materials(pool: PgPool) {
-    repository::<Material, _>(
+    repository::<Material, _, _>(
         &mut Database::from(pool),
-        ["Tape", "Cord", "Cable"].map(material),
+        ["Tape", "Cord", "Cable"].map(|label| {
+            let new = material(label);
+            let expected = Material {
+                name: new.name.clone(),
+                category_id: None,
+                unit: new.unit,
+                kind: new.kind,
+                note: new.note.clone(),
+            };
+
+            (new, expected)
+        }),
+        Clone::clone,
         || MaterialPatch {
             kind: Some(MaterialKind::Packaging),
             ..Default::default()
@@ -171,18 +190,35 @@ async fn materials(pool: PgPool) {
 async fn filaments_and_their_brands_and_colours(pool: PgPool) {
     let mut database = Database::from(pool);
     let shade = Shade::new("#cccccc").unwrap();
-    let filaments =
-        [("Prusa", "Grey"), ("Polymaker", "Silver"), ("Elegoo", "Pearl")].map(|(brand, colour)| NewFilament {
+    let kind_id = database
+        .repository::<ReferentialEntry>()
+        .resolve::<FilamentKinds>(&ReferentialEntryRef::Name(name("PLA")))
+        .await
+        .unwrap();
+
+    let filaments = [("Prusa", "Grey"), ("Polymaker", "Silver"), ("Elegoo", "Pearl")].map(|(brand, colour)| {
+        let expected = Filament {
             brand: name(brand),
-            kind: ReferentialEntryRef::Name(name("PLA")),
+            kind_id: Some(kind_id),
             colour: name(colour),
             shade: shade.clone(),
             note: None,
-        });
+        };
+        let new = NewFilament {
+            brand: expected.brand.clone(),
+            kind: ReferentialEntryRef::Id(kind_id),
+            colour: expected.colour.clone(),
+            shade: expected.shade.clone(),
+            note: expected.note.clone(),
+        };
 
-    repository::<Filament, _>(
+        (new, expected)
+    });
+
+    repository::<Filament, _, _>(
         &mut database,
         filaments,
+        Clone::clone,
         || FilamentPatch {
             note: Some(Some(name("Matte"))),
             ..Default::default()
@@ -207,7 +243,7 @@ async fn offers_and_prices(pool: PgPool) {
     let mut database = Database::from(pool);
     let vendor = database
         .repository::<Supplier>()
-        .insert(&supplier("Alpha"))
+        .insert(&supplier("Alpha").validate().unwrap())
         .await
         .unwrap();
 
@@ -218,21 +254,20 @@ async fn offers_and_prices(pool: PgPool) {
         .unwrap();
 
     let offers = [20, 15, 10].map(|price| {
-        Offer {
+        validated(Offer {
             item: OfferItem::Material(cable.id),
             supplier_id: vendor.id,
             brand: None,
             link: None,
             lot_price: NonNegative::new(Price::new(price)).unwrap(),
             quantity_per_lot: Positive::new(dec!(10)).unwrap(),
-        }
-        .validate()
-        .unwrap()
+        })
     });
 
-    let (records, _) = repository::<Offer, _>(
+    let rows = repository::<Offer, _, _>(
         &mut database,
         offers,
+        Clone::clone,
         || OfferPatch {
             brand: Some(Some(name("Acme"))),
             ..Default::default()
@@ -241,6 +276,21 @@ async fn offers_and_prices(pool: PgPool) {
         |row| &row.id,
     )
     .await;
+
+    let offer_id = rows.records[1].id;
+    let new_price = NonNegative::new(Price::new(12)).unwrap();
+
+    database
+        .repository::<Offer>()
+        .update(
+            offer_id,
+            OfferPatch {
+                lot_price: Some(new_price),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
 
     // Fix the day independently of when each offer was stored.
     let changed_on = OffsetDateTime::UNIX_EPOCH.date();
@@ -251,7 +301,8 @@ async fn offers_and_prices(pool: PgPool) {
         .await
         .unwrap();
 
-    let prices: Vec<_> = records
+    let mut prices: Vec<_> = rows
+        .records
         .iter()
         .map(|record| OfferPrice {
             offer_id: record.id,
@@ -261,8 +312,13 @@ async fn offers_and_prices(pool: PgPool) {
         })
         .collect();
 
+    prices.push(OfferPrice {
+        lot_price: new_price,
+        ..prices[1].clone()
+    });
+
     let filter = OfferPriceFilter {
-        offer_id: Some(records[1].id),
+        offer_id: Some(offer_id),
     };
 
     view(&mut database, &prices, filter, &prices[1..]).await;
@@ -271,19 +327,18 @@ async fn offers_and_prices(pool: PgPool) {
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn files(pool: PgPool) {
     let files = ["tmp", "base", "arm"].map(|label| {
-        File {
+        validated(File {
             name: FileName::new(label).unwrap(),
             storage_key: label.to_owned(),
             size: DataSize::from_bytes(12),
             added_at: OffsetDateTime::UNIX_EPOCH,
-        }
-        .validate()
-        .unwrap()
+        })
     });
 
-    repository::<File, _>(
+    repository::<File, _, _>(
         &mut Database::from(pool),
         files,
+        Clone::clone,
         || FilePatch {
             size: Some(DataSize::from_bytes(42)),
             ..Default::default()
@@ -305,9 +360,10 @@ fn piece(reference: &str) -> NewPrintedPiece {
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn printed_pieces(pool: PgPool) {
     let mut database = Database::from(pool);
-    let rows = repository::<PrintedPiece, _>(
+    let rows = repository::<PrintedPiece, _, _>(
         &mut database,
-        ["Foot", "Base", "Arm"].map(piece),
+        ["Foot", "Base", "Arm"].map(|label| (piece(label), name(label))),
+        |row| row.reference.clone(),
         || PrintedPiecePatch {
             reference: Some(name("Stand")),
             ..Default::default()
@@ -329,12 +385,23 @@ async fn printed_piece_versions(pool: PgPool) {
         .await
         .unwrap();
 
-    repository::<PrintedPieceVersion, _>(
+    repository::<PrintedPieceVersion, _, _>(
         &mut database,
-        [NewPrintedPieceVersion {
-            printed_piece_id: base.id,
-            copy_from: None,
-        }; 3],
+        [2, 3, 4].map(|number| {
+            (
+                NewPrintedPieceVersion {
+                    printed_piece_id: base.id,
+                    copy_from: None,
+                },
+                PrintedPieceVersion {
+                    printed_piece_id: base.id,
+                    number: Positive::new(number).unwrap(),
+                    description: None,
+                    file_id: None,
+                },
+            )
+        }),
+        Clone::clone,
         || PrintedPieceVersionPatch {
             description: Some(Some(name("Wide"))),
             ..Default::default()
@@ -355,9 +422,34 @@ fn product(label: &str) -> NewProduct {
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn products(pool: PgPool) {
-    repository::<Product, _>(
-        &mut Database::from(pool),
-        ["Desk", "Floor", "Bed"].map(product),
+    let mut database = Database::from(pool);
+    let category_id = database
+        .repository::<ReferentialEntry>()
+        .resolve::<ProductCategories>(&ReferentialEntryRef::Name(name("Lamp")))
+        .await
+        .unwrap();
+
+    let collection_id = database
+        .repository::<ReferentialEntry>()
+        .resolve::<Collections>(&ReferentialEntryRef::Name(name("Ondra")))
+        .await
+        .unwrap();
+
+    repository::<Product, _, _>(
+        &mut database,
+        [("Desk", "DES"), ("Floor", "FLO"), ("Bed", "BED")].map(|(label, code)| {
+            (
+                product(label),
+                Product {
+                    category_id: Some(category_id),
+                    collection_id: Some(collection_id),
+                    name: Some(name(label)),
+                    code: Some(Code::new(code).unwrap()),
+                    current_version_id: None,
+                },
+            )
+        }),
+        Clone::clone,
         || ProductPatch {
             name: Some(Some(name("Wall"))),
             ..Default::default()
@@ -372,19 +464,31 @@ async fn products(pool: PgPool) {
 async fn product_versions(pool: PgPool) {
     let mut database = Database::from(pool);
     let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
-    let versions = [50, 60, 70].map(|price| {
+    let versions = [(1, 50), (2, 60), (3, 70)].map(|(number, price)| {
+        let price = NonNegative::new(Price::new(price)).unwrap();
+
         (
-            desk.id,
-            NewProductVersion {
-                price: Some(NonNegative::new(Price::new(price)).unwrap()),
-                ..Default::default()
+            (
+                desk.id,
+                NewProductVersion {
+                    price: Some(price),
+                    ..Default::default()
+                },
+            ),
+            ProductVersion {
+                product_id: desk.id,
+                number: Positive::new(number).unwrap(),
+                price,
+                reseller_divider: ResellerDivider::DEFAULT,
+                description: None,
             },
         )
     });
 
-    repository::<ProductVersion, _>(
+    repository::<ProductVersion, _, _>(
         &mut database,
         versions,
+        Clone::clone,
         || ProductVersionPatch {
             description: Some(Some(name("Wide"))),
             ..Default::default()
@@ -405,9 +509,18 @@ fn referential(label: &str) -> NewReferential {
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn referentials(pool: PgPool) {
     let mut database = Database::from(pool);
-    let rows = repository::<Referential, _>(
+    let rows = repository::<Referential, _, _>(
         &mut database,
-        ["Size", "Finish", "Colour"].map(referential),
+        ["Size", "Finish", "Colour"].map(|label| {
+            let new = referential(label);
+            let expected = Referential {
+                kind: ReferentialKind::Custom(new.name.clone()),
+                shape: new.shape,
+            };
+
+            (new, expected)
+        }),
+        Clone::clone,
         || ReferentialPatch {
             name: Some(name("Surface")),
         },
@@ -430,16 +543,28 @@ async fn referential_entries(pool: PgPool) {
         .insert(&referential("Size"))
         .await
         .unwrap();
-    let entries = ["Small", "Medium", "Large"].map(|label| NewReferentialEntry {
-        referential_id: sizes.id,
-        name: name(label),
-        code: None,
-        shade: None,
+    let entries = [("Small", "SMA"), ("Medium", "MED"), ("Large", "LAR")].map(|(label, code)| {
+        let code = Code::new(code).unwrap();
+
+        (
+            NewReferentialEntry {
+                referential_id: sizes.id,
+                name: name(label),
+                code: Some(code.clone()),
+                shade: None,
+            },
+            ReferentialEntry {
+                referential_id: sizes.id,
+                name: name(label),
+                shape: ReferentialEntryShape::Code(code),
+            },
+        )
     });
 
-    let rows = repository::<ReferentialEntry, _>(
+    let rows = repository::<ReferentialEntry, _, _>(
         &mut database,
         entries,
+        Clone::clone,
         || ReferentialEntryPatch {
             name: Some(name("Regular")),
             ..Default::default()
