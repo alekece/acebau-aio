@@ -255,38 +255,39 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
     /// Deletes the piece for good, with its versions and the files no other version holds.
     async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {
-        self.repository::<PrintedPiece>().delete_releasing_contents(id).await?;
+        self.repository::<PrintedPiece>()
+            .delete_with_removed_file_keys(id)
+            .await?;
 
         Ok(())
     }
 }
 
 impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
-    /// Deletes the piece as [`Repository::delete`] does and returns the storage keys no file keeps.
-    /// Discard their contents only after the outermost transaction commits.
-    pub async fn delete_releasing_contents(mut self, id: PrintedPieceId) -> Result<Vec<String>, Error> {
+    /// Deletes the piece as [`Repository::delete`] does and returns the storage keys of the files it removes.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(mut self, id: PrintedPieceId) -> Result<Vec<String>, Error> {
         let mut transaction = self.begin().await?;
 
         transaction.repository::<PrintedPiece>().lock(id).await?;
 
-        let file_ids: Vec<FileId> = sqlx::query_scalar(
-            "WITH deleted AS (DELETE FROM printed_piece_versions WHERE printed_piece_id = $1 RETURNING file_id) \
-             SELECT file_id FROM deleted WHERE file_id IS NOT NULL",
-        )
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
+        let file_ids: Vec<Option<FileId>> =
+            sqlx::query_scalar("SELECT file_id FROM printed_piece_versions WHERE printed_piece_id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
 
         sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
             .bind(id)
             .execute(transaction.executor())
             .await?;
 
-        let released = transaction.repository::<File>().delete_unheld(&file_ids).await?;
+        let file_ids: Vec<_> = file_ids.into_iter().flatten().collect();
+        let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
 
         transaction.commit().await?;
 
-        Ok(released)
+        Ok(removed_file_keys)
     }
 
     /// The files of the versions of the piece `id`, each once; none when it does not exist.

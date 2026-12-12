@@ -165,12 +165,12 @@ pub async fn delete_printed_piece(
     State(files): State<Files>,
     Path(id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let released = database
+    let removed_file_keys = database
         .repository::<PrintedPiece>()
-        .delete_releasing_contents(id)
+        .delete_with_removed_file_keys(id)
         .await?;
 
-    files.discard(&released).await;
+    files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -258,12 +258,12 @@ pub async fn update_printed_piece_version(
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
-    let (version, released) = database
+    let (version, removed_file_keys) = database
         .repository::<PrintedPieceVersion>()
         .update_of(id, version_id, patch)
         .await?;
 
-    files.discard(&released).await;
+    files.discard_unkept(&removed_file_keys).await;
 
     Ok(Json(version))
 }
@@ -289,12 +289,12 @@ pub async fn delete_printed_piece_version(
     State(files): State<Files>,
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let released = database
+    let removed_file_keys = database
         .repository::<PrintedPieceVersion>()
         .delete_of(id, version_id)
         .await?;
 
-    files.discard(&released).await;
+    files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -303,11 +303,16 @@ pub async fn delete_printed_piece_version(
 mod tests {
     use std::{fs, time::Duration};
 
+    use acebau_database::{
+        Executor, IsolationLevel,
+        models::{File, FileId},
+    };
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::testing::TestApp;
+    use super::*;
+    use crate::{FilesConfig, testing::TestApp};
 
     /// The start of a 3MF file, which is a ZIP archive, with bytes that are not UTF-8.
     const MODEL: &[u8] = b"PK\x03\x04\x14\x00\x00\x00\x08\x00\xff\xfe3D/3dmodel.model";
@@ -342,6 +347,85 @@ mod tests {
     /// The number of contents the storage keeps.
     fn stored_contents(app: &TestApp) -> usize {
         fs::read_dir(app.storage_dir()).unwrap().count()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_copy_committed_after_the_delete_snapshot_keeps_its_content(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let file = upload(&app, "socle.3mf", MODEL).await;
+        let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
+        let file_id = FileId(file.as_i64().unwrap());
+        let piece_id = PrintedPieceId(piece["id"].as_i64().unwrap());
+        let mut database = Database::from(pool);
+        let mut writer = database.clone();
+
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+
+        transaction.repository::<File>().fetch_by_id(file_id).await.unwrap();
+
+        let copy = writer.repository::<File>().copy(file_id).await.unwrap();
+
+        let removed_file_keys = transaction
+            .repository::<PrintedPiece>()
+            .delete_with_removed_file_keys(piece_id)
+            .await
+            .unwrap();
+
+        transaction.commit().await.unwrap();
+
+        let files = Files::open(
+            database,
+            &FilesConfig {
+                storage_dir: app.storage_dir().to_owned(),
+                max_file_size: "1 KiB".parse().unwrap(),
+            },
+        )
+        .unwrap();
+
+        files.discard_unkept(&removed_file_keys).await;
+
+        assert_eq!(removed_file_keys, std::slice::from_ref(&copy.storage_key));
+        assert_eq!(app.get(&format!("/api/files/{file}")).await.0, StatusCode::NOT_FOUND);
+
+        let (status, _, content) = app.download(&format!("/api/files/{}/content", copy.id.0)).await;
+
+        assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_piece_and_its_versions_can_be_deleted_with_immediate_constraints(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let file = upload(&app, "socle.3mf", MODEL).await;
+        let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
+        let mut database = Database::from(pool);
+        let mut transaction = database.begin().await.unwrap();
+
+        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
+            .execute(transaction.executor())
+            .await
+            .unwrap();
+
+        transaction
+            .repository::<PrintedPiece>()
+            .delete(PrintedPieceId(piece["id"].as_i64().unwrap()))
+            .await
+            .unwrap();
+
+        transaction.commit().await.unwrap();
+
+        assert_eq!(
+            app.get(&format!("/api/printed-pieces/{}", piece["id"])).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(app.get(&format!("/api/files/{file}")).await.0, StatusCode::NOT_FOUND);
+        assert!(
+            database
+                .repository::<PrintedPieceVersion>()
+                .fetch_all()
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

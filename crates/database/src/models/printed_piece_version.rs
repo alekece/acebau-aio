@@ -260,8 +260,9 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 }
 
 impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
-    /// Changes the version as [`Repository::update`] does and returns the storage keys no file keeps.
-    /// Fails with [`Error::NotFound`] for another piece's version. Discard contents only after commit.
+    /// Changes the version as [`Repository::update`] does and returns the storage keys of the files it removes.
+    /// Fails with [`Error::NotFound`] for another piece's version.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
     pub async fn update_of(
         mut self,
         printed_piece_id: PrintedPieceId,
@@ -287,7 +288,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
         .fetch_one(transaction.executor())
         .await?;
 
-        let released = if stored.file_id == record.file_id {
+        let removed_file_keys = if stored.file_id == record.file_id {
             Vec::new()
         } else {
             transaction
@@ -298,11 +299,12 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok((record, released))
+        Ok((record, removed_file_keys))
     }
 
-    /// Deletes the version as [`Repository::delete`] does and returns the storage keys no file keeps.
-    /// Fails with [`Error::NotFound`] for another piece's version. Discard contents only after commit.
+    /// Deletes the version as [`Repository::delete`] does and returns the storage keys of the files it removes.
+    /// Fails with [`Error::NotFound`] for another piece's version.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
     pub async fn delete_of(
         mut self,
         printed_piece_id: PrintedPieceId,
@@ -345,13 +347,13 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
             }
         }
 
-        let released = transaction
+        let removed_file_keys = transaction
             .repository::<File>()
             .delete_unheld(file_id.as_slice())
             .await?;
 
         transaction.commit().await?;
 
-        Ok(released)
+        Ok(removed_file_keys)
     }
 }
