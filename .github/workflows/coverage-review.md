@@ -3,7 +3,7 @@ name: Coverage review
 description: Reviews main's Rust and browser coverage and proposes targeted regression tests.
 on:
   schedule:
-    - cron: "23 9 * * 1"
+    - cron: "0 9 * * 6"
       timezone: Europe/Paris
   workflow_dispatch:
 if: github.ref == 'refs/heads/main'
