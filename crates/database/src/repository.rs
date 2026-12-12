@@ -20,6 +20,19 @@ pub trait ReadOnlyRepository<T: Identity> {
     /// The value `id`. Fails with [`Error::NotFound`] when it does not exist.
     fn fetch_by_id(&mut self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send;
 
+    /// Fails with [`Error::NotFound`] when the value `id` does not exist.
+    fn ensure_exists(&mut self, id: T::Id) -> impl Future<Output = Result<(), Error>> + Send
+    where
+        Self: Send,
+        T::Id: Send,
+    {
+        async move {
+            self.fetch_by_id(id).await?;
+
+            Ok(())
+        }
+    }
+
     /// The values `ids` name that exist, each once, in the type's natural order.
     fn fetch_many(&mut self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
 

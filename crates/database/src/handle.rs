@@ -54,6 +54,15 @@ impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, AsRepository> {
         self.connection.fetch_by_id(id)
     }
 
+    /// See [`ReadOnlyRepository::ensure_exists`].
+    pub fn ensure_exists(self, id: T::Id) -> impl Future<Output = Result<(), Error>> + Send
+    where
+        C: Send,
+        T::Id: Send,
+    {
+        self.connection.ensure_exists(id)
+    }
+
     /// See [`ReadOnlyRepository::fetch_many`].
     pub fn fetch_many(self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send {
         self.connection.fetch_many(ids)

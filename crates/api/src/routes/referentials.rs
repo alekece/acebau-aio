@@ -210,7 +210,7 @@ pub async fn list_entries(
     let entries = {
         let mut transaction = database.begin().await?;
 
-        transaction.repository::<Referential>().fetch_by_id(id).await?;
+        transaction.repository::<Referential>().ensure_exists(id).await?;
 
         let entries = transaction
             .repository::<Expanded<ReferentialEntry>>()
