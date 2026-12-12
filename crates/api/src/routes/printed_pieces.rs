@@ -199,11 +199,10 @@ pub async fn list_printed_piece_versions(
     State(mut database): State<Database>,
     Path(id): Path<PrintedPieceId>,
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
-    let filter = PrintedPieceVersionFilter {
-        printed_piece: Some(id),
-    };
-
-    let versions = database.repository::<PrintedPieceVersion>().find(filter).await?;
+    let versions = database
+        .repository::<PrintedPieceVersion>()
+        .find(PrintedPieceVersionFilter::from_printed_piece(id))
+        .await?;
 
     // A piece always has a version.
     if versions.is_empty() {

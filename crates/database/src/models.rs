@@ -5,7 +5,7 @@
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
 
-mod builtin;
+mod builtin_referential;
 mod environment;
 mod filament;
 mod file;
@@ -21,7 +21,9 @@ mod settings;
 mod supplier;
 
 pub use crate::models::{
-    builtin::{Builtin, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories},
+    builtin_referential::{
+        Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
+    },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},
     file::{File, FileId, FilePatch},
@@ -35,7 +37,7 @@ pub use crate::models::{
         PrintedPieceVersionPatch,
     },
     referential::{
-        BuiltinReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,
+        NewReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,
         ReferentialPatch, ReferentialShape,
     },
     referential_entry::{

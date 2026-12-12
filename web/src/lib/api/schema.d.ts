@@ -910,7 +910,7 @@ export interface components {
 		NewPrintedPieceVersion: {
 			copy_from?: components['schemas']['PrintedPieceVersionId'] | null;
 		};
-		/** @description What a client sends to create a referential. */
+		/** @description A referential the user creates, without entries. */
 		NewReferential: {
 			/** @description Unique among referentials. */
 			name: components['schemas']['NonBlank'];

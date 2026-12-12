@@ -3,6 +3,7 @@
 
 use std::{collections::HashSet, marker::PhantomData, num::NonZeroUsize};
 
+use derive_more::Deref;
 use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -42,22 +43,23 @@ pub enum AnyReferential {}
 
 /// The identifier of an entry of the built-in referential `R`, which no field of another referential takes; of an
 /// entry of any referential when `R` is left out. No two entries share an identifier, whatever their referentials.
+#[derive(Deref)]
 #[derive_where(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent, bound = ""))]
-pub struct ReferentialEntryId<R = AnyReferential>(
-    i64,
-    #[cfg_attr(feature = "serde", serde(skip))] PhantomData<fn() -> R>,
-);
+pub struct ReferentialEntryId<R = AnyReferential> {
+    #[deref]
+    id: i64,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    _marker: PhantomData<fn() -> R>,
+}
 
 impl<R> ReferentialEntryId<R> {
     /// The identifier `id` of an entry of the referential `R`.
     pub const fn new(id: i64) -> Self {
-        Self(id, PhantomData)
-    }
-
-    /// The number identifying the entry.
-    pub const fn get(self) -> i64 {
-        self.0
+        Self {
+            id,
+            _marker: PhantomData,
+        }
     }
 }
 
@@ -97,7 +99,7 @@ impl<R> PgHasArrayType for ReferentialEntryId<R> {
 
 impl<R> Encode<'_, Postgres> for ReferentialEntryId<R> {
     fn encode_by_ref(&self, buffer: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-        <i64 as Encode<Postgres>>::encode_by_ref(&self.0, buffer)
+        <i64 as Encode<Postgres>>::encode_by_ref(&self.id, buffer)
     }
 }
 
@@ -249,6 +251,19 @@ pub struct ReferentialEntryFilter {
     pub referential_id: Option<ReferentialId>,
 }
 
+impl ReferentialEntryFilter {
+    /// The entries of the referential `referential_id`.
+    pub fn from_referential(referential_id: ReferentialId) -> Self {
+        Self::default().with_referential(referential_id)
+    }
+
+    /// This filter narrowed to the entries of the referential `referential_id`.
+    pub const fn with_referential(mut self, referential_id: ReferentialId) -> Self {
+        self.referential_id = Some(referential_id);
+        self
+    }
+}
+
 /// How many items use an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
 pub struct ReferentialEntryMetadata {
@@ -374,14 +389,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                     shade: None,
                 };
 
-                ReferentialEntryId::new(
-                    transaction
-                        .repository::<ReferentialEntry>()
-                        .insert(&new)
-                        .await?
-                        .id
-                        .get(),
-                )
+                ReferentialEntryId::new(*transaction.repository::<ReferentialEntry>().insert(&new).await?.id)
             }
         };
 
@@ -403,6 +411,18 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 
         Ok(uses)
     }
+
+    /// Fails with [`Error::NotFound`] when the referential `referential_id` has no entry `id`.
+    pub async fn ensure_of(mut self, referential_id: ReferentialId, id: ReferentialEntryId) -> Result<(), Error> {
+        let exists =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM referential_entries WHERE id = $1 AND referential_id = $2)")
+                .bind(id)
+                .bind(referential_id)
+                .fetch_one(self.executor())
+                .await?;
+
+        if exists { Ok(()) } else { Err(Error::NotFound) }
+    }
 }
 
 impl<C: Connection> Handle<'_, C, Expanded<ReferentialEntry>, AsRepository> {
@@ -413,14 +433,15 @@ impl<C: Connection> Handle<'_, C, Expanded<ReferentialEntry>, AsRepository> {
         referential_id: ReferentialId,
         id: ReferentialEntryId,
     ) -> Result<Record<Expanded<ReferentialEntry>>, Error> {
-        let filter = ReferentialEntryFilter {
-            referential_id: Some(referential_id),
-        };
-
-        Expanded::<ReferentialEntry>::query(filter, Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+        Expanded::<ReferentialEntry>::query(
+            ReferentialEntryFilter::from_referential(referential_id),
+            Some(&[id]),
+            0,
+            None,
+        )
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
     }
 }
 
@@ -518,7 +539,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         let mut transaction = self.begin().await?;
 
         // Locking the referential lets one entry at a time take a code and a position among its entries.
-        let referential = Referential::lock(new.referential_id, &mut transaction).await?;
+        let referential = transaction.repository::<Referential>().lock(new.referential_id).await?;
 
         let code = match &new.code {
             None if referential.shape != ReferentialShape::Plain => {
@@ -531,7 +552,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
                 .into_iter()
                 .collect();
 
-                Some(Code::abbreviate(&new.name, &taken, referential.abbreviation())?)
+                Some(Code::abbreviate(&new.name, &taken, referential.kind.abbreviation())?)
             }
             code => code.clone(),
         };
@@ -544,7 +565,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
 
         let builtin = match referential.kind {
             ReferentialKind::Builtin(builtin) => Some(builtin),
-            ReferentialKind::User(_) => None,
+            ReferentialKind::Custom(_) => None,
         };
 
         let id = sqlx::query_scalar(

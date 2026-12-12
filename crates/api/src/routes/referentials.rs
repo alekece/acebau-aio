@@ -2,9 +2,9 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Connection, Database, Entity, Expanded, Record,
+    Connection, Database, Expanded, Record,
     models::{
-        NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryFilter, ReferentialEntryId,
+        NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryFilter, ReferentialEntryId,
         ReferentialEntryPatch, ReferentialEntryUse, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
@@ -35,15 +35,6 @@ impl From<Record<Expanded<Referential>>> for ReferentialResponse {
             size: record.data.metadata.size,
         }
     }
-}
-
-/// What a client sends to create a referential.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
-pub struct NewReferential {
-    /// Unique among referentials.
-    pub name: NonBlank,
-    /// What its entries hold beside their name: `code` or `colour`, kept once created.
-    pub shape: ReferentialShape,
 }
 
 /// An entry with how many items use it, counted each time it is read.
@@ -125,16 +116,7 @@ pub async fn create_referential(
     State(mut database): State<Database>,
     Json(new): Json<NewReferential>,
 ) -> Result<(StatusCode, Json<ReferentialResponse>), ErrorResponse> {
-    let referential = Referential {
-        kind: ReferentialKind::User(new.name),
-        shape: new.shape,
-    }
-    .validate()?;
-
-    let record = database
-        .repository::<Referential>()
-        .insert_then_expand(&referential)
-        .await?;
+    let record = database.repository::<Referential>().insert_then_expand(&new).await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -225,12 +207,20 @@ pub async fn list_entries(
     State(mut database): State<Database>,
     Path(id): Path<ReferentialId>,
 ) -> Result<Json<Vec<ReferentialEntryResponse>>, ErrorResponse> {
-    database.repository::<Referential>().fetch_by_id(id).await?;
+    let entries = {
+        let mut transaction = database.begin().await?;
 
-    let filter = ReferentialEntryFilter {
-        referential_id: Some(id),
+        transaction.repository::<Referential>().fetch_by_id(id).await?;
+
+        let entries = transaction
+            .repository::<Expanded<ReferentialEntry>>()
+            .find(ReferentialEntryFilter::from_referential(id))
+            .await?;
+
+        transaction.commit().await?;
+
+        entries
     };
-    let entries = database.repository::<Expanded<ReferentialEntry>>().find(filter).await?;
 
     Ok(Json(entries.into_iter().map(ReferentialEntryResponse::from).collect()))
 }
@@ -321,15 +311,23 @@ pub async fn update_entry(
     Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
     Json(patch): Json<ReferentialEntryPatch>,
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
-    database
-        .repository::<Expanded<ReferentialEntry>>()
-        .fetch_of(id, entry_id)
-        .await?;
+    let record = {
+        let mut transaction = database.begin().await?;
 
-    let record = database
-        .repository::<ReferentialEntry>()
-        .update_then_expand(entry_id, patch)
-        .await?;
+        transaction
+            .repository::<ReferentialEntry>()
+            .ensure_of(id, entry_id)
+            .await?;
+
+        let record = transaction
+            .repository::<ReferentialEntry>()
+            .update_then_expand(entry_id, patch)
+            .await?;
+
+        transaction.commit().await?;
+
+        record
+    };
 
     Ok(Json(record.into()))
 }
@@ -353,11 +351,15 @@ pub async fn delete_entry(
     State(mut database): State<Database>,
     Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<Expanded<ReferentialEntry>>()
-        .fetch_of(id, entry_id)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ReferentialEntry>()
+        .ensure_of(id, entry_id)
         .await?;
-    database.repository::<ReferentialEntry>().delete(entry_id).await?;
+    transaction.repository::<ReferentialEntry>().delete(entry_id).await?;
+
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -381,12 +383,22 @@ pub async fn list_entry_uses(
     State(mut database): State<Database>,
     Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
 ) -> Result<Json<Vec<ReferentialEntryUse>>, ErrorResponse> {
-    database
-        .repository::<Expanded<ReferentialEntry>>()
-        .fetch_of(id, entry_id)
-        .await?;
+    let uses = {
+        let mut transaction = database.begin().await?;
 
-    Ok(Json(database.repository::<ReferentialEntry>().uses(entry_id).await?))
+        transaction
+            .repository::<ReferentialEntry>()
+            .ensure_of(id, entry_id)
+            .await?;
+
+        let uses = transaction.repository::<ReferentialEntry>().uses(entry_id).await?;
+
+        transaction.commit().await?;
+
+        uses
+    };
+
+    Ok(Json(uses))
 }
 
 #[cfg(test)]

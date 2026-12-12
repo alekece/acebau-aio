@@ -4537,7 +4537,7 @@
       },
       "NewReferential": {
         "type": "object",
-        "description": "What a client sends to create a referential.",
+        "description": "A referential the user creates, without entries.",
         "required": [
           "name",
           "shape"

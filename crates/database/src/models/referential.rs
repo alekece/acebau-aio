@@ -11,8 +11,10 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Validated,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Validated,
+    handle::AsRepository,
+    models::BuiltinReferential,
     types::{Abbreviation, NonBlank},
 };
 
@@ -41,24 +43,6 @@ pub enum ReferentialShape {
     Colour,
 }
 
-/// A referential the application defines; there is no other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
-#[sqlx(type_name = "builtin_referential", rename_all = "snake_case")]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
-pub enum BuiltinReferential {
-    /// The collections of products, each entry with a code.
-    Collection,
-    /// The categories of products, each entry with a code.
-    ProductCategory,
-    /// The categories of materials.
-    MaterialCategory,
-    /// The kinds of filament, such as PLA Matte.
-    FilamentKind,
-    /// The types of product files, such as a notice.
-    FileType,
-}
-
 /// The identifier of a referential.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
@@ -76,7 +60,7 @@ pub enum ReferentialKind {
     /// A referential the user created, such as Couleur, under its name, unique among referentials.
     #[cfg_attr(feature = "serde", serde(rename = "name"))]
     #[cfg_attr(feature = "utoipa", schema(rename = "name"))]
-    User(NonBlank),
+    Custom(NonBlank),
 }
 
 /// A list fields pick from, whose entries hold what its shape says. Renaming it renames it wherever it is used.
@@ -87,6 +71,17 @@ pub struct Referential {
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub kind: ReferentialKind,
     /// Set when the referential is created, and kept.
+    pub shape: ReferentialShape,
+}
+
+/// A referential the user creates, without entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NewReferential {
+    /// Unique among referentials.
+    pub name: NonBlank,
+    /// What its entries hold beside their name: `code` or `colour`, kept once created.
     pub shape: ReferentialShape,
 }
 
@@ -111,16 +106,18 @@ pub struct ReferentialMetadata {
     pub size: u64,
 }
 
-impl Referential {
+impl ReferentialKind {
     /// How a new entry of this referential is coded from its name: by its letters in a built-in referential, and by
     /// its words in one the user created.
     pub(super) const fn abbreviation(&self) -> Abbreviation {
-        match self.kind {
-            ReferentialKind::Builtin(_) => Abbreviation::Letters,
-            ReferentialKind::User(_) => Abbreviation::Words,
+        match self {
+            Self::Builtin(_) => Abbreviation::Letters,
+            Self::Custom(_) => Abbreviation::Words,
         }
     }
+}
 
+impl Referential {
     /// The query reading the referentials, only those of `ids` when set, and at most `size` of them from the
     /// `offset`-th when set, the built-in ones first, then the others by name.
     fn query(
@@ -135,15 +132,6 @@ impl Referential {
         .bind(ids)
         .bind(size.map(|size| size.get().to_sql()))
         .bind(offset.to_sql())
-    }
-
-    /// The referential `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
-    pub(super) async fn lock(id: ReferentialId, database: &mut impl Connection) -> Result<Self, Error> {
-        sqlx::query_as("SELECT builtin, name, shape FROM referentials WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(database.executor())
-            .await?
-            .ok_or(Error::NotFound)
     }
 }
 
@@ -170,7 +158,7 @@ impl FromRow<'_, PgRow> for Referential {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
         let kind = match (row.try_get("builtin")?, row.try_get("name")?) {
             (Some(builtin), None) => ReferentialKind::Builtin(builtin),
-            (None, Some(name)) => ReferentialKind::User(name),
+            (None, Some(name)) => ReferentialKind::Custom(name),
             _ => {
                 return Err(sqlx::Error::ColumnDecode {
                     index: "builtin".to_owned(),
@@ -195,16 +183,27 @@ impl Expandable for Referential {
 }
 
 impl Entity for Referential {
-    type New = Validated<Self>;
+    type New = NewReferential;
     type Patch = ReferentialPatch;
 
     /// Rejects a plain referential the user created.
     fn validate(self) -> Result<Validated<Self>, Error> {
-        if matches!(self.kind, ReferentialKind::User(_)) && self.shape == ReferentialShape::Plain {
+        if matches!(self.kind, ReferentialKind::Custom(_)) && self.shape == ReferentialShape::Plain {
             return Err(ReferentialError::Plain.into());
         }
 
         Ok(Validated::new(self))
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Referential, AsRepository> {
+    /// The referential `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
+    pub(super) async fn lock(mut self, id: ReferentialId) -> Result<Referential, Error> {
+        sqlx::query_as("SELECT builtin, name, shape FROM referentials WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
     }
 }
 
@@ -281,22 +280,24 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Referential>> for C {
 }
 
 impl<C: Connection> Repository<Referential> for C {
-    /// Stores a new referential the user created, without entries. Fails with [`Error::InvalidValue`] for a built-in
-    /// referential, and [`Error::UniqueViolation`] when another referential has its name.
-    async fn insert(&mut self, new: &Validated<Referential>) -> Result<Record<Referential>, Error> {
-        let ReferentialKind::User(name) = &new.kind else {
-            return Err(ReferentialError::Builtin.into());
-        };
+    /// Stores a new referential the user created, without entries. Fails with [`Error::InvalidValue`] when it is
+    /// plain, and [`Error::UniqueViolation`] when another referential has its name.
+    async fn insert(&mut self, new: &NewReferential) -> Result<Record<Referential>, Error> {
+        let referential = Referential {
+            kind: ReferentialKind::Custom(new.name.clone()),
+            shape: new.shape,
+        }
+        .validate()?;
 
         let id = sqlx::query_scalar("INSERT INTO referentials (name, shape) VALUES ($1, $2) RETURNING id")
-            .bind(name)
+            .bind(&new.name)
             .bind(new.shape)
             .fetch_one(self.executor())
             .await?;
 
         Ok(Record {
             id,
-            data: Referential::clone(new),
+            data: referential.into_inner(),
         })
     }
 
@@ -305,16 +306,16 @@ impl<C: Connection> Repository<Referential> for C {
     /// has the name.
     async fn update(&mut self, id: ReferentialId, patch: ReferentialPatch) -> Result<Record<Referential>, Error> {
         let mut transaction = self.begin().await?;
-        let referential = Referential::lock(id, &mut transaction).await?;
+        let referential = transaction.repository::<Referential>().lock(id).await?;
 
-        let ReferentialKind::User(name) = referential.kind else {
+        let ReferentialKind::Custom(name) = referential.kind else {
             return Err(ReferentialError::Builtin.into());
         };
 
         let name = patch.name.unwrap_or(name);
 
         let referential = Referential {
-            kind: ReferentialKind::User(name.clone()),
+            kind: ReferentialKind::Custom(name.clone()),
             shape: referential.shape,
         }
         .validate()?;
@@ -338,7 +339,7 @@ impl<C: Connection> Repository<Referential> for C {
     async fn delete(&mut self, id: ReferentialId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
-        if let ReferentialKind::Builtin(_) = Referential::lock(id, &mut transaction).await?.kind {
+        if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().lock(id).await?.kind {
             return Err(ReferentialError::Builtin.into());
         }
 
@@ -360,7 +361,7 @@ mod tests {
     #[test]
     fn only_built_in_referentials_are_plain() {
         let couleur = |shape| Referential {
-            kind: ReferentialKind::User(NonBlank::new("Couleur").unwrap()),
+            kind: ReferentialKind::Custom(NonBlank::new("Couleur").unwrap()),
             shape,
         };
 
