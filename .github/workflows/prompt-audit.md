@@ -2,7 +2,7 @@
 description: Audits the agent instructions weekly with Anthropic's prompt audit and keeps one pull request of fixes.
 on:
   schedule:
-    - cron: "0 7 * * 1"
+    - cron: "0 7 * * 6"
       timezone: Europe/Paris
   workflow_dispatch:
 permissions:
