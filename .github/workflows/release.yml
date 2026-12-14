@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release pull request
+    runs-on: ubuntu-latest
+    outputs:
+      pr: ${{ steps.release.outputs.pr }}
+    steps:
+      # The app's token, unlike GITHUB_TOKEN, lets CI run on the release pull request it opens.
+      - id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.ALEKECE_WORKER_CLIENT_ID }}
+          private-key: ${{ secrets.ALEKECE_WORKER_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ steps.token.outputs.token }}
+
+  cargo-lock:
+    name: Workspace versions in Cargo.lock
+    needs: release-please
+    if: needs.release-please.outputs.pr
+    runs-on: ubuntu-latest
+    steps:
+      - id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.ALEKECE_WORKER_CLIENT_ID }}
+          private-key: ${{ secrets.ALEKECE_WORKER_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          token: ${{ steps.token.outputs.token }}
+      # release-please bumps the workspace version but not the crates' entries in Cargo.lock, which --locked needs.
+      - run: cargo update --workspace
+      - name: Commit Cargo.lock
+        run: |
+          git diff --quiet Cargo.lock && exit 0
+          git config user.name 'alekece-worker[bot]'
+          git config user.email '364380228+alekece-worker[bot]@users.noreply.github.com'
+          git commit --message 'chore: update the workspace versions in Cargo.lock' Cargo.lock
+          git push
