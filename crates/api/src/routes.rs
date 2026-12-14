@@ -8,6 +8,7 @@ pub mod health;
 pub mod machine_models;
 pub mod machines;
 pub mod materials;
+pub mod offers;
 pub mod printed_pieces;
 pub mod products;
 pub mod referentials;
@@ -71,6 +72,11 @@ impl Default for Routes {
                     materials::update_material,
                     materials::delete_material
                 ))
+                .routes(routes!(materials::list_material_offers, materials::add_material_offer))
+                .routes(routes!(
+                    materials::update_material_offer,
+                    materials::delete_material_offer
+                ))
                 .routes(routes!(products::list_products, products::create_product))
                 .routes(routes!(
                     products::get_product,
@@ -122,6 +128,7 @@ impl Default for Routes {
                     suppliers::update_supplier,
                     suppliers::delete_supplier
                 ))
+                .routes(routes!(suppliers::list_supplier_offers))
                 .routes(routes!(files::get_file))
                 .routes(routes!(files::download_file))
                 .merge(

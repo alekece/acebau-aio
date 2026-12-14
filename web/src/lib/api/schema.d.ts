@@ -299,7 +299,7 @@ export interface paths {
 		get: operations['get_material'];
 		put?: never;
 		post?: never;
-		/** Deletes a material for good. */
+		/** Deletes a material for good, with its offers. */
 		delete: operations['delete_material'];
 		options?: never;
 		head?: never;
@@ -309,6 +309,46 @@ export interface paths {
 		 *     material as it is.
 		 */
 		patch: operations['update_material'];
+		trace?: never;
+	};
+	'/api/materials/{id}/offers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the offers of a material, from the oldest. */
+		get: operations['list_material_offers'];
+		put?: never;
+		/** Adds an offer to a material, starting its price history. Its quantity per lot is in the material's unit. */
+		post: operations['add_material_offer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/materials/{id}/offers/{offer_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes an offer of a material and its price history for good. */
+		delete: operations['delete_material_offer'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the brand or the link. A change of lot price
+		 *     or quantity per lot joins the offer's price history. An empty JSON object changes nothing and answers the offer as
+		 *     it is.
+		 */
+		patch: operations['update_material_offer'];
 		trace?: never;
 	};
 	'/api/printed-pieces': {
@@ -649,6 +689,23 @@ export interface paths {
 		patch: operations['update_supplier'];
 		trace?: never;
 	};
+	'/api/suppliers/{id}/offers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the offers of a supplier, materials and filaments together, by item name. */
+		get: operations['list_supplier_offers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -920,6 +977,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		MachineState: 'available' | 'maintenance' | 'broken';
+		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
+		Material: {
+			category_id?: components['schemas']['ReferentialEntryId'] | null;
+			kind: components['schemas']['MaterialKind'];
+			/** @description Unique among materials. */
+			name: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			unit: components['schemas']['MaterialUnit'];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a material.
@@ -938,20 +1004,17 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
-		MaterialRecord: {
-			category_id?: components['schemas']['ReferentialEntryId'] | null;
-			kind: components['schemas']['MaterialKind'];
-			/** @description Unique among materials. */
-			name: components['schemas']['NonBlank'];
-			note?: components['schemas']['NonBlank'] | null;
-			unit: components['schemas']['MaterialUnit'];
-		} & {
+		/** @description A material with the figures of its offers, calculated each time it is read. */
+		MaterialResponse: components['schemas']['Material'] & {
+			best_price: components['schemas']['Price'] | null;
 			id: components['schemas']['MaterialId'];
+			/** @description How many offers it has. */
+			offer_count: number;
 		};
-		MaterialRecordPage: {
+		MaterialResponsePage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
-			records: components['schemas']['MaterialRecord'][];
+			records: components['schemas']['MaterialResponse'][];
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
@@ -977,6 +1040,16 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
+		};
+		/** @description An offer to create for an item, which the route creating it names. */
+		NewOffer: {
+			brand?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['NonBlank'] | null;
+			/** @description The price of one lot. */
+			lot_price: components['schemas']['NonNegative_Price'];
+			/** @description How much of the item one lot holds, in the item's unit. */
+			quantity_per_lot: components['schemas']['Positive_Quantity'];
+			supplier_id: components['schemas']['SupplierId'];
 		};
 		/** @description A printed piece to create, with its version 1, which is current. */
 		NewPrintedPiece: {
@@ -1062,6 +1135,38 @@ export interface components {
 		 * @example 0.5
 		 */
 		NonNegative_Time: string;
+		/** @description Where to buy a material or a filament and at what price, excluding VAT. */
+		Offer: {
+			brand?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['NonBlank'] | null;
+			/** @description The price of one lot. */
+			lot_price: components['schemas']['NonNegative_Price'];
+			/**
+			 * @description How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
+			 *     metres, or 1000 for a 1 kg spool of filament, counted in grams.
+			 */
+			quantity_per_lot: components['schemas']['Positive_Quantity'];
+			supplier_id: components['schemas']['SupplierId'];
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of an offer.
+		 */
+		OfferId: number;
+		OfferPatch: {
+			brand?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['NonBlank'] | null;
+			lot_price?: components['schemas']['NonNegative_Price'];
+			quantity_per_lot?: components['schemas']['Positive_Quantity'];
+			supplier_id?: components['schemas']['SupplierId'];
+		};
+		/** @description An offer with the price of one unit of its item, calculated each time it is read. */
+		OfferResponse: components['schemas']['Offer'] & {
+			filament_id: components['schemas']['FilamentId'] | null;
+			id: components['schemas']['OfferId'];
+			material_id: components['schemas']['MaterialId'] | null;
+			unit_price: components['schemas']['Price'] | null;
+		};
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Fraction'];
 		/**
@@ -1088,6 +1193,11 @@ export interface components {
 		 * @example 0.5
 		 */
 		Positive_Power: string;
+		/**
+		 * @description An exact amount of an item counted in the item's own unit, such as 10 for a 10 m roll of a material counted in
+		 *     metres. Read from and written as the exact decimal it holds, such as `10`.
+		 */
+		Positive_Quantity: components['schemas']['Fraction'];
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in s.
@@ -1116,6 +1226,12 @@ export interface components {
 		 * @enum {string}
 		 */
 		PreferredPowerUnit: 'W' | 'kW';
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €.
+		 * @example 0.5
+		 */
+		Price: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/h.
@@ -1393,6 +1509,11 @@ export interface components {
 		 * @description The identifier of a supplier.
 		 */
 		SupplierId: number;
+		/** @description An offer of a supplier with the item it sells. */
+		SupplierOfferResponse: components['schemas']['OfferResponse'] & {
+			/** @description The item's name: a material's name, or a filament's brand and colour. */
+			item_name: components['schemas']['NonBlank'];
+		};
 		SupplierPatch: {
 			email?: components['schemas']['Email'] | null;
 			name?: components['schemas']['NonBlank'];
@@ -2675,7 +2796,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecordPage'];
+					'application/json': components['schemas']['MaterialResponsePage'];
 				};
 			};
 			/** @description A query parameter is malformed, or an offset comes without a limit */
@@ -2717,7 +2838,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecord'];
+					'application/json': components['schemas']['MaterialResponse'];
 				};
 			};
 			/** @description Another material has this name */
@@ -2767,7 +2888,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecord'];
+					'application/json': components['schemas']['MaterialResponse'];
 				};
 			};
 			/** @description No material has this identifier */
@@ -2851,7 +2972,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecord'];
+					'application/json': components['schemas']['MaterialResponse'];
 				};
 			};
 			/** @description No material has this identifier */
@@ -2873,6 +2994,198 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_material_offers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The material's offers, from the oldest */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OfferResponse'][];
+				};
+			};
+			/** @description No material has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_material_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewOffer'];
+			};
+		};
+		responses: {
+			/** @description The added offer */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OfferResponse'];
+				};
+			};
+			/** @description No material has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_material_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+				/** @description The offer's identifier */
+				offer_id: components['schemas']['OfferId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The offer is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The material has no offer with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_material_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+				/** @description The offer's identifier */
+				offer_id: components['schemas']['OfferId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OfferPatch'];
+			};
+		};
+		responses: {
+			/** @description The offer as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OfferResponse'];
+				};
+			};
+			/** @description The material has no offer with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -4570,6 +4883,47 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_supplier_offers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The supplier's identifier */
+				id: components['schemas']['SupplierId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The supplier's offers, by item name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupplierOfferResponse'][];
+				};
+			};
+			/** @description No supplier has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

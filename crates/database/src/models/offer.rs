@@ -2,21 +2,26 @@
 
 use std::{cmp::Ordering, num::NonZeroUsize};
 
-use acebau_unit::{Decimal, Exact, Mass, Price};
+use acebau_unit::{Exact, InexactError, Mass, Price};
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Apply, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     Transaction, Validated,
+    handle::AsRepository,
     models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
-    types::{NonBlank, NonNegative, Positive},
+    types::{NonBlank, NonNegative, Positive, Quantity},
 };
 
 /// The identifier of an offer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct OfferId(pub i64);
 
 /// Why an offer breaks a rule.
@@ -36,11 +41,34 @@ pub enum OfferItem {
 
 /// Where to buy a material or a filament and at what price, excluding VAT.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[patch(attribute(cfg_attr(
+    feature = "serde",
+    serde_with::apply(
+        Option<Option<_>> => #[serde(default, with = "::serde_with::rust::double_option")],
+        Option<SupplierId> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<NonNegative<_>> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+        Option<Positive<_>> => #[serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")],
+    )
+)))]
+#[patch(attribute(cfg_attr(
+    feature = "utoipa",
+    serde_with::apply(
+        Option<Option<_>> => #[schema(nullable = true)],
+        Option<SupplierId> => #[schema(nullable = false)],
+        Option<NonNegative<_>> => #[schema(nullable = false)],
+        Option<Positive<_>> => #[schema(nullable = false)],
+    )
+)))]
 #[patch(attribute(derive(Debug, Default, PartialEq)))]
+#[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
+#[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 pub struct Offer {
     /// The item offered; it never changes.
     #[patch(skip)]
     #[sqlx(flatten)]
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub item: OfferItem,
     pub supplier_id: SupplierId,
     pub brand: Option<NonBlank>,
@@ -50,7 +78,24 @@ pub struct Offer {
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
     /// metres, or 1000 for a 1 kg spool of filament, counted in grams.
-    pub quantity_per_lot: Positive<Decimal>,
+    pub quantity_per_lot: Positive<Quantity>,
+}
+
+/// An offer to create for an item, which the route creating it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NewOffer {
+    pub supplier_id: SupplierId,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub brand: Option<NonBlank>,
+    /// The address of its page on the supplier's website.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub link: Option<NonBlank>,
+    /// The price of one lot.
+    pub lot_price: NonNegative<Price>,
+    /// How much of the item one lot holds, in the item's unit.
+    pub quantity_per_lot: Positive<Quantity>,
 }
 
 /// The price of one unit of an offer's item: its lot price over its quantity per lot. Two unit prices are equal when
@@ -58,7 +103,7 @@ pub struct Offer {
 #[derive(Debug, Clone, Copy)]
 pub struct UnitPrice {
     pub lot_price: NonNegative<Price>,
-    pub quantity_per_lot: Positive<Decimal>,
+    pub quantity_per_lot: Positive<Quantity>,
 }
 
 /// Which offers to find: every one, or only those of a material, a filament or a supplier.
@@ -120,7 +165,7 @@ impl Entity for Offer {
     fn validate(self) -> Result<Validated<Self>, Error> {
         // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
         if let Some(fixed) = self.item.fixed_quantity_per_lot()
-            && Mass::new(*self.quantity_per_lot) != fixed
+            && Mass::new(**self.quantity_per_lot) != fixed
         {
             return Err(OfferError::InvalidQuantityPerLot.into());
         }
@@ -140,6 +185,30 @@ impl Offer {
     /// The offer with the lowest unit price among `offers`, the first of those that tie, or none without offers.
     pub fn best<'a>(offers: impl IntoIterator<Item = &'a Record<Self>>) -> Option<&'a Record<Self>> {
         offers.into_iter().min_by_key(|offer| offer.unit_price())
+    }
+}
+
+impl NewOffer {
+    /// The offer of `item` this one describes.
+    pub fn offer(self, item: OfferItem) -> Offer {
+        Offer {
+            item,
+            supplier_id: self.supplier_id,
+            brand: self.brand,
+            link: self.link,
+            lot_price: self.lot_price,
+            quantity_per_lot: self.quantity_per_lot,
+        }
+    }
+}
+
+impl UnitPrice {
+    /// The price of one unit of the item, exact, carried to ten decimal places when a decimal cannot hold it. Fails
+    /// only when it is too large for a decimal.
+    pub fn price(self) -> Result<Price, InexactError> {
+        Exact::from(*self.lot_price)
+            .checked_divided_by(**self.quantity_per_lot)?
+            .carried()
     }
 }
 
@@ -174,8 +243,49 @@ impl PartialOrd for UnitPrice {
 impl Ord for UnitPrice {
     fn cmp(&self, other: &Self) -> Ordering {
         Exact::from(*self.lot_price)
-            .scaled(*other.quantity_per_lot)
-            .cmp(&Exact::from(*other.lot_price).scaled(*self.quantity_per_lot))
+            .scaled(**other.quantity_per_lot)
+            .cmp(&Exact::from(*other.lot_price).scaled(**self.quantity_per_lot))
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Offer, AsRepository> {
+    /// Changes the offer `id` of `item` as [`Repository::update`] does. Fails with [`Error::NotFound`] for another
+    /// item's offer.
+    pub async fn update_of(mut self, item: OfferItem, id: OfferId, patch: OfferPatch) -> Result<Record<Offer>, Error> {
+        let mut transaction = self.begin().await?;
+
+        sqlx::query_scalar::<_, OfferId>(
+            "SELECT id FROM offers WHERE id = $1 AND (material_id = $2 OR filament_id = $3) FOR UPDATE",
+        )
+        .bind(id)
+        .bind(item.material_id())
+        .bind(item.filament_id())
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        let record = transaction.repository::<Offer>().update(id, patch).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Deletes the offer `id` of `item` as [`Repository::delete`] does. Fails with [`Error::NotFound`] for another
+    /// item's offer.
+    pub async fn delete_of(mut self, item: OfferItem, id: OfferId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM offers WHERE id = $1 AND (material_id = $2 OR filament_id = $3)")
+            .bind(id)
+            .bind(item.material_id())
+            .bind(item.filament_id())
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
     }
 }
 
@@ -338,6 +448,7 @@ impl<C: Connection> Repository<Offer> for C {
 
 #[cfg(test)]
 mod tests {
+    use acebau_unit::Decimal;
     use rust_decimal::dec;
     use sqlx::PgPool;
 
@@ -359,7 +470,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|price| (price.lot_price.value(), *price.quantity_per_lot))
+            .map(|price| (price.lot_price.value(), **price.quantity_per_lot))
             .collect()
     }
 
@@ -388,7 +499,7 @@ mod tests {
             ..offer(dec!(19.99), dec!(1000))
         };
         let short_spool = Offer {
-            quantity_per_lot: Positive::new(dec!(500)).unwrap(),
+            quantity_per_lot: Positive::new(Quantity::new(dec!(500))).unwrap(),
             ..spool.clone()
         };
 
@@ -420,7 +531,7 @@ mod tests {
         database.repository::<Offer>().update(ids[1], brand).await.unwrap();
 
         let quantity = OfferPatch {
-            quantity_per_lot: Some(Positive::new(dec!(12)).unwrap()),
+            quantity_per_lot: Some(Positive::new(Quantity::new(dec!(12))).unwrap()),
             ..OfferPatch::default()
         };
 
@@ -503,7 +614,7 @@ mod tests {
             .id;
 
         let short_lot = OfferPatch {
-            quantity_per_lot: Some(Positive::new(dec!(500)).unwrap()),
+            quantity_per_lot: Some(Positive::new(Quantity::new(dec!(500))).unwrap()),
             ..OfferPatch::default()
         };
 

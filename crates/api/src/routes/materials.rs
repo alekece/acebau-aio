@@ -1,15 +1,51 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Database, Page, PageQuery, Record,
-    models::{Material, MaterialId, MaterialPatch, NewMaterial},
+    Connection, Database, Entity, Expanded, Page, PageQuery, Record,
+    models::{
+        Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferFilter, OfferId, OfferItem, OfferPatch,
+    },
 };
+use acebau_unit::Price;
 use axum::{extract::State, http::StatusCode};
+use serde::Serialize;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    query::Query,
+    response::ErrorResponse,
+    routes::{crud, offers::OfferResponse},
+};
 
-type MaterialRecord = Record<Material>;
-type MaterialPage = Page<Record<Material>>;
+type MaterialPage = Page<MaterialResponse>;
+
+/// A material with the figures of its offers, calculated each time it is read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct MaterialResponse {
+    pub id: MaterialId,
+    #[serde(flatten)]
+    pub material: Material,
+    /// How many offers it has.
+    pub offer_count: usize,
+    /// The lowest price of one unit of it among its offers, in its unit, excluding VAT; null without offers or when too
+    /// large to be calculated.
+    #[schema(required = true)]
+    pub best_price: Option<Price>,
+}
+
+impl From<Record<Expanded<Material>>> for MaterialResponse {
+    fn from(material: Record<Expanded<Material>>) -> Self {
+        let Expanded { entity, metadata } = material.data;
+
+        Self {
+            id: material.id,
+            material: entity,
+            offer_count: metadata.offer_prices.len(),
+            best_price: metadata.best_price().and_then(|best| best.price().ok()),
+        }
+    }
+}
 
 /// Lists every material, or a page of them with how many there are, ordered by name.
 #[utoipa::path(
@@ -24,10 +60,12 @@ type MaterialPage = Page<Record<Material>>;
     ),
 )]
 pub async fn list_materials(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<MaterialPage>, ErrorResponse> {
-    crud::list::<Material>(database, query).await
+    let materials = database.repository::<Expanded<Material>>().fetch_page(query).await?;
+
+    Ok(Json(materials.map(MaterialResponse::from)))
 }
 
 /// Creates a material. Its category is a material category given by its identifier, or by its name, which the
@@ -38,17 +76,19 @@ pub async fn list_materials(
     tag = "materials",
     request_body = NewMaterial,
     responses(
-        (status = CREATED, description = "The created material", body = MaterialRecord),
+        (status = CREATED, description = "The created material", body = MaterialResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another material has this name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn create_material(
-    database: State<Database>,
-    new: Json<NewMaterial>,
-) -> Result<(StatusCode, Json<MaterialRecord>), ErrorResponse> {
-    crud::create::<Material>(database, new).await
+    State(mut database): State<Database>,
+    Json(new): Json<NewMaterial>,
+) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
+    let material = database.repository::<Material>().insert_then_expand(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(material.into())))
 }
 
 /// Reads a material.
@@ -58,16 +98,18 @@ pub async fn create_material(
     tag = "materials",
     params(("id" = MaterialId, Path, description = "The material's identifier")),
     responses(
-        (status = OK, description = "The material", body = MaterialRecord),
+        (status = OK, description = "The material", body = MaterialResponse),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_material(
-    database: State<Database>,
-    id: Path<MaterialId>,
-) -> Result<Json<MaterialRecord>, ErrorResponse> {
-    crud::get::<Material>(database, id).await
+    State(mut database): State<Database>,
+    Path(id): Path<MaterialId>,
+) -> Result<Json<MaterialResponse>, ErrorResponse> {
+    let material = database.repository::<Expanded<Material>>().fetch_by_id(id).await?;
+
+    Ok(Json(material.into()))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
@@ -80,7 +122,7 @@ pub async fn get_material(
     params(("id" = MaterialId, Path, description = "The material's identifier")),
     request_body = MaterialPatch,
     responses(
-        (status = OK, description = "The material as saved", body = MaterialRecord),
+        (status = OK, description = "The material as saved", body = MaterialResponse),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`)", body = ErrorResponse),
@@ -88,14 +130,16 @@ pub async fn get_material(
     ),
 )]
 pub async fn update_material(
-    database: State<Database>,
-    id: Path<MaterialId>,
-    patch: Json<MaterialPatch>,
-) -> Result<Json<MaterialRecord>, ErrorResponse> {
-    crud::update::<Material>(database, id, patch).await
+    State(mut database): State<Database>,
+    Path(id): Path<MaterialId>,
+    Json(patch): Json<MaterialPatch>,
+) -> Result<Json<MaterialResponse>, ErrorResponse> {
+    let material = database.repository::<Material>().update_then_expand(id, patch).await?;
+
+    Ok(Json(material.into()))
 }
 
-/// Deletes a material for good.
+/// Deletes a material for good, with its offers.
 #[utoipa::path(
     delete,
     path = "/api/materials/{id}",
@@ -109,6 +153,120 @@ pub async fn update_material(
 )]
 pub async fn delete_material(database: State<Database>, id: Path<MaterialId>) -> Result<StatusCode, ErrorResponse> {
     crud::delete::<Material>(database, id).await
+}
+
+/// Lists the offers of a material, from the oldest.
+#[utoipa::path(
+    get,
+    path = "/api/materials/{id}/offers",
+    tag = "materials",
+    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    responses(
+        (status = OK, description = "The material's offers, from the oldest", body = Vec<OfferResponse>),
+        (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_material_offers(
+    State(mut database): State<Database>,
+    Path(id): Path<MaterialId>,
+) -> Result<Json<Vec<OfferResponse>>, ErrorResponse> {
+    database.repository::<Material>().ensure_exists(id).await?;
+
+    let filter = OfferFilter {
+        material_id: Some(id),
+        ..OfferFilter::default()
+    };
+
+    let offers = database.repository::<Offer>().find(filter).await?;
+
+    Ok(Json(offers.into_iter().map(OfferResponse::from).collect()))
+}
+
+/// Adds an offer to a material, starting its price history. Its quantity per lot is in the material's unit.
+#[utoipa::path(
+    post,
+    path = "/api/materials/{id}/offers",
+    tag = "materials",
+    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    request_body = NewOffer,
+    responses(
+        (status = CREATED, description = "The added offer", body = OfferResponse),
+        (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn add_material_offer(
+    State(mut database): State<Database>,
+    Path(id): Path<MaterialId>,
+    Json(new): Json<NewOffer>,
+) -> Result<(StatusCode, Json<OfferResponse>), ErrorResponse> {
+    database.repository::<Material>().ensure_exists(id).await?;
+
+    let offer = new.offer(OfferItem::Material(id)).validate()?;
+    let offer = database.repository::<Offer>().insert(&offer).await?;
+
+    Ok((StatusCode::CREATED, Json(offer.into())))
+}
+
+/// Changes the fields the body holds and keeps the others; `null` clears the brand or the link. A change of lot price
+/// or quantity per lot joins the offer's price history. An empty JSON object changes nothing and answers the offer as
+/// it is.
+#[utoipa::path(
+    patch,
+    path = "/api/materials/{id}/offers/{offer_id}",
+    tag = "materials",
+    params(
+        ("id" = MaterialId, Path, description = "The material's identifier"),
+        ("offer_id" = OfferId, Path, description = "The offer's identifier"),
+    ),
+    request_body = OfferPatch,
+    responses(
+        (status = OK, description = "The offer as saved", body = OfferResponse),
+        (status = NOT_FOUND, description = "The material has no offer with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_material_offer(
+    State(mut database): State<Database>,
+    Path((id, offer_id)): Path<(MaterialId, OfferId)>,
+    Json(patch): Json<OfferPatch>,
+) -> Result<Json<OfferResponse>, ErrorResponse> {
+    let offer = database
+        .repository::<Offer>()
+        .update_of(OfferItem::Material(id), offer_id, patch)
+        .await?;
+
+    Ok(Json(offer.into()))
+}
+
+/// Deletes an offer of a material and its price history for good.
+#[utoipa::path(
+    delete,
+    path = "/api/materials/{id}/offers/{offer_id}",
+    tag = "materials",
+    params(
+        ("id" = MaterialId, Path, description = "The material's identifier"),
+        ("offer_id" = OfferId, Path, description = "The offer's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The offer is deleted"),
+        (status = NOT_FOUND, description = "The material has no offer with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_material_offer(
+    State(mut database): State<Database>,
+    Path((id, offer_id)): Path<(MaterialId, OfferId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    database
+        .repository::<Offer>()
+        .delete_of(OfferItem::Material(id), offer_id)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -440,5 +598,156 @@ mod tests {
         let (status, renamed) = app.json("PATCH", &uri, &json!({ "name": "Câble tressé" })).await;
 
         assert_eq!(status, StatusCode::OK, "other fields still change: {renamed}");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_material_has_its_offers_and_their_best_unit_price(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
+        let (_, supplier) = app
+            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
+            .await;
+        let material_uri = format!("/api/materials/{}", cable["id"]);
+        let offers_uri = format!("{material_uri}/offers");
+        let supplier_offers_uri = format!("/api/suppliers/{}/offers", supplier["id"]);
+
+        assert_eq!((&cable["offer_count"], &cable["best_price"]), (&json!(0), &Value::Null));
+
+        let mut offers = Vec::new();
+
+        for (lot_price, quantity_per_lot) in [("12.90", "10"), ("25", "20")] {
+            let body = json!({
+                "supplier_id": supplier["id"],
+                "link": "https://example.com/cable",
+                "lot_price": lot_price,
+                "quantity_per_lot": quantity_per_lot,
+            });
+            let (status, offer) = app.json("POST", &offers_uri, &body).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{offer}");
+            assert_eq!(offer["material_id"], cable["id"]);
+            assert_eq!(offer["filament_id"], Value::Null);
+            assert_eq!(offer["brand"], Value::Null);
+            offers.push(offer);
+        }
+
+        assert_eq!(offers[0]["unit_price"], "1.29");
+        assert_eq!(offers[1]["unit_price"], "1.25");
+
+        let (status, listed) = app.get(&offers_uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listed, json!(offers));
+
+        let (_, read) = app.get(&material_uri).await;
+        let (_, list) = app.get("/api/materials").await;
+
+        assert_eq!((&read["offer_count"], &read["best_price"]), (&json!(2), &json!("1.25")));
+        assert_eq!(list["records"][0], read);
+
+        let (status, supplier_offers) = app.get(&supplier_offers_uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(supplier_offers.as_array().unwrap().len(), 2);
+        assert_eq!(supplier_offers[0]["item_name"], "Câble textile");
+        assert_eq!(supplier_offers[0]["lot_price"], offers[0]["lot_price"]);
+
+        let first_uri = format!("{offers_uri}/{}", offers[0]["id"]);
+        let (status, cheaper) = app
+            .json(
+                "PATCH",
+                &first_uri,
+                &json!({ "lot_price": "1", "quantity_per_lot": "3", "brand": "Lumi" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{cheaper}");
+        assert_eq!(cheaper["brand"], "Lumi");
+        assert_eq!(cheaper["link"], offers[0]["link"], "fields left out keep their value");
+        assert_eq!(
+            app.get(&material_uri).await.1["best_price"],
+            "0.3333333333",
+            "compared exactly, carried only once calculated"
+        );
+
+        let (status, _) = app.delete(&first_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&offers_uri).await.1, json!([offers[1]]));
+
+        let (status, _) = app.delete(&material_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&supplier_offers_uri).await.1,
+            json!([]),
+            "deleting a material deletes its offers"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn offers_of_a_material_reject_invalid_values_and_other_materials(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
+        let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
+        let (_, supplier) = app
+            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
+            .await;
+        let offers_uri = format!("/api/materials/{}/offers", cable["id"]);
+        let offer = |lot_price: &str, quantity_per_lot: &str| json!({ "supplier_id": supplier["id"], "lot_price": lot_price, "quantity_per_lot": quantity_per_lot });
+
+        for body in [
+            offer("-1", "10"),
+            offer("12.90", "0"),
+            offer("12.90", "ten"),
+            json!({ "supplier_id": supplier["id"], "quantity_per_lot": "10" }),
+        ] {
+            let (status, error) = app.json("POST", &offers_uri, &body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let unknown_supplier = json!({ "supplier_id": 999_999, "lot_price": "1", "quantity_per_lot": "1" });
+        let (status, error) = app.json("POST", &offers_uri, &unknown_supplier).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "unknown_reference");
+
+        for (status, error) in [
+            app.get("/api/materials/999999/offers").await,
+            app.json("POST", "/api/materials/999999/offers", &offer("1", "1")).await,
+            app.get("/api/suppliers/999999/offers").await,
+        ] {
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(error["code"], "not_found");
+        }
+
+        let (_, created) = app.json("POST", &offers_uri, &offer("12.90", "10")).await;
+        let other_uri = format!("/api/materials/{}/offers/{}", socket["id"], created["id"]);
+
+        for (status, error) in [
+            app.json("PATCH", &other_uri, &json!({ "brand": "Lumi" })).await,
+            app.delete(&other_uri).await,
+        ] {
+            assert_eq!(
+                status,
+                StatusCode::NOT_FOUND,
+                "an offer is reached through its own material"
+            );
+            assert_eq!(error["code"], "not_found");
+        }
+
+        let (status, error) = app
+            .json(
+                "PATCH",
+                &format!("{offers_uri}/{}", created["id"]),
+                &json!({ "quantity_per_lot": null }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+        assert_eq!(app.get(&offers_uri).await.1, json!([created]));
     }
 }
