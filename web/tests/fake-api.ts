@@ -215,7 +215,7 @@ export class FakeApi {
 		{ category_id: null, kind: 'component', note: null, best_price: null, offer_count: 0 },
 		['name', 'note'],
 		(material) => material.name,
-		FakeApi.#materialCategory
+		(fields) => this.#materialCategory(fields)
 	);
 	readonly #suppliers = new Resource<Supplier, NewSupplier, SupplierPatch>(
 		'/api/suppliers',
@@ -1327,15 +1327,25 @@ export class FakeApi {
 		return phone?.isValid() ? { ...fields, phone: phone.number } : undefined;
 	}
 
-	/** A material's category given by its identifier, as the API stores it. */
-	static #materialCategory(fields: Partial<Material> & Pick<MaterialPatch, 'category'>) {
+	/** A material's category given by its identifier or its name, which adds the category if needed, as the API stores it. */
+	#materialCategory(fields: Partial<Material> & Pick<MaterialPatch, 'category'>) {
 		const { category, ...stored } = fields;
 
 		if (category === undefined) return stored;
 
 		if (category === null) return { ...stored, category_id: null };
 
-		return 'id' in category ? { ...stored, category_id: category.id } : undefined;
+		if ('id' in category) return { ...stored, category_id: category.id };
+
+		const entries = this.entries('material_category');
+		let entry = entries.find((existing) => existing.name === category.name);
+
+		if (!entry) {
+			entry = { id: this.#nextEntryId++, name: category.name, code: null, shade: null, uses: [] };
+			entries.push(entry);
+		}
+
+		return { ...stored, category_id: entry.id };
 	}
 
 	static #error(route: Route, status: number, code: ErrorCode) {

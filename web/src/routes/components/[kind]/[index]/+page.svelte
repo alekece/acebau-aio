@@ -67,6 +67,7 @@
 	import FilamentFields from '../../FilamentFields.svelte';
 	import MaterialFields from '../../MaterialFields.svelte';
 	import {
+		listMaterialCategories,
 		MATERIAL_FIELDS,
 		materialBody,
 		materialForm,
@@ -124,6 +125,8 @@
 	const savedPieces = new SvelteMap<number, PieceForm>();
 	// The material comes from the API, found by its identifier in the address; its fields are edited in place.
 	let material = $state<MaterialForm & { id: number }>();
+	// The names of the material categories, once loaded.
+	let materialCategories = $state<string[]>();
 	// Each material's fields as last saved, by identifier, so a save sends only what changed since.
 	const savedMaterials = new SvelteMap<number, MaterialForm>();
 	// The example offers of the material shown, until the API serves them.
@@ -383,19 +386,27 @@
 	/** Shows the material `id` once no save of it is in flight, by this page or one left since. */
 	function openMaterial(id: number) {
 		const load = ++loads;
-		const read = () =>
-			ApiError.unwrap(api.GET('/api/materials/{id}', { params: { path: { id } } }));
+		const read = async () => {
+			const [loaded, entries] = await Promise.all([
+				ApiError.unwrap(api.GET('/api/materials/{id}', { params: { path: { id } } })),
+				listMaterialCategories()
+			]);
+
+			return { loaded, entries };
+		};
 
 		material = undefined;
 		loadError = undefined;
 		settled(materialResource(id))
 			.then(() => fresh(read))
 			.then(
-				(loaded) => {
+				({ loaded, entries }) => {
 					if (load !== loads) return;
 
-					const form = materialForm(loaded);
+					const category = entries.find((entry) => entry.id === loaded.category_id)?.name;
+					const form = materialForm(loaded, category);
 
+					materialCategories = entries.map((entry) => entry.name);
 					savedMaterials.set(id, form);
 					materialOffers = offersOfMaterial(id);
 					material = { ...form, id };
@@ -791,7 +802,11 @@
 			</Section>
 		{:else if material}
 			<Section title={m.section_information()} padded>
-				<MaterialFields bind:material onchange={saveMaterialField} />
+				<MaterialFields
+					bind:material
+					bind:categories={materialCategories}
+					onchange={saveMaterialField}
+				/>
 			</Section>
 			{@render offerTable(true)}
 		{:else if filament}
