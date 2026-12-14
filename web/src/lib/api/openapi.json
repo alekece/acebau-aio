@@ -2010,7 +2010,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one.",
+        "summary": "Deletes a printed piece for good, with its versions, their print profiles and their files, unless another\npiece's version holds one.",
         "operationId": "delete_printed_piece",
         "parameters": [
           {
@@ -2025,7 +2025,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The printed piece, its versions and their files are deleted"
+            "description": "The printed piece, its versions, their print profiles and their files are deleted"
           },
           "404": {
             "description": "No printed piece has this identifier",
@@ -2260,7 +2260,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Deletes a version for good, with its file unless another version holds it. When it was current, the piece's\nhighest remaining version becomes current; when it was the last, the piece is deleted.",
+        "summary": "Deletes a version for good, with its print profiles and its file unless another version holds it. When it was\ncurrent, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.",
         "operationId": "delete_printed_piece_version",
         "parameters": [
           {
@@ -2284,7 +2284,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The version is deleted"
+            "description": "The version and its print profiles are deleted"
           },
           "404": {
             "description": "The printed piece has no version with this identifier",

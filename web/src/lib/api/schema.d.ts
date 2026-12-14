@@ -346,7 +346,10 @@ export interface paths {
 		get: operations['get_printed_piece'];
 		put?: never;
 		post?: never;
-		/** Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one. */
+		/**
+		 * Deletes a printed piece for good, with its versions, their print profiles and their files, unless another
+		 *     piece's version holds one.
+		 */
 		delete: operations['delete_printed_piece'];
 		options?: never;
 		head?: never;
@@ -389,8 +392,8 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a version for good, with its file unless another version holds it. When it was current, the piece's
-		 *     highest remaining version becomes current; when it was the last, the piece is deleted.
+		 * Deletes a version for good, with its print profiles and its file unless another version holds it. When it was
+		 *     current, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.
 		 */
 		delete: operations['delete_printed_piece_version'];
 		options?: never;
@@ -3138,7 +3141,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The printed piece, its versions and their files are deleted */
+			/** @description The printed piece, its versions, their print profiles and their files are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -3337,7 +3340,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version is deleted */
+			/** @description The version and its print profiles are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
