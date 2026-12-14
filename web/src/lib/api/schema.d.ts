@@ -739,28 +739,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
-		 *     new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
-		 *     copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.
-		 */
-		post: operations['copy_product_variant'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/products/{id}/versions/{version_id}/variants/{variant_id}': {
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -784,7 +763,28 @@ export interface paths {
 		patch: operations['update_product_variant'];
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants/{variant_id}/sku': {
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
+		 *     new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
+		 *     copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.
+		 */
+		post: operations['copy_product_variant'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -5602,6 +5602,161 @@ export interface operations {
 			};
 		};
 	};
+	get_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant and its photo are deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVariantPatch'];
+			};
+		};
+		responses: {
+			/** @description The variant as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another variant of the version takes these values (`variant_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or the photo does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	copy_product_variant: {
 		parameters: {
 			query?: never;
@@ -5669,161 +5824,6 @@ export interface operations {
 			};
 		};
 	};
-	get_product_variant: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
-				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
-				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The variant */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ProductVariantRecord'];
-				};
-			};
-			/** @description No version of this product has this identifier, or the version has no such variant */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	delete_product_variant: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
-				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
-				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The variant and its photo are deleted */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description No version of this product has this identifier, or the version has no such variant */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	update_product_variant: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
-				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
-				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['ProductVariantPatch'];
-			};
-		};
-		responses: {
-			/** @description The variant as saved */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ProductVariantRecord'];
-				};
-			};
-			/** @description No version of this product has this identifier, or the version has no such variant */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description Another variant of the version takes these values (`variant_taken`) */
-			409: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or the photo does not exist (`unknown_reference`) */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
 	get_product_variant_sku: {
 		parameters: {
 			query?: never;
@@ -5834,7 +5834,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
+				product_variant_id: components['schemas']['ProductVariantId'];
 			};
 			cookie?: never;
 		};
@@ -5879,7 +5879,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
+				product_variant_id: components['schemas']['ProductVariantId'];
 			};
 			cookie?: never;
 		};
