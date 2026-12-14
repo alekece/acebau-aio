@@ -25,6 +25,8 @@ tools:
   bash: ["git diff:*", "git log:*", "git show:*", "cat:*"]
   github:
     toolsets: [issues, pull_requests]
+    min-integrity: approved
+    trusted-users: ["alekece-worker[bot]"]
 jobs:
   changes:
     runs-on: ubuntu-slim
@@ -71,7 +73,8 @@ jobs:
           test -n "$RESULT"
           printf '%s' "$RESULT" | jq -e '(.errors | length) == 0 and (.items | length) > 0 and
             ((.items | length) == 1 and .items[0].type == "noop" and .items[0].message == "No uncovered requirement" or
-              all(.items[]; .type == "create_issue") and (.items | length) < 10)'
+              all(.items[]; .type == "create_issue" and (.labels // []) - ["needs-attention"] == []) and
+              (.items | length) < 10)'
       - name: Record the processed commit
         run: printf '%s\n' "$GITHUB_SHA" > processed-commit.txt
       - uses: actions/upload-artifact@v7.0.2
@@ -97,7 +100,7 @@ safe-outputs:
         run: |
           jq -e '(.errors | length) == 0 and (.items | length) > 0 and
             ((.items | length) == 1 and .items[0].type == "noop" or
-              all(.items[]; .type == "create_issue"))' /tmp/gh-aw/agent_output.json
+              all(.items[]; .type == "create_issue" and (.labels // []) - ["needs-attention"] == []))' /tmp/gh-aw/agent_output.json
     report-as-issue: false
   report-failure-as-issue: false
   report-incomplete:
