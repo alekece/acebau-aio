@@ -1,7 +1,7 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Connection, Database, Expanded, Record, Validated,
+    Connection, Database, Error as DatabaseError, Expanded, Record, Validated,
     models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings},
 };
 use acebau_unit::{PricePerTime, Scalar};
@@ -36,6 +36,15 @@ impl MachineResponse {
             id: machine.id,
             machine: machine.data.entity,
         }
+    }
+
+    /// The machine `id` with its figures, read from `database`. Fails with [`DatabaseError::NotFound`] when it does
+    /// not exist.
+    pub async fn read(database: &mut Database, id: MachineId) -> Result<Self, DatabaseError> {
+        let machine = database.repository::<Expanded<Machine>>().fetch_by_id(id).await?;
+        let settings = database.singleton::<Settings>().fetch().await?;
+
+        Ok(Self::new(machine, &settings))
     }
 }
 
@@ -105,10 +114,7 @@ pub async fn get_machine(
     State(mut database): State<Database>,
     Path(id): Path<MachineId>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
-    let machine = database.repository::<Expanded<Machine>>().fetch_by_id(id).await?;
-    let settings = database.singleton::<Settings>().fetch().await?;
-
-    Ok(Json(MachineResponse::new(machine, &settings)))
+    Ok(Json(MachineResponse::read(&mut database, id).await?))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the

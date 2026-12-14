@@ -12,24 +12,30 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, files::Files, routes::Routes};
+use crate::{
+    ApiConfig, Error,
+    files::Files,
+    routes::{Routes, events::Events},
+};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
 #[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database and the files.
+/// What the routes share: the database, the files and the change events.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
     pub(crate) files: Files,
+    pub(crate) events: Events,
 }
 
 /// An API ready to serve requests.
 pub struct Api {
     listener: TcpListener,
     router: Router,
+    events: Events,
 }
 
 impl Api {
@@ -49,26 +55,40 @@ impl Api {
             database.singleton::<Settings>().insert_if_new(&settings).await?;
         }
 
-        Ok(Self::new(listener, ApiState { database, files }))
+        let events = Events::watch(database.clone()).await?;
+
+        Ok(Self::new(
+            listener,
+            ApiState {
+                database,
+                files,
+                events,
+            },
+        ))
     }
 
     /// An API serving `state` on `listener`.
     fn new(listener: TcpListener, state: ApiState) -> Self {
         Self {
             listener,
+            events: state.events.clone(),
             router: Routes::default().into_router(state),
         }
     }
 
-    /// Serves requests until the process is asked to stop, then lets running requests finish.
+    /// Serves requests until the process is asked to stop, then ends the event streams and lets running requests
+    /// finish.
     pub async fn run(self) -> Result<(), Error> {
         let mut terminate = signal(SignalKind::terminate()).map_err(Error::Signal)?;
+        let events = self.events;
 
         let shutdown = async move {
             tokio::select! {
                 _ = signal::ctrl_c() => {}
                 _ = terminate.recv() => {}
             }
+
+            events.end();
         };
 
         if let Ok(address) = self.listener.local_addr() {

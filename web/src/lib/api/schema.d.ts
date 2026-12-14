@@ -44,6 +44,31 @@ export interface paths {
 		patch: operations['update_environment'];
 		trace?: never;
 	};
+	'/api/events': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Streams the changes to the records lists show as they commit.
+		 * @description Each event's data is a change event, sent for every change committed from the moment the stream opens, in the
+		 *     order they commit. An added or changed record comes as it is when the event is sent, and none comes for a record
+		 *     deleted by then. Only the changed record gets an event: figures other records
+		 *     calculate from it, such as a count or a best price, change without one. The stream ends when changes may have
+		 *     been missed, such as when it falls behind or the API loses its database connection, and when the API stops: a
+		 *     client then opens a new stream and reads its lists again.
+		 */
+		get: operations['stream_events'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/filaments': {
 		parameters: {
 			query?: never;
@@ -1023,6 +1048,14 @@ export interface components {
 		 */
 		BuiltinReferential:
 			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
+		/** @description A change to a record a list shows, as an event of the stream sends it. */
+		ChangeEvent: components['schemas']['RecordEvent'] & {
+			/**
+			 * Format: date-time
+			 * @description When the transaction that made the change began, as an RFC 3339 date and time.
+			 */
+			changed_at: string;
+		};
 		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -1078,6 +1111,22 @@ export interface components {
 		} & {
 			id: components['schemas']['EnvironmentId'];
 		};
+		EnvironmentRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['EnvironmentRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['EnvironmentRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['EnvironmentId'];
+			  };
 		EnvironmentRecordPage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
@@ -1152,6 +1201,22 @@ export interface components {
 			/** @description How many offers it has. */
 			offer_count: number;
 		};
+		FilamentResponseChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['FilamentResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['FilamentResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['FilamentId'];
+			  };
 		FilamentResponsePage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
@@ -1188,6 +1253,22 @@ export interface components {
 		} & {
 			id: components['schemas']['FileId'];
 		};
+		FileRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['FileRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['FileRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['FileId'];
+			  };
 		/**
 		 * @description How much of its average lifetime a machine has printed.
 		 * @enum {string}
@@ -1272,6 +1353,22 @@ export interface components {
 		} & {
 			id: components['schemas']['MachineModelId'];
 		};
+		MachineModelRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['MachineModelRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['MachineModelRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['MachineModelId'];
+			  };
 		MachineModelRecordPage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
@@ -1298,6 +1395,22 @@ export interface components {
 			lifetime: components['schemas']['LifetimeStatus'];
 			lifetime_used: components['schemas']['Scalar'] | null;
 		};
+		MachineResponseChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['MachineResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['MachineResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['MachineId'];
+			  };
 		/**
 		 * @description Whether a machine can print: only an available one is used for production, but every machine shares its
 		 *     environment's fixed costs. A new machine is available.
@@ -1358,6 +1471,22 @@ export interface components {
 			/** @description How many offers it has. */
 			offer_count: number;
 		};
+		MaterialResponseChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['MaterialResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['MaterialResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['MaterialId'];
+			  };
 		MaterialResponsePage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
@@ -1583,6 +1712,22 @@ export interface components {
 			material_id: components['schemas']['MaterialId'] | null;
 			unit_price: components['schemas']['Price'] | null;
 		};
+		OfferResponseChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['OfferResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['OfferResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['OfferId'];
+			  };
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Scalar'];
 		/**
@@ -1699,6 +1844,22 @@ export interface components {
 		} & {
 			id: components['schemas']['PrintProfileId'];
 		};
+		PrintProfileRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['PrintProfileRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['PrintProfileRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['PrintProfileId'];
+			  };
 		/**
 		 * Format: int64
 		 * @description The identifier of a printed piece.
@@ -1721,6 +1882,22 @@ export interface components {
 			/** @description Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`. */
 			reference: components['schemas']['NonBlank'];
 		};
+		PrintedPieceResponseChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['PrintedPieceResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['PrintedPieceResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['PrintedPieceId'];
+			  };
 		PrintedPieceResponsePage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
@@ -1751,6 +1928,22 @@ export interface components {
 		} & {
 			id: components['schemas']['PrintedPieceVersionId'];
 		};
+		PrintedPieceVersionRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['PrintedPieceVersionRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['PrintedPieceVersionRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['PrintedPieceVersionId'];
+			  };
 		/**
 		 * Format: int64
 		 * @description The identifier of a product.
@@ -1775,6 +1968,22 @@ export interface components {
 		} & {
 			id: components['schemas']['ProductId'];
 		};
+		ProductRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['ProductRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['ProductRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['ProductId'];
+			  };
 		ProductRecordPage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
@@ -1835,6 +2044,22 @@ export interface components {
 		} & {
 			id: components['schemas']['ProductVariantId'];
 		};
+		ProductVariantRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['ProductVariantRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['ProductVariantRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['ProductVariantId'];
+			  };
 		/** @description The value a variant takes for an option of its version. */
 		ProductVariantValue: {
 			option_id: components['schemas']['ProductVersionOptionId'];
@@ -1853,6 +2078,22 @@ export interface components {
 		} & {
 			id: components['schemas']['FileId'];
 		};
+		ProductVersionFileRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['ProductVersionFileRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['ProductVersionFileRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['FileId'];
+			  };
 		/**
 		 * Format: int64
 		 * @description The identifier of a product version.
@@ -1883,6 +2124,22 @@ export interface components {
 		} & {
 			id: components['schemas']['ProductVersionOptionId'];
 		};
+		ProductVersionOptionRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['ProductVersionOptionRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['ProductVersionOptionRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['ProductVersionOptionId'];
+			  };
 		/**
 		 * @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
 		 *     removes the 3D model.
@@ -1908,11 +2165,101 @@ export interface components {
 		} & {
 			id: components['schemas']['ProductVersionId'];
 		};
+		ProductVersionRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['ProductVersionRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['ProductVersionRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['ProductVersionId'];
+			  };
 		/**
 		 * Format: int32
 		 * @description A quality rating from 1 to 5 stars.
 		 */
 		Rating: number;
+		/** @description The kind of the changed record, and the change. Each record is as the routes of its kind answer it. */
+		RecordEvent:
+			| (components['schemas']['EnvironmentRecordChange'] & {
+					/** @enum {string} */
+					kind: 'environment';
+			  })
+			| (components['schemas']['MachineModelRecordChange'] & {
+					/** @enum {string} */
+					kind: 'machine_model';
+			  })
+			| (components['schemas']['MachineResponseChange'] & {
+					/** @enum {string} */
+					kind: 'machine';
+			  })
+			| (components['schemas']['ReferentialResponseChange'] & {
+					/** @enum {string} */
+					kind: 'referential';
+			  })
+			| (components['schemas']['ReferentialEntryResponseChange'] & {
+					/** @enum {string} */
+					kind: 'referential_entry';
+			  })
+			| (components['schemas']['SupplierRecordChange'] & {
+					/** @enum {string} */
+					kind: 'supplier';
+			  })
+			| (components['schemas']['MaterialResponseChange'] & {
+					/** @enum {string} */
+					kind: 'material';
+			  })
+			| (components['schemas']['FilamentResponseChange'] & {
+					/** @enum {string} */
+					kind: 'filament';
+			  })
+			| (components['schemas']['OfferResponseChange'] & {
+					/** @enum {string} */
+					kind: 'offer';
+			  })
+			| (components['schemas']['FileRecordChange'] & {
+					/** @enum {string} */
+					kind: 'file';
+			  })
+			| (components['schemas']['PrintedPieceResponseChange'] & {
+					/** @enum {string} */
+					kind: 'printed_piece';
+			  })
+			| (components['schemas']['PrintedPieceVersionRecordChange'] & {
+					/** @enum {string} */
+					kind: 'printed_piece_version';
+			  })
+			| (components['schemas']['PrintProfileRecordChange'] & {
+					/** @enum {string} */
+					kind: 'print_profile';
+			  })
+			| (components['schemas']['ProductRecordChange'] & {
+					/** @enum {string} */
+					kind: 'product';
+			  })
+			| (components['schemas']['ProductVersionRecordChange'] & {
+					/** @enum {string} */
+					kind: 'product_version';
+			  })
+			| (components['schemas']['ProductVersionFileRecordChange'] & {
+					/** @enum {string} */
+					kind: 'product_version_file';
+			  })
+			| (components['schemas']['ProductVersionOptionRecordChange'] & {
+					/** @enum {string} */
+					kind: 'product_version_option';
+			  })
+			| (components['schemas']['ProductVariantRecordChange'] & {
+					/** @enum {string} */
+					kind: 'product_variant';
+			  });
 		/**
 		 * Format: int64
 		 * @description The identifier of an entry, which no entry of another referential shares.
@@ -1952,6 +2299,22 @@ export interface components {
 			 */
 			uses: number;
 		};
+		ReferentialEntryResponseChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['ReferentialEntryResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['ReferentialEntryResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['ReferentialEntryId'];
+			  };
 		/**
 		 * @description An item using an entry, such as a material of a material category, or using a referential, such as a product
 		 *     version's option of an attribute.
@@ -1998,6 +2361,22 @@ export interface components {
 			 */
 			size: number;
 		};
+		ReferentialResponseChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['ReferentialResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['ReferentialResponse'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['ReferentialId'];
+			  };
 		/**
 		 * @description What the entries of a referential hold beside their name.
 		 * @enum {string}
@@ -2112,6 +2491,22 @@ export interface components {
 		} & {
 			id: components['schemas']['SupplierId'];
 		};
+		SupplierRecordChange:
+			| {
+					/** @enum {string} */
+					change: 'inserted';
+					record: components['schemas']['SupplierRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'updated';
+					record: components['schemas']['SupplierRecord'];
+			  }
+			| {
+					/** @enum {string} */
+					change: 'deleted';
+					id: components['schemas']['SupplierId'];
+			  };
 		SupplierRecordPage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
@@ -2361,6 +2756,26 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	stream_events: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The stream of change events */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/event-stream': components['schemas']['ChangeEvent'];
 				};
 			};
 		};

@@ -85,9 +85,9 @@ pub struct FilesConfig {
 /// How the API uses its database connections; an unset value keeps the database's default.
 #[derive(Args, ConfigArgs, Clone, Copy, Default)]
 pub struct DatabaseConfig {
-    /// The most database connections open at once.
+    /// The most database connections open at once, from 2: one of them is kept to watch the record changes.
     #[arg(long = "database-max-connections", env = "ACEBAU_DATABASE_MAX_CONNECTIONS")]
-    pub max_connections: Option<RangedU32<1, 100>>,
+    pub max_connections: Option<RangedU32<2, 100>>,
 
     /// How long a request waits for a free database connection before failing, from 1 s to 1 h, such as `5s` or
     /// `1.5 s`.
@@ -100,7 +100,10 @@ impl From<DatabaseConfig> for DatabaseOptions {
         let defaults = Self::default();
 
         Self {
-            max_connections: config.max_connections.unwrap_or(defaults.max_connections),
+            max_connections: config
+                .max_connections
+                .map(|max_connections| max_connections.expand())
+                .unwrap_or(defaults.max_connections),
             acquire_timeout: config
                 .acquire_timeout
                 .map(|timeout| *timeout)
@@ -165,7 +168,8 @@ mod tests {
 
     #[test]
     fn database_options_reject_values_that_cannot_build_a_pool() {
-        assert!(TestConfig::try_parse_from(["test", "--database-max-connections", "0"]).is_err());
+        assert!(TestConfig::try_parse_from(["test", "--database-max-connections", "1"]).is_err());
+        assert!(TestConfig::try_parse_from(["test", "--database-max-connections", "2"]).is_ok());
         assert!(TestConfig::try_parse_from(["test", "--database-max-connections", "101"]).is_err());
         assert!(TestConfig::try_parse_from(["test", "--database-acquire-timeout", "9223372036854775807s",]).is_err());
     }

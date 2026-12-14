@@ -22,6 +22,7 @@ mod sql;
 mod testing;
 pub mod types;
 pub mod views;
+pub mod watch;
 
 use sqlx::migrate::Migrator;
 

@@ -14,7 +14,12 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{FilesConfig, api::ApiState, files::Files, routes::Routes};
+use crate::{
+    FilesConfig,
+    api::ApiState,
+    files::Files,
+    routes::{Routes, events::Events},
+};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
@@ -23,10 +28,22 @@ pub struct TestApp {
 }
 
 impl TestApp {
-    /// The API over the database of `pool`.
+    /// The API over the database of `pool`, whose event streams receive nothing.
     pub fn new(pool: PgPool) -> Self {
-        let storage_dir = TempDir::new().unwrap();
+        Self::with_events(Database::from(pool), Events::unwatched())
+    }
+
+    /// The API over the database of `pool`, whose event streams receive its changes.
+    pub async fn watching(pool: PgPool) -> Self {
         let database = Database::from(pool);
+        let events = Events::watch(database.clone()).await.unwrap();
+
+        Self::with_events(database, events)
+    }
+
+    /// The API over `database`, sending `events`.
+    fn with_events(database: Database, events: Events) -> Self {
+        let storage_dir = TempDir::new().unwrap();
         let files = Files::open(
             database.clone(),
             &FilesConfig {
@@ -37,7 +54,11 @@ impl TestApp {
         .unwrap();
 
         Self {
-            router: Routes::default().into_router(ApiState { database, files }),
+            router: Routes::default().into_router(ApiState {
+                database,
+                files,
+                events,
+            }),
             storage_dir,
         }
     }
@@ -111,6 +132,14 @@ impl TestApp {
         let body = response.into_body().collect().await.unwrap().to_bytes();
 
         (status, headers, body.to_vec())
+    }
+
+    /// Gets `uri`, answering its body as it streams.
+    pub async fn stream(&self, uri: &str) -> (StatusCode, HeaderMap, Body) {
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+
+        (response.status(), response.headers().clone(), response.into_body())
     }
 
     pub async fn delete(&self, uri: &str) -> (StatusCode, Value) {

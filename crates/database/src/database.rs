@@ -7,6 +7,7 @@ use url::Url;
 use crate::{
     Error, Handle, IsolationLevel, MIGRATOR,
     handle::{AsRepository, AsSingleton, AsView},
+    watch::Watcher,
 };
 
 /// How the connection pool behaves.
@@ -116,6 +117,12 @@ impl Database {
         sqlx::query("SELECT 1").execute(&self.inner).await?;
 
         Ok(())
+    }
+
+    /// Starts receiving the changes to the records lists show, committed from now on, on a connection it keeps from
+    /// the pool.
+    pub async fn watch(&self) -> Result<Watcher, Error> {
+        Watcher::listen(&self.inner).await
     }
 }
 

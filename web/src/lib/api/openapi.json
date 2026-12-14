@@ -307,6 +307,28 @@
         }
       }
     },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Streams the changes to the records lists show as they commit.",
+        "description": "Each event's data is a change event, sent for every change committed from the moment the stream opens, in the\norder they commit. An added or changed record comes as it is when the event is sent, and none comes for a record\ndeleted by then. Only the changed record gets an event: figures other records\ncalculate from it, such as a count or a best price, change without one. The stream ends when changes may have\nbeen missed, such as when it falls behind or the API loses its database connection, and when the API stops: a\nclient then opens a new stream and reads its lists again.",
+        "operationId": "stream_events",
+        "responses": {
+          "200": {
+            "description": "The stream of change events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeEvent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/filaments": {
       "get": {
         "tags": [
@@ -6281,6 +6303,27 @@
           "file_type"
         ]
       },
+      "ChangeEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecordEvent"
+          },
+          {
+            "type": "object",
+            "required": [
+              "changed_at"
+            ],
+            "properties": {
+              "changed_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the transaction that made the change began, as an RFC 3339 date and time."
+              }
+            }
+          }
+        ],
+        "description": "A change to a record a list shows, as an event of the stream sends it."
+      },
       "Code": {
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
@@ -6416,6 +6459,67 @@
               "id"
             ],
             "properties": {
+              "id": {
+                "$ref": "#/components/schemas/EnvironmentId"
+              }
+            }
+          }
+        ]
+      },
+      "EnvironmentRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/EnvironmentRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/EnvironmentRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/EnvironmentId"
               }
@@ -6730,6 +6834,67 @@
         ],
         "description": "A filament with the figures of its offers, calculated each time it is read."
       },
+      "FilamentResponseChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/FilamentResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/FilamentResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/FilamentId"
+              }
+            }
+          }
+        ]
+      },
       "FilamentResponsePage": {
         "type": "object",
         "required": [
@@ -6814,6 +6979,67 @@
               "id"
             ],
             "properties": {
+              "id": {
+                "$ref": "#/components/schemas/FileId"
+              }
+            }
+          }
+        ]
+      },
+      "FileRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/FileRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/FileRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/FileId"
               }
@@ -7046,6 +7272,67 @@
           }
         ]
       },
+      "MachineModelRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/MachineModelRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/MachineModelRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/MachineModelId"
+              }
+            }
+          }
+        ]
+      },
       "MachineModelRecordPage": {
         "type": "object",
         "required": [
@@ -7160,6 +7447,67 @@
           }
         ],
         "description": "A machine with its figures, calculated each time it is read, never entered."
+      },
+      "MachineResponseChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/MachineResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/MachineResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/MachineId"
+              }
+            }
+          }
+        ]
       },
       "MachineState": {
         "type": "string",
@@ -7371,6 +7719,67 @@
           }
         ],
         "description": "A material with the figures of its offers, calculated each time it is read."
+      },
+      "MaterialResponseChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/MaterialResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/MaterialResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/MaterialId"
+              }
+            }
+          }
+        ]
       },
       "MaterialResponsePage": {
         "type": "object",
@@ -8113,6 +8522,67 @@
         ],
         "description": "An offer with the price of one unit of its item, calculated each time it is read."
       },
+      "OfferResponseChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/OfferResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/OfferResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/OfferId"
+              }
+            }
+          }
+        ]
+      },
       "Percentage": {
         "$ref": "#/components/schemas/Scalar",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
@@ -8312,6 +8782,67 @@
           }
         ]
       },
+      "PrintProfileRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/PrintProfileRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/PrintProfileRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/PrintProfileId"
+              }
+            }
+          }
+        ]
+      },
       "PrintedPieceId": {
         "type": "integer",
         "format": "int64",
@@ -8369,6 +8900,67 @@
             "description": "Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`."
           }
         }
+      },
+      "PrintedPieceResponseChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/PrintedPieceResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/PrintedPieceResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/PrintedPieceId"
+              }
+            }
+          }
+        ]
       },
       "PrintedPieceResponsePage": {
         "type": "object",
@@ -8483,6 +9075,67 @@
           }
         ]
       },
+      "PrintedPieceVersionRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/PrintedPieceVersionRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/PrintedPieceVersionRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId"
+              }
+            }
+          }
+        ]
+      },
       "ProductId": {
         "type": "integer",
         "format": "int64",
@@ -8586,6 +9239,67 @@
               "id"
             ],
             "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ProductId"
+              }
+            }
+          }
+        ]
+      },
+      "ProductRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/ProductId"
               }
@@ -8827,6 +9541,67 @@
           }
         ]
       },
+      "ProductVariantRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVariantRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVariantRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/ProductVariantId"
+              }
+            }
+          }
+        ]
+      },
       "ProductVariantValue": {
         "type": "object",
         "description": "The value a variant takes for an option of its version.",
@@ -8886,6 +9661,67 @@
               "id"
             ],
             "properties": {
+              "id": {
+                "$ref": "#/components/schemas/FileId"
+              }
+            }
+          }
+        ]
+      },
+      "ProductVersionFileRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVersionFileRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVersionFileRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/FileId"
               }
@@ -8979,6 +9815,67 @@
               "id"
             ],
             "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ProductVersionOptionId"
+              }
+            }
+          }
+        ]
+      },
+      "ProductVersionOptionRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVersionOptionRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVersionOptionRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/ProductVersionOptionId"
               }
@@ -9103,12 +10000,464 @@
           }
         ]
       },
+      "ProductVersionRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVersionRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ProductVersionRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/ProductVersionId"
+              }
+            }
+          }
+        ]
+      },
       "Rating": {
         "type": "integer",
         "format": "int32",
         "description": "A quality rating from 1 to 5 stars.",
         "maximum": 5,
         "minimum": 1
+      },
+      "RecordEvent": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EnvironmentRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "environment"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MachineModelRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "machine_model"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MachineResponseChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "machine"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReferentialResponseChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "referential"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReferentialEntryResponseChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "referential_entry"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SupplierRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "supplier"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MaterialResponseChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "material"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FilamentResponseChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "filament"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OfferResponseChange",
+                "description": "An offer of a material or of a filament, as a material's offers are listed."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "offer"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "An offer of a material or of a filament, as a material's offers are listed."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "file"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintedPieceResponseChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "printed_piece"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintedPieceVersionRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "printed_piece_version"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintProfileRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "print_profile"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "product"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductVersionRecordChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "product_version"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductVersionFileRecordChange",
+                "description": "A file in a product version's list, identified by the file."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "product_version_file"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "A file in a product version's list, identified by the file."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductVersionOptionRecordChange",
+                "description": "An option of a product version; a change to its values changes it."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "product_version_option"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "An option of a product version; a change to its values changes it."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductVariantRecordChange",
+                "description": "A variant of a product version; a change to its values changes it."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "product_variant"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "A variant of a product version; a change to its values changes it."
+          }
+        ],
+        "description": "The kind of the changed record, and the change. Each record is as the routes of its kind answer it."
       },
       "ReferentialEntryId": {
         "type": "integer",
@@ -9217,6 +10566,67 @@
           }
         }
       },
+      "ReferentialEntryResponseChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ReferentialEntryResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ReferentialEntryResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/ReferentialEntryId"
+              }
+            }
+          }
+        ]
+      },
       "ReferentialEntryUse": {
         "type": "object",
         "description": "An item using an entry, such as a material of a material category, or using a referential, such as a product\nversion's option of an attribute.",
@@ -9317,6 +10727,67 @@
           }
         ],
         "description": "A referential with how many entries it holds, counted each time it is read."
+      },
+      "ReferentialResponseChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ReferentialResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/ReferentialResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/ReferentialId"
+              }
+            }
+          }
+        ]
       },
       "ReferentialShape": {
         "type": "string",
@@ -9654,6 +11125,67 @@
               "id"
             ],
             "properties": {
+              "id": {
+                "$ref": "#/components/schemas/SupplierId"
+              }
+            }
+          }
+        ]
+      },
+      "SupplierRecordChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The record was added.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "inserted"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/SupplierRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was changed.",
+            "required": [
+              "change",
+              "record"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "updated"
+                ]
+              },
+              "record": {
+                "$ref": "#/components/schemas/SupplierRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The record was deleted.",
+            "required": [
+              "change",
+              "id"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/SupplierId"
               }
