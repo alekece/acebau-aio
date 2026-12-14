@@ -46,7 +46,7 @@ test('lists materials with their best price, sorting, search and pages of 15 row
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toContainText('Câble textile');
 	await expect(rows(page).first()).toContainText('1,25 €/m');
-	await expect(rows(page).first()).toContainText('2');
+	await expect(rows(page).first().getByRole('cell').nth(2)).toHaveText('2');
 	await expect(rows(page).nth(2)).toContainText('—');
 
 	await page.getByRole('button', { name: 'Meilleur prix' }).click();
@@ -112,7 +112,7 @@ test('adds a material, saves its fields when left, duplicates and deletes it', a
 
 	await page.getByRole('link', { name: 'Matériaux' }).click();
 	await expect(rows(page).first()).toContainText('Câble textile 2×0,75 mm²');
-	await expect(rows(page).first()).toContainText('0');
+	await expect(rows(page).first().getByRole('cell').nth(2)).toHaveText('0');
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 	await expect(dialog.locator('#material-name')).toHaveValue('Câble textile 2×0,75 mm² (copie)');
 	await expect(dialog.locator('#material-unit')).toHaveText('Mètres');

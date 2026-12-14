@@ -370,7 +370,8 @@ const materialOffers = $state<Record<number, Offer[]>>({});
 
 /** The offers of the material `id`, kept while the app stays open. */
 export function offersOfMaterial(id: number): Offer[] {
-	return (materialOffers[id] ??= []);
+	materialOffers[id] ??= [];
+	return materialOffers[id];
 }
 
 /** An empty filament, as the creation dialog starts from. */
