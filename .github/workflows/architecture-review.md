@@ -64,7 +64,8 @@ jobs:
             });
             const reviews = artifacts
               .filter(artifact => artifact.name.startsWith('architecture-reviewed-') && !artifact.expired &&
-                artifact.workflow_run?.head_branch === 'main')
+                artifact.workflow_run?.head_branch === 'main' &&
+                artifact.workflow_run.head_repository_id === artifact.workflow_run.repository_id)
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
             core.setOutput('last_reviewed', reviews[0]?.workflow_run.head_sha ?? '');
 
