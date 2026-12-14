@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{Product, ProductId},
+    models::{Product, ProductId, ProductVersionOption},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -86,6 +86,9 @@ pub struct NewProductVersion {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
+    /// Whether it starts with copies of the options of the version on sale, with their values; `false` by default.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_options: bool,
 }
 
 /// The fields of a product version to change; a field left out keeps its value, and `null` clears the description.
@@ -198,7 +201,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
     }
 
     /// The version on sale of the product `product_id`; none when it has no version.
-    async fn current_of(mut self, product_id: ProductId) -> Result<Option<ProductVersion>, Error> {
+    async fn current_of(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
         let version = sqlx::query_as(
             "SELECT product_versions.* FROM product_versions \
              JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1",
@@ -299,7 +302,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
             description: new
                 .description
                 .clone()
-                .unwrap_or_else(|| source.and_then(|version| version.description)),
+                .unwrap_or_else(|| source.as_ref().and_then(|version| version.description.clone())),
         };
 
         let id = sqlx::query_scalar(
@@ -313,6 +316,13 @@ impl<C: Connection> Repository<ProductVersion> for C {
         .bind(&version.description)
         .fetch_one(transaction.executor())
         .await?;
+
+        if let Some(source) = source.filter(|_| new.copy_options) {
+            transaction
+                .repository::<ProductVersionOption>()
+                .copy_all(source.id, id)
+                .await?;
+        }
 
         sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
             .bind(product_id)

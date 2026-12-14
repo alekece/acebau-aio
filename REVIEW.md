@@ -7,8 +7,8 @@ Reviewers read this file from the base branch, never from the pull request under
 - A wrong cost, price, margin or stock figure: a formula that differs from the [specification](docs/SPECIFICATION.md),
   money in floating point, a rounding during a calculation, or a lost unit conversion.
 - A business rule that only the web app or a route handler enforces.
-- A panic, lost or corrupted data, a destructive migration, a multi-step change outside a transaction, or input
-  accepted without validation.
+- A panic, lost or corrupted data, a destructive migration, a multi-step change outside a transaction, reads that
+  must agree outside one snapshot, or input accepted without validation.
 - An API change without the regenerated `openapi.json` and `schema.d.ts`.
 - An unmet acceptance criterion from the issue, or evidence that doesn't show the requested behavior.
 - For docs and agent instructions: they lie or contradict another rule. For CI and config: a check is skipped,
