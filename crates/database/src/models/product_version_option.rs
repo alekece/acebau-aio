@@ -1,6 +1,9 @@
 //! The options of product versions, each an attribute with the values it uses, and their PostgreSQL storage.
 
-use std::{collections::HashSet, num::NonZeroUsize};
+use std::{
+    collections::{HashMap, HashSet},
+    num::NonZeroUsize,
+};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -199,20 +202,29 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
         Ok(())
     }
 
-    /// Gives the option `id`, which has no value yet, the values of `option`.
+    /// Gives the option `id` the values of `option` it does not use yet.
     async fn add_values(mut self, id: ProductVersionOptionId, option: &ProductVersionOption) -> Result<(), Error> {
-        sqlx::query("INSERT INTO product_version_option_values (option_id, entry_id) SELECT $1, unnest($2::bigint[])")
-            .bind(id)
-            .bind(&option.value_ids)
-            .execute(self.executor())
-            .await?;
+        sqlx::query(
+            "INSERT INTO product_version_option_values (option_id, entry_id) SELECT $1, unnest($2::bigint[]) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(&option.value_ids)
+        .execute(self.executor())
+        .await?;
 
         Ok(())
     }
 
-    /// Gives the version `to` a copy of each option of the version `from`, with its values.
-    pub(super) async fn copy_all(mut self, from: ProductVersionId, to: ProductVersionId) -> Result<(), Error> {
+    /// Gives the version `to` a copy of each option of the version `from`, with its values, and returns the copy of
+    /// each option by the option it copies.
+    pub(super) async fn copy_all(
+        mut self,
+        from: ProductVersionId,
+        to: ProductVersionId,
+    ) -> Result<HashMap<ProductVersionOptionId, ProductVersionOptionId>, Error> {
         let mut transaction = self.begin().await?;
+        let mut copies = HashMap::new();
 
         let options =
             ProductVersionOption::query(ProductVersionOptionFilter::from_product_version(from), None, 0, None)
@@ -234,11 +246,13 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
                 .repository::<ProductVersionOption>()
                 .add_values(id, &option)
                 .await?;
+
+            copies.insert(option.id, id);
         }
 
         transaction.commit().await?;
 
-        Ok(())
+        Ok(copies)
     }
 
     /// Gives the options of the attribute `referential_id`, about to be deleted, its name `name` when they have none of
@@ -326,8 +340,9 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
             .execute(transaction.executor())
             .await?;
 
-        sqlx::query("DELETE FROM product_version_option_values WHERE option_id = $1")
+        sqlx::query("DELETE FROM product_version_option_values WHERE option_id = $1 AND NOT entry_id = ANY($2)")
             .bind(id)
+            .bind(&option.value_ids)
             .execute(transaction.executor())
             .await?;
 

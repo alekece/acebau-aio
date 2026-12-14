@@ -15,13 +15,14 @@ pub mod referentials;
 pub mod settings;
 pub mod suppliers;
 
-use axum::{Router, extract::DefaultBodyLimit, routing::get};
+use axum::{Router, extract::DefaultBodyLimit, middleware, routing::get};
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     api::{ApiDoc, ApiState},
+    cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
 };
@@ -110,6 +111,17 @@ impl Default for Routes {
                     products::update_product_version_option,
                     products::delete_product_version_option
                 ))
+                .routes(routes!(products::list_product_variants, products::add_product_variant))
+                .routes(routes!(
+                    products::get_product_variant,
+                    products::update_product_variant,
+                    products::delete_product_variant
+                ))
+                .routes(routes!(products::copy_product_variant))
+                .routes(routes!(
+                    products::get_product_variant_sku,
+                    products::regenerate_product_variant_sku
+                ))
                 .routes(routes!(
                     printed_pieces::list_printed_pieces,
                     printed_pieces::create_printed_piece
@@ -187,6 +199,7 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
+            .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)
     }

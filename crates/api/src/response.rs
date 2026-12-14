@@ -46,8 +46,15 @@ pub enum ErrorCode {
     UnitInUse,
     /// The piece version already has a print profile for this machine model and nozzle diameter.
     ProfileTaken,
+    /// Another variant of the product version already takes these option values.
+    VariantTaken,
+    /// Another variant of the product version already has this SKU.
+    SkuTaken,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
+    /// The browser says a page of another origin sent this request, and the API refuses such requests when they
+    /// change data.
+    CrossOriginRequest,
 }
 
 impl PartialSchema for ErrorCode {
@@ -133,12 +140,24 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::ProfileTaken)
     }
 
+    pub fn variant_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::VariantTaken)
+    }
+
+    pub fn sku_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::SkuTaken)
+    }
+
     pub fn unit_in_use() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::UnitInUse)
     }
 
     pub fn file_too_large() -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
+    }
+
+    pub fn cross_origin_request() -> Self {
+        Self::new(StatusCode::FORBIDDEN, ErrorCode::CrossOriginRequest)
     }
 }
 
@@ -160,6 +179,12 @@ impl From<DatabaseError> for ErrorResponse {
                 if constraint == "print_profiles_machine_model_nozzle_key" =>
             {
                 return Self::profile_taken();
+            }
+            DatabaseError::UniqueViolation { constraint } if constraint == "product_variants_values_key" => {
+                return Self::variant_taken();
+            }
+            DatabaseError::UniqueViolation { constraint } if constraint == "product_variants_sku_key" => {
+                return Self::sku_taken();
             }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
             DatabaseError::ForeignKeyViolation { constraint } if constraint == "offers_material_unit_fkey" => {

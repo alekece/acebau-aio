@@ -2,7 +2,7 @@
 
 use std::{num::NonZeroUsize, str::FromStr};
 
-use acebau_unit::{Decimal, Price};
+use acebau_unit::{Decimal, Price, Time};
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{File, FileId, Product, ProductId, ProductVersionFile, ProductVersionOption},
+    models::{File, FileId, Product, ProductId, ProductVariant, ProductVersionFile, ProductVersionOption},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -63,6 +63,8 @@ pub struct ProductVersion {
     /// Its price excluding VAT.
     pub price: NonNegative<Price>,
     pub reseller_divider: ResellerDivider,
+    /// The working time its variants take to make; unknown until set.
+    pub labour_time: Option<NonNegative<Time>>,
     pub description: Option<NonBlank>,
     /// Its assembled 3D model, a 3MF, STEP or STL file, when it has one.
     pub model_file_id: Option<FileId>,
@@ -87,6 +89,10 @@ pub struct NewProductVersion {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
+    /// Its labour time; `null` leaves it unknown.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub labour_time: Option<Option<NonNegative<Time>>>,
     /// Its description; `null` gives it none.
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
@@ -98,6 +104,10 @@ pub struct NewProductVersion {
     /// Whether it starts with copies of the options of the version on sale, with their values; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_options: bool,
+    /// Whether it starts with copies of the variants of the version on sale, keeping their SKUs, along with copies of
+    /// its options whose values they take; `false` by default.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_variants: bool,
 }
 
 /// The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
@@ -118,6 +128,9 @@ pub struct ProductVersionPatch {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub labour_time: Option<Option<NonNegative<Time>>>,
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
@@ -214,11 +227,13 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             .ok_or(Error::NotFound)
     }
 
-    /// The version on sale of the product `product_id`; none when it has no version.
+    /// The version on sale of the product `product_id`, locked until the transaction ends so its variants stay as they
+    /// are; none when it has no version.
     async fn current_of(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
         let version = sqlx::query_as(
             "SELECT product_versions.* FROM product_versions \
-             JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1",
+             JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1 \
+             FOR UPDATE OF product_versions",
         )
         .bind(product_id)
         .fetch_optional(self.executor())
@@ -320,6 +335,9 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .reseller_divider
                 .or(source.as_ref().map(|version| version.reseller_divider))
                 .unwrap_or(ResellerDivider::DEFAULT),
+            labour_time: new
+                .labour_time
+                .unwrap_or_else(|| source.as_ref().and_then(|version| version.labour_time)),
             description: new
                 .description
                 .clone()
@@ -328,13 +346,14 @@ impl<C: Connection> Repository<ProductVersion> for C {
         };
 
         let id = sqlx::query_scalar(
-            "INSERT INTO product_versions (product_id, number, price, reseller_divider, description, model_file_id) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, description, \
+             model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
         .bind(version.price)
         .bind(version.reseller_divider)
+        .bind(version.labour_time)
         .bind(&version.description)
         .bind(version.model_file_id)
         .fetch_one(transaction.executor())
@@ -347,11 +366,18 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .await?;
         }
 
-        if let Some(source) = source.filter(|_| new.copy_options) {
-            transaction
+        if let Some(source) = source.filter(|_| new.copy_options || new.copy_variants) {
+            let option_copies = transaction
                 .repository::<ProductVersionOption>()
                 .copy_all(source.id, id)
                 .await?;
+
+            if new.copy_variants {
+                transaction
+                    .repository::<ProductVariant>()
+                    .copy_all(source.id, id, &option_copies)
+                    .await?;
+            }
         }
 
         sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
@@ -383,8 +409,8 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(version)
     }
 
-    /// Deletes a version that is not on sale for good, with its files and its 3D model unless something else holds
-    /// them. Fails with [`Error::NotFound`] when it does not exist, and with [`Error::InvalidValue`] when it is its
+    /// Deletes a version that is not on sale for good, with its variants, and its files, its 3D model and its variants'
+    /// photos unless something else holds them. Fails with [`Error::NotFound`] when it does not exist, and with [`Error::InvalidValue`] when it is its
     /// product's current version.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         self.repository::<ProductVersion>()
@@ -434,18 +460,20 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         let version = ProductVersion {
             price: patch.price.unwrap_or(stored.price),
             reseller_divider: patch.reseller_divider.unwrap_or(stored.reseller_divider),
+            labour_time: patch.labour_time.unwrap_or(stored.labour_time),
             description: patch.description.unwrap_or(stored.description),
             model_file_id,
             ..stored
         };
 
         sqlx::query(
-            "UPDATE product_versions SET price = $2, reseller_divider = $3, description = $4, model_file_id = $5 \
-             WHERE id = $1",
+            "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, description = $5, \
+             model_file_id = $6 WHERE id = $1",
         )
         .bind(id)
         .bind(version.price)
         .bind(version.reseller_divider)
+        .bind(version.labour_time)
         .bind(&version.description)
         .bind(version.model_file_id)
         .execute(transaction.executor())
@@ -489,12 +517,18 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .fetch_all(transaction.executor())
                 .await?;
 
+        let photo_file_ids: Vec<Option<FileId>> =
+            sqlx::query_scalar("DELETE FROM product_variants WHERE product_version_id = $1 RETURNING photo_file_id")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
+
         sqlx::query("DELETE FROM product_versions WHERE id = $1")
             .bind(id)
             .execute(transaction.executor())
             .await?;
 
-        file_ids.extend(model_file_id);
+        file_ids.extend(photo_file_ids.into_iter().flatten().chain(model_file_id));
 
         let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
 
@@ -512,7 +546,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        models::{NewProductVersionFile, ReferentialEntryRef},
+        models::{NewProductVariant, NewProductVersionFile, ProductVariant, ReferentialEntryRef},
         testing::{assert_repository_contract, file, name, product},
     };
 
@@ -531,7 +565,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn deleting_a_version_deletes_its_files_and_its_model(pool: PgPool) {
+    async fn deleting_a_version_deletes_its_files_its_model_and_its_variants_photos(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let first = NewProductVersion {
@@ -545,7 +579,7 @@ mod tests {
             .unwrap();
         let mut file_ids = Vec::new();
 
-        for label in ["desk.stl", "notice.pdf"] {
+        for label in ["desk.stl", "notice.pdf", "desk.jpg"] {
             file_ids.push(database.repository::<File>().insert(&file(label)).await.unwrap().id);
         }
 
@@ -583,9 +617,25 @@ mod tests {
         assert!(database.repository::<ProductVersion>().fetch_by_id(v1.id).await.is_ok());
         assert_eq!(
             database.repository::<File>().fetch_many(&file_ids).await.unwrap().len(),
-            2
+            file_ids.len()
         );
 
+        database
+            .repository::<ProductVariant>()
+            .insert(&(
+                v1.id,
+                NewProductVariant {
+                    values: Vec::new(),
+                    photo_file_id: Some(file_ids[2]),
+                    price: None,
+                    length: None,
+                    width: None,
+                    height: None,
+                    weight: None,
+                },
+            ))
+            .await
+            .unwrap();
         database
             .repository::<ProductVersion>()
             .insert(&(desk.id, NewProductVersion::default()))
@@ -598,7 +648,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(removed_file_keys.len(), 2);
+        assert_eq!(removed_file_keys.len(), 3);
         assert!(
             database
                 .repository::<File>()
@@ -629,6 +679,7 @@ mod tests {
                     number: Positive::new(number).unwrap(),
                     price,
                     reseller_divider: ResellerDivider::DEFAULT,
+                    labour_time: None,
                     description: None,
                     model_file_id: None,
                 },

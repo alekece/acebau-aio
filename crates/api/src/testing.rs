@@ -74,6 +74,13 @@ impl TestApp {
 
     /// Sends `content` as a file named `name` in a multipart form with `method`.
     pub async fn upload(&self, method: &str, uri: &str, name: &str, content: &[u8]) -> (StatusCode, Value) {
+        let (status, _, body) = self.send(Self::upload_request(method, uri, name, content)).await;
+
+        (status, body)
+    }
+
+    /// A request sending `content` as a file named `name` in a multipart form with `method`.
+    pub fn upload_request(method: &str, uri: &str, name: &str, content: &[u8]) -> Request<Body> {
         let boundary = "acebau-test-boundary";
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
@@ -84,7 +91,7 @@ impl TestApp {
         body.extend_from_slice(content);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
 
-        let request = Request::builder()
+        Request::builder()
             .method(method)
             .uri(uri)
             .header(
@@ -92,11 +99,7 @@ impl TestApp {
                 format!("multipart/form-data; boundary={boundary}"),
             )
             .body(Body::from(body))
-            .unwrap();
-
-        let (status, _, body) = self.send(request).await;
-
-        (status, body)
+            .unwrap()
     }
 
     /// Gets `uri`, answering its body as bytes.
