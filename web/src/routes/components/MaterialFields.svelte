@@ -1,20 +1,20 @@
 <script lang="ts">
-	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { categories, units, type Material, type Unit } from './example.svelte.js';
+	import { units } from './example.svelte.js';
+	import { kinds, type MaterialForm, type MaterialKind } from './materials.js';
 
 	let {
 		material = $bindable(),
 		onchange
 	}: {
-		material: Material;
-		/** Called when a choice is picked; typed fields report their changes through the form. */
-		onchange: () => void;
+		material: MaterialForm;
+		/** Called with the field when a choice is picked; typed fields report their changes through the form. */
+		onchange: (field: 'unit' | 'kind') => void;
 	} = $props();
 </script>
 
@@ -22,20 +22,6 @@
 	<Field.Field>
 		<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
 		<Input id="material-name" required bind:value={material.name} />
-	</Field.Field>
-{/snippet}
-
-{#snippet category()}
-	<Field.Field>
-		<Field.Label for="material-category" required>{m.material_category()}</Field.Label>
-		<CreatableCombobox
-			required
-			id="material-category"
-			bind:value={() => material.category, (value) => ((material.category = value), onchange())}
-			options={categories}
-			placeholder={m.material_category_choose()}
-			oncreate={(name: string) => categories.push(name)}
-		/>
 	</Field.Field>
 {/snippet}
 
@@ -50,7 +36,10 @@
 		<Select.Root
 			type="single"
 			value={material.unit}
-			onValueChange={(value: string) => ((material.unit = value as Unit), onchange())}
+			onValueChange={(value: string) => (
+				(material.unit = value as MaterialForm['unit']),
+				onchange('unit')
+			)}
 		>
 			<Select.Trigger id="material-unit" aria-required="true" class="w-full">
 				{units[material.unit].label()}
@@ -58,6 +47,26 @@
 			<Select.Content>
 				{#each Object.entries(units) as [key, unit] (key)}
 					<Select.Item value={key} label={unit.label()} />
+				{/each}
+			</Select.Content>
+		</Select.Root>
+	</Field.Field>
+{/snippet}
+
+{#snippet kind()}
+	<Field.Field>
+		<Field.Label for="material-kind" required>{m.material_kind()}</Field.Label>
+		<Select.Root
+			type="single"
+			value={material.kind}
+			onValueChange={(value: string) => ((material.kind = value as MaterialKind), onchange('kind'))}
+		>
+			<Select.Trigger id="material-kind" aria-required="true" class="w-full">
+				{kinds[material.kind]()}
+			</Select.Trigger>
+			<Select.Content>
+				{#each Object.entries(kinds) as [key, label] (key)}
+					<Select.Item value={key} label={label()} />
 				{/each}
 			</Select.Content>
 		</Select.Root>
@@ -74,7 +83,7 @@
 <!-- Short fields share lines, two to a line. -->
 <div class="grid items-start gap-4 sm:grid-cols-2">
 	{@render name()}
-	{@render category()}
 	{@render unit()}
+	{@render kind()}
 	{@render note()}
 </div>

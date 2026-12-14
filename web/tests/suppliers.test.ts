@@ -153,7 +153,16 @@ test('keeps a rejected international phone number from creating a supplier', asy
 });
 
 test('a late supplier save does not replace a material heading', async ({ page }) => {
-	const api = new FakeApi([], [], [], [leroyMerlin]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[leroyMerlin],
+		{},
+		[],
+		[],
+		[{ name: 'Douille E14', unit: 'piece' }]
+	);
 
 	await open(page, api, '/components/suppliers/1');
 
@@ -174,6 +183,8 @@ test('a late supplier save does not replace a material heading', async ({ page }
 	await page.locator('#supplier-note').fill('Nouveau commerce');
 	await page.locator('#supplier-note').press('Tab');
 	await started;
+	await page.getByRole('link', { name: 'Fournisseurs' }).click();
+	await page.getByRole('tab', { name: 'Matériaux' }).click();
 	await page.getByRole('link', { name: 'Douille E14' }).click();
 	await expect(page).toHaveURL(/\/components\/materials\/1$/);
 	await expect(page.getByRole('heading', { name: 'Douille E14' })).toBeVisible();

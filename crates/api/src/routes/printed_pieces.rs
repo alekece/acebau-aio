@@ -35,13 +35,22 @@ pub struct PrintedPieceResponse {
 }
 
 /// A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[schema(as = NewPrintedPieceVersion)]
 pub struct NewPrintedPieceVersionBody {
     /// The version of the same piece to copy: its description, and its file as a copy sharing its content. Without
     /// it, the version starts blank.
     #[serde(default)]
     pub copy_from: Option<PrintedPieceVersionId>,
+    /// Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default.
+    #[serde(default = "NewPrintedPieceVersionBody::default_copy_print_profiles")]
+    pub copy_print_profiles: bool,
+}
+
+impl NewPrintedPieceVersionBody {
+    const fn default_copy_print_profiles() -> bool {
+        true
+    }
 }
 
 impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
@@ -217,7 +226,8 @@ pub async fn list_printed_piece_versions(
 }
 
 /// Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
-/// it current. A copied file is a copy sharing its content, which either can replace without changing the other.
+/// it current. A copied file is a copy sharing its content, which either can replace without changing the other, and
+/// a copy starts with copies of the print profiles unless asked not to.
 #[utoipa::path(
     post,
     path = "/api/printed-pieces/{id}/versions",
@@ -239,6 +249,7 @@ pub async fn add_printed_piece_version(
     let new = NewPrintedPieceVersion {
         printed_piece_id: id,
         copy_from: body.copy_from,
+        copy_print_profiles: body.copy_print_profiles,
     };
 
     let version = database.repository::<PrintedPieceVersion>().insert(&new).await?;
@@ -1075,6 +1086,71 @@ mod tests {
             StatusCode::NOT_FOUND,
             "deleting a piece deletes its profiles"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_copy_starts_with_copies_of_the_print_profiles_unless_asked_not_to(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = create_machine_model(&app, "P1S").await;
+        let k2 = create_machine_model(&app, "K2").await;
+        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let first = piece["current_version"]["id"].clone();
+        let profiles_uri = |version: &Value| format!("{piece_uri}/versions/{version}/profiles");
+
+        for (machine_model, quality) in [(&p1s, 5), (&k2, 4)] {
+            let profile = json!({
+                "machine_model_id": machine_model, "nozzle_diameter": "400", "printing_time": "5040",
+                "filament_mass": "70", "pieces_per_plate": 3, "quality": quality,
+            });
+            let (status, created) = app.json("POST", &profiles_uri(&first), &profile).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+        }
+
+        let without_ids = |profiles: &Value| {
+            profiles
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|profile| {
+                    let mut profile = profile.clone();
+                    let profile_fields = profile.as_object_mut().unwrap();
+
+                    profile_fields.remove("id");
+                    profile_fields.remove("printed_piece_version_id");
+
+                    profile
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let (_, originals) = app.get(&profiles_uri(&first)).await;
+        let copy = add_version(&app, &piece_uri, &json!({ "copy_from": first })).await;
+        let (_, copies) = app.get(&profiles_uri(&copy["id"])).await;
+
+        assert_eq!(without_ids(&copies), without_ids(&originals));
+        assert_eq!(app.get(&piece_uri).await.1["profile_count"], 2);
+
+        let (status, _) = app
+            .delete(&format!("{}/{}", profiles_uri(&copy["id"]), copies[0]["id"]))
+            .await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&profiles_uri(&first)).await.1,
+            originals,
+            "removing a copy leaves the version it came from unchanged"
+        );
+
+        let without = add_version(
+            &app,
+            &piece_uri,
+            &json!({ "copy_from": first, "copy_print_profiles": false }),
+        )
+        .await;
+
+        assert_eq!(app.get(&profiles_uri(&without["id"])).await.1, json!([]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

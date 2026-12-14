@@ -2759,7 +2759,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes\nit current. A copied file is a copy sharing its content, which either can replace without changing the other.",
+        "summary": "Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes\nit current. A copied file is a copy sharing its content, which either can replace without changing the other, and\na copy starts with copies of the print profiles unless asked not to.",
         "operationId": "add_printed_piece_version",
         "parameters": [
           {
@@ -7601,6 +7601,10 @@
                 "type": "null"
               }
             ]
+          },
+          "copy_print_profiles": {
+            "type": "boolean",
+            "description": "Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default."
           }
         }
       },

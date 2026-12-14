@@ -54,8 +54,8 @@
 	import {
 		filamentName,
 		filaments,
-		materials,
 		models,
+		offersOfMaterial,
 		printedProfiles,
 		setPrintedProfiles,
 		suppliers,
@@ -66,6 +66,13 @@
 	} from '../../example.svelte.js';
 	import FilamentFields from '../../FilamentFields.svelte';
 	import MaterialFields from '../../MaterialFields.svelte';
+	import {
+		MATERIAL_FIELDS,
+		materialBody,
+		materialForm,
+		type MaterialForm,
+		type MaterialPatch
+	} from '../../materials.js';
 	import PieceFields from '../../PieceFields.svelte';
 	import {
 		attachFile,
@@ -97,16 +104,17 @@
 		suppliers: m.components_tab_suppliers
 	};
 
-	// Each change is sent as soon as it is made; the example stands in for the API, except for a piece or a supplier.
+	// Each change is sent as soon as it is made; the example stands in for the API for what it does not serve yet.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
-	// The saves of each piece and supplier, by its API address.
+	// The saves of each piece, material and supplier, by its API address.
 	const resourceAutosaves = new SvelteMap<string, Autosave>();
 
 	const kind = $derived(page.params.kind as Kind);
-	// A piece's or supplier's identifier, or the position of an example item in its list.
+	// The identifier of an item from the API, or the position of an example item in its list.
 	const index = $derived(Number(page.params.index));
 	const shownAutosave = $derived(
 		(kind === 'pieces' && resourceAutosaves.get(pieceResource(index))) ||
+			(kind === 'materials' && resourceAutosaves.get(materialResource(index))) ||
 			(kind === 'suppliers' && resourceAutosaves.get(supplierResource(index))) ||
 			autosave
 	);
@@ -114,7 +122,12 @@
 	let piece = $state<ShownPiece>();
 	// Each piece's fields as last saved, by identifier, so a save sends only what changed since.
 	const savedPieces = new SvelteMap<number, PieceForm>();
-	const material = $derived(kind === 'materials' ? materials[index] : undefined);
+	// The material comes from the API, found by its identifier in the address; its fields are edited in place.
+	let material = $state<MaterialForm & { id: number }>();
+	// Each material's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedMaterials = new SvelteMap<number, MaterialForm>();
+	// The example offers of the material shown, until the API serves them.
+	let materialOffers = $state<Offer[]>([]);
 	const filament = $derived(kind === 'filaments' ? filaments[index] : undefined);
 	// The supplier comes from the API, found by its identifier in the address; its fields are edited in place.
 	let supplier = $state<SupplierForm & { id: number }>();
@@ -123,34 +136,21 @@
 	let loadError = $state<unknown>();
 	let loads = 0;
 
-	const offers = $derived(material?.offers ?? filament?.offers);
+	const offers = $derived(material ? materialOffers : filament?.offers);
 	const supplierName = $derived(supplier?.name);
 	const sold = $derived(
 		supplierName
-			? [
-					...materials.flatMap((item, at) =>
-						item.offers
-							.filter((offer) => offer.supplier === supplierName)
-							.map((offer) => ({
-								name: item.name,
-								brand: offer.brand,
-								kind: 'materials' as const,
-								at,
-								offer
-							}))
-					),
-					...filaments.flatMap((item, at) =>
-						item.offers
-							.filter((offer) => offer.supplier === supplierName)
-							.map((offer) => ({
-								name: `${item.type} ${item.color}`,
-								brand: item.brand,
-								kind: 'filaments' as const,
-								at,
-								offer
-							}))
-					)
-				]
+			? filaments.flatMap((item, at) =>
+					item.offers
+						.filter((offer) => offer.supplier === supplierName)
+						.map((offer) => ({
+							name: `${item.type} ${item.color}`,
+							brand: item.brand,
+							kind: 'filaments' as const,
+							at,
+							offer
+						}))
+				)
 			: []
 	);
 
@@ -189,12 +189,13 @@
 		untrack(() => {
 			title = currentName();
 			if (shown === 'pieces') openPiece(id);
+			if (shown === 'materials') openMaterial(id);
 			if (shown === 'suppliers') openSupplier(id);
 		});
 	});
 
 	function currentName() {
-		return material?.name ?? (filament ? filamentName(filament) : undefined) ?? '';
+		return filament ? filamentName(filament) : '';
 	}
 
 	/** A piece as its page shows it: its fields, its versions, and its current version with its file. */
@@ -379,6 +380,70 @@
 		else await refreshPiece(id);
 	}
 
+	/** Shows the material `id` once no save of it is in flight, by this page or one left since. */
+	function openMaterial(id: number) {
+		const load = ++loads;
+		const read = () =>
+			ApiError.unwrap(api.GET('/api/materials/{id}', { params: { path: { id } } }));
+
+		material = undefined;
+		loadError = undefined;
+		settled(materialResource(id))
+			.then(() => fresh(read))
+			.then(
+				(loaded) => {
+					if (load !== loads) return;
+
+					const form = materialForm(loaded);
+
+					savedMaterials.set(id, form);
+					materialOffers = offersOfMaterial(id);
+					material = { ...form, id };
+					title = loaded.name;
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
+	}
+
+	function materialResource(id: number) {
+		return `/api/materials/${id}`;
+	}
+
+	/** Sends the field as it was when left or picked; the title then shows the name as saved. */
+	async function saveMaterial(
+		id: number,
+		current: MaterialForm,
+		field: (typeof MATERIAL_FIELDS)[number]
+	) {
+		const saved = savedMaterials.get(id);
+
+		if (!saved || current[field] === saved[field]) return;
+
+		const fields = materialBody(current);
+		const body: MaterialPatch = {};
+		Object.assign(body, { [field]: fields[field] });
+
+		const request = api.PATCH('/api/materials/{id}', { params: { path: { id } }, body });
+		const updated = await ApiError.unwrap(request);
+
+		savedMaterials.set(id, { ...saved, [field]: current[field] });
+		if (kind === 'materials' && index === id && material?.id === id) title = updated.name;
+	}
+
+	/** Queues a save of the material's field as it is when it is left, so later edits never join it. */
+	function saveMaterialField(field: (typeof MATERIAL_FIELDS)[number]) {
+		if (!material) return;
+
+		const { id, ...current } = $state.snapshot(material);
+
+		void resourceAutosave(materialResource(id)).save(
+			() => saveMaterial(id, current, field),
+			materialResource(id)
+		);
+	}
+
 	/** Shows the supplier `id` once no save of it is in flight, by this page or one left since. */
 	function openSupplier(id: number) {
 		const load = ++loads;
@@ -456,8 +521,8 @@
 			return;
 		}
 
-		// A piece's profiles stay on this page until the API serves them; its reference saves on its own.
-		if (kind !== 'pieces') title = currentName();
+		// A piece's profiles and a material's offers stay on this page until the API serves them.
+		if (kind === 'filaments') title = currentName();
 		void autosave.save();
 	}
 
@@ -475,6 +540,12 @@
 			const field = target.id === 'piece-reference' ? 'reference' : 'description';
 
 			return changePiece((id) => savePiece(id, current.id, form, field));
+		}
+
+		const materialField = target.id.replace('material-', '') as (typeof MATERIAL_FIELDS)[number];
+
+		if (kind === 'materials' && MATERIAL_FIELDS.includes(materialField)) {
+			return saveMaterialField(materialField);
 		}
 
 		if (kind !== 'suppliers') return save();
@@ -720,7 +791,7 @@
 			</Section>
 		{:else if material}
 			<Section title={m.section_information()} padded>
-				<MaterialFields bind:material={materials[index]} onchange={save} />
+				<MaterialFields bind:material onchange={saveMaterialField} />
 			</Section>
 			{@render offerTable(true)}
 		{:else if filament}
@@ -764,11 +835,7 @@
 								<Table.Cell>{entry.brand}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(Number(entry.offer.price))}
-									<span class="text-muted-foreground">
-										{entry.kind === 'materials'
-											? m.unit_excluding_vat()
-											: m.unit_excluding_vat_kilogram()}
-									</span>
+									<span class="text-muted-foreground">{m.unit_excluding_vat_kilogram()}</span>
 								</Table.Cell>
 							</Table.Row>
 						{:else}

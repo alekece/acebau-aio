@@ -9,7 +9,7 @@ use sqlx::{Postgres, query::QueryAs};
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{File, FileId, PrintedPiece, PrintedPieceId},
+    models::{File, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     types::{NonBlank, Positive},
 };
 
@@ -44,6 +44,8 @@ pub struct NewPrintedPieceVersion {
     /// The version of the same piece to copy: its description, and its file as a copy sharing its content. Without
     /// it, the version starts blank.
     pub copy_from: Option<PrintedPieceVersionId>,
+    /// Whether a copy also starts with copies of the print profiles of the version it copies.
+    pub copy_print_profiles: bool,
 }
 
 /// The fields of a version to change; a field left out keeps its value, and `null` clears it.
@@ -190,8 +192,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
                 transaction
                     .repository::<PrintedPieceVersion>()
                     .fetch_of(new.printed_piece_id, source_id)
-                    .await?
-                    .data,
+                    .await?,
             ),
             None => None,
         };
@@ -206,10 +207,17 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
              SELECT $1, max(number) + 1, $2, $3 FROM printed_piece_versions WHERE printed_piece_id = $1 RETURNING *",
         )
         .bind(new.printed_piece_id)
-        .bind(source.and_then(|source| source.description))
+        .bind(source.as_ref().and_then(|source| source.description.clone()))
         .bind(file_id)
         .fetch_one(transaction.executor())
         .await?;
+
+        if let Some(source) = source.filter(|_| new.copy_print_profiles) {
+            transaction
+                .repository::<PrintProfile>()
+                .copy_all(source.id, record.id)
+                .await?;
+        }
 
         sqlx::query("UPDATE printed_pieces SET current_version_id = $2 WHERE id = $1")
             .bind(new.printed_piece_id)
@@ -384,6 +392,7 @@ mod tests {
                     NewPrintedPieceVersion {
                         printed_piece_id: base.id,
                         copy_from: None,
+                        copy_print_profiles: false,
                     },
                     PrintedPieceVersion {
                         printed_piece_id: base.id,

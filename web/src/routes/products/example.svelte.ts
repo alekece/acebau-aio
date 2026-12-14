@@ -119,8 +119,6 @@ export const optionLibrary = $state<LibraryOption[]>([
 	}
 ]);
 
-export const fileKinds = $state(['Notice', 'Visuel', 'Étiquette']);
-
 const lampSizes = {
 	M: {
 		weight: '750',
@@ -336,6 +334,35 @@ export const products = $state<Product[]>([
 // The example's SKUs follow the same formula as the API's.
 for (const product of products) makeSkus(product);
 
+/**
+ * Stand-ins for the products the API serves, by identifier, holding what it does not serve yet: the options and variants
+ * of their versions.
+ */
+export const standIns = $state<Record<number, Product>>({});
+
+/** Puts what the API serves of the product `id` in its stand-in, keeping the options and variants of its versions. */
+export function syncStandIn(
+	id: number,
+	product: Omit<Product, 'slug' | 'versions'>,
+	versions: Array<Pick<ProductVersion, 'number' | 'price' | 'divider' | 'description'>>
+) {
+	const kept = standIns[id]?.versions ?? [];
+
+	standIns[id] = {
+		...product,
+		slug: String(id),
+		versions: versions.map((version) => ({
+			added: '',
+			model: null,
+			files: [],
+			options: [],
+			variants: [],
+			...kept.find((item) => item.number === version.number),
+			...version
+		}))
+	};
+}
+
 /** The version on sale, whose variants are listed and costed. */
 export function currentVersion(product: Product) {
 	return (
@@ -346,19 +373,6 @@ export function currentVersion(product: Product) {
 /** Whether a deletion left the variant without one of its options' values. */
 export function variantIncomplete(version: ProductVersion, variant: Variant) {
 	return version.options.some((option) => !variant.options[option.name]);
-}
-
-/** Whether a deletion left the product, or its current version, with a field to fill in again. */
-export function productIncomplete(product: Product) {
-	const version = currentVersion(product);
-
-	return (
-		!product.collection ||
-		!product.category ||
-		version.options.some((option) => !option.source) ||
-		version.files.some((file) => !file.kind) ||
-		version.variants.some((variant) => variantIncomplete(version, variant))
-	);
 }
 
 export function productName(product: Product) {
@@ -373,37 +387,6 @@ function capitals(text: string) {
 		.toUpperCase()
 		.replace(/[^A-Z0-9.]+/g, '-')
 		.replace(/^-|-$/g, '');
-}
-
-/** A slug for the address of a product, from its name. */
-export function slugOf(product: Product) {
-	return capitals(productName(product)).toLowerCase();
-}
-
-/** The code first suggested for a collection, category or name: its first three letters. */
-export function suggestedCode(name: string) {
-	return capitals(name).replace(/-/g, '').slice(0, 3);
-}
-
-/**
- * The code of a product's name: its first three letters, with a number after them when another product of the same
- * category and collection already has them.
- */
-export function nameCode(product: Product) {
-	const base = suggestedCode(product.name);
-	const taken = (code: string) =>
-		products.some(
-			(other) =>
-				other !== product &&
-				other.category === product.category &&
-				other.collection === product.collection &&
-				other.code === code
-		);
-	let code = base;
-
-	for (let number = 2; base && taken(code); number += 1) code = `${base}${number}`;
-
-	return code;
 }
 
 /** A code not yet taken in the list: the suggested one, with a number after it when needed. */
@@ -460,7 +443,7 @@ export function distinctSku(sku: string, taken: string[]) {
 }
 
 /** Makes every SKU of the product again, as for a new product. */
-export function makeSkus(product: Product) {
+function makeSkus(product: Product) {
 	for (const version of product.versions) {
 		const taken: string[] = [];
 
@@ -556,6 +539,9 @@ export function marginsOf(version: ProductVersion, variant: Variant) {
 }
 
 /** Stands in for the API's reseller price: the selling price divided by the version's divider. */
-export function resellerPrice(version: ProductVersion, variant?: Variant) {
+export function resellerPrice(
+	version: Pick<ProductVersion, 'price' | 'divider'>,
+	variant?: Variant
+) {
 	return Number(variant?.price || version.price) / Number(version.divider || 1);
 }
