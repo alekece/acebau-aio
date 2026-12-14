@@ -392,7 +392,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_repository_contract, name},
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name},
     };
 
     fn material(label: &str) -> NewMaterial {
@@ -407,8 +407,9 @@ mod tests {
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
-        assert_repository_contract::<Material, _, _>(
-            &mut Database::from(pool),
+        let mut database = Database::from(pool);
+        let rows = assert_repository_contract::<Material, _, _>(
+            &mut database,
             ["Tape", "Cord", "Cable"].map(|label| {
                 let new = material(label);
                 let expected = Material {
@@ -430,5 +431,7 @@ mod tests {
             |row| &row.name,
         )
         .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
     }
 }
