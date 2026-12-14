@@ -131,7 +131,7 @@ pub async fn list_machine_model_print_profiles(
 ) -> Result<Json<Vec<MachineModelPrintProfile>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    transaction.repository::<MachineModel>().fetch_by_id(id).await?;
+    transaction.repository::<MachineModel>().ensure_exists(id).await?;
 
     let profiles = transaction.repository::<PrintProfile>().of_machine_model(id).await?;
 
