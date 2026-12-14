@@ -1571,7 +1571,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MaterialRecordPage"
+                  "$ref": "#/components/schemas/MaterialResponsePage"
                 }
               }
             }
@@ -1620,7 +1620,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MaterialRecord"
+                  "$ref": "#/components/schemas/MaterialResponse"
                 }
               }
             }
@@ -1682,7 +1682,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MaterialRecord"
+                  "$ref": "#/components/schemas/MaterialResponse"
                 }
               }
             }
@@ -1713,7 +1713,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Deletes a material for good.",
+        "summary": "Deletes a material for good, with its offers.",
         "operationId": "delete_material",
         "parameters": [
           {
@@ -1785,7 +1785,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MaterialRecord"
+                  "$ref": "#/components/schemas/MaterialResponse"
                 }
               }
             }
@@ -1812,6 +1812,264 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/materials/{id}/offers": {
+      "get": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Lists the offers of a material, from the oldest.",
+        "operationId": "list_material_offers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The material's offers, from the oldest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OfferResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No material has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Adds an offer to a material, starting its price history. Its quantity per lot is in the material's unit.",
+        "operationId": "add_material_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOffer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added offer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No material has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/materials/{id}/offers/{offer_id}": {
+      "delete": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Deletes an offer of a material and its price history for good.",
+        "operationId": "delete_material_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          },
+          {
+            "name": "offer_id",
+            "in": "path",
+            "description": "The offer's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OfferId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The offer is deleted"
+          },
+          "404": {
+            "description": "The material has no offer with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the brand or the link. A change of lot price\nor quantity per lot joins the offer's price history. An empty JSON object changes nothing and answers the offer as\nit is.",
+        "operationId": "update_material_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          },
+          {
+            "name": "offer_id",
+            "in": "path",
+            "description": "The offer's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OfferId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The offer as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The material has no offer with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4005,6 +4263,61 @@
           }
         }
       }
+    },
+    "/api/suppliers/{id}/offers": {
+      "get": {
+        "tags": [
+          "suppliers"
+        ],
+        "summary": "Lists the offers of a supplier, materials and filaments together, by item name.",
+        "operationId": "list_supplier_offers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The supplier's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SupplierId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The supplier's offers, by item name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SupplierOfferResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No supplier has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4820,6 +5133,49 @@
           "broken"
         ]
       },
+      "Material": {
+        "type": "object",
+        "description": "A supply that goes into a product, such as an E14 socket or a shipping box.",
+        "required": [
+          "name",
+          "unit",
+          "kind"
+        ],
+        "properties": {
+          "category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "An entry of the material categories; deleting the entry empties it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MaterialKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Unique among materials."
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "A short practical detail, such as a compatibility."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MaterialUnit"
+          }
+        }
+      },
       "MaterialId": {
         "type": "integer",
         "format": "int64",
@@ -4869,65 +5225,44 @@
           }
         }
       },
-      "MaterialRecord": {
+      "MaterialResponse": {
         "allOf": [
           {
-            "type": "object",
-            "description": "A supply that goes into a product, such as an E14 socket or a shipping box.",
-            "required": [
-              "name",
-              "unit",
-              "kind"
-            ],
-            "properties": {
-              "category_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the material categories; deleting the entry empties it."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "kind": {
-                "$ref": "#/components/schemas/MaterialKind"
-              },
-              "name": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "Unique among materials."
-              },
-              "note": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/NonBlank",
-                    "description": "A short practical detail, such as a compatibility."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "unit": {
-                "$ref": "#/components/schemas/MaterialUnit"
-              }
-            }
+            "$ref": "#/components/schemas/Material"
           },
           {
             "type": "object",
             "required": [
-              "id"
+              "id",
+              "offer_count",
+              "best_price"
             ],
             "properties": {
+              "best_price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Price",
+                    "description": "The lowest price of one unit of it among its offers, in its unit, excluding VAT; null without offers or when too\nlarge to be calculated."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/MaterialId"
+              },
+              "offer_count": {
+                "type": "integer",
+                "description": "How many offers it has.",
+                "minimum": 0
               }
             }
           }
-        ]
+        ],
+        "description": "A material with the figures of its offers, calculated each time it is read."
       },
-      "MaterialRecordPage": {
+      "MaterialResponsePage": {
         "type": "object",
         "required": [
           "records",
@@ -4942,7 +5277,7 @@
           "records": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MaterialRecord"
+              "$ref": "#/components/schemas/MaterialResponse"
             }
           },
           "total": {
@@ -5034,6 +5369,49 @@
           },
           "unit": {
             "$ref": "#/components/schemas/MaterialUnit"
+          }
+        }
+      },
+      "NewOffer": {
+        "type": "object",
+        "description": "An offer to create for an item, which the route creating it names.",
+        "required": [
+          "supplier_id",
+          "lot_price",
+          "quantity_per_lot"
+        ],
+        "properties": {
+          "brand": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The address of its page on the supplier's website."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lot_price": {
+            "$ref": "#/components/schemas/NonNegative_Price",
+            "description": "The price of one lot."
+          },
+          "quantity_per_lot": {
+            "$ref": "#/components/schemas/Positive_Fraction",
+            "description": "How much of the item one lot holds, in the item's unit."
+          },
+          "supplier_id": {
+            "$ref": "#/components/schemas/SupplierId"
           }
         }
       },
@@ -5247,6 +5625,143 @@
           "0.5"
         ]
       },
+      "Offer": {
+        "type": "object",
+        "description": "Where to buy a material or a filament and at what price, excluding VAT.",
+        "required": [
+          "supplier_id",
+          "lot_price",
+          "quantity_per_lot"
+        ],
+        "properties": {
+          "brand": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The address of its page on the supplier's website."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lot_price": {
+            "$ref": "#/components/schemas/NonNegative_Price",
+            "description": "The price of one lot."
+          },
+          "quantity_per_lot": {
+            "$ref": "#/components/schemas/Positive_Fraction",
+            "description": "How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in\nmetres, or 1000 for a 1 kg spool of filament, counted in grams."
+          },
+          "supplier_id": {
+            "$ref": "#/components/schemas/SupplierId"
+          }
+        }
+      },
+      "OfferId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an offer."
+      },
+      "OfferPatch": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lot_price": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "quantity_per_lot": {
+            "$ref": "#/components/schemas/Positive_Fraction"
+          },
+          "supplier_id": {
+            "$ref": "#/components/schemas/SupplierId"
+          }
+        }
+      },
+      "OfferResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Offer"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "material_id",
+              "filament_id",
+              "unit_price"
+            ],
+            "properties": {
+              "filament_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FilamentId",
+                    "description": "The filament offered, or null for a material."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/OfferId"
+              },
+              "material_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MaterialId",
+                    "description": "The material offered, or null for a filament."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit_price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Price",
+                    "description": "The price of one unit of its item, its lot price over its quantity per lot, excluding VAT; null when too large\nto be calculated."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "An offer with the price of one unit of its item, calculated each time it is read."
+      },
       "Percentage": {
         "$ref": "#/components/schemas/Fraction",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
@@ -5254,6 +5769,14 @@
       "PhoneNumber": {
         "type": "string",
         "description": "A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with\nthe country code, a French number having 9 digits after `+33`.\n\nBuilding or deserializing one reads it as people write it: spaces, dots, dashes, slashes and grouping\nparentheses are ignored, an optional French trunk prefix `(0)` is ignored only after `+33` or `0033`, `00`\nstands for `+`, and a number without a country prefix, such as `02 97 00 00 00`, is French. One read from the\ndatabase must already be in E.164 form."
+      },
+      "Positive_Fraction": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, without unit.",
+        "examples": [
+          "0.5"
+        ]
       },
       "Positive_Length": {
         "type": "string",
@@ -5318,6 +5841,14 @@
         "enum": [
           "W",
           "kW"
+        ]
+      },
+      "Price": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €.",
+        "examples": [
+          "0.5"
         ]
       },
       "PricePerTime": {
@@ -6099,6 +6630,26 @@
         "type": "integer",
         "format": "int64",
         "description": "The identifier of a supplier."
+      },
+      "SupplierOfferResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OfferResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "item_name"
+            ],
+            "properties": {
+              "item_name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The item's name: a material's name, or a filament's brand and colour."
+              }
+            }
+          }
+        ],
+        "description": "An offer of a supplier with the item it sells."
       },
       "SupplierPatch": {
         "type": "object",

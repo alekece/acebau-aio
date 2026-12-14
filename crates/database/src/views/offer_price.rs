@@ -1,6 +1,6 @@
 //! The price history of offers.
 
-use acebau_unit::{Decimal, Price};
+use acebau_unit::{Fraction, Price};
 use time::Date;
 
 use crate::{
@@ -15,7 +15,7 @@ pub struct OfferPrice {
     pub offer_id: OfferId,
     pub changed_on: Date,
     pub lot_price: NonNegative<Price>,
-    pub quantity_per_lot: Positive<Decimal>,
+    pub quantity_per_lot: Positive<Fraction>,
 }
 
 /// Which price history entries to find: every one, or only those of an offer.

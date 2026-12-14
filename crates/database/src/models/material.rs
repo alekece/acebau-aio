@@ -2,14 +2,20 @@
 
 use std::num::NonZeroUsize;
 
+use acebau_unit::{Decimal, Fraction, Price};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{
+    FromRow, Postgres, Row,
+    postgres::{PgArguments, PgRow},
+    query::QueryAs,
+};
 
 use crate::{
-    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    models::{MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
-    types::NonBlank,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
+    SqlCompat,
+    models::{MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef, UnitPrice},
+    types::{NonBlank, NonNegative, Positive},
 };
 
 /// The identifier of a material.
@@ -115,8 +121,46 @@ pub struct MaterialPatch {
     pub note: Option<Option<NonBlank>>,
 }
 
+/// What is read beside a material: the unit prices of its offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaterialMetadata {
+    pub offer_prices: Vec<UnitPrice>,
+}
+
+impl MaterialMetadata {
+    /// The lowest unit price among the material's offers, compared exactly; none without offers.
+    pub fn best_price(&self) -> Option<UnitPrice> {
+        self.offer_prices.iter().copied().min()
+    }
+}
+
+impl FromRow<'_, PgRow> for MaterialMetadata {
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        let lot_prices: Vec<Decimal> = row.try_get("offer_lot_prices")?;
+        let quantities: Vec<Decimal> = row.try_get("offer_quantities")?;
+
+        let offer_prices = lot_prices
+            .into_iter()
+            .zip(quantities)
+            .map(|(lot_price, quantity_per_lot)| {
+                Some(UnitPrice {
+                    lot_price: NonNegative::new(Price::new(lot_price)).ok()?,
+                    quantity_per_lot: Positive::new(Fraction::new(quantity_per_lot)).ok()?,
+                })
+            })
+            .collect::<Option<_>>()
+            .ok_or_else(|| sqlx::Error::Decode("an offer's lot price or quantity per lot is out of bounds".into()))?;
+
+        Ok(Self { offer_prices })
+    }
+}
+
 impl Identity for Material {
     type Id = MaterialId;
+}
+
+impl Expandable for Material {
+    type Metadata = MaterialMetadata;
 }
 
 impl Entity for Material {
@@ -181,6 +225,65 @@ impl<C: Connection> ReadOnlyRepository<Material> for C {
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Material>>, Error> {
         Ok(Material::query(None, offset, Some(size))
+            .fetch_all(self.executor())
+            .await?)
+    }
+}
+
+impl Expanded<Material> {
+    /// The query reading the materials as [`Material::query`] does, each with the unit prices of its offers.
+    fn query(
+        ids: Option<&[MaterialId]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
+        sqlx::query_as(
+            "SELECT materials.*, offers.lot_prices AS offer_lot_prices, offers.quantities AS offer_quantities \
+             FROM materials CROSS JOIN LATERAL ( \
+                 SELECT coalesce(array_agg(lot_price ORDER BY id), '{}') AS lot_prices, \
+                 coalesce(array_agg(quantity_per_lot ORDER BY id), '{}') AS quantities \
+                 FROM offers WHERE material_id = materials.id \
+             ) AS offers \
+             WHERE $1::bigint[] IS NULL OR materials.id = ANY($1) ORDER BY name LIMIT $2 OFFSET $3",
+        )
+        .bind(ids)
+        .bind(size.map(|size| size.get().to_sql()))
+        .bind(offset.to_sql())
+    }
+}
+
+impl<C: Connection> ReadOnlyRepository<Expanded<Material>> for C {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<Record<Expanded<Material>>>, Error> {
+        Ok(Expanded::<Material>::query(None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
+    }
+
+    async fn fetch_by_id(&mut self, id: MaterialId) -> Result<Record<Expanded<Material>>, Error> {
+        Expanded::<Material>::query(Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[MaterialId]) -> Result<Vec<Record<Expanded<Material>>>, Error> {
+        Ok(Expanded::<Material>::query(Some(ids), 0, None)
+            .fetch_all(self.executor())
+            .await?)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        self.repository::<Material>().count().await
+    }
+
+    async fn fetch_scan(
+        &mut self,
+        offset: usize,
+        size: NonZeroUsize,
+    ) -> Result<Vec<Record<Expanded<Material>>>, Error> {
+        Ok(Expanded::<Material>::query(None, offset, Some(size))
             .fetch_all(self.executor())
             .await?)
     }
@@ -289,7 +392,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_repository_contract, name},
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name},
     };
 
     fn material(label: &str) -> NewMaterial {
@@ -304,8 +407,9 @@ mod tests {
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
-        assert_repository_contract::<Material, _, _>(
-            &mut Database::from(pool),
+        let mut database = Database::from(pool);
+        let rows = assert_repository_contract::<Material, _, _>(
+            &mut database,
             ["Tape", "Cord", "Cable"].map(|label| {
                 let new = material(label);
                 let expected = Material {
@@ -327,5 +431,7 @@ mod tests {
             |row| &row.name,
         )
         .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
     }
 }

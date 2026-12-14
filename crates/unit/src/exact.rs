@@ -33,6 +33,11 @@ impl<Q> Exact<Q> {
         Self::from_rational(self.value * factor.to_rational())
     }
 
+    /// The quantity divided by `divisor`. Fails when `divisor` is zero.
+    pub fn checked_divided_by(self, divisor: Decimal) -> Result<Self, InexactError> {
+        self.divided(divisor.to_rational()).map(Self::from_rational)
+    }
+
     /// The quotient of `self` by `divisor`, failing only when `divisor` is zero.
     fn divided(self, divisor: BigRational) -> Result<BigRational, InexactError> {
         if divisor.is_zero() {
@@ -138,6 +143,27 @@ mod tests {
     use crate::{
         Period, PeriodUnit, Price, PricePerEnergy, PricePerPeriod, PricePerTime, PriceUnit, TimePerPeriod, TimeUnit,
     };
+
+    #[test]
+    fn a_quantity_divided_by_a_number_stays_exact() {
+        let price = Exact::from(Price::new(1));
+
+        assert_eq!(
+            price
+                .clone()
+                .checked_divided_by(dec!(3))
+                .unwrap()
+                .scaled(dec!(3))
+                .carried()
+                .unwrap(),
+            Price::new(1)
+        );
+        assert_eq!(
+            price.clone().checked_divided_by(dec!(0.8)).unwrap().carried().unwrap(),
+            Price::new(dec!(1.25))
+        );
+        assert!(price.checked_divided_by(Decimal::ZERO).is_err());
+    }
 
     #[test]
     fn calculations_stay_exact_until_carried_to_ten_decimal_places() {
