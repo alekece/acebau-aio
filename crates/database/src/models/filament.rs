@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    models::{FilamentKinds, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
+    SqlCompat,
+    models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
 };
 
@@ -99,6 +100,10 @@ impl Entity for Filament {
     type Patch = FilamentPatch;
 }
 
+impl Expandable for Filament {
+    type Metadata = ItemOffers;
+}
+
 impl Filament {
     /// The query reading, ordered by brand, kind and colour, every filament or only those of `ids` when set, and at
     /// most `size` of them from the `offset`-th when set.
@@ -115,6 +120,67 @@ impl Filament {
         .bind(ids)
         .bind(size.map(|size| size.get().to_sql()))
         .bind(offset.to_sql())
+    }
+}
+
+impl Expanded<Filament> {
+    /// The query reading the filaments as [`Filament::query`] does, each with the unit prices of its offers.
+    fn query(
+        ids: Option<&[FilamentId]>,
+        offset: usize,
+        size: Option<NonZeroUsize>,
+    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
+        sqlx::query_as(
+            "SELECT filaments.*, offers.lot_prices AS offer_lot_prices, offers.quantities AS offer_quantities \
+             FROM filaments LEFT JOIN referential_entries kinds ON kinds.id = filaments.kind_id \
+             CROSS JOIN LATERAL ( \
+                 SELECT coalesce(array_agg(lot_price ORDER BY id), '{}') AS lot_prices, \
+                 coalesce(array_agg(quantity_per_lot ORDER BY id), '{}') AS quantities \
+                 FROM offers WHERE filament_id = filaments.id \
+             ) AS offers \
+             WHERE ($1::bigint[] IS NULL OR filaments.id = ANY($1)) \
+             ORDER BY filaments.brand, kinds.name, filaments.colour, filaments.id LIMIT $2 OFFSET $3",
+        )
+        .bind(ids)
+        .bind(size.map(|size| size.get().to_sql()))
+        .bind(offset.to_sql())
+    }
+}
+
+impl<C: Connection> ReadOnlyRepository<Expanded<Filament>> for C {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<Record<Expanded<Filament>>>, Error> {
+        Ok(Expanded::<Filament>::query(None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
+    }
+
+    async fn fetch_by_id(&mut self, id: FilamentId) -> Result<Record<Expanded<Filament>>, Error> {
+        Expanded::<Filament>::query(Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[FilamentId]) -> Result<Vec<Record<Expanded<Filament>>>, Error> {
+        Ok(Expanded::<Filament>::query(Some(ids), 0, None)
+            .fetch_all(self.executor())
+            .await?)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        self.repository::<Filament>().count().await
+    }
+
+    async fn fetch_scan(
+        &mut self,
+        offset: usize,
+        size: NonZeroUsize,
+    ) -> Result<Vec<Record<Expanded<Filament>>>, Error> {
+        Ok(Expanded::<Filament>::query(None, offset, Some(size))
+            .fetch_all(self.executor())
+            .await?)
     }
 }
 
@@ -253,7 +319,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_repository_contract, name},
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name},
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -285,7 +351,7 @@ mod tests {
             (new, expected)
         });
 
-        assert_repository_contract::<Filament, _, _>(
+        let rows = assert_repository_contract::<Filament, _, _>(
             &mut database,
             filaments,
             Clone::clone,
@@ -297,5 +363,7 @@ mod tests {
             |row| &row.brand,
         )
         .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
     }
 }

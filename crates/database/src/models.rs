@@ -33,8 +33,11 @@ pub use crate::models::{
     file::{File, FileId, FilePatch},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
-    material::{Material, MaterialId, MaterialKind, MaterialMetadata, MaterialPatch, MaterialUnit, NewMaterial},
-    offer::{NewOffer, Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, UnitPrice},
+    material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
+    offer::{
+        ItemOffers, NewFilamentOffer, NewOffer, Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch,
+        UnitPrice,
+    },
     print_profile::{
         CurrentProfiles, MachineModelPrintProfile, NewPrintProfile, PrintProfile, PrintProfileFilter, PrintProfileId,
         PrintProfilePatch,

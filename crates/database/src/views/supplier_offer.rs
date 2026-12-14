@@ -6,7 +6,7 @@ use crate::{
     types::NonBlank,
 };
 
-/// An offer with the name of the item it sells: a material's name, or a filament's brand and colour.
+/// An offer with the name of the item it sells: a material's name, or a filament's brand, kind and colour.
 ///
 /// It is a view because the name is derived from either kind of item, and the offers are ordered by it.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -28,10 +28,12 @@ impl<C: Connection> View<SupplierOffer> for C {
     /// The offers `filter` keeps, by item name, then from the oldest.
     async fn find(&mut self, filter: SupplierOfferFilter) -> Result<Vec<SupplierOffer>, Error> {
         let offers = sqlx::query_as(
-            "SELECT offers.*, coalesce(materials.name, filaments.brand || ' ' || filaments.colour) AS item_name \
+            "SELECT offers.*, \
+             coalesce(materials.name, concat_ws(' ', filaments.brand, kinds.name, filaments.colour)) AS item_name \
              FROM offers \
              LEFT JOIN materials ON materials.id = offers.material_id \
              LEFT JOIN filaments ON filaments.id = offers.filament_id \
+             LEFT JOIN referential_entries kinds ON kinds.id = filaments.kind_id \
              WHERE $1::bigint IS NULL OR offers.supplier_id = $1 \
              ORDER BY item_name, offers.id",
         )
@@ -63,7 +65,9 @@ mod tests {
         sqlx::raw_sql(
             "INSERT INTO suppliers (name) VALUES ('Amazon'); \
              INSERT INTO materials (name, unit) VALUES ('Ampoule', 'piece'); \
-             INSERT INTO filaments (brand, colour, shade) VALUES ('Elegoo', 'Café', '#6f4e37')",
+             INSERT INTO filaments (brand, kind_id, colour, shade) \
+             SELECT 'Elegoo', id, 'Café', '#6f4e37' FROM referential_entries \
+             WHERE builtin = 'filament_kind' AND name = 'PLA Matte'",
         )
         .execute(database.executor())
         .await
@@ -99,7 +103,7 @@ mod tests {
         let all = [
             listed(2, &bulb, "Ampoule"),
             listed(0, &cable, "Câble textile"),
-            listed(1, &spool, "Elegoo Café"),
+            listed(1, &spool, "Elegoo PLA Matte Café"),
         ];
         let filter = SupplierOfferFilter {
             supplier_id: Some(amazon),

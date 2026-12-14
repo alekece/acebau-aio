@@ -25,7 +25,7 @@ type SupplierPage = Page<Record<Supplier>>;
 pub struct SupplierOfferResponse {
     #[serde(flatten)]
     pub offer: OfferResponse,
-    /// The item's name: a material's name, or a filament's brand and colour.
+    /// The item's name: a material's name, or a filament's brand, kind and colour.
     pub item_name: NonBlank,
 }
 

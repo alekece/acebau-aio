@@ -2,7 +2,7 @@
 
 use std::{cmp::Ordering, num::NonZeroUsize};
 
-use acebau_unit::{Exact, Fraction, InexactError, Mass, Price};
+use acebau_unit::{Decimal, Exact, Fraction, InexactError, Mass, Price, PricePerMass};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, postgres::PgRow};
@@ -30,6 +30,9 @@ pub enum OfferError {
     /// The item offered comes only in lots of a fixed quantity, which the offer's quantity per lot is not.
     #[error("the item offered does not come in lots of this quantity")]
     InvalidQuantityPerLot,
+    /// The offer is of a filament, whose brand is its own and not the offer's.
+    #[error("a filament offer has no brand of its own")]
+    FilamentOfferHasBrand,
 }
 
 /// The item an offer sells.
@@ -109,6 +112,25 @@ pub struct UnitPrice {
     pub quantity_per_lot: Positive<Fraction>,
 }
 
+/// An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct NewFilamentOffer {
+    pub supplier_id: SupplierId,
+    /// The address of its page on the supplier's website.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub link: Option<NonBlank>,
+    /// The price of one spool of 1 kg.
+    pub lot_price: NonNegative<Price>,
+}
+
+/// The offers of an item, read beside it: the unit price of each, from the oldest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemOffers {
+    pub unit_prices: Vec<UnitPrice>,
+}
+
 /// Which offers to find: every one, or only those of a material, a filament or a supplier.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct OfferFilter {
@@ -122,7 +144,8 @@ impl OfferItem {
     pub fn fixed_quantity_per_lot(self) -> Option<Mass> {
         match self {
             Self::Material(_) => None,
-            Self::Filament(_) => Some(Mass::from_kilograms(1)),
+            // 1 kg, in grams, the unit a filament is counted in.
+            Self::Filament(_) => Some(Mass::from_grams(1000)),
         }
     }
 
@@ -173,6 +196,10 @@ impl Entity for Offer {
             return Err(OfferError::InvalidQuantityPerLot.into());
         }
 
+        if matches!(self.item, OfferItem::Filament(_)) && self.brand.is_some() {
+            return Err(OfferError::FilamentOfferHasBrand.into());
+        }
+
         Ok(Validated::new(self))
     }
 }
@@ -205,12 +232,67 @@ impl NewOffer {
     }
 }
 
+impl NewFilamentOffer {
+    /// The offer of the filament `filament_id` this one describes, a lot of one spool.
+    pub fn offer(self, filament_id: FilamentId) -> Result<Offer, Error> {
+        let item = OfferItem::Filament(filament_id);
+        let spool = item.fixed_quantity_per_lot().ok_or(OfferError::InvalidQuantityPerLot)?;
+
+        Ok(Offer {
+            item,
+            supplier_id: self.supplier_id,
+            brand: None,
+            link: self.link,
+            lot_price: self.lot_price,
+            quantity_per_lot: Positive::new(Fraction::new(spool.value()))?,
+        })
+    }
+}
+
+impl ItemOffers {
+    /// The lowest unit price among the offers, compared exactly; none without offers.
+    pub fn best_price(&self) -> Option<UnitPrice> {
+        self.unit_prices.iter().copied().min()
+    }
+}
+
+impl FromRow<'_, PgRow> for ItemOffers {
+    /// Reads the lot prices and quantities per lot of the offers from the `offer_lot_prices` and `offer_quantities`
+    /// arrays, in the same order.
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        let lot_prices: Vec<Decimal> = row.try_get("offer_lot_prices")?;
+        let quantities: Vec<Decimal> = row.try_get("offer_quantities")?;
+
+        let unit_prices = lot_prices
+            .into_iter()
+            .zip(quantities)
+            .map(|(lot_price, quantity_per_lot)| {
+                Some(UnitPrice {
+                    lot_price: NonNegative::new(Price::new(lot_price)).ok()?,
+                    quantity_per_lot: Positive::new(Fraction::new(quantity_per_lot)).ok()?,
+                })
+            })
+            .collect::<Option<_>>()
+            .ok_or_else(|| sqlx::Error::Decode("an offer's lot price or quantity per lot is out of bounds".into()))?;
+
+        Ok(Self { unit_prices })
+    }
+}
+
 impl UnitPrice {
     /// The price of one unit of the item, exact, carried to ten decimal places when a decimal cannot hold it. Fails
     /// only when it is too large for a decimal.
     pub fn price(self) -> Result<Price, InexactError> {
         Exact::from(*self.lot_price)
             .checked_divided_by(self.quantity_per_lot.value())?
+            .carried()
+    }
+
+    /// The price of one kilogram of an item counted in grams, such as a filament, exact, carried to ten decimal
+    /// places when a decimal cannot hold it. Fails only when it is too large for a decimal.
+    pub fn price_per_mass(self) -> Result<PricePerMass, InexactError> {
+        Exact::from(*self.lot_price)
+            .checked_per(Exact::from(Mass::new(self.quantity_per_lot.value())))?
             .carried()
     }
 }
@@ -465,7 +547,10 @@ mod tests {
 
     /// The lot prices and quantities per lot in the price history of the offer `id`, oldest first.
     async fn history(database: &mut Database, id: OfferId) -> Vec<(Decimal, Decimal)> {
-        let filter = OfferPriceFilter { offer_id: Some(id) };
+        let filter = OfferPriceFilter {
+            offer_id: Some(id),
+            ..OfferPriceFilter::default()
+        };
 
         database
             .view::<OfferPrice>()
