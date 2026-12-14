@@ -4586,7 +4586,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/variants/{variant_id}": {
+    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}": {
       "get": {
         "tags": [
           "products"
@@ -4613,7 +4613,7 @@
             }
           },
           {
-            "name": "variant_id",
+            "name": "product_variant_id",
             "in": "path",
             "description": "The variant's identifier",
             "required": true,
@@ -4681,7 +4681,7 @@
             }
           },
           {
-            "name": "variant_id",
+            "name": "product_variant_id",
             "in": "path",
             "description": "The variant's identifier",
             "required": true,
@@ -4742,7 +4742,7 @@
             }
           },
           {
-            "name": "variant_id",
+            "name": "product_variant_id",
             "in": "path",
             "description": "The variant's identifier",
             "required": true,
@@ -4815,7 +4815,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/variants/{variant_id}/sku": {
+    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku": {
       "get": {
         "tags": [
           "products"
@@ -4842,7 +4842,7 @@
             }
           },
           {
-            "name": "variant_id",
+            "name": "product_variant_id",
             "in": "path",
             "description": "The variant's identifier",
             "required": true,
@@ -4910,7 +4910,7 @@
             }
           },
           {
-            "name": "variant_id",
+            "name": "product_variant_id",
             "in": "path",
             "description": "The variant's identifier",
             "required": true,

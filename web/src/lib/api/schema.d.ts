@@ -737,7 +737,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants/{variant_id}': {
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -761,7 +761,7 @@ export interface paths {
 		patch: operations['update_product_variant'];
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants/{variant_id}/sku': {
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -5572,7 +5572,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
+				product_variant_id: components['schemas']['ProductVariantId'];
 			};
 			cookie?: never;
 		};
@@ -5617,7 +5617,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
+				product_variant_id: components['schemas']['ProductVariantId'];
 			};
 			cookie?: never;
 		};
@@ -5660,7 +5660,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
+				product_variant_id: components['schemas']['ProductVariantId'];
 			};
 			cookie?: never;
 		};
@@ -5727,7 +5727,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
+				product_variant_id: components['schemas']['ProductVariantId'];
 			};
 			cookie?: never;
 		};
@@ -5772,7 +5772,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
-				variant_id: components['schemas']['ProductVariantId'];
+				product_variant_id: components['schemas']['ProductVariantId'];
 			};
 			cookie?: never;
 		};
