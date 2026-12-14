@@ -1,9 +1,10 @@
 use crate::{Decimal, Metric, Unit};
 
-/// A dimensionless share of a whole: 0.35 for 35 %.
+/// An exact number without unit, such as a share of a whole (0.35 for 35 %) or an amount counted in an item's own
+/// unit (10 for a roll of 10 m of a material counted in metres).
 pub type Fraction = Metric<FractionUnit>;
 
-/// The unit of a dimensionless share of a whole.
+/// The unit of an exact number without unit.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct FractionUnit;
 

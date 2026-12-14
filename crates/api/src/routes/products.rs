@@ -1,7 +1,7 @@
 //! The products the brand sells, their versions and the versions' options.
 
 use acebau_database::{
-    Connection, Database, Page, PageQuery, Record,
+    Connection, Database, IsolationLevel, Page, PageQuery, Record,
     models::{
         NewProduct, NewProductVersion, NewProductVersionOption, Product, ProductId, ProductPatch, ProductVersion,
         ProductVersionFilter, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
@@ -256,7 +256,7 @@ pub async fn list_product_version_options(
     State(mut database): State<Database>,
     Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
 ) -> Result<Json<Vec<ProductVersionOptionRecord>>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<ProductVersion>()
