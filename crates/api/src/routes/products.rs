@@ -1,11 +1,11 @@
 //! The products the brand sells, their versions and the versions' files.
 
 use acebau_database::{
-    Connection, Database, Page, PageQuery, Record,
+    Connection, Database, IsolationLevel, Page, PageQuery, Record,
     models::{
-        NewProduct, NewProductVersion, NewProductVersionFile, Product, ProductId, ProductPatch, ProductVersion,
-        ProductVersionFile, ProductVersionFileFilter, ProductVersionFileId, ProductVersionFilePatch,
-        ProductVersionFilter, ProductVersionId, ProductVersionPatch,
+        FileId, NewProduct, NewProductVersion, NewProductVersionFile, Product, ProductId, ProductPatch, ProductVersion,
+        ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        ProductVersionPatch,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -265,7 +265,7 @@ pub async fn list_product_version_files(
     State(mut database): State<Database>,
     Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
 ) -> Result<Json<Vec<ProductVersionFileRecord>>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<ProductVersion>()
@@ -296,6 +296,7 @@ pub async fn list_product_version_files(
     responses(
         (status = CREATED, description = "The added file", body = ProductVersionFileRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = CONFLICT, description = "The file already belongs to a version's list (`name_taken`)", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the file does not exist or the type is no file type (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -330,7 +331,7 @@ pub async fn add_product_version_file(
     params(
         ("id" = ProductId, Path, description = "The product's identifier"),
         ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
-        ("file_id" = ProductVersionFileId, Path, description = "The identifier of the version's file"),
+        ("file_id" = FileId, Path, description = "The identifier of the version's file"),
     ),
     request_body = ProductVersionFilePatch,
     responses(
@@ -342,7 +343,7 @@ pub async fn add_product_version_file(
 )]
 pub async fn update_product_version_file(
     State(mut database): State<Database>,
-    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionFileId)>,
+    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, FileId)>,
     Json(patch): Json<ProductVersionFilePatch>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let record = database
@@ -361,7 +362,7 @@ pub async fn update_product_version_file(
     params(
         ("id" = ProductId, Path, description = "The product's identifier"),
         ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
-        ("file_id" = ProductVersionFileId, Path, description = "The identifier of the version's file"),
+        ("file_id" = FileId, Path, description = "The identifier of the version's file"),
     ),
     responses(
         (status = NO_CONTENT, description = "The file is removed"),
@@ -372,7 +373,7 @@ pub async fn update_product_version_file(
 pub async fn delete_product_version_file(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionFileId)>,
+    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, FileId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVersionFile>()
@@ -865,7 +866,7 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{file}");
-        assert_eq!(file["file_id"], notice);
+        assert_eq!(file["id"], notice);
 
         (product_uri, v1_uri, file)
     }
@@ -900,8 +901,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{v2_files}");
         assert_eq!(v2_files.as_array().unwrap().len(), 1);
         assert_eq!(copied_notice["file_type_id"], notice["file_type_id"]);
-        assert_ne!(copied_notice["file_id"], notice["file_id"], "the notice is a copy");
-        assert_eq!(content(&app, &copied_notice["file_id"]).await, b"%PDF notice");
+        assert_ne!(copied_notice["id"], notice["id"], "the notice is a copy");
+        assert_eq!(content(&app, &copied_notice["id"]).await, b"%PDF notice");
         assert_eq!(
             entries(&app, "file_type").await,
             [json!(["Notice", null, 2])],
@@ -911,7 +912,7 @@ mod tests {
         let (status, _) = app
             .upload(
                 "PUT",
-                &format!("/api/files/{}/content", copied_notice["file_id"]),
+                &format!("/api/files/{}/content", copied_notice["id"]),
                 "Notice Ondra v2.pdf",
                 b"%PDF notice v2",
             )
@@ -919,7 +920,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            content(&app, &notice["file_id"]).await,
+            content(&app, &notice["id"]).await,
             b"%PDF notice",
             "replacing a copy leaves the version it came from unchanged"
         );
@@ -960,7 +961,7 @@ mod tests {
         assert_eq!(content(&app, &model_id).await, b"solid");
 
         let (status, error) = app
-            .json("PATCH", &v1_uri, &json!({ "model_file_id": notice["file_id"] }))
+            .json("PATCH", &v1_uri, &json!({ "model_file_id": notice["id"] }))
             .await;
 
         assert_eq!(
@@ -1028,6 +1029,35 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_file_belongs_to_one_version_only(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let (status, v2) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+
+        let same_version = app
+            .json(
+                "POST",
+                &format!("{v1_uri}/files"),
+                &json!({ "file_id": notice["id"], "file_type": { "name": "Notice" } }),
+            )
+            .await;
+        let other_version = app
+            .json(
+                "POST",
+                &format!("{product_uri}/versions/{}/files", v2["id"]),
+                &json!({ "file_id": notice["id"], "file_type": { "name": "Notice" } }),
+            )
+            .await;
+
+        for (status, error) in [same_version, other_version] {
+            assert_eq!(status, StatusCode::CONFLICT, "{error}");
+            assert_eq!(error["code"], "name_taken", "{error}");
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn removing_a_file_a_model_or_a_product_deletes_the_files(pool: PgPool) {
         let app = TestApp::new(pool);
         let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
@@ -1038,7 +1068,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
-            app.get(&format!("/api/files/{}", notice["file_id"])).await.0,
+            app.get(&format!("/api/files/{}", notice["id"])).await.0,
             StatusCode::NOT_FOUND,
             "a removed file is deleted"
         );

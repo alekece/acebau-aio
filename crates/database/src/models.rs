@@ -45,8 +45,7 @@ pub use crate::models::{
         ProductVersionPatch, ResellerDivider,
     },
     product_version_file::{
-        NewProductVersionFile, ProductVersionFile, ProductVersionFileFilter, ProductVersionFileId,
-        ProductVersionFilePatch,
+        NewProductVersionFile, ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch,
     },
     referential::{
         NewReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,

@@ -3070,6 +3070,16 @@
               }
             }
           },
+          "409": {
+            "description": "The file already belongs to a version's list (`name_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The body is malformed, a value breaks a rule, or the file does not exist or the type is no file type (`unknown_reference`)",
             "content": {
@@ -3125,7 +3135,7 @@
             "description": "The identifier of the version's file",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/ProductVersionFileId"
+              "$ref": "#/components/schemas/FileId"
             }
           }
         ],
@@ -3186,7 +3196,7 @@
             "description": "The identifier of the version's file",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/ProductVersionFileId"
+              "$ref": "#/components/schemas/FileId"
             }
           }
         ],
@@ -5932,11 +5942,6 @@
           }
         }
       },
-      "ProductVersionFileId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "The identifier of a file of a product version."
-      },
       "ProductVersionFilePatch": {
         "type": "object",
         "description": "The fields of a product version's file to change; a field left out keeps its value.",
@@ -5951,16 +5956,11 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A file of a product version, such as its notice, with its type.",
+            "description": "A file of a product version, such as its notice, with its type, identified by the file itself: a file belongs to at\nmost one version.",
             "required": [
-              "product_version_id",
-              "file_id"
+              "product_version_id"
             ],
             "properties": {
-              "file_id": {
-                "$ref": "#/components/schemas/FileId",
-                "description": "The file, downloaded and replaced as any file; it never changes."
-              },
               "file_type_id": {
                 "oneOf": [
                   {
@@ -5985,7 +5985,7 @@
             ],
             "properties": {
               "id": {
-                "$ref": "#/components/schemas/ProductVersionFileId"
+                "$ref": "#/components/schemas/FileId"
               }
             }
           }

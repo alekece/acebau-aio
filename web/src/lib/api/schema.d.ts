@@ -1255,24 +1255,17 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
-		/**
-		 * Format: int64
-		 * @description The identifier of a file of a product version.
-		 */
-		ProductVersionFileId: number;
 		/** @description The fields of a product version's file to change; a field left out keeps its value. */
 		ProductVersionFilePatch: {
 			/** @description Its type, as [`NewProductVersionFile::file_type`] gives it. */
 			file_type?: components['schemas']['ReferentialEntryRef'];
 		};
 		ProductVersionFileRecord: {
-			/** @description The file, downloaded and replaced as any file; it never changes. */
-			file_id: components['schemas']['FileId'];
 			file_type_id?: components['schemas']['ReferentialEntryId'] | null;
 			/** @description The version it belongs to; it never changes. */
 			product_version_id: components['schemas']['ProductVersionId'];
 		} & {
-			id: components['schemas']['ProductVersionFileId'];
+			id: components['schemas']['FileId'];
 		};
 		/**
 		 * Format: int64
@@ -3908,6 +3901,15 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
+			/** @description The file already belongs to a version's list (`name_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
 			/** @description The body is malformed, a value breaks a rule, or the file does not exist or the type is no file type (`unknown_reference`) */
 			422: {
 				headers: {
@@ -3938,7 +3940,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The identifier of the version's file */
-				file_id: components['schemas']['ProductVersionFileId'];
+				file_id: components['schemas']['FileId'];
 			};
 			cookie?: never;
 		};
@@ -3981,7 +3983,7 @@ export interface operations {
 				/** @description The version's identifier */
 				version_id: components['schemas']['ProductVersionId'];
 				/** @description The identifier of the version's file */
-				file_id: components['schemas']['ProductVersionFileId'];
+				file_id: components['schemas']['FileId'];
 			};
 			cookie?: never;
 		};

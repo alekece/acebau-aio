@@ -411,7 +411,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
              LEFT JOIN referential_entries AS category ON category.id = products.category_id \
              LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
              WHERE products.category_id = $1 OR products.collection_id = $1 \
-             UNION ALL SELECT 'product_version_file', product_version_files.id, files.name FROM product_version_files \
+             UNION ALL SELECT 'product_version_file', product_version_files.file_id, files.name FROM product_version_files \
              JOIN files ON files.id = product_version_files.file_id WHERE product_version_files.file_type_id = $1 \
              ORDER BY item, name",
         )
