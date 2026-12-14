@@ -133,8 +133,9 @@ safe-outputs:
     post-steps:
       - name: Require exactly one outcome
         run: |
-          jq -e '(.errors | length) == 0 and (.items | length) == 1 and
-            (.items[0].type | IN("create_pull_request", "create_issue", "rerun_failed_jobs", "noop"))' \
+          jq -e '(.errors | length) == 0 and
+            (([.items[] | select(.type | IN("create_pull_request", "create_issue", "rerun_failed_jobs"))] | length) == 1 or
+              ((.items | length) == 1 and .items[0].type == "noop"))' \
             /tmp/gh-aw/agent_output.json
     report-as-issue: false
   report-incomplete:
