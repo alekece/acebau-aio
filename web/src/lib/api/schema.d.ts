@@ -1082,12 +1082,6 @@ export interface components {
 			id: components['schemas']['FileId'];
 		};
 		/**
-		 * Format: decimal
-		 * @description An exact decimal number, without unit.
-		 * @example 0.5
-		 */
-		Fraction: string;
-		/**
 		 * @description How much of its average lifetime a machine has printed.
 		 * @enum {string}
 		 */
@@ -1195,7 +1189,7 @@ export interface components {
 			hourly_cost: components['schemas']['PricePerTime'] | null;
 			id: components['schemas']['MachineId'];
 			lifetime: components['schemas']['LifetimeStatus'];
-			lifetime_used: components['schemas']['Fraction'] | null;
+			lifetime_used: components['schemas']['Scalar'] | null;
 		};
 		/**
 		 * @description Whether a machine can print: only an available one is used for production, but every machine shares its
@@ -1281,7 +1275,7 @@ export interface components {
 			/** @description The price of one lot. */
 			lot_price: components['schemas']['NonNegative_Price'];
 			/** @description How much of the item one lot holds, in the item's unit. */
-			quantity_per_lot: components['schemas']['Positive_Fraction'];
+			quantity_per_lot: components['schemas']['Positive_Scalar'];
 			supplier_id: components['schemas']['SupplierId'];
 		};
 		/** @description A print profile to add to a version, which the route adding it names. */
@@ -1369,12 +1363,6 @@ export interface components {
 		NonBlank: string;
 		/**
 		 * Format: decimal
-		 * @description An exact decimal number, without unit.
-		 * @example 0.5
-		 */
-		NonNegative_Fraction: string;
-		/**
-		 * Format: decimal
 		 * @description An exact decimal number, in €.
 		 * @example 0.5
 		 */
@@ -1399,6 +1387,12 @@ export interface components {
 		NonNegative_PricePerTime: string;
 		/**
 		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		NonNegative_Scalar: string;
+		/**
+		 * Format: decimal
 		 * @description An exact decimal number, in s.
 		 * @example 0.5
 		 */
@@ -1413,7 +1407,7 @@ export interface components {
 			 * @description How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
 			 *     metres, or 1000 for a 1 kg spool of filament, counted in grams.
 			 */
-			quantity_per_lot: components['schemas']['Positive_Fraction'];
+			quantity_per_lot: components['schemas']['Positive_Scalar'];
 			supplier_id: components['schemas']['SupplierId'];
 		};
 		/**
@@ -1425,7 +1419,7 @@ export interface components {
 			brand?: components['schemas']['NonBlank'] | null;
 			link?: components['schemas']['NonBlank'] | null;
 			lot_price?: components['schemas']['NonNegative_Price'];
-			quantity_per_lot?: components['schemas']['Positive_Fraction'];
+			quantity_per_lot?: components['schemas']['Positive_Scalar'];
 			supplier_id?: components['schemas']['SupplierId'];
 		};
 		/** @description A lot price and quantity per lot an offer has had, from the day it took them. */
@@ -1434,7 +1428,7 @@ export interface components {
 			changed_on: string;
 			lot_price: components['schemas']['NonNegative_Price'];
 			offer_id: components['schemas']['OfferId'];
-			quantity_per_lot: components['schemas']['Positive_Fraction'];
+			quantity_per_lot: components['schemas']['Positive_Scalar'];
 		};
 		/** @description An offer with the price of one unit of its item, calculated each time it is read. */
 		OfferResponse: components['schemas']['Offer'] & {
@@ -1444,7 +1438,7 @@ export interface components {
 			unit_price: components['schemas']['Price'] | null;
 		};
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
-		Percentage: components['schemas']['Fraction'];
+		Percentage: components['schemas']['Scalar'];
 		/**
 		 * @description A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with
 		 *     the country code, a French number having 9 digits after `+33`.
@@ -1455,12 +1449,6 @@ export interface components {
 		 *     database must already be in E.164 form.
 		 */
 		PhoneNumber: string;
-		/**
-		 * Format: decimal
-		 * @description An exact decimal number, without unit.
-		 * @example 0.5
-		 */
-		Positive_Fraction: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in µm.
@@ -1474,13 +1462,19 @@ export interface components {
 		 */
 		Positive_Mass: string;
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
-		Positive_Percentage: components['schemas']['Fraction'];
+		Positive_Percentage: components['schemas']['Scalar'];
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in W.
 		 * @example 0.5
 		 */
 		Positive_Power: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		Positive_Scalar: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in s.
@@ -1805,7 +1799,13 @@ export interface components {
 		 * @description What divides a price excluding VAT to give the price a reseller pays, at least 1: 2.2 by default. Read from and
 		 *     written as the exact decimal it holds, such as `2.2`.
 		 */
-		ResellerDivider: components['schemas']['Fraction'];
+		ResellerDivider: components['schemas']['Scalar'];
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		Scalar: string;
 		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
 		Settings: {
 			/** @description The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default. */
@@ -1825,14 +1825,14 @@ export interface components {
 			 * @description The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %
 			 *     more by default.
 			 */
-			loss_rate: components['schemas']['NonNegative_Fraction'];
+			loss_rate: components['schemas']['NonNegative_Scalar'];
 			/** @description The unit a mass field opens in; grams by default. */
 			mass_unit: components['schemas']['PreferredMassUnit'];
 			/**
 			 * @description The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3
 			 *     for 30 % more by default.
 			 */
-			overhead_rate: components['schemas']['NonNegative_Fraction'];
+			overhead_rate: components['schemas']['NonNegative_Scalar'];
 			/** @description The unit a power field opens in; watts by default. */
 			power_unit: components['schemas']['PreferredPowerUnit'];
 			/** @description The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default. */
@@ -1848,9 +1848,9 @@ export interface components {
 			length_unit?: components['schemas']['PreferredLengthUnit'];
 			lifetime_warning?: components['schemas']['Positive_Percentage'];
 			list_rows_per_page?: components['schemas']['Positive_i32'];
-			loss_rate?: components['schemas']['NonNegative_Fraction'];
+			loss_rate?: components['schemas']['NonNegative_Scalar'];
 			mass_unit?: components['schemas']['PreferredMassUnit'];
-			overhead_rate?: components['schemas']['NonNegative_Fraction'];
+			overhead_rate?: components['schemas']['NonNegative_Scalar'];
 			power_unit?: components['schemas']['PreferredPowerUnit'];
 			reseller_target_margin?: components['schemas']['Percentage'];
 			shown_cost?: components['schemas']['ShownCost'];

@@ -1,6 +1,6 @@
 //! The settings shared by every screen and the MCP server, and their PostgreSQL storage.
 
-use acebau_unit::{Decimal, Fraction};
+use acebau_unit::{Decimal, Scalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
@@ -111,10 +111,10 @@ pub struct Settings {
     pub shown_cost: ShownCost,
     /// The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %
     /// more by default.
-    pub loss_rate: NonNegative<Fraction>,
+    pub loss_rate: NonNegative<Scalar>,
     /// The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3
     /// for 30 % more by default.
-    pub overhead_rate: NonNegative<Fraction>,
+    pub overhead_rate: NonNegative<Scalar>,
     /// The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default.
     pub direct_target_margin: Percentage,
     /// The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default.
@@ -139,12 +139,12 @@ pub struct Settings {
 impl Default for Settings {
     #[expect(clippy::expect_used, reason = "the defaults are within their bounds")]
     fn default() -> Self {
-        let percentage = |share| Percentage::new(Fraction::new(share)).expect("the share is from 0 to 1");
+        let percentage = |share| Percentage::new(Scalar::new(share)).expect("the share is from 0 to 1");
 
         Self {
             shown_cost: ShownCost::default(),
-            loss_rate: NonNegative::new(Fraction::new(Decimal::new(5, 2))).expect("0.05 is not negative"),
-            overhead_rate: NonNegative::new(Fraction::new(Decimal::new(3, 1))).expect("0.3 is not negative"),
+            loss_rate: NonNegative::new(Scalar::new(Decimal::new(5, 2))).expect("0.05 is not negative"),
+            overhead_rate: NonNegative::new(Scalar::new(Decimal::new(3, 1))).expect("0.3 is not negative"),
             direct_target_margin: percentage(Decimal::new(7, 1)),
             reseller_target_margin: percentage(Decimal::new(45, 2)),
             lifetime_warning: Positive::new(percentage(Decimal::new(8, 1))).expect("0.8 is positive"),
@@ -260,7 +260,7 @@ mod tests {
         );
 
         let first = SettingsPatch {
-            overhead_rate: Some(NonNegative::new(Fraction::new(Decimal::new(5, 1))).unwrap()),
+            overhead_rate: Some(NonNegative::new(Scalar::new(Decimal::new(5, 1))).unwrap()),
             ..SettingsPatch::default()
         };
         let second = SettingsPatch {
@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(
             changed,
             Settings {
-                overhead_rate: NonNegative::new(Fraction::new(Decimal::new(5, 1))).unwrap(),
+                overhead_rate: NonNegative::new(Scalar::new(Decimal::new(5, 1))).unwrap(),
                 mass_unit: PreferredMassUnit::Kilogram,
                 ..Settings::default()
             }

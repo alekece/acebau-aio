@@ -1,4 +1,4 @@
-use acebau_unit::{Decimal, Fraction};
+use acebau_unit::{Decimal, Scalar};
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -14,13 +14,13 @@ pub enum PercentageError {
 /// A share between 0 and 1 inclusive: 0.35 for 35 %.
 #[derive(Debug, Deref, Display, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
 #[sqlx(transparent, no_pg_array)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "Fraction"))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "Scalar"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct Percentage(Fraction);
+pub struct Percentage(Scalar);
 
 impl Percentage {
-    pub fn new(share: Fraction) -> Result<Self, PercentageError> {
-        if share < Fraction::default() || share > Fraction::new(Decimal::ONE) {
+    pub fn new(share: Scalar) -> Result<Self, PercentageError> {
+        if share < Scalar::default() || share > Scalar::new(Decimal::ONE) {
             return Err(PercentageError::OutOfBounds);
         }
 
@@ -28,10 +28,10 @@ impl Percentage {
     }
 }
 
-impl TryFrom<Fraction> for Percentage {
+impl TryFrom<Scalar> for Percentage {
     type Error = PercentageError;
 
-    fn try_from(share: Fraction) -> Result<Self, Self::Error> {
+    fn try_from(share: Scalar) -> Result<Self, Self::Error> {
         Self::new(share)
     }
 }
@@ -45,15 +45,15 @@ mod tests {
     #[test]
     fn percentages_are_between_0_and_1_inclusive() {
         for share in [dec!(0), dec!(0.001), dec!(1)] {
-            assert_eq!(*Percentage::new(Fraction::new(share)).unwrap(), Fraction::new(share));
+            assert_eq!(*Percentage::new(Scalar::new(share)).unwrap(), Scalar::new(share));
         }
 
         assert_eq!(
-            Percentage::new(Fraction::new(dec!(-0.001))),
+            Percentage::new(Scalar::new(dec!(-0.001))),
             Err(PercentageError::OutOfBounds)
         );
         assert_eq!(
-            Percentage::new(Fraction::new(dec!(1.01))),
+            Percentage::new(Scalar::new(dec!(1.01))),
             Err(PercentageError::OutOfBounds)
         );
     }

@@ -59,7 +59,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        DataSizeUnit, EnergyUnit, FractionUnit, LengthUnit, MassUnit, PeriodUnit, PowerUnit, PriceUnit, TimeUnit,
+        DataSizeUnit, EnergyUnit, LengthUnit, MassUnit, PeriodUnit, PowerUnit, PriceUnit, ScalarUnit, TimeUnit,
     };
 
     /// Checks that a dimension's factors count its smallest unit, that `largest()` is its largest, and that every
@@ -82,7 +82,7 @@ mod tests {
         assert_scale::<MassUnit>();
         assert_scale::<TimeUnit>();
         assert_scale::<PeriodUnit>();
-        assert_scale::<FractionUnit>();
+        assert_scale::<ScalarUnit>();
         assert_scale::<DataSizeUnit>();
     }
 }

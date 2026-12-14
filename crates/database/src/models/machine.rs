@@ -3,7 +3,7 @@
 use std::num::{NonZeroU32, NonZeroUsize};
 
 use acebau_unit::{
-    Decimal, Exact, Fraction, InexactError, Length, PeriodUnit, Price, PricePerTime, Time, TimePerPeriod, TimeUnit,
+    Decimal, Exact, InexactError, Length, PeriodUnit, Price, PricePerTime, Scalar, Time, TimePerPeriod, TimeUnit,
 };
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -89,7 +89,7 @@ impl Expanded<Machine> {
     /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact,
     /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
     /// divisor is 0.
-    pub fn hourly_cost(&self, overhead_rate: NonNegative<Fraction>) -> Result<PricePerTime, InexactError> {
+    pub fn hourly_cost(&self, overhead_rate: NonNegative<Scalar>) -> Result<PricePerTime, InexactError> {
         let Self {
             entity: machine,
             metadata:
@@ -131,7 +131,7 @@ impl Expanded<Machine> {
 
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal
     /// places when a decimal cannot hold it; fails when it is too large for a decimal.
-    pub fn lifetime_used(&self) -> Result<Fraction, InexactError> {
+    pub fn lifetime_used(&self) -> Result<Scalar, InexactError> {
         Exact::from(*self.entity.printed_time)
             .checked_fraction_of(Exact::from(*self.metadata.machine_model.average_lifetime))?
             .carried()
@@ -511,7 +511,7 @@ mod tests {
         Environment {
             name: NonBlank::new("Local Lorient").unwrap(),
             electricity_price: NonNegative::new(PricePerEnergy::new(electricity)).unwrap(),
-            usage: Percentage::new(Fraction::new(usage)).unwrap(),
+            usage: Percentage::new(Scalar::new(usage)).unwrap(),
             fixed_costs: Some(
                 NonNegative::new(PricePerPeriod::with_units(fixed, PriceUnit::Euro, PeriodUnit::Month)).unwrap(),
             ),
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn hourly_cost_applies_the_overhead_to_the_machine_but_not_the_fixed_costs() {
         let model = machine_model(100, 8760, 0);
-        let overhead = NonNegative::new(Fraction::new(1)).unwrap();
+        let overhead = NonNegative::new(Scalar::new(1)).unwrap();
 
         // 0.1 kW × 0.2 + 8760 / 8760 + 0, increased by 100 %.
         assert_eq!(
@@ -590,7 +590,7 @@ mod tests {
         let mut bambi = machine(8760, 0, 0);
         let mut model = machine_model(100, 8760, 0);
         let mut place = environment(dec!(0.2), dec!(1), 0);
-        let overhead = NonNegative::new(Fraction::new(1)).unwrap();
+        let overhead = NonNegative::new(Scalar::new(1)).unwrap();
 
         bambi.additional_parts = None;
         model.maintenance_cost = None;
@@ -612,7 +612,7 @@ mod tests {
         let costly = expanded(costly, model, environment(dec!(0.21), dec!(0.35), 450), 1);
 
         assert_eq!(costly.hourly_cost(Settings::default().overhead_rate), Err(InexactError));
-        assert_eq!(costly.lifetime_used(), Ok(Fraction::default()));
+        assert_eq!(costly.lifetime_used(), Ok(Scalar::default()));
     }
 
     #[test]
@@ -627,9 +627,9 @@ mod tests {
             )
         };
 
-        assert_eq!(printed(5_000, 20_000).lifetime_used(), Ok(Fraction::new(dec!(0.25))));
-        assert_eq!(printed(30_000, 20_000).lifetime_used(), Ok(Fraction::new(dec!(1.5))));
-        assert_eq!(printed(1, 3).lifetime_used(), Ok(Fraction::new(dec!(0.3333333333))));
+        assert_eq!(printed(5_000, 20_000).lifetime_used(), Ok(Scalar::new(dec!(0.25))));
+        assert_eq!(printed(30_000, 20_000).lifetime_used(), Ok(Scalar::new(dec!(1.5))));
+        assert_eq!(printed(1, 3).lifetime_used(), Ok(Scalar::new(dec!(0.3333333333))));
         assert_eq!(printed(15_999, 20_000).lifetime_status(warning), LifetimeStatus::Sound);
         assert_eq!(printed(16_000, 20_000).lifetime_status(warning), LifetimeStatus::Ageing);
         assert_eq!(printed(19_999, 20_000).lifetime_status(warning), LifetimeStatus::Ageing);

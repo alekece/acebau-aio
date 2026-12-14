@@ -4,7 +4,7 @@ use acebau_database::{
     Connection, Database, Expanded, Record, Validated,
     models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings},
 };
-use acebau_unit::{Fraction, PricePerTime};
+use acebau_unit::{PricePerTime, Scalar};
 use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
 
@@ -22,7 +22,7 @@ pub struct MachineResponse {
     /// The share of its machine model's average lifetime it has printed, above 1 past it; null when too large to be
     /// calculated.
     #[schema(required = true)]
-    pub lifetime_used: Option<Fraction>,
+    pub lifetime_used: Option<Scalar>,
     pub lifetime: LifetimeStatus,
 }
 

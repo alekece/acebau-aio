@@ -1,6 +1,6 @@
 //! The price history of offers.
 
-use acebau_unit::{Fraction, Price};
+use acebau_unit::{Price, Scalar};
 #[cfg(feature = "serde")]
 use serde::Serialize;
 use time::Date;
@@ -19,8 +19,8 @@ pub struct OfferPrice {
     pub offer_id: OfferId,
     pub changed_on: Date,
     pub lot_price: NonNegative<Price>,
-    #[cfg_attr(feature = "utoipa", schema(value_type = Positive<Fraction>))]
-    pub quantity_per_lot: Positive<Fraction>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Positive<Scalar>))]
+    pub quantity_per_lot: Positive<Scalar>,
 }
 
 /// Which price history entries to find: every one, or only those of an offer, of the offers of a filament, or both.
