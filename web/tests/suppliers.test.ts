@@ -327,6 +327,9 @@ test('lists the items of its offers when deleting a supplier, then deletes them'
 
 	await expect(rows(page).filter({ hasText: 'Atelier Nord' })).toHaveCount(0);
 	expect(api.offers.map((offer) => offer.supplier_id)).toEqual([2]);
-	expect(api.materials[0].offer_count).toBe(1);
-	expect(api.filaments[0].offer_count).toBe(0);
+
+	await page.getByRole('tab', { name: 'Matériaux' }).click();
+	await expect(rows(page).filter({ hasText: 'Câble textile' })).toContainText('1,40 €/m');
+	await page.getByRole('tab', { name: 'Filaments' }).click();
+	await expect(rows(page).filter({ hasText: 'Café' })).not.toContainText('€/kg');
 });

@@ -421,13 +421,13 @@
 		});
 	}
 
-	/** Deletes the supplier for good, with its offers, then lists what remains. */
+	/** Deletes the supplier for good, with its offers, then lists what remains and the prices left. */
 	async function deleteSupplier(supplier: Supplier) {
 		const request = api.DELETE('/api/suppliers/{id}', { params: { path: { id: supplier.id } } });
 
 		await ApiError.unwrap(request).catch(failed);
 		suppliers.deleted(supplier.id);
-		await reload(suppliers);
+		await Promise.all([reload(suppliers), reload(materials), reload(filaments)]);
 	}
 </script>
 
