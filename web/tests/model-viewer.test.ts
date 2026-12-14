@@ -62,10 +62,26 @@ test('previews a 3MF model in 3D, moves it with the pointer and closes back to t
 });
 
 test('previews an STL model, and says a STEP model has no preview', async ({ page }) => {
-	await page.goto('/products/lampe-ondra');
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[],
+		[{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]
+	);
+
+	await api.install(page);
+	await page.goto('/products/1');
 	const input = page.locator('input[type="file"][accept*=".stl"]').first();
 
-	await input.setInputFiles({ name: 'lampe.stl', mimeType: 'model/stl', buffer: Buffer.from('') });
+	await input.setInputFiles({
+		name: 'lampe.stl',
+		mimeType: 'model/stl',
+		buffer: readFileSync('static/samples/sample.stl')
+	});
 	let { viewer } = await openPreview(page);
 	await expectRendered(viewer);
 	await page.keyboard.press('Escape');
