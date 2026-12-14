@@ -51,6 +51,11 @@ impl Default for Routes {
                     filaments::update_filament,
                     filaments::delete_filament
                 ))
+                .routes(routes!(filaments::list_filament_offers, filaments::add_filament_offer))
+                .routes(routes!(
+                    filaments::update_filament_offer,
+                    filaments::delete_filament_offer
+                ))
                 .routes(routes!(
                     machine_models::list_machine_models,
                     machine_models::create_machine_model

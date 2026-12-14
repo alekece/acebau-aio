@@ -118,6 +118,46 @@ export interface paths {
 		patch: operations['update_filament'];
 		trace?: never;
 	};
+	'/api/filaments/{id}/offers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the offers of a filament, from the oldest, each with its price history. */
+		get: operations['list_filament_offers'];
+		put?: never;
+		/** Adds an offer of spools of 1 kg to a filament, starting its price history. */
+		post: operations['add_filament_offer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/filaments/{id}/offers/{offer_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes an offer of a filament and its price history for good. */
+		delete: operations['delete_filament_offer'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price
+		 *     joins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and
+		 *     answers the offer as it is.
+		 */
+		patch: operations['update_filament_offer'];
+		trace?: never;
+	};
 	'/api/files': {
 		parameters: {
 			query?: never;
@@ -855,6 +895,17 @@ export interface components {
 			/** @description Details for developers, sent by debug builds only. */
 			context?: string[];
 		};
+		/** @description One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour. */
+		Filament: {
+			/** @description Such as Elegoo. */
+			brand: components['schemas']['NonBlank'];
+			/** @description The name of the colour, such as Café. */
+			colour: components['schemas']['NonBlank'];
+			kind_id?: components['schemas']['ReferentialEntryId'] | null;
+			note?: components['schemas']['NonBlank'] | null;
+			/** @description The colour it shows. */
+			shade: components['schemas']['Shade'];
+		};
 		/** @description A brand filaments already use, for a field to pick from. */
 		FilamentBrand: {
 			name: components['schemas']['NonBlank'];
@@ -869,6 +920,11 @@ export interface components {
 		 * @description The identifier of a filament.
 		 */
 		FilamentId: number;
+		/** @description An offer of a filament with its price history. */
+		FilamentOfferResponse: components['schemas']['OfferResponse'] & {
+			/** @description Every lot price it has had, from its first, each with the day it took it. */
+			price_history: components['schemas']['OfferPrice'][];
+		};
 		/** @description The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one. */
 		FilamentPatch: {
 			brand?: components['schemas']['NonBlank'];
@@ -878,22 +934,17 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			shade?: components['schemas']['Shade'];
 		};
-		FilamentRecord: {
-			/** @description Such as Elegoo. */
-			brand: components['schemas']['NonBlank'];
-			/** @description The name of the colour, such as Café. */
-			colour: components['schemas']['NonBlank'];
-			kind_id?: components['schemas']['ReferentialEntryId'] | null;
-			note?: components['schemas']['NonBlank'] | null;
-			/** @description The colour it shows. */
-			shade: components['schemas']['Shade'];
-		} & {
+		/** @description A filament with the figures of its offers, calculated each time it is read. */
+		FilamentResponse: components['schemas']['Filament'] & {
+			best_price: components['schemas']['PricePerMass'] | null;
 			id: components['schemas']['FilamentId'];
+			/** @description How many offers it has. */
+			offer_count: number;
 		};
-		FilamentRecordPage: {
+		FilamentResponsePage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
-			records: components['schemas']['FilamentRecord'][];
+			records: components['schemas']['FilamentResponse'][];
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
@@ -1092,6 +1143,13 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			shade: components['schemas']['Shade'];
 		};
+		/** @description An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg. */
+		NewFilamentOffer: {
+			link?: components['schemas']['NonBlank'] | null;
+			/** @description The price of one spool of 1 kg. */
+			lot_price: components['schemas']['NonNegative_Price'];
+			supplier_id: components['schemas']['SupplierId'];
+		};
 		/** @description A material to create. */
 		NewMaterial: {
 			category?: components['schemas']['ReferentialEntryRef'] | null;
@@ -1230,6 +1288,14 @@ export interface components {
 			quantity_per_lot?: components['schemas']['Positive_Fraction'];
 			supplier_id?: components['schemas']['SupplierId'];
 		};
+		/** @description A lot price and quantity per lot an offer has had, from the day it took them. */
+		OfferPrice: {
+			/** Format: date */
+			changed_on: string;
+			lot_price: components['schemas']['NonNegative_Price'];
+			offer_id: components['schemas']['OfferId'];
+			quantity_per_lot: components['schemas']['Positive_Fraction'];
+		};
 		/** @description An offer with the price of one unit of its item, calculated each time it is read. */
 		OfferResponse: components['schemas']['Offer'] & {
 			filament_id: components['schemas']['FilamentId'] | null;
@@ -1303,6 +1369,12 @@ export interface components {
 		 * @example 0.5
 		 */
 		Price: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €/kg.
+		 * @example 0.5
+		 */
+		PricePerMass: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/h.
@@ -1609,7 +1681,7 @@ export interface components {
 		SupplierId: number;
 		/** @description An offer of a supplier with the item it sells. */
 		SupplierOfferResponse: components['schemas']['OfferResponse'] & {
-			/** @description The item's name: a material's name, or a filament's brand and colour. */
+			/** @description The item's name: a material's name, or a filament's brand, kind and colour. */
 			item_name: components['schemas']['NonBlank'];
 		};
 		SupplierPatch: {
@@ -1902,7 +1974,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['FilamentRecordPage'];
+					'application/json': components['schemas']['FilamentResponsePage'];
 				};
 			};
 			/** @description A query parameter is malformed, or an offset comes without a limit */
@@ -1944,7 +2016,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['FilamentRecord'];
+					'application/json': components['schemas']['FilamentResponse'];
 				};
 			};
 			/** @description Another filament has this brand, kind and colour (`name_taken`) */
@@ -2052,7 +2124,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['FilamentRecord'];
+					'application/json': components['schemas']['FilamentResponse'];
 				};
 			};
 			/** @description No filament has this identifier */
@@ -2136,7 +2208,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['FilamentRecord'];
+					'application/json': components['schemas']['FilamentResponse'];
 				};
 			};
 			/** @description No filament has this identifier */
@@ -2158,6 +2230,198 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_filament_offers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				id: components['schemas']['FilamentId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The filament's offers, from the oldest */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentOfferResponse'][];
+				};
+			};
+			/** @description No filament has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_filament_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				id: components['schemas']['FilamentId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewFilamentOffer'];
+			};
+		};
+		responses: {
+			/** @description The added offer */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentOfferResponse'];
+				};
+			};
+			/** @description No filament has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_filament_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				id: components['schemas']['FilamentId'];
+				/** @description The offer's identifier */
+				offer_id: components['schemas']['OfferId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The offer is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The filament has no offer with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_filament_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				id: components['schemas']['FilamentId'];
+				/** @description The offer's identifier */
+				offer_id: components['schemas']['OfferId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OfferPatch'];
+			};
+		};
+		responses: {
+			/** @description The offer as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilamentOfferResponse'];
+				};
+			};
+			/** @description The filament has no offer with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as a quantity per lot other than 1000 g, or the supplier does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

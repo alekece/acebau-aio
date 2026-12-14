@@ -43,3 +43,5 @@ pub type PricePerTime = Ratio<PriceUnit, TimeUnit>;
 pub type TimePerPeriod = Ratio<TimeUnit, PeriodUnit>;
 /// A recurring price, stored in €/year.
 pub type PricePerPeriod = Ratio<PriceUnit, PeriodUnit>;
+/// A price of matter, stored in €/kg.
+pub type PricePerMass = Ratio<PriceUnit, MassUnit>;

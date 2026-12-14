@@ -342,7 +342,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilamentRecordPage"
+                  "$ref": "#/components/schemas/FilamentResponsePage"
                 }
               }
             }
@@ -391,7 +391,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilamentRecord"
+                  "$ref": "#/components/schemas/FilamentResponse"
                 }
               }
             }
@@ -521,7 +521,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilamentRecord"
+                  "$ref": "#/components/schemas/FilamentResponse"
                 }
               }
             }
@@ -624,7 +624,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilamentRecord"
+                  "$ref": "#/components/schemas/FilamentResponse"
                 }
               }
             }
@@ -651,6 +651,264 @@
           },
           "422": {
             "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/filaments/{id}/offers": {
+      "get": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Lists the offers of a filament, from the oldest, each with its price history.",
+        "operationId": "list_filament_offers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The filament's offers, from the oldest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilamentOfferResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No filament has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Adds an offer of spools of 1 kg to a filament, starting its price history.",
+        "operationId": "add_filament_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFilamentOffer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added offer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentOfferResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No filament has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/filaments/{id}/offers/{offer_id}": {
+      "delete": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Deletes an offer of a filament and its price history for good.",
+        "operationId": "delete_filament_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          },
+          {
+            "name": "offer_id",
+            "in": "path",
+            "description": "The offer's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OfferId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The offer is deleted"
+          },
+          "404": {
+            "description": "The filament has no offer with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price\njoins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and\nanswers the offer as it is.",
+        "operationId": "update_filament_offer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          },
+          {
+            "name": "offer_id",
+            "in": "path",
+            "description": "The offer's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OfferId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The offer as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilamentOfferResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The filament has no offer with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, such as a quantity per lot other than 1000 g, or the supplier does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4936,6 +5194,51 @@
           }
         }
       },
+      "Filament": {
+        "type": "object",
+        "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour.",
+        "required": [
+          "brand",
+          "colour",
+          "shade"
+        ],
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "Such as Elegoo."
+          },
+          "colour": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "The name of the colour, such as Café."
+          },
+          "kind_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "An entry of the filament kinds, such as PLA Matte; deleting the entry empties it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "A short practical detail."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shade": {
+            "$ref": "#/components/schemas/Shade",
+            "description": "The colour it shows."
+          }
+        }
+      },
       "FilamentBrand": {
         "type": "object",
         "description": "A brand filaments already use, for a field to pick from.",
@@ -4969,6 +5272,29 @@
         "format": "int64",
         "description": "The identifier of a filament."
       },
+      "FilamentOfferResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OfferResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "price_history"
+            ],
+            "properties": {
+              "price_history": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OfferPrice"
+                },
+                "description": "Every lot price it has had, from its first, each with the day it took it."
+              }
+            }
+          }
+        ],
+        "description": "An offer of a filament with its price history."
+      },
       "FilamentPatch": {
         "type": "object",
         "description": "The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one.",
@@ -4998,67 +5324,44 @@
           }
         }
       },
-      "FilamentRecord": {
+      "FilamentResponse": {
         "allOf": [
           {
-            "type": "object",
-            "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour.",
-            "required": [
-              "brand",
-              "colour",
-              "shade"
-            ],
-            "properties": {
-              "brand": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "Such as Elegoo."
-              },
-              "colour": {
-                "$ref": "#/components/schemas/NonBlank",
-                "description": "The name of the colour, such as Café."
-              },
-              "kind_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the filament kinds, such as PLA Matte; deleting the entry empties it."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "note": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/NonBlank",
-                    "description": "A short practical detail."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "shade": {
-                "$ref": "#/components/schemas/Shade",
-                "description": "The colour it shows."
-              }
-            }
+            "$ref": "#/components/schemas/Filament"
           },
           {
             "type": "object",
             "required": [
-              "id"
+              "id",
+              "offer_count",
+              "best_price"
             ],
             "properties": {
+              "best_price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PricePerMass",
+                    "description": "The lowest price of one kilogram of it among its offers, excluding VAT; null without offers or when too large to\nbe calculated."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "id": {
                 "$ref": "#/components/schemas/FilamentId"
+              },
+              "offer_count": {
+                "type": "integer",
+                "description": "How many offers it has.",
+                "minimum": 0
               }
             }
           }
-        ]
+        ],
+        "description": "A filament with the figures of its offers, calculated each time it is read."
       },
-      "FilamentRecordPage": {
+      "FilamentResponsePage": {
         "type": "object",
         "required": [
           "records",
@@ -5073,7 +5376,7 @@
           "records": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FilamentRecord"
+              "$ref": "#/components/schemas/FilamentResponse"
             }
           },
           "total": {
@@ -5680,6 +5983,34 @@
           }
         }
       },
+      "NewFilamentOffer": {
+        "type": "object",
+        "description": "An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg.",
+        "required": [
+          "supplier_id",
+          "lot_price"
+        ],
+        "properties": {
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The address of its page on the supplier's website."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lot_price": {
+            "$ref": "#/components/schemas/NonNegative_Price",
+            "description": "The price of one spool of 1 kg."
+          },
+          "supplier_id": {
+            "$ref": "#/components/schemas/SupplierId"
+          }
+        }
+      },
       "NewMaterial": {
         "type": "object",
         "description": "A material to create.",
@@ -6091,6 +6422,31 @@
           }
         }
       },
+      "OfferPrice": {
+        "type": "object",
+        "description": "A lot price and quantity per lot an offer has had, from the day it took them.",
+        "required": [
+          "offer_id",
+          "changed_on",
+          "lot_price",
+          "quantity_per_lot"
+        ],
+        "properties": {
+          "changed_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "lot_price": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "offer_id": {
+            "$ref": "#/components/schemas/OfferId"
+          },
+          "quantity_per_lot": {
+            "$ref": "#/components/schemas/Positive_Fraction"
+          }
+        }
+      },
       "OfferResponse": {
         "allOf": [
           {
@@ -6231,6 +6587,14 @@
         "type": "string",
         "format": "decimal",
         "description": "An exact decimal number, in €.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "PricePerMass": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €/kg.",
         "examples": [
           "0.5"
         ]
@@ -7116,7 +7480,7 @@
             "properties": {
               "item_name": {
                 "$ref": "#/components/schemas/NonBlank",
-                "description": "The item's name: a material's name, or a filament's brand and colour."
+                "description": "The item's name: a material's name, or a filament's brand, kind and colour."
               }
             }
           }

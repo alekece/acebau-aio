@@ -2,20 +2,15 @@
 
 use std::num::NonZeroUsize;
 
-use acebau_unit::{Decimal, Fraction, Price};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{
-    FromRow, Postgres, Row,
-    postgres::{PgArguments, PgRow},
-    query::QueryAs,
-};
+use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
     SqlCompat,
-    models::{MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef, UnitPrice},
-    types::{NonBlank, NonNegative, Positive},
+    models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    types::NonBlank,
 };
 
 /// The identifier of a material.
@@ -121,46 +116,12 @@ pub struct MaterialPatch {
     pub note: Option<Option<NonBlank>>,
 }
 
-/// What is read beside a material: the unit prices of its offers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MaterialMetadata {
-    pub offer_prices: Vec<UnitPrice>,
-}
-
-impl MaterialMetadata {
-    /// The lowest unit price among the material's offers, compared exactly; none without offers.
-    pub fn best_price(&self) -> Option<UnitPrice> {
-        self.offer_prices.iter().copied().min()
-    }
-}
-
-impl FromRow<'_, PgRow> for MaterialMetadata {
-    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
-        let lot_prices: Vec<Decimal> = row.try_get("offer_lot_prices")?;
-        let quantities: Vec<Decimal> = row.try_get("offer_quantities")?;
-
-        let offer_prices = lot_prices
-            .into_iter()
-            .zip(quantities)
-            .map(|(lot_price, quantity_per_lot)| {
-                Some(UnitPrice {
-                    lot_price: NonNegative::new(Price::new(lot_price)).ok()?,
-                    quantity_per_lot: Positive::new(Fraction::new(quantity_per_lot)).ok()?,
-                })
-            })
-            .collect::<Option<_>>()
-            .ok_or_else(|| sqlx::Error::Decode("an offer's lot price or quantity per lot is out of bounds".into()))?;
-
-        Ok(Self { offer_prices })
-    }
-}
-
 impl Identity for Material {
     type Id = MaterialId;
 }
 
 impl Expandable for Material {
-    type Metadata = MaterialMetadata;
+    type Metadata = ItemOffers;
 }
 
 impl Entity for Material {

@@ -1,16 +1,88 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Database, Page, PageQuery, Record,
-    models::{Filament, FilamentId, FilamentPatch, NewFilament},
-    views::{FilamentBrand, FilamentColour},
+    Connection, Database, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
+    models::{
+        Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId, OfferItem,
+        OfferPatch,
+    },
+    views::{FilamentBrand, FilamentColour, OfferPrice, OfferPriceFilter},
 };
+use acebau_unit::PricePerMass;
 use axum::{extract::State, http::StatusCode};
+use serde::Serialize;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    query::Query,
+    response::ErrorResponse,
+    routes::{crud, offers::OfferResponse},
+};
 
-type FilamentRecord = Record<Filament>;
-type FilamentPage = Page<Record<Filament>>;
+type FilamentPage = Page<FilamentResponse>;
+
+/// A filament with the figures of its offers, calculated each time it is read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct FilamentResponse {
+    pub id: FilamentId,
+    #[serde(flatten)]
+    pub filament: Filament,
+    /// How many offers it has.
+    pub offer_count: usize,
+    /// The lowest price of one kilogram of it among its offers, excluding VAT; null without offers or when too large to
+    /// be calculated.
+    #[schema(required = true)]
+    pub best_price: Option<PricePerMass>,
+}
+
+/// An offer of a filament with its price history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct FilamentOfferResponse {
+    #[serde(flatten)]
+    pub offer: OfferResponse,
+    /// Every lot price it has had, from its first, each with the day it took it.
+    pub price_history: Vec<OfferPrice>,
+}
+
+impl From<Record<Expanded<Filament>>> for FilamentResponse {
+    fn from(filament: Record<Expanded<Filament>>) -> Self {
+        let Expanded { entity, metadata } = filament.data;
+
+        Self {
+            id: filament.id,
+            filament: entity,
+            offer_count: metadata.unit_prices.len(),
+            best_price: metadata.best_price().and_then(|best| best.price_per_mass().ok()),
+        }
+    }
+}
+
+impl FilamentOfferResponse {
+    /// The offer `offer` with its entries among `prices`.
+    fn new(offer: Record<Offer>, prices: &[OfferPrice]) -> Self {
+        Self {
+            price_history: prices
+                .iter()
+                .filter(|price| price.offer_id == offer.id)
+                .cloned()
+                .collect(),
+            offer: offer.into(),
+        }
+    }
+
+    /// The offer `offer` with its price history, read from `database`.
+    async fn read(database: &mut impl Connection, offer: Record<Offer>) -> Result<Self, ErrorResponse> {
+        let filter = OfferPriceFilter {
+            offer_id: Some(offer.id),
+            ..OfferPriceFilter::default()
+        };
+
+        let prices = database.view::<OfferPrice>().find(filter).await?;
+
+        Ok(Self::new(offer, &prices))
+    }
+}
 
 /// Lists every filament, or a page of them with how many there are, ordered by brand, kind and colour.
 #[utoipa::path(
@@ -25,10 +97,12 @@ type FilamentPage = Page<Record<Filament>>;
     ),
 )]
 pub async fn list_filaments(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<FilamentPage>, ErrorResponse> {
-    crud::list::<Filament>(database, query).await
+    let filaments = database.repository::<Expanded<Filament>>().fetch_page(query).await?;
+
+    Ok(Json(filaments.map(FilamentResponse::from)))
 }
 
 /// Creates a filament.
@@ -38,17 +112,19 @@ pub async fn list_filaments(
     tag = "filaments",
     request_body = NewFilament,
     responses(
-        (status = CREATED, description = "The created filament", body = FilamentRecord),
+        (status = CREATED, description = "The created filament", body = FilamentResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another filament has this brand, kind and colour (`name_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn create_filament(
-    database: State<Database>,
-    new: Json<NewFilament>,
-) -> Result<(StatusCode, Json<FilamentRecord>), ErrorResponse> {
-    crud::create::<Filament>(database, new).await
+    State(mut database): State<Database>,
+    Json(new): Json<NewFilament>,
+) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
+    let filament = database.repository::<Filament>().insert_then_expand(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(filament.into())))
 }
 
 /// Lists the brands filaments already use, for a field to pick from.
@@ -86,16 +162,18 @@ pub async fn list_filament_colours(database: State<Database>) -> Result<Json<Vec
     tag = "filaments",
     params(("id" = FilamentId, Path, description = "The filament's identifier")),
     responses(
-        (status = OK, description = "The filament", body = FilamentRecord),
+        (status = OK, description = "The filament", body = FilamentResponse),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_filament(
-    database: State<Database>,
-    id: Path<FilamentId>,
-) -> Result<Json<FilamentRecord>, ErrorResponse> {
-    crud::get::<Filament>(database, id).await
+    State(mut database): State<Database>,
+    Path(id): Path<FilamentId>,
+) -> Result<Json<FilamentResponse>, ErrorResponse> {
+    let filament = database.repository::<Expanded<Filament>>().fetch_by_id(id).await?;
+
+    Ok(Json(filament.into()))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object
@@ -107,7 +185,7 @@ pub async fn get_filament(
     params(("id" = FilamentId, Path, description = "The filament's identifier")),
     request_body = FilamentPatch,
     responses(
-        (status = OK, description = "The filament as saved", body = FilamentRecord),
+        (status = OK, description = "The filament as saved", body = FilamentResponse),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another filament has this brand, kind and colour (`name_taken`)", body = ErrorResponse),
@@ -115,11 +193,13 @@ pub async fn get_filament(
     ),
 )]
 pub async fn update_filament(
-    database: State<Database>,
-    id: Path<FilamentId>,
-    patch: Json<FilamentPatch>,
-) -> Result<Json<FilamentRecord>, ErrorResponse> {
-    crud::update::<Filament>(database, id, patch).await
+    State(mut database): State<Database>,
+    Path(id): Path<FilamentId>,
+    Json(patch): Json<FilamentPatch>,
+) -> Result<Json<FilamentResponse>, ErrorResponse> {
+    let filament = database.repository::<Filament>().update_then_expand(id, patch).await?;
+
+    Ok(Json(filament.into()))
 }
 
 /// Deletes a filament for good.
@@ -136,6 +216,144 @@ pub async fn update_filament(
 )]
 pub async fn delete_filament(database: State<Database>, id: Path<FilamentId>) -> Result<StatusCode, ErrorResponse> {
     crud::delete::<Filament>(database, id).await
+}
+
+/// Lists the offers of a filament, from the oldest, each with its price history.
+#[utoipa::path(
+    get,
+    path = "/api/filaments/{id}/offers",
+    tag = "filaments",
+    params(("id" = FilamentId, Path, description = "The filament's identifier")),
+    responses(
+        (status = OK, description = "The filament's offers, from the oldest", body = Vec<FilamentOfferResponse>),
+        (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_filament_offers(
+    State(mut database): State<Database>,
+    Path(id): Path<FilamentId>,
+) -> Result<Json<Vec<FilamentOfferResponse>>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction.repository::<Filament>().ensure_exists(id).await?;
+
+    let offers = OfferFilter {
+        filament_id: Some(id),
+        ..OfferFilter::default()
+    };
+    let prices = OfferPriceFilter {
+        filament_id: Some(id),
+        ..OfferPriceFilter::default()
+    };
+
+    let offers = transaction.repository::<Offer>().find(offers).await?;
+    let prices = transaction.view::<OfferPrice>().find(prices).await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(
+        offers
+            .into_iter()
+            .map(|offer| FilamentOfferResponse::new(offer, &prices))
+            .collect(),
+    ))
+}
+
+/// Adds an offer of spools of 1 kg to a filament, starting its price history.
+#[utoipa::path(
+    post,
+    path = "/api/filaments/{id}/offers",
+    tag = "filaments",
+    params(("id" = FilamentId, Path, description = "The filament's identifier")),
+    request_body = NewFilamentOffer,
+    responses(
+        (status = CREATED, description = "The added offer", body = FilamentOfferResponse),
+        (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn add_filament_offer(
+    State(mut database): State<Database>,
+    Path(id): Path<FilamentId>,
+    Json(new): Json<NewFilamentOffer>,
+) -> Result<(StatusCode, Json<FilamentOfferResponse>), ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Filament>().ensure_exists(id).await?;
+
+    let offer = new.offer(id)?.validate()?;
+    let offer = transaction.repository::<Offer>().insert(&offer).await?;
+    let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
+
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price
+/// joins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and
+/// answers the offer as it is.
+#[utoipa::path(
+    patch,
+    path = "/api/filaments/{id}/offers/{offer_id}",
+    tag = "filaments",
+    params(
+        ("id" = FilamentId, Path, description = "The filament's identifier"),
+        ("offer_id" = OfferId, Path, description = "The offer's identifier"),
+    ),
+    request_body = OfferPatch,
+    responses(
+        (status = OK, description = "The offer as saved", body = FilamentOfferResponse),
+        (status = NOT_FOUND, description = "The filament has no offer with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as a quantity per lot other than 1000 g, or the supplier does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_filament_offer(
+    State(mut database): State<Database>,
+    Path((id, offer_id)): Path<(FilamentId, OfferId)>,
+    Json(patch): Json<OfferPatch>,
+) -> Result<Json<FilamentOfferResponse>, ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    let offer = transaction
+        .repository::<Offer>()
+        .update_of(OfferItem::Filament(id), offer_id, patch)
+        .await?;
+    let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(response))
+}
+
+/// Deletes an offer of a filament and its price history for good.
+#[utoipa::path(
+    delete,
+    path = "/api/filaments/{id}/offers/{offer_id}",
+    tag = "filaments",
+    params(
+        ("id" = FilamentId, Path, description = "The filament's identifier"),
+        ("offer_id" = OfferId, Path, description = "The offer's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The offer is deleted"),
+        (status = NOT_FOUND, description = "The filament has no offer with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_filament_offer(
+    State(mut database): State<Database>,
+    Path((id, offer_id)): Path<(FilamentId, OfferId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    database
+        .repository::<Offer>()
+        .delete_of(OfferItem::Filament(id), offer_id)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -370,5 +588,179 @@ mod tests {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}");
             assert_eq!(error["code"], "invalid_input", "{patch}");
         }
+    }
+
+    /// Creates « Elegoo PLA Matte Café », checking it is created, and returns it.
+    async fn create_cafe(app: &TestApp) -> Value {
+        let kind = filament_kind(app, "PLA Matte").await;
+
+        create(
+            app,
+            json!({ "brand": "Elegoo", "kind": { "id": kind }, "colour": "Café", "shade": "#6f4e37" }),
+        )
+        .await
+    }
+
+    /// Creates the supplier `name`, checking it is created, and returns its identifier.
+    async fn create_supplier(app: &TestApp, name: &str) -> Value {
+        let (status, supplier) = app.json("POST", "/api/suppliers", &json!({ "name": name })).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{supplier}");
+
+        supplier["id"].clone()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_filament_has_its_offers_with_their_price_history_and_its_best_price_per_kilogram(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cafe = create_cafe(&app).await;
+        let elegoo = create_supplier(&app, "Elegoo").await;
+        let amazon = create_supplier(&app, "Amazon").await;
+        let filament_uri = format!("/api/filaments/{}", cafe["id"]);
+        let offers_uri = format!("{filament_uri}/offers");
+
+        assert_eq!((&cafe["offer_count"], &cafe["best_price"]), (&json!(0), &Value::Null));
+
+        let mut offers = Vec::new();
+
+        for (supplier, lot_price) in [(&elegoo, "14.39"), (&amazon, "16.99")] {
+            let body = json!({ "supplier_id": supplier, "lot_price": lot_price, "link": "https://example.com/cafe" });
+            let (status, offer) = app.json("POST", &offers_uri, &body).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{offer}");
+            assert_eq!(offer["filament_id"], cafe["id"]);
+            assert_eq!(offer["quantity_per_lot"], "1000", "a filament comes in spools of 1 kg");
+            assert_eq!(offer["price_history"].as_array().unwrap().len(), 1);
+            assert_eq!(offer["price_history"][0]["lot_price"], lot_price);
+            offers.push(offer);
+        }
+
+        let (_, read) = app.get(&filament_uri).await;
+        let (_, list) = app.get("/api/filaments").await;
+
+        assert_eq!(
+            (&read["offer_count"], &read["best_price"]),
+            (&json!(2), &json!("14.39"))
+        );
+        assert_eq!(list["records"][0], read);
+
+        let (_, elegoo_offers) = app.get(&format!("/api/suppliers/{elegoo}/offers")).await;
+
+        assert_eq!(elegoo_offers.as_array().unwrap().len(), 1);
+        assert_eq!(elegoo_offers[0]["item_name"], "Elegoo PLA Matte Café");
+        assert_eq!(elegoo_offers[0]["lot_price"], "14.39");
+
+        let amazon_uri = format!("{offers_uri}/{}", offers[1]["id"]);
+        let (status, cheaper) = app.json("PATCH", &amazon_uri, &json!({ "lot_price": "13.99" })).await;
+
+        assert_eq!(status, StatusCode::OK, "{cheaper}");
+
+        let history: Vec<_> = cheaper["price_history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|price| price["lot_price"].clone())
+            .collect();
+
+        assert_eq!(history, ["16.99", "13.99"]);
+        assert_eq!(app.get(&filament_uri).await.1["best_price"], "13.99");
+
+        let (status, listed) = app.get(&offers_uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listed, json!([offers[0], cheaper]));
+
+        let (status, _) = app.delete(&filament_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("/api/suppliers/{elegoo}/offers")).await.1,
+            json!([]),
+            "deleting a filament deletes its offers"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn offers_of_a_filament_reject_invalid_values_and_other_filaments(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cafe = create_cafe(&app).await;
+        let kind = filament_kind(&app, "PLA Matte").await;
+        let blanc = create(
+            &app,
+            json!({ "brand": "Elegoo", "kind": { "id": kind }, "colour": "Blanc", "shade": "#ffffff" }),
+        )
+        .await;
+        let elegoo = create_supplier(&app, "Elegoo").await;
+        let offers_uri = format!("/api/filaments/{}/offers", cafe["id"]);
+
+        for body in [
+            json!({ "supplier_id": elegoo, "lot_price": "-1" }),
+            json!({ "supplier_id": elegoo }),
+        ] {
+            let (status, error) = app.json("POST", &offers_uri, &body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let (status, error) = app
+            .json(
+                "POST",
+                "/api/filaments/999999/offers",
+                &json!({ "supplier_id": elegoo, "lot_price": "1" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error["code"], "not_found");
+
+        let (_, created) = app
+            .json(
+                "POST",
+                &offers_uri,
+                &json!({ "supplier_id": elegoo, "lot_price": "14.39" }),
+            )
+            .await;
+        let offer_uri = format!("{offers_uri}/{}", created["id"]);
+        let (status, error) = app
+            .json("PATCH", &offer_uri, &json!({ "quantity_per_lot": "500" }))
+            .await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a filament's lot stays a spool of 1 kg"
+        );
+        assert_eq!(error["code"], "invalid_input");
+
+        let (status, error) = app.json("PATCH", &offer_uri, &json!({ "brand": "Elegoo" })).await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a filament offer has no brand of its own"
+        );
+        assert_eq!(error["code"], "invalid_input");
+
+        let other_uri = format!("/api/filaments/{}/offers/{}", blanc["id"], created["id"]);
+
+        for (status, error) in [
+            app.json("PATCH", &other_uri, &json!({ "lot_price": "1" })).await,
+            app.delete(&other_uri).await,
+        ] {
+            assert_eq!(
+                status,
+                StatusCode::NOT_FOUND,
+                "an offer is reached through its own filament"
+            );
+            assert_eq!(error["code"], "not_found");
+        }
+
+        assert_eq!(app.get(&offers_uri).await.1, json!([created]));
+        assert_eq!(
+            app.get(&format!("/api/filaments/{}/offers", blanc["id"])).await.1,
+            json!([]),
+            "a filament lists only its own offers and their history"
+        );
     }
 }
