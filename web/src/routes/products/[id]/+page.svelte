@@ -8,13 +8,16 @@
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
-	import { asset, resolve } from '$app/paths';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { ApiError } from '#lib/api/errors.js';
+	import { api } from '#lib/api/client.js';
 	import { euros, fileSize } from '#lib/format.js';
 	import { modelFormat } from '#lib/model-format.js';
-	import { Autosave } from '#lib/autosave.svelte.js';
+	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import ShownValue from '#lib/components/ShownValue.svelte';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import FilePicker from '#lib/components/FilePicker.svelte';
@@ -30,6 +33,7 @@
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
+	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
@@ -57,27 +61,41 @@
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
+	import { fileContent, readFile, replaceFile, type StoredFile } from '../../components/pieces.js';
 	import {
 		blankVariant,
 		currentVersion,
-		fileKinds,
 		manufacturingOf,
 		marginsOf,
-		productName,
 		variantIncomplete,
 		optionLibrary,
-		products,
 		resellerPrice,
 		distinctSku,
 		skuOf,
+		standIns,
 		suggestedValueCode,
+		syncStandIn,
 		uniqueCode,
-		type ProductFile,
 		type ProductOption,
-		type ProductVersion,
 		type Variant
 	} from '../example.svelte.js';
 	import ProductFields from '../ProductFields.svelte';
+	import {
+		addVersionFile,
+		attachModel,
+		entryName,
+		listVersionFiles,
+		listVocabularies,
+		optional,
+		productForm,
+		productName,
+		removeVersionFile,
+		type ProductForm,
+		type ProductRecord,
+		type ProductVersion,
+		type VersionFile,
+		type Vocabularies
+	} from '../products.js';
 	import VariantFields from '../VariantFields.svelte';
 
 	const euro = euros();
@@ -85,24 +103,59 @@
 		style: 'percent',
 		maximumFractionDigits: 1
 	});
+	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
 
-	// Each change is sent as soon as it is made; the example stands in for the API.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	/** The fields of the form, by the identifier of their input, with the part of the product each one changes. */
+	const FIELDS = {
+		'product-name': 'name',
+		'product-price': 'price',
+		'product-divider': 'divider',
+		'product-description': 'description'
+	} as const satisfies Record<string, keyof ProductForm>;
 
-	const index = $derived(products.findIndex((item) => item.slug === page.params.slug));
-	const product = $derived(index < 0 ? undefined : products[index]);
-	const version = $derived(product && currentVersion(product));
-	const versionIndex = $derived(product && version ? product.versions.indexOf(version) : -1);
+	// Each change is sent as soon as it is made; the options and variants stay on this page until the API serves them.
+	const autosave = new Autosave(() => Promise.resolve());
 
-	// The figures show what is saved, not what is being typed.
-	let saved = $state<ProductVersion>();
+	/** A product as its page shows it: its versions, and the version on sale with its 3D model and files. */
+	type ShownProduct = {
+		id: number;
+		record: ProductRecord;
+		versions: ProductVersion[];
+		current: ProductVersion | null;
+		model?: StoredFile;
+		files: VersionFile[];
+	};
 
-	const priceOf = (variant: Variant) => Number(variant.price || saved?.price);
+	const id = $derived(Number(page.params.id));
+	let shown = $state<ShownProduct>();
+	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
+	// The names the fields offer, which a name typed in them joins.
+	let names = $state<{ categories: string[]; collections: string[]; fileTypes: string[] }>({
+		categories: [],
+		collections: [],
+		fileTypes: []
+	});
+	let form = $state<ProductForm>({
+		category: '',
+		collection: '',
+		name: '',
+		price: '',
+		divider: '',
+		description: ''
+	});
+	// The fields as last saved, so a save sends only what changed since.
+	let saved: ProductForm | undefined;
+	let loadError = $state<unknown>();
+	let loads = 0;
+
+	// The stand-in holds the options and variants of the version on sale until the API serves them.
+	const standIn = $derived(shown && standIns[shown.id]);
+	const version = $derived(standIn && currentVersion(standIn));
+
+	const priceOf = (variant: Variant) => Number(variant.price || version?.price);
 
 	// What the API calculates for the version; each figure spans its variants, from the lowest to the highest.
 	const figures = $derived.by(() => {
-		const version = saved;
-
 		return (
 			version && [
 				{ label: m.product_variants(), value: String(version.variants.length) },
@@ -166,7 +219,7 @@
 	let newOption = $state<ProductOption | null>(null);
 	let modelInput = $state<HTMLInputElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
-	let replacing: ProductFile | null = null;
+	let replacing: VersionFile | null = null;
 	let previewing = $state(false);
 	// What the variant dialog creates: a new variant, possibly with another one's recipe, or a copy of one.
 	let creating = $state<{ copy: boolean } | null>(null);
@@ -176,40 +229,272 @@
 	let copyAll = $state(true);
 	let addingFile = $state(false);
 	let newFile = $state<File | null>(null);
-	let fileKind = $state(fileKinds[0]);
+	let fileType = $state('');
 	let addingVersion = $state(false);
 	let copyDetails = $state(true);
 	let copyVariants = $state(true);
+	// The price of a new version that does not take the previous one's.
+	let newPrice = $state('');
 	let deletion = $state<{
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
-		remove: () => void;
+		remove: () => unknown;
 	}>();
 	let deleting = $state(false);
 
-	// A variant's SKU is made of its options, so no two variants can share them.
+	const previewTitle = $derived(shown?.current ? `${title} · v${shown.current.number}` : '');
+	// A version's SKU is made of its options, so no two variants can share them.
 	const taken = $derived(
 		Boolean(draft && version?.variants.some((variant) => variant.sku === draft?.sku))
 	);
 
-	// A new page starts from its saved name.
+	// A new page starts from what the API saved.
 	$effect.pre(() => {
-		void index;
-		untrack(() => {
-			title = product ? productName(product) : '';
-			saved = version && $state.snapshot(version);
-		});
+		const shownId = id;
+
+		untrack(() => open(shownId));
 	});
 
-	function save() {
-		title = product ? productName(product) : '';
-		saved = version && $state.snapshot(version);
+	function resource(id: number) {
+		return `/api/products/${id}`;
+	}
+
+	/** The product `id` with its versions, and the 3D model and files of its version on sale. */
+	async function readProduct(id: number): Promise<ShownProduct> {
+		const params = { params: { path: { id } } };
+		const [record, versions] = await Promise.all([
+			ApiError.unwrap(api.GET('/api/products/{id}', params)),
+			ApiError.unwrap(api.GET('/api/products/{id}/versions', params))
+		]);
+		const current = versions.find((item) => item.id === record.current_version_id) ?? null;
+		const [model, files] = current
+			? await Promise.all([
+					current.model_file_id ? readFile(current.model_file_id) : undefined,
+					listVersionFiles(id, current.id)
+				])
+			: [undefined, []];
+
+		return { id, record, versions, current, model, files };
+	}
+
+	function showVocabularies(read: Vocabularies) {
+		vocabularies = read;
+		names = {
+			categories: read.categories.map((entry) => entry.name),
+			collections: read.collections.map((entry) => entry.name),
+			fileTypes: read.fileTypes.map((entry) => entry.name)
+		};
+	}
+
+	/** Shows the product `id` once no save of it is in flight, by this page or one left since. */
+	function open(id: number) {
+		const load = ++loads;
+
+		shown = undefined;
+		loadError = undefined;
+		settled(resource(id))
+			.then(() => fresh(() => Promise.all([readProduct(id), listVocabularies()])))
+			.then(
+				([product, read]) => {
+					if (load !== loads) return;
+
+					showVocabularies(read);
+					form = productForm(
+						product.record,
+						entryName(read.categories, product.record.category_id),
+						entryName(read.collections, product.record.collection_id),
+						product.current
+					);
+					saved = $state.snapshot(form);
+					shown = product;
+					sync();
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
+	}
+
+	/** Puts what the API saved in the title and the stand-in holding the options and variants. */
+	function sync() {
+		if (!shown || !saved) return;
+
+		title = productName(saved);
+		syncStandIn(
+			shown.id,
+			{
+				category: saved.category,
+				collection: saved.collection,
+				name: saved.name.trim(),
+				code: shown.record.code ?? '',
+				current: shown.current?.number ?? 0
+			},
+			shown.versions.map((item) => ({
+				number: item.number,
+				price: item.price,
+				divider: item.reseller_divider,
+				description: item.description ?? ''
+			}))
+		);
+	}
+
+	/**
+	 * Shows the product `id` again with its version on sale. The fields keep what is being typed, unless another version
+	 * went on sale: then its price, divider and description show.
+	 */
+	async function refresh(id: number) {
+		const read = await readProduct(id);
+
+		if (shown?.id !== id || !saved) return;
+
+		if (shown.current?.id !== read.current?.id) {
+			const { price, divider, description } = productForm(read.record, '', '', read.current);
+
+			Object.assign(form, { price, divider, description });
+			Object.assign(saved, { price, divider, description });
+		}
+		shown = read;
+		sync();
+	}
+
+	/** Runs `change` of the product shown after its earlier saves, its status showing in the header; rejects as it does. */
+	function change(run: (id: number) => Promise<unknown>) {
+		if (!shown) return Promise.resolve();
+
+		const { id } = shown;
+		let outcome: Promise<unknown> = Promise.resolve();
+
+		return autosave.save(() => (outcome = run(id)), resource(id)).then(() => outcome);
+	}
+
+	/** Saves an edit of what only this page holds, the options and variants, its status showing in the header. */
+	function touch() {
 		void autosave.save();
 	}
 
+	/** Sends the field as it was when left: what names the product to it, the rest to its version on sale. */
+	async function saveField(
+		id: number,
+		version: number | undefined,
+		current: ProductForm,
+		field: keyof ProductForm
+	) {
+		if (!saved || current[field] === saved[field]) return;
+
+		if (field === 'category' || field === 'collection' || field === 'name') {
+			const body =
+				field === 'name' ? { name: optional(current.name) } : { [field]: { name: current[field] } };
+			const record = await ApiError.unwrap(
+				api.PATCH('/api/products/{id}', { params: { path: { id } }, body })
+			);
+
+			if (shown?.id === id) shown.record = record;
+			// A category or collection typed in the field has joined its vocabulary.
+			if (field !== 'name') showVocabularies(await listVocabularies());
+		} else if (version !== undefined) {
+			const values = {
+				price: { price: current.price },
+				divider: { reseller_divider: current.divider },
+				description: { description: optional(current.description) }
+			};
+			const updated = await ApiError.unwrap(
+				api.PATCH('/api/products/{id}/versions/{version_id}', {
+					params: { path: { id, version_id: version } },
+					body: values[field]
+				})
+			);
+
+			if (shown?.id === id) {
+				shown.versions = shown.versions.map((item) => (item.id === updated.id ? updated : item));
+				if (shown.current?.id === updated.id) shown.current = updated;
+			}
+		}
+
+		if (shown?.id === id) {
+			saved = { ...saved, [field]: current[field] };
+			sync();
+		}
+	}
+
+	/** Queues a save of the field as it is when it is left, so later edits never join it. */
+	function save(field: keyof ProductForm) {
+		const current = $state.snapshot(form);
+		const version = shown?.current?.id;
+
+		change((id) => saveField(id, version, current, field)).catch(() => {});
+	}
+
+	function fieldLeft(event: Event) {
+		const target = event.target as Element;
+
+		if (target.closest('[data-pending], [type=search], [type=file]')) return;
+
+		if (target.id in FIELDS) return save(FIELDS[target.id as keyof typeof FIELDS]);
+
+		touch();
+	}
+
+	/** Puts the version `number` on sale, then shows it. */
+	function chooseVersion(number: number) {
+		const chosen = shown?.versions.find((item) => item.number === number);
+
+		if (!chosen) return;
+
+		change(async (id) => {
+			await ApiError.unwrap(
+				api.PATCH('/api/products/{id}', {
+					params: { path: { id } },
+					body: { current_version_id: chosen.id }
+				})
+			);
+			await refresh(id);
+		}).catch(() => {});
+	}
+
+	function startVersion() {
+		newPrice = shown?.current?.price ?? '';
+		addingVersion = true;
+	}
+
+	/**
+	 * Adds the product's next version, which goes on sale, starting from the price, description and files of the one on
+	 * sale until then when asked, and from its options and variants.
+	 */
+	async function addVersion() {
+		const previous = version && $state.snapshot(version);
+		const details = copyDetails;
+		const variants = copyVariants;
+		const price = newPrice;
+
+		await change(async (id) => {
+			const added = await ApiError.unwrap(
+				api.POST('/api/products/{id}/versions', {
+					params: { path: { id } },
+					body: details ? { copy_files: true } : { price, description: null }
+				})
+			);
+
+			await refresh(id);
+
+			const copy = standIns[id]?.versions.find((item) => item.number === added.number);
+
+			if (variants && previous && copy) {
+				copy.options = previous.options;
+				copy.variants = previous.variants;
+			}
+		}).catch(failed);
+		setTimeout(() => (addingVersion = false), 500);
+	}
+
+	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
+	function failed(error: unknown): never {
+		toast.error(ApiError.message(error));
+		throw error;
+	}
+
 	function variantPage(variant: Variant) {
-		return resolve('/products/[slug]/[sku]', { slug: page.params.slug ?? '', sku: variant.sku });
+		return resolve('/products/[id]/[sku]', { id: String(id), sku: variant.sku });
 	}
 
 	function openVariant(variant: Variant) {
@@ -225,7 +510,7 @@
 		version.options.push(option);
 		for (const variant of version.variants) variant.options[option.name] = '';
 		newOption = null;
-		save();
+		touch();
 	}
 
 	/** Renames the option in every variant too, keeping the options' order. */
@@ -251,7 +536,7 @@
 	function chooseSource(option: ProductOption, source: string) {
 		if (option !== newOption) {
 			option.source = source;
-			save();
+			touch();
 
 			return;
 		}
@@ -269,7 +554,7 @@
 			option.values = [...option.values, value].toSorted(
 				(left, right) => order.indexOf(left) - order.indexOf(right)
 			);
-			if (!pending) save();
+			if (!pending) touch();
 
 			return;
 		}
@@ -278,7 +563,7 @@
 
 		if (pending || !using?.length) {
 			option.values = option.values.filter((item) => item !== value);
-			if (!pending) save();
+			if (!pending) touch();
 
 			return;
 		}
@@ -290,39 +575,42 @@
 			remove: () => {
 				option.values = option.values.filter((item) => item !== value);
 				if (version) version.variants = version.variants.filter((item) => !using.includes(item));
+				touch();
 			}
 		});
 	}
 
-	/** Puts the chosen file in place of the one being replaced, keeping its type. */
-	function replaceFile(file: File) {
-		if (!replacing) return;
+	/** Takes the file as the 3D model of the version on sale, or in place of its model. */
+	function setModel(file: File) {
+		const current = shown?.current;
+		const model = shown?.model;
 
-		Object.assign(replacing, {
-			name: file.name,
-			size: fileSize(file.size),
-			added: '08/12/2026'
-		});
-		replacing = null;
-		save();
+		if (!current) return;
+
+		change(async (id) => {
+			if (model) await replaceFile(model.id, file);
+			else await attachModel(id, current.id, file);
+			await refresh(id);
+		}).catch(() => {});
 	}
 
-	/** Takes the file as the version's model; the API stores it and renders its preview. */
-	function setModel(file: File | undefined) {
-		if (!file || !version) return;
+	/** Puts the chosen file in place of the one being replaced, keeping its type. */
+	function replaceVersionFile(file: File) {
+		const target = replacing;
 
-		version.model = {
-			file: file.name,
-			size: fileSize(file.size),
-			added: '08/12/2026'
-		};
-		save();
+		replacing = null;
+		if (!target) return;
+
+		change(async (id) => {
+			await replaceFile(target.id, file);
+			await refresh(id);
+		}).catch(() => {});
 	}
 
 	function startVariant() {
-		if (!product || !version) return;
+		if (!standIn || !version) return;
 
-		draft = blankVariant(product, version);
+		draft = blankVariant(standIn, version);
 		recipeFrom = '';
 		creating = { copy: false };
 	}
@@ -336,9 +624,9 @@
 	}
 
 	function updateSku() {
-		if (product && version && draft) {
+		if (standIn && version && draft) {
 			draft.sku = distinctSku(
-				skuOf(product, version, draft.options),
+				skuOf(standIn, version, draft.options),
 				version.variants.map((variant) => variant.sku)
 			);
 		}
@@ -352,10 +640,10 @@
 
 		await new Promise((resolve) => setTimeout(resolve, 600));
 
-		if (!product || !version || !chosen) return;
+		if (!standIn || !version || !chosen) return;
 
 		const variant = {
-			...blankVariant(product, version),
+			...blankVariant(standIn, version),
 			options: chosen.options,
 			sku: chosen.sku
 		};
@@ -378,48 +666,41 @@
 
 	function startFile() {
 		newFile = null;
+		fileType = names.fileTypes[0] ?? '';
 		addingFile = true;
 	}
 
+	/** Adds the chosen file to the version on sale with its type. */
 	async function addFile() {
 		const file = newFile;
+		const type = fileType;
+		const current = shown?.current;
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
+		if (!file || !current) return;
 
-		if (!version || !file) return;
-
-		version.files.push({
-			name: file.name,
-			kind: fileKind,
-			size: fileSize(file.size),
-			added: '08/12/2026'
-		});
+		await change(async (id) => {
+			await addVersionFile(id, current.id, file, type);
+			await refresh(id);
+			showVocabularies(await listVocabularies());
+		}).catch(failed);
 		setTimeout(() => (addingFile = false), 500);
-		save();
 	}
 
-	async function addVersion() {
-		await new Promise((resolve) => setTimeout(resolve, 600));
+	/** Asks to remove the file from the version on sale; removing it deletes it for good. */
+	function askFileRemoval(file: VersionFile) {
+		const current = shown?.current;
 
-		if (!product || !version) return;
+		if (!current) return;
 
-		const number = product.versions.length + 1;
-		const previous = $state.snapshot(version);
-
-		product.versions.push({
-			number,
-			added: '08/12/2026',
-			price: copyDetails ? previous.price : '',
-			divider: previous.divider,
-			description: copyDetails ? previous.description : '',
-			model: copyDetails ? previous.model : null,
-			files: copyDetails ? previous.files : [],
-			options: copyVariants ? previous.options : [],
-			variants: copyVariants ? previous.variants : []
+		askDeletion({
+			title: m.delete_title({ name: file.name }),
+			description: m.product_file_delete_description(),
+			remove: () =>
+				change(async (id) => {
+					await removeVersionFile(id, current.id, file.id);
+					await refresh(id);
+				}).catch(failed)
 		});
-		product.current = number;
-		setTimeout(() => (addingVersion = false), 500);
-		save();
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -428,15 +709,14 @@
 	}
 
 	async function remove() {
-		const target = deletion;
-
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		target?.remove();
-		save();
+		await deletion?.remove();
 	}
 
 	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
-		return () => entries.splice(entries.indexOf(entry), 1);
+		return () => {
+			entries.splice(entries.indexOf(entry), 1);
+			touch();
+		};
 	}
 </script>
 
@@ -460,25 +740,29 @@
 	<SaveStatus {autosave} />
 </header>
 
-{#if product && version && figures}
+{#if loadError}
+	<main class="p-6">
+		<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
+	</main>
+{:else if shown && shown.current && version && figures}
+	{@const current = shown.current}
 	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
 				<VersionSelect
-					versions={product.versions.map((item) => item.number)}
-					current={product.current}
-					onchange={(number: number) => {
-						product.current = number;
-						save();
-					}}
+					versions={shown.versions.map((item) => item.number)}
+					current={current.number}
+					onchange={chooseVersion}
 				/>
-				<Button class="ml-auto" onclick={() => (addingVersion = true)}>
+				<Button class="ml-auto" onclick={startVersion}>
 					<PlusIcon />{m.piece_version_add()}
 				</Button>
 			</div>
 			{#if autosave.status === 'failed'}
-				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+				<p class="text-sm text-destructive">
+					{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
+				</p>
 			{/if}
 		</div>
 
@@ -491,8 +775,7 @@
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 		<form
 			class="flex flex-col gap-8"
-			onchange={(event) =>
-				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
+			onchange={fieldLeft}
 			onsubmit={(event) => event.preventDefault()}
 		>
 			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
@@ -500,23 +783,27 @@
 			<div class="grid gap-8 xl:grid-cols-3">
 				<Section title={m.section_price()} padded class="xl:col-span-2">
 					<ProductFields
-						bind:product={products[index]}
-						bind:version={product.versions[versionIndex]}
+						bind:form
+						categories={names.categories}
+						collections={names.collections}
 						onchange={save}
 						part="price"
 					/>
 				</Section>
-				<Section title={m.section_model()} framed={Boolean(version.model)} class="xl:row-span-2">
+				<Section title={m.section_model()} framed={Boolean(shown.model)} class="xl:row-span-2">
 					<FilePicker
 						bind:input={modelInput}
 						accept=".3mf,.step,.stp,.stl"
 						label={m.replace()}
 						onfile={setModel}
 					/>
-					{#if version.model}
+					{#if shown.model}
 						<ModelCard
 							thumbnail={version.variants[0]?.photo}
-							{...version.model}
+							file={shown.model.name}
+							size={fileSize(Number(shown.model.size))}
+							added={day.format(new Date(shown.model.added_at))}
+							download={fileContent(shown.model.id)}
 							onpreview={() => (previewing = true)}
 							onreplace={() => modelInput?.click()}
 						/>
@@ -535,8 +822,9 @@
 				<Section title={m.section_information()} padded class="xl:col-span-2">
 					<Field.Group class="flex-1">
 						<ProductFields
-							bind:product={products[index]}
-							bind:version={product.versions[versionIndex]}
+							bind:form
+							categories={names.categories}
+							collections={names.collections}
 							onchange={save}
 							fill
 							part="identity"
@@ -589,37 +877,35 @@
 							<PlusIcon />{m.product_file_add()}
 						</Button>
 					{/snippet}
-					<FilePicker bind:input={fileInput} label={m.replace()} onfile={replaceFile} />
-					{#if version.files.length}
+					<FilePicker bind:input={fileInput} label={m.replace()} onfile={replaceVersionFile} />
+					{#if shown.files.length}
 						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
 						<Table.Root>
 							<Table.Body>
-								{#each version.files as file (file)}
+								{#each shown.files as file (file.id)}
+									{@const type = entryName(vocabularies.fileTypes, file.typeId)}
 									<Table.Row>
 										<Table.Cell>
 											<span class="flex min-w-0 flex-col gap-1">
 												<span class="truncate font-medium">{file.name}</span>
 												<span class="flex items-center gap-2 text-xs text-muted-foreground">
-													{#if file.kind}
-														<Badge variant="secondary">{file.kind}</Badge>
+													{#if type}
+														<Badge variant="secondary">{type}</Badge>
 													{:else}
 														{@render toComplete()}
 													{/if}
-													{m.piece_file_details({ size: file.size, date: file.added })}
+													{m.piece_file_details({
+														size: fileSize(Number(file.size)),
+														date: day.format(new Date(file.added_at))
+													})}
 												</span>
 											</span>
 										</Table.Cell>
 										<Table.Cell class="w-28">
-											<RowEditActions
-												pending={false}
-												onremove={() =>
-													askDeletion({
-														title: m.delete_title({ name: file.name }),
-														description: m.product_file_delete_description(),
-														remove: removeFrom(version.files, file)
-													})}
-											>
-												<IconButton label={m.download()}><DownloadIcon /></IconButton>
+											<RowEditActions pending={false} onremove={() => askFileRemoval(file)}>
+												<IconButton label={m.download()} href={fileContent(file.id)} download="">
+													<DownloadIcon />
+												</IconButton>
 												<IconButton
 													label={m.replace()}
 													onclick={() => {
@@ -800,6 +1086,7 @@
 						remove: () => {
 							version.options.splice(version.options.indexOf(option), 1);
 							version.variants.length = 0;
+							touch();
 						}
 					})}
 			/>
@@ -880,10 +1167,10 @@
 				<CreatableCombobox
 					required
 					id="file-kind"
-					bind:value={fileKind}
-					options={fileKinds}
+					bind:value={fileType}
+					options={names.fileTypes}
 					placeholder={m.product_file_kind_choose()}
-					oncreate={(name: string) => fileKinds.push(name)}
+					oncreate={(name: string) => names.fileTypes.push(name)}
 				/>
 			</Field.Field>
 		</Field.Group>
@@ -893,7 +1180,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addFile} disabled={!newFile}>{m.create()}</ActionButton>
+			<ActionButton action={addFile} disabled={!newFile || !fileType}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
@@ -909,6 +1196,17 @@
 				<Checkbox id="version-copy-details" bind:checked={copyDetails} />
 				<Field.Label for="version-copy-details">{m.product_version_copy_details()}</Field.Label>
 			</Field.Field>
+			{#if !copyDetails}
+				<Field.Field>
+					<Field.Label for="version-price" required>{m.product_price()}</Field.Label>
+					<QuantityInput
+						id="version-price"
+						required
+						bind:value={newPrice}
+						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+					/>
+				</Field.Field>
+			{/if}
 			<Field.Field orientation="horizontal">
 				<Checkbox id="version-copy" bind:checked={copyVariants} />
 				<Field.Label for="version-copy">{m.product_version_copy()}</Field.Label>
@@ -920,28 +1218,27 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addVersion}>{m.create()}</ActionButton>
+			<ActionButton action={addVersion} disabled={!copyDetails && !newPrice}>
+				{m.create()}
+			</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
 
 <Dialog.Root bind:open={previewing}>
 	<Dialog.Content class="sm:max-w-3xl">
-		<!-- The prototype has no stored file yet: every model shows the sample of its format. -->
-		{@const format = version?.model && modelFormat(version.model.file)}
+		{@const format = shown?.model && modelFormat(shown.model.name)}
 		<Dialog.Header>
-			<Dialog.Title>
-				{product && version ? `${productName(product)} · v${version.number}` : ''}
-			</Dialog.Title>
+			<Dialog.Title>{previewTitle}</Dialog.Title>
 			<Dialog.Description>
 				{format ? m.piece_preview_description() : m.model_no_preview()}
 			</Dialog.Description>
 		</Dialog.Header>
-		{#if format}
+		{#if shown?.model && format}
 			<ModelViewer
-				url={asset(`samples/sample.${format}`)}
+				url={fileContent(shown.model.id)}
 				{format}
-				label={product && version ? `${productName(product)} · v${version.number}` : ''}
+				label={previewTitle}
 				class="aspect-video"
 			/>
 		{:else}
