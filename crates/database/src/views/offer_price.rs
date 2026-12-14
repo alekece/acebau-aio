@@ -1,16 +1,20 @@
 //! The price history of offers.
 
 use acebau_unit::Price;
+#[cfg(feature = "serde")]
+use serde::Serialize;
 use time::Date;
 
 use crate::{
     Connection, Error, View,
-    models::OfferId,
+    models::{FilamentId, OfferId},
     types::{NonNegative, Positive, Quantity},
 };
 
 /// A lot price and quantity per lot an offer has had, from the day it took them.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct OfferPrice {
     pub offer_id: OfferId,
     pub changed_on: Date,
@@ -18,10 +22,11 @@ pub struct OfferPrice {
     pub quantity_per_lot: Positive<Quantity>,
 }
 
-/// Which price history entries to find: every one, or only those of an offer.
+/// Which price history entries to find: every one, or only those of an offer, of the offers of a filament, or both.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct OfferPriceFilter {
     pub offer_id: Option<OfferId>,
+    pub filament_id: Option<FilamentId>,
 }
 
 impl<C: Connection> View<OfferPrice> for C {
@@ -31,9 +36,12 @@ impl<C: Connection> View<OfferPrice> for C {
     async fn find(&mut self, filter: OfferPriceFilter) -> Result<Vec<OfferPrice>, Error> {
         let prices = sqlx::query_as(
             "SELECT offer_id, changed_on, lot_price, quantity_per_lot FROM offer_prices \
-             WHERE $1::bigint IS NULL OR offer_id = $1 ORDER BY offer_id, id",
+             WHERE ($1::bigint IS NULL OR offer_id = $1) \
+             AND ($2::bigint IS NULL OR offer_id IN (SELECT id FROM offers WHERE filament_id = $2)) \
+             ORDER BY offer_id, id",
         )
         .bind(filter.offer_id)
+        .bind(filter.filament_id)
         .fetch_all(self.executor())
         .await?;
 
@@ -96,6 +104,7 @@ mod tests {
         let prices = [first, second, latest];
         let filter = OfferPriceFilter {
             offer_id: Some(offer_id),
+            ..OfferPriceFilter::default()
         };
 
         assert_view_contract(&mut database, &prices, filter, &prices[1..]).await;

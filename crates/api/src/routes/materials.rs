@@ -41,7 +41,7 @@ impl From<Record<Expanded<Material>>> for MaterialResponse {
         Self {
             id: material.id,
             material: entity,
-            offer_count: metadata.offer_prices.len(),
+            offer_count: metadata.unit_prices.len(),
             best_price: metadata.best_price().and_then(|best| best.price().ok()),
         }
     }
