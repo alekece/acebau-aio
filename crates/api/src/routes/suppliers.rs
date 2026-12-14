@@ -1,15 +1,42 @@
 //! The suppliers materials and filaments are bought from.
 
 use acebau_database::{
-    Database, Page, PageQuery, Record, Validated,
+    Connection, Database, Page, PageQuery, Record, Validated,
     models::{Supplier, SupplierId, SupplierPatch},
+    types::NonBlank,
+    views::{SupplierOffer, SupplierOfferFilter},
 };
 use axum::{extract::State, http::StatusCode};
+use serde::Serialize;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    query::Query,
+    response::ErrorResponse,
+    routes::{crud, offers::OfferResponse},
+};
 
 type SupplierRecord = Record<Supplier>;
 type SupplierPage = Page<Record<Supplier>>;
+
+/// An offer of a supplier with the item it sells.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SupplierOfferResponse {
+    #[serde(flatten)]
+    pub offer: OfferResponse,
+    /// The item's name: a material's name, or a filament's brand and colour.
+    pub item_name: NonBlank,
+}
+
+impl From<SupplierOffer> for SupplierOfferResponse {
+    fn from(offer: SupplierOffer) -> Self {
+        Self {
+            offer: offer.offer.into(),
+            item_name: offer.item_name,
+        }
+    }
+}
 
 /// Lists every supplier, or a page of them with how many there are, ordered by name.
 #[utoipa::path(
@@ -107,6 +134,30 @@ pub async fn update_supplier(
 )]
 pub async fn delete_supplier(database: State<Database>, id: Path<SupplierId>) -> Result<StatusCode, ErrorResponse> {
     crud::delete::<Supplier>(database, id).await
+}
+
+/// Lists the offers of a supplier, materials and filaments together, by item name.
+#[utoipa::path(
+    get,
+    path = "/api/suppliers/{id}/offers",
+    tag = "suppliers",
+    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    responses(
+        (status = OK, description = "The supplier's offers, by item name", body = Vec<SupplierOfferResponse>),
+        (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_supplier_offers(
+    State(mut database): State<Database>,
+    Path(id): Path<SupplierId>,
+) -> Result<Json<Vec<SupplierOfferResponse>>, ErrorResponse> {
+    database.repository::<Supplier>().ensure_exists(id).await?;
+
+    let filter = SupplierOfferFilter { supplier_id: Some(id) };
+    let offers = database.view::<SupplierOffer>().find(filter).await?;
+
+    Ok(Json(offers.into_iter().map(SupplierOfferResponse::from).collect()))
 }
 
 #[cfg(test)]

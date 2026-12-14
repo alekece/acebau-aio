@@ -172,6 +172,35 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	expect(api.referentials).toEqual([]);
 });
 
+test('lists the options an attribute or a value is removed from before deleting it', async ({
+	page
+}) => {
+	const api = new FakeApi([], [], [], [], {}, [
+		{
+			name: 'Couleur',
+			shape: 'colour',
+			entries: [{ name: 'Café', uses: ['Lampe Ondra v1 · Couleur du socle'] }, { name: 'Blé' }],
+			uses: ['Lampe Ondra v1 · Couleur du socle', 'Applique Ondra v1 · Couleur']
+		}
+	]);
+
+	await open(page, api);
+	await attributeValue(page, 0).getByRole('button', { name: 'Retirer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Ces éléments restent');
+	await expect(confirmation).toContainText('Lampe Ondra v1 · Couleur du socle');
+	await confirmation.getByRole('button', { name: 'Annuler' }).click();
+
+	await attributes(page).getByRole('button', { name: 'Supprimer' }).click();
+	await expect(confirmation).toContainText('Ces valeurs sont supprimées avec lui :');
+	await expect(confirmation).toContainText('Applique Ondra v1 · Couleur');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect.poll(() => api.referentials).toEqual([]);
+});
+
 test('shows why an attribute change is refused', async ({ page }) => {
 	const api = new FakeApi([], [], [], [], {}, [
 		{ name: 'Finition', shape: 'code', entries: [{ name: 'Mat' }] },

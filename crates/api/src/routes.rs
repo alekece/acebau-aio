@@ -8,6 +8,7 @@ pub mod health;
 pub mod machine_models;
 pub mod machines;
 pub mod materials;
+pub mod offers;
 pub mod printed_pieces;
 pub mod products;
 pub mod referentials;
@@ -71,6 +72,11 @@ impl Default for Routes {
                     materials::update_material,
                     materials::delete_material
                 ))
+                .routes(routes!(materials::list_material_offers, materials::add_material_offer))
+                .routes(routes!(
+                    materials::update_material_offer,
+                    materials::delete_material_offer
+                ))
                 .routes(routes!(products::list_products, products::create_product))
                 .routes(routes!(
                     products::get_product,
@@ -89,6 +95,14 @@ impl Default for Routes {
                 .routes(routes!(
                     products::update_product_version_file,
                     products::delete_product_version_file
+                ))
+                .routes(routes!(
+                    products::list_product_version_options,
+                    products::add_product_version_option
+                ))
+                .routes(routes!(
+                    products::update_product_version_option,
+                    products::delete_product_version_option
                 ))
                 .routes(routes!(
                     printed_pieces::list_printed_pieces,
@@ -123,6 +137,7 @@ impl Default for Routes {
                     referentials::delete_entry
                 ))
                 .routes(routes!(referentials::list_entry_uses))
+                .routes(routes!(referentials::list_referential_uses))
                 .routes(routes!(settings::get_settings, settings::update_settings))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(
@@ -130,6 +145,7 @@ impl Default for Routes {
                     suppliers::update_supplier,
                     suppliers::delete_supplier
                 ))
+                .routes(routes!(suppliers::list_supplier_offers))
                 .routes(routes!(files::get_file))
                 .routes(routes!(files::download_file))
                 .merge(

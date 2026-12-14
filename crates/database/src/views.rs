@@ -1,15 +1,17 @@
 //! The values read, aggregated or computed from the database rather than stored as records of their own: the brands
-//! and colour names filaments use, and the price history of offers.
+//! and colour names filaments use, the price history of offers, and the offers of suppliers with their items.
 
 mod filament_brand;
 mod filament_colour;
 mod offer_price;
+mod supplier_offer;
 
 use crate::Error;
 pub use crate::views::{
     filament_brand::FilamentBrand,
     filament_colour::FilamentColour,
     offer_price::{OfferPrice, OfferPriceFilter},
+    supplier_offer::{SupplierOffer, SupplierOfferFilter},
 };
 
 /// The values of type `T` that have no identity of their own, read only.

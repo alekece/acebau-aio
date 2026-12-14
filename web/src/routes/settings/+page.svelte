@@ -54,6 +54,7 @@
 		entryUses,
 		listEntries,
 		listReferentials,
+		referentialUses,
 		renameReferential,
 		rgbToShade,
 		shadeToRgb,
@@ -395,9 +396,12 @@
 		);
 	}
 
-	/** Deletes the attribute and its values once confirmed, listing the values. */
+	/** Deletes the attribute and its values once confirmed, listing the values and the options that keep without it. */
 	async function askAttributeDeletion(attribute: UserReferential) {
-		const values = await listEntries(attribute.id).catch(failed);
+		const [values, affected] = await Promise.all([
+			listEntries(attribute.id),
+			referentialUses(attribute.id)
+		]).catch(failed);
 
 		askDeletion({
 			title: m.delete_title({ name: attribute.name }),
@@ -406,7 +410,7 @@
 					? m.settings_option_delete_values()
 					: m.settings_option_delete_description(),
 			alsoDeleted: values.map((value) => value.name),
-			affected: [],
+			affected,
 			remove: async () => {
 				await deleteReferential(attribute.id).catch(failed);
 				referentials.deleted(attribute.id);
@@ -416,12 +420,14 @@
 		});
 	}
 
-	/** Deletes the value once confirmed. */
-	function askAttributeValueDeletion(attribute: UserReferential, value: Entry) {
+	/** Deletes the value once confirmed, listing the options it is removed from. */
+	async function askAttributeValueDeletion(attribute: UserReferential, value: Entry) {
+		const affected = await entryUses(attribute.id, value.id).catch(failed);
+
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
 			description: m.settings_value_delete_description(),
-			affected: [],
+			affected,
 			remove: async () => {
 				await deleteEntry(attribute.id, value.id).catch(failed);
 				attributeValues.deleted(value.id);

@@ -299,7 +299,7 @@ export interface paths {
 		get: operations['get_material'];
 		put?: never;
 		post?: never;
-		/** Deletes a material for good. */
+		/** Deletes a material for good, with its offers. */
 		delete: operations['delete_material'];
 		options?: never;
 		head?: never;
@@ -309,6 +309,46 @@ export interface paths {
 		 *     material as it is.
 		 */
 		patch: operations['update_material'];
+		trace?: never;
+	};
+	'/api/materials/{id}/offers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the offers of a material, from the oldest. */
+		get: operations['list_material_offers'];
+		put?: never;
+		/** Adds an offer to a material, starting its price history. Its quantity per lot is in the material's unit. */
+		post: operations['add_material_offer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/materials/{id}/offers/{offer_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes an offer of a material and its price history for good. */
+		delete: operations['delete_material_offer'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` clears the brand or the link. A change of lot price
+		 *     or quantity per lot joins the offer's price history. An empty JSON object changes nothing and answers the offer as
+		 *     it is.
+		 */
+		patch: operations['update_material_offer'];
 		trace?: never;
 	};
 	'/api/printed-pieces': {
@@ -462,7 +502,8 @@ export interface paths {
 		 * Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
 		 *     on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
 		 *     no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
-		 *     of the version on sale, sharing their content, which either version can replace without changing the other.
+		 *     of the version on sale, sharing their content, which either version can replace without changing the other. With
+		 *     `copy_options`, it starts with copies of the options of the version on sale, with their values.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -530,6 +571,45 @@ export interface paths {
 		head?: never;
 		/** Changes the type of a product version's file; a type given by a name the file types lack is added to them. */
 		patch: operations['update_product_version_file'];
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the options of a product version, those without an attribute first, then from the first added. */
+		get: operations['list_product_version_options'];
+		put?: never;
+		/** Adds an option to a product version: an attribute, under its name or a name of its own, with the values it uses. */
+		post: operations['add_product_version_option'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/options/{option_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes an option of a product version for good. */
+		delete: operations['delete_product_version_option'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.
+		 *     Choosing another attribute without values leaves the option without values.
+		 */
+		patch: operations['update_product_version_option'];
 		trace?: never;
 	};
 	'/api/referentials': {
@@ -629,6 +709,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/referentials/{id}/uses': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the items using a referential the user created as an attribute, the options of product versions, such as
+		 *     for a confirmation before deleting it.
+		 */
+		get: operations['list_referential_uses'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/settings': {
 		parameters: {
 			query?: never;
@@ -688,6 +788,23 @@ export interface paths {
 		 *     changes nothing and answers the supplier as it is.
 		 */
 		patch: operations['update_supplier'];
+		trace?: never;
+	};
+	'/api/suppliers/{id}/offers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the offers of a supplier, materials and filaments together, by item name. */
+		get: operations['list_supplier_offers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 }
@@ -961,6 +1078,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		MachineState: 'available' | 'maintenance' | 'broken';
+		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
+		Material: {
+			category_id?: components['schemas']['ReferentialEntryId'] | null;
+			kind: components['schemas']['MaterialKind'];
+			/** @description Unique among materials. */
+			name: components['schemas']['NonBlank'];
+			note?: components['schemas']['NonBlank'] | null;
+			unit: components['schemas']['MaterialUnit'];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a material.
@@ -979,20 +1105,17 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			unit?: components['schemas']['MaterialUnit'];
 		};
-		MaterialRecord: {
-			category_id?: components['schemas']['ReferentialEntryId'] | null;
-			kind: components['schemas']['MaterialKind'];
-			/** @description Unique among materials. */
-			name: components['schemas']['NonBlank'];
-			note?: components['schemas']['NonBlank'] | null;
-			unit: components['schemas']['MaterialUnit'];
-		} & {
+		/** @description A material with the figures of its offers, calculated each time it is read. */
+		MaterialResponse: components['schemas']['Material'] & {
+			best_price: components['schemas']['Price'] | null;
 			id: components['schemas']['MaterialId'];
+			/** @description How many offers it has. */
+			offer_count: number;
 		};
-		MaterialRecordPage: {
+		MaterialResponsePage: {
 			/** @description The offset of the following page; absent on the last page. */
 			next?: number;
-			records: components['schemas']['MaterialRecord'][];
+			records: components['schemas']['MaterialResponse'][];
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
@@ -1018,6 +1141,16 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			unit: components['schemas']['MaterialUnit'];
+		};
+		/** @description An offer to create for an item, which the route creating it names. */
+		NewOffer: {
+			brand?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['NonBlank'] | null;
+			/** @description The price of one lot. */
+			lot_price: components['schemas']['NonNegative_Price'];
+			/** @description How much of the item one lot holds, in the item's unit. */
+			quantity_per_lot: components['schemas']['Positive_Fraction'];
+			supplier_id: components['schemas']['SupplierId'];
 		};
 		/** @description A printed piece to create, with its version 1, which is current. */
 		NewPrintedPiece: {
@@ -1048,6 +1181,8 @@ export interface components {
 			 *     content that either version can replace without changing the other; `false` by default.
 			 */
 			copy_files?: boolean;
+			/** @description Whether it starts with copies of the options of the version on sale, with their values; `false` by default. */
+			copy_options?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
@@ -1059,6 +1194,14 @@ export interface components {
 			file_id: components['schemas']['FileId'];
 			/** @description Its type, an entry of the file types, which gain an entry given by a name they lack. */
 			file_type: components['schemas']['ReferentialEntryRef'];
+		};
+		/** @description An option to add to a product version. */
+		NewProductVersionOption: {
+			name?: components['schemas']['NonBlank'] | null;
+			/** @description Its attribute, a referential the user created. */
+			referential_id: components['schemas']['ReferentialId'];
+			/** @description The values it uses, entries of its attribute, each once. */
+			value_ids?: components['schemas']['ReferentialEntryId'][];
 		};
 		/** @description A referential the user creates, without entries. */
 		NewReferential: {
@@ -1115,6 +1258,38 @@ export interface components {
 		 * @example 0.5
 		 */
 		NonNegative_Time: string;
+		/** @description Where to buy a material or a filament and at what price, excluding VAT. */
+		Offer: {
+			brand?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['NonBlank'] | null;
+			/** @description The price of one lot. */
+			lot_price: components['schemas']['NonNegative_Price'];
+			/**
+			 * @description How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
+			 *     metres, or 1000 for a 1 kg spool of filament, counted in grams.
+			 */
+			quantity_per_lot: components['schemas']['Positive_Fraction'];
+			supplier_id: components['schemas']['SupplierId'];
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of an offer.
+		 */
+		OfferId: number;
+		OfferPatch: {
+			brand?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['NonBlank'] | null;
+			lot_price?: components['schemas']['NonNegative_Price'];
+			quantity_per_lot?: components['schemas']['Positive_Fraction'];
+			supplier_id?: components['schemas']['SupplierId'];
+		};
+		/** @description An offer with the price of one unit of its item, calculated each time it is read. */
+		OfferResponse: components['schemas']['Offer'] & {
+			filament_id: components['schemas']['FilamentId'] | null;
+			id: components['schemas']['OfferId'];
+			material_id: components['schemas']['MaterialId'] | null;
+			unit_price: components['schemas']['Price'] | null;
+		};
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Fraction'];
 		/**
@@ -1127,6 +1302,12 @@ export interface components {
 		 *     database must already be in E.164 form.
 		 */
 		PhoneNumber: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		Positive_Fraction: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in µm.
@@ -1169,6 +1350,12 @@ export interface components {
 		 * @enum {string}
 		 */
 		PreferredPowerUnit: 'W' | 'kW';
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €.
+		 * @example 0.5
+		 */
+		Price: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/h.
@@ -1273,6 +1460,30 @@ export interface components {
 		 */
 		ProductVersionId: number;
 		/**
+		 * Format: int64
+		 * @description The identifier of an option of a product version.
+		 */
+		ProductVersionOptionId: number;
+		/**
+		 * @description The fields of an option to change; a field left out keeps its value, and `null` gives the option back its
+		 *     attribute's name. Choosing another attribute without values leaves the option without values.
+		 */
+		ProductVersionOptionPatch: {
+			name?: components['schemas']['NonBlank'] | null;
+			referential_id?: components['schemas']['ReferentialId'];
+			value_ids?: components['schemas']['ReferentialEntryId'][];
+		};
+		ProductVersionOptionRecord: {
+			name?: components['schemas']['NonBlank'] | null;
+			/** @description The version it is an option of; it never changes. */
+			product_version_id: components['schemas']['ProductVersionId'];
+			referential_id?: components['schemas']['ReferentialId'] | null;
+			/** @description The values it uses, entries of its attribute, in the attribute's order; deleting a value removes it. */
+			value_ids: components['schemas']['ReferentialEntryId'][];
+		} & {
+			id: components['schemas']['ProductVersionOptionId'];
+		};
+		/**
 		 * @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
 		 *     removes the 3D model.
 		 */
@@ -1334,7 +1545,10 @@ export interface components {
 			 */
 			uses: number;
 		};
-		/** @description An item using an entry, such as a material of a material category. */
+		/**
+		 * @description An item using an entry, such as a material of a material category, or using a referential, such as a product
+		 *     version's option of an attribute.
+		 */
 		ReferentialEntryUse: {
 			/** @description The kind of item, such as `material`. */
 			item: string;
@@ -1463,6 +1677,11 @@ export interface components {
 		 * @description The identifier of a supplier.
 		 */
 		SupplierId: number;
+		/** @description An offer of a supplier with the item it sells. */
+		SupplierOfferResponse: components['schemas']['OfferResponse'] & {
+			/** @description The item's name: a material's name, or a filament's brand and colour. */
+			item_name: components['schemas']['NonBlank'];
+		};
 		SupplierPatch: {
 			email?: components['schemas']['Email'] | null;
 			name?: components['schemas']['NonBlank'];
@@ -2745,7 +2964,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecordPage'];
+					'application/json': components['schemas']['MaterialResponsePage'];
 				};
 			};
 			/** @description A query parameter is malformed, or an offset comes without a limit */
@@ -2787,7 +3006,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecord'];
+					'application/json': components['schemas']['MaterialResponse'];
 				};
 			};
 			/** @description Another material has this name */
@@ -2837,7 +3056,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecord'];
+					'application/json': components['schemas']['MaterialResponse'];
 				};
 			};
 			/** @description No material has this identifier */
@@ -2921,7 +3140,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['MaterialRecord'];
+					'application/json': components['schemas']['MaterialResponse'];
 				};
 			};
 			/** @description No material has this identifier */
@@ -2943,6 +3162,198 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_material_offers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The material's offers, from the oldest */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OfferResponse'][];
+				};
+			};
+			/** @description No material has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_material_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewOffer'];
+			};
+		};
+		responses: {
+			/** @description The added offer */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OfferResponse'];
+				};
+			};
+			/** @description No material has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_material_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+				/** @description The offer's identifier */
+				offer_id: components['schemas']['OfferId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The offer is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The material has no offer with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_material_offer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				id: components['schemas']['MaterialId'];
+				/** @description The offer's identifier */
+				offer_id: components['schemas']['OfferId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OfferPatch'];
+			};
+		};
+		responses: {
+			/** @description The offer as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OfferResponse'];
+				};
+			};
+			/** @description The material has no offer with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the supplier does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -4031,6 +4442,206 @@ export interface operations {
 			};
 		};
 	};
+	list_product_version_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version's options, those without an attribute first */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionOptionRecord'][];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_product_version_option: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProductVersionOption'];
+			};
+		};
+		responses: {
+			/** @description The added option */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionOptionRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_product_version_option: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The option's identifier */
+				option_id: components['schemas']['ProductVersionOptionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The option is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No version of this product has this identifier, or the version has no such option */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_product_version_option: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The option's identifier */
+				option_id: components['schemas']['ProductVersionOptionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVersionOptionPatch'];
+			};
+		};
+		responses: {
+			/** @description The option as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionOptionRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such option */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_referentials: {
 		parameters: {
 			query?: never;
@@ -4559,6 +5170,47 @@ export interface operations {
 			};
 		};
 	};
+	list_referential_uses: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The items using the referential, by name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialEntryUse'][];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	get_settings: {
 		parameters: {
 			query?: never;
@@ -4849,6 +5501,47 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_supplier_offers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The supplier's identifier */
+				id: components['schemas']['SupplierId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The supplier's offers, by item name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SupplierOfferResponse'][];
+				};
+			};
+			/** @description No supplier has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

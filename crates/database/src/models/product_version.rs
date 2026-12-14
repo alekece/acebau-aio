@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{File, FileId, Product, ProductId, ProductVersionFile},
+    models::{File, FileId, Product, ProductId, ProductVersionFile, ProductVersionOption},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -95,6 +95,9 @@ pub struct NewProductVersion {
     /// content that either version can replace without changing the other; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_files: bool,
+    /// Whether it starts with copies of the options of the version on sale, with their values; `false` by default.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_options: bool,
 }
 
 /// The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
@@ -340,6 +343,13 @@ impl<C: Connection> Repository<ProductVersion> for C {
         if let Some(source) = copied {
             transaction
                 .repository::<ProductVersionFile>()
+                .copy_all(source.id, id)
+                .await?;
+        }
+
+        if let Some(source) = source.filter(|_| new.copy_options) {
+            transaction
+                .repository::<ProductVersionOption>()
                 .copy_all(source.id, id)
                 .await?;
         }
