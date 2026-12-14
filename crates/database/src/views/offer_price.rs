@@ -57,8 +57,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, Executor,
-        models::{Offer, OfferPatch},
+        Database, Entity, Executor,
+        models::{Offer, OfferItem, OfferPatch},
         testing::{assert_view_contract, offer, store_offers},
     };
 
@@ -104,6 +104,55 @@ mod tests {
         let prices = [first, second, latest];
         let filter = OfferPriceFilter {
             offer_id: Some(offer_id),
+            ..OfferPriceFilter::default()
+        };
+
+        assert_view_contract(&mut database, &prices, filter, &prices[1..]).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn finds_the_prices_of_the_offers_of_a_filament(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let material_offer = offer(dec!(15), dec!(10));
+        let [material_offer_id] = store_offers(&mut database, std::slice::from_ref(&material_offer)).await[..] else {
+            unreachable!()
+        };
+        let filament_offer = Offer {
+            item: OfferItem::Filament(FilamentId(1)),
+            ..offer(dec!(20), dec!(1000))
+        };
+
+        sqlx::raw_sql("INSERT INTO filaments (brand, colour, shade) VALUES ('Prusa', 'Grey', '#cccccc')")
+            .execute(database.executor())
+            .await
+            .unwrap();
+
+        let filament_offer_id = database
+            .repository::<Offer>()
+            .insert(&filament_offer.clone().validate().unwrap())
+            .await
+            .unwrap()
+            .id;
+        let changed_on = OffsetDateTime::UNIX_EPOCH.date();
+
+        sqlx::query("UPDATE offer_prices SET changed_on = $1")
+            .bind(changed_on)
+            .execute(database.executor())
+            .await
+            .unwrap();
+
+        let price = |offer_id, offer: &Offer| OfferPrice {
+            offer_id,
+            changed_on,
+            lot_price: offer.lot_price,
+            quantity_per_lot: offer.quantity_per_lot,
+        };
+        let prices = [
+            price(material_offer_id, &material_offer),
+            price(filament_offer_id, &filament_offer),
+        ];
+        let filter = OfferPriceFilter {
+            filament_id: Some(FilamentId(1)),
             ..OfferPriceFilter::default()
         };
 

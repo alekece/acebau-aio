@@ -151,7 +151,7 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the brand or the link. A change of lot price
+		 * Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price
 		 *     joins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and
 		 *     answers the offer as it is.
 		 */

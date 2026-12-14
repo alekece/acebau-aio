@@ -319,7 +319,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_repository_contract, name},
+        testing::{assert_expanded_repository_contract, assert_repository_contract, name},
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -351,7 +351,7 @@ mod tests {
             (new, expected)
         });
 
-        assert_repository_contract::<Filament, _, _>(
+        let rows = assert_repository_contract::<Filament, _, _>(
             &mut database,
             filaments,
             Clone::clone,
@@ -363,5 +363,7 @@ mod tests {
             |row| &row.brand,
         )
         .await;
+
+        assert_expanded_repository_contract(&mut database, rows).await;
     }
 }

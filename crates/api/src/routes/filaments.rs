@@ -286,7 +286,7 @@ pub async fn add_filament_offer(
     ))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the brand or the link. A change of lot price
+/// Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price
 /// joins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and
 /// answers the offer as it is.
 #[utoipa::path(
@@ -719,6 +719,15 @@ mod tests {
             status,
             StatusCode::UNPROCESSABLE_ENTITY,
             "a filament's lot stays a spool of 1 kg"
+        );
+        assert_eq!(error["code"], "invalid_input");
+
+        let (status, error) = app.json("PATCH", &offer_uri, &json!({ "brand": "Elegoo" })).await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a filament offer has no brand of its own"
         );
         assert_eq!(error["code"], "invalid_input");
 

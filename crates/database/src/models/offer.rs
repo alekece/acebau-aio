@@ -30,6 +30,9 @@ pub enum OfferError {
     /// The item offered comes only in lots of a fixed quantity, which the offer's quantity per lot is not.
     #[error("the item offered does not come in lots of this quantity")]
     InvalidQuantityPerLot,
+    /// The offer is of a filament, whose brand is its own and not the offer's.
+    #[error("a filament offer has no brand of its own")]
+    FilamentOfferHasBrand,
 }
 
 /// The item an offer sells.
@@ -188,6 +191,10 @@ impl Entity for Offer {
             && Mass::new(**self.quantity_per_lot) != fixed
         {
             return Err(OfferError::InvalidQuantityPerLot.into());
+        }
+
+        if matches!(self.item, OfferItem::Filament(_)) && self.brand.is_some() {
+            return Err(OfferError::FilamentOfferHasBrand.into());
         }
 
         Ok(Validated::new(self))
