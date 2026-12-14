@@ -1,7 +1,7 @@
 //! The suppliers materials and filaments are bought from.
 
 use acebau_database::{
-    Connection, Database, Page, PageQuery, Record, Validated,
+    Connection, Database, IsolationLevel, Page, PageQuery, Record, Validated,
     models::{Supplier, SupplierId, SupplierPatch},
     types::NonBlank,
     views::{SupplierOffer, SupplierOfferFilter},
@@ -152,10 +152,14 @@ pub async fn list_supplier_offers(
     State(mut database): State<Database>,
     Path(id): Path<SupplierId>,
 ) -> Result<Json<Vec<SupplierOfferResponse>>, ErrorResponse> {
-    database.repository::<Supplier>().ensure_exists(id).await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction.repository::<Supplier>().ensure_exists(id).await?;
 
     let filter = SupplierOfferFilter { supplier_id: Some(id) };
-    let offers = database.view::<SupplierOffer>().find(filter).await?;
+    let offers = transaction.view::<SupplierOffer>().find(filter).await?;
+
+    transaction.commit().await?;
 
     Ok(Json(offers.into_iter().map(SupplierOfferResponse::from).collect()))
 }

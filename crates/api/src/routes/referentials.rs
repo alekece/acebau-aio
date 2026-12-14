@@ -2,7 +2,7 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Connection, Database, Expanded, Record,
+    Connection, Database, Expanded, IsolationLevel, Record,
     models::{
         NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryFilter, ReferentialEntryId,
         ReferentialEntryPatch, ReferentialEntryUse, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
@@ -208,7 +208,7 @@ pub async fn list_entries(
     Path(id): Path<ReferentialId>,
 ) -> Result<Json<Vec<ReferentialEntryResponse>>, ErrorResponse> {
     let entries = {
-        let mut transaction = database.begin().await?;
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<Referential>().ensure_exists(id).await?;
 

@@ -145,7 +145,7 @@ pub async fn list_product_versions(
     State(mut database): State<Database>,
     Path(product_id): Path<ProductId>,
 ) -> Result<Json<Vec<ProductVersionRecord>>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction.repository::<Product>().ensure_exists(product_id).await?;
 
@@ -407,7 +407,7 @@ pub async fn list_product_version_options(
     State(mut database): State<Database>,
     Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
 ) -> Result<Json<Vec<ProductVersionOptionRecord>>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<ProductVersion>()
