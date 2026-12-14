@@ -12,7 +12,7 @@
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
-use acebau_unit::{Decimal, Price};
+use acebau_unit::{Decimal, Fraction, Price};
 
 use crate::{
     Connection, Database, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, PageQuery,
@@ -364,7 +364,7 @@ pub(crate) fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
         brand: None,
         link: None,
         lot_price: NonNegative::new(Price::new(lot_price)).unwrap(),
-        quantity_per_lot: Positive::new(quantity_per_lot).unwrap(),
+        quantity_per_lot: Positive::new(Fraction::new(quantity_per_lot)).unwrap(),
     }
 }
 
