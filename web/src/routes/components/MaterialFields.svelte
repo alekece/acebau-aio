@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -10,11 +11,14 @@
 
 	let {
 		material = $bindable(),
+		categories = $bindable(),
 		onchange
 	}: {
 		material: MaterialForm;
+		/** The names of the existing categories; one created here is added. Without them, the category is not shown. */
+		categories?: string[];
 		/** Called with the field when a choice is picked; typed fields report their changes through the form. */
-		onchange: (field: 'unit' | 'kind') => void;
+		onchange: (field: 'unit' | 'kind' | 'category') => void;
 	} = $props();
 </script>
 
@@ -73,6 +77,21 @@
 	</Field.Field>
 {/snippet}
 
+{#snippet category()}
+	<Field.Field>
+		<Field.Label for="material-category">{m.material_category()}</Field.Label>
+		<CreatableCombobox
+			id="material-category"
+			bind:value={
+				() => material.category, (value) => ((material.category = value), onchange('category'))
+			}
+			options={categories ?? []}
+			placeholder={m.material_category_choose()}
+			oncreate={(name: string) => categories?.push(name)}
+		/>
+	</Field.Field>
+{/snippet}
+
 {#snippet note()}
 	<Field.Field>
 		<Field.Label for="material-note">{m.note()}</Field.Label>
@@ -85,5 +104,8 @@
 	{@render name()}
 	{@render unit()}
 	{@render kind()}
+	{#if categories}
+		{@render category()}
+	{/if}
 	{@render note()}
 </div>

@@ -54,6 +54,7 @@
 	import FilamentFields from './FilamentFields.svelte';
 	import MaterialFields from './MaterialFields.svelte';
 	import {
+		listMaterialCategories,
 		listMaterials,
 		materialBody,
 		materialForm,
@@ -128,6 +129,7 @@
 
 	const pieces = new ApiList(listPieces);
 	const materials = new ApiList(listMaterials);
+	const materialCategories = new ApiList(listMaterialCategories);
 	const suppliers = new ApiList(listSuppliers);
 
 	const views = {
@@ -140,6 +142,7 @@
 		}),
 		materials: new TableView(() => materials.items, {
 			name: (material) => material.name,
+			category: categoryText,
 			price: {
 				// A material without offers has no price and sorts after every priced one.
 				key: (material) => new Big(material.best_price ?? Number.MAX_SAFE_INTEGER),
@@ -186,6 +189,11 @@
 		void goto(recordPage(kind, record));
 	}
 
+	/** The name of the material's category, or a dash without one. */
+	function categoryText(material: Material) {
+		return materialCategories.items.find((entry) => entry.id === material.category_id)?.name ?? '—';
+	}
+
 	/** The material's best price per unit, such as « 1,25 €/m », or a dash without offers. */
 	function bestPriceText(material: Material) {
 		if (material.best_price === null) return '—';
@@ -218,6 +226,7 @@
 		untrack(() => {
 			void reload(pieces);
 			void reload(materials);
+			void reload(materialCategories);
 			void reload(suppliers);
 		});
 	});
@@ -503,6 +512,12 @@
 							<SortableHead view={views.materials} column="name" label={m.material_name()} />
 							<SortableHead
 								view={views.materials}
+								column="category"
+								label={m.material_category()}
+								class="w-48"
+							/>
+							<SortableHead
+								view={views.materials}
 								column="price"
 								label={m.material_best_price()}
 								class="w-40"
@@ -528,12 +543,19 @@
 								<Table.Cell>
 									<RowLink href={recordPage('materials', material)}>{material.name}</RowLink>
 								</Table.Cell>
+								<Table.Cell>{categoryText(material)}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{bestPriceText(material)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{material.offer_count}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
+										warning={!material.category_id
+											? {
+													label: m.material_no_category(),
+													onclick: () => openRecord('materials', material)
+												}
+											: undefined}
 										onduplicate={() => startDuplicatingMaterial(material)}
 										ondelete={() =>
 											askDeletion({
@@ -545,7 +567,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={4} icon={PackageIcon} label={m.material_none()} />
+							<EmptyRow columns={5} icon={PackageIcon} label={m.material_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>

@@ -578,7 +578,7 @@ export interface paths {
 		get: operations['get_product'];
 		put?: never;
 		post?: never;
-		/** Deletes a product for good, with its versions, their files and their 3D models. */
+		/** Deletes a product for good, with its versions and their variants, files, 3D models and photos. */
 		delete: operations['delete_product'];
 		options?: never;
 		head?: never;
@@ -713,6 +713,78 @@ export interface paths {
 		 *     Choosing another attribute without values leaves the option without values.
 		 */
 		patch: operations['update_product_version_option'];
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/variants': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the variants of a product version, by SKU. */
+		get: operations['list_product_variants'];
+		put?: never;
+		/**
+		 * Adds a variant to a product version: one value of each option of the version that uses values, among those the
+		 *     option uses. It gets the SKU of the pattern `{collection}-{category}-{name}-{options}`, each part replaced by the
+		 *     code of the product's collection, category and name and `{options}` by the codes of its values in the order of the
+		 *     options, joined by dashes; an empty part is left out with its separator.
+		 */
+		post: operations['add_product_variant'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads a variant of a product version. */
+		get: operations['get_product_variant'];
+		put?: never;
+		post?: never;
+		/** Deletes a variant of a product version for good, with its photo unless something else holds it. */
+		delete: operations['delete_product_variant'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
+		 *     price or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps
+		 *     its SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing
+		 *     and answers the variant as it is.
+		 */
+		patch: operations['update_product_variant'];
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Tells the SKU a variant's values make now, from the codes of its product and its values: the SKU it has, another
+		 *     one no other variant of the version has, which regenerating gives it, another one a variant of the version has, or
+		 *     none when an option of the version lacks its value.
+		 */
+		get: operations['get_product_variant_sku'];
+		/**
+		 * Regenerates a variant's SKU: gives it the SKU its values make now, when no other variant of the version has it. A
+		 *     variant already having it stays as it is.
+		 */
+		put: operations['regenerate_product_variant_sku'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/referentials': {
@@ -993,6 +1065,8 @@ export interface components {
 			| 'code_taken'
 			| 'unit_in_use'
 			| 'profile_taken'
+			| 'variant_taken'
+			| 'sku_taken'
 			| 'file_too_large'
 			| 'cross_origin_request';
 		/** @description A failed request, as the client receives it. */
@@ -1199,6 +1273,26 @@ export interface components {
 		 * @enum {string}
 		 */
 		MachineState: 'available' | 'maintenance' | 'broken';
+		/** @description The SKU a variant's values make now, compared with the SKU it keeps. */
+		MadeSku:
+			| {
+					/** @enum {string} */
+					status: 'current';
+			  }
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'free';
+			  }
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'taken';
+			  }
+			| {
+					/** @enum {string} */
+					status: 'none';
+			  };
 		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
 		Material: {
 			category_id?: components['schemas']['ReferentialEntryId'] | null;
@@ -1314,6 +1408,17 @@ export interface components {
 			collection: components['schemas']['ReferentialEntryRef'];
 			name?: components['schemas']['NonBlank'] | null;
 		};
+		/** @description A variant to add to a product version, which gets the SKU its values make. */
+		NewProductVariant: {
+			height?: components['schemas']['Positive_Length'] | null;
+			length?: components['schemas']['Positive_Length'] | null;
+			photo_file_id?: components['schemas']['FileId'] | null;
+			price?: components['schemas']['NonNegative_Price'] | null;
+			/** @description Its values: one of each option of its version that uses values, among those the option uses. */
+			values: components['schemas']['ProductVariantValue'][];
+			weight?: components['schemas']['Positive_Mass'] | null;
+			width?: components['schemas']['Positive_Length'] | null;
+		};
 		/**
 		 * @description A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value
 		 *     of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
@@ -1327,6 +1432,7 @@ export interface components {
 			/** @description Whether it starts with copies of the options of the version on sale, with their values; `false` by default. */
 			copy_options?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
+			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
@@ -1640,6 +1746,53 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a variant of a product version.
+		 */
+		ProductVariantId: number;
+		/**
+		 * @description The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
+		 *     variant its version's price or clears a packed dimension. Its SKU is kept.
+		 */
+		ProductVariantPatch: {
+			height?: components['schemas']['Positive_Length'] | null;
+			length?: components['schemas']['Positive_Length'] | null;
+			photo_file_id?: components['schemas']['FileId'] | null;
+			price?: components['schemas']['NonNegative_Price'] | null;
+			/** @description All its values, as [`NewProductVariant::values`] gives them. */
+			values?: components['schemas']['ProductVariantValue'][];
+			weight?: components['schemas']['Positive_Mass'] | null;
+			width?: components['schemas']['Positive_Length'] | null;
+		};
+		ProductVariantRecord: {
+			height?: components['schemas']['Positive_Length'] | null;
+			length?: components['schemas']['Positive_Length'] | null;
+			photo_file_id?: components['schemas']['FileId'] | null;
+			price?: components['schemas']['NonNegative_Price'] | null;
+			/** @description The version it is a variant of; it never changes. */
+			product_version_id: components['schemas']['ProductVersionId'];
+			/**
+			 * @description Its SKU, unique within its version: made at creation from the codes of its product and its values, and kept
+			 *     when they change.
+			 */
+			sku: components['schemas']['NonBlank'];
+			/**
+			 * @description Its values, one per option of its version, in the order of the options. An option has none once its value
+			 *     is deleted or no longer used, or when the option was given values after the variant.
+			 */
+			values: components['schemas']['ProductVariantValue'][];
+			weight?: components['schemas']['Positive_Mass'] | null;
+			width?: components['schemas']['Positive_Length'] | null;
+		} & {
+			id: components['schemas']['ProductVariantId'];
+		};
+		/** @description The value a variant takes for an option of its version. */
+		ProductVariantValue: {
+			option_id: components['schemas']['ProductVersionOptionId'];
+			/** @description One of the values the option uses, an entry of its attribute; renaming the entry renames it. */
+			value_id: components['schemas']['ReferentialEntryId'];
+		};
 		/** @description The fields of a product version's file to change; a field left out keeps its value. */
 		ProductVersionFilePatch: {
 			/** @description Its type, as [`NewProductVersionFile::file_type`] gives it. */
@@ -1687,12 +1840,14 @@ export interface components {
 		 */
 		ProductVersionPatch: {
 			description?: components['schemas']['NonBlank'] | null;
+			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			model_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
 		ProductVersionRecord: {
 			description?: components['schemas']['NonBlank'] | null;
+			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			model_file_id?: components['schemas']['FileId'] | null;
 			/** @description Its number among the product's versions, from 1; it never changes. */
 			number: components['schemas']['Positive_i32'];
@@ -4609,7 +4764,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The product, its versions, their files and their 3D models are deleted */
+			/** @description The product, its versions and their variants, files, 3D models and photos are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -5283,6 +5438,377 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_product_variants: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version's variants by SKU */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'][];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProductVariant'];
+			};
+		};
+		responses: {
+			/** @description The added variant */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant and its photo are deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVariantPatch'];
+			};
+		};
+		responses: {
+			/** @description The variant as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another variant of the version takes these values (`variant_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or the photo does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_product_variant_sku: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The SKU the variant's values make, compared with its own */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MadeSku'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	regenerate_product_variant_sku: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant with its regenerated SKU */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another variant of the version has the SKU the values make (`sku_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The variant's values make no SKU, since an option of the version lacks its value */
 			422: {
 				headers: {
 					[name: string]: unknown;
