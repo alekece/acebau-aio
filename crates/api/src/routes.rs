@@ -22,7 +22,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     api::{ApiDoc, ApiState},
-    cross_origin::reject_cross_origin_writes,
+    cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
 };
@@ -188,7 +188,7 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
-            .layer(middleware::from_fn(reject_cross_origin_writes))
+            .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)
     }

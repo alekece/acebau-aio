@@ -1,10 +1,8 @@
 //! Requests that a page of another origin sends through the user's browser.
 
 use axum::{
-    extract::Request,
-    http::{HeaderName, HeaderValue},
-    middleware::Next,
-    response::{IntoResponse, Response},
+    extract::FromRequestParts,
+    http::{HeaderName, HeaderValue, request::Parts},
 };
 
 use crate::response::ErrorResponse;
@@ -12,20 +10,26 @@ use crate::response::ErrorResponse;
 /// The header in which a browser tells how the origin that sent a request relates to the API's origin.
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 
-/// Refuses a request that changes data, before its body is read, when its browser says a page of another origin
-/// sent it: `Sec-Fetch-Site` is `cross-site` or `same-site`. A request without that header, such as from the CLI,
-/// passes.
-pub async fn reject_cross_origin_writes(request: Request, next: Next) -> Response {
-    let cross_origin = matches!(
-        request.headers().get(SEC_FETCH_SITE).map(HeaderValue::as_bytes),
-        Some(b"cross-site" | b"same-site")
-    );
+/// A request that is not a change of data sent by a page of another origin. Extracting it refuses, from the
+/// request's head alone, a request that changes data when its browser says a page of another origin sent it:
+/// `Sec-Fetch-Site` is `cross-site` or `same-site`. A request without that header, such as from the CLI, passes.
+pub struct CrossOriginGuard;
 
-    if cross_origin && !request.method().is_safe() {
-        return ErrorResponse::cross_origin_request().into_response();
+impl<S: Sync> FromRequestParts<S> for CrossOriginGuard {
+    type Rejection = ErrorResponse;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let cross_origin = matches!(
+            parts.headers.get(SEC_FETCH_SITE).map(HeaderValue::as_bytes),
+            Some(b"cross-site" | b"same-site")
+        );
+
+        if cross_origin && !parts.method.is_safe() {
+            return Err(ErrorResponse::cross_origin_request());
+        }
+
+        Ok(Self)
     }
-
-    next.run(request).await
 }
 
 #[cfg(test)]
