@@ -39,6 +39,17 @@ pub struct File {
     pub storage_key: String,
 }
 
+impl File {
+    /// Whether it is a 3D model, a 3MF, STEP or STL file, as its name's extension tells.
+    pub fn is_3d_model(&self) -> bool {
+        let name = self.name.as_str().to_lowercase();
+
+        [".3mf", ".step", ".stp", ".stl"]
+            .iter()
+            .any(|extension| name.ends_with(extension))
+    }
+}
+
 impl Identity for File {
     type Id = FileId;
 }
@@ -182,7 +193,7 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         Ok((updated, previous_key))
     }
 
-    /// Deletes the files no version holds and returns their storage keys.
+    /// Deletes the files that no version of a printed piece or of a product holds and returns their storage keys.
     pub(super) async fn delete_unheld(mut self, file_ids: &[FileId]) -> Result<Vec<String>, Error> {
         if file_ids.is_empty() {
             return Ok(Vec::new());
@@ -190,7 +201,9 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
 
         let deleted = sqlx::query_scalar(
             "DELETE FROM files WHERE id = ANY($1) \
-             AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id) RETURNING storage_key",
+             AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id) \
+             AND NOT EXISTS (SELECT FROM product_versions WHERE model_file_id = files.id) \
+             AND NOT EXISTS (SELECT FROM product_version_files WHERE file_id = files.id) RETURNING storage_key",
         )
         .bind(file_ids)
         .fetch_all(self.executor())

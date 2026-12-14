@@ -318,7 +318,8 @@ impl Expanded<ReferentialEntry> {
              (SELECT count(*) FROM materials WHERE category_id = referential_entries.id) \
              + (SELECT count(*) FROM filaments WHERE kind_id = referential_entries.id) \
              + (SELECT count(*) FROM products \
-                WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) AS uses \
+                WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) \
+             + (SELECT count(*) FROM product_version_files WHERE file_type_id = referential_entries.id) AS uses \
              FROM referential_entries \
              WHERE ($1::bigint IS NULL OR referential_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              ORDER BY referential_id, position, id LIMIT $3 OFFSET $4",
@@ -410,6 +411,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
              LEFT JOIN referential_entries AS category ON category.id = products.category_id \
              LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
              WHERE products.category_id = $1 OR products.collection_id = $1 \
+             UNION ALL SELECT 'product_version_file', product_version_files.id, files.name FROM product_version_files \
+             JOIN files ON files.id = product_version_files.file_id WHERE product_version_files.file_type_id = $1 \
              ORDER BY item, name",
         )
         .bind(id)

@@ -1,19 +1,21 @@
-//! The products the brand sells and their versions.
+//! The products the brand sells, their versions and the versions' files.
 
 use acebau_database::{
     Connection, Database, Page, PageQuery, Record,
     models::{
-        NewProduct, NewProductVersion, Product, ProductId, ProductPatch, ProductVersion, ProductVersionFilter,
-        ProductVersionId, ProductVersionPatch,
+        NewProduct, NewProductVersion, NewProductVersionFile, Product, ProductId, ProductPatch, ProductVersion,
+        ProductVersionFile, ProductVersionFileFilter, ProductVersionFileId, ProductVersionFilePatch,
+        ProductVersionFilter, ProductVersionId, ProductVersionPatch,
     },
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type ProductRecord = Record<Product>;
 type ProductPage = Page<Record<Product>>;
 type ProductVersionRecord = Record<ProductVersion>;
+type ProductVersionFileRecord = Record<ProductVersionFile>;
 
 /// Lists every product, or a page of them with how many there are, ordered by category, collection then name.
 #[utoipa::path(
@@ -98,20 +100,31 @@ pub async fn update_product(
     crud::update::<Product>(database, id, patch).await
 }
 
-/// Deletes a product for good.
+/// Deletes a product for good, with its versions, their files and their 3D models.
 #[utoipa::path(
     delete,
     path = "/api/products/{id}",
     tag = "products",
     params(("id" = ProductId, Path, description = "The product's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The product is deleted"),
+        (status = NO_CONTENT, description = "The product, its versions, their files and their 3D models are deleted"),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_product(database: State<Database>, id: Path<ProductId>) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Product>(database, id).await
+pub async fn delete_product(
+    State(mut database): State<Database>,
+    State(files): State<Files>,
+    Path(id): Path<ProductId>,
+) -> Result<StatusCode, ErrorResponse> {
+    let removed_file_keys = database
+        .repository::<Product>()
+        .delete_with_removed_file_keys(id)
+        .await?;
+
+    files.discard_unkept(&removed_file_keys).await;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the versions of a product by number.
@@ -146,7 +159,8 @@ pub async fn list_product_versions(
 
 /// Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
 /// on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
-/// no description and a reseller divider of 2.2.
+/// no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
+/// of the version on sale, sharing their content, which either version can replace without changing the other.
 #[utoipa::path(
     post,
     path = "/api/products/{id}/versions",
@@ -197,8 +211,9 @@ pub async fn get_product_version(
     Ok(Json(record))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the description. An empty JSON object
-/// changes nothing and answers the version as it is.
+/// Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A
+/// 3D model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and
+/// answers the version as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{id}/versions/{version_id}",
@@ -211,27 +226,162 @@ pub async fn get_product_version(
     responses(
         (status = OK, description = "The version as saved", body = ProductVersionRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it does not exist (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn update_product_version(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, id)): Path<(ProductId, ProductVersionId)>,
     Json(patch): Json<ProductVersionPatch>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
+    let (record, removed_file_keys) = database
+        .repository::<ProductVersion>()
+        .update_of(product_id, id, patch)
+        .await?;
+
+    files.discard_unkept(&removed_file_keys).await;
+
+    Ok(Json(record))
+}
+
+/// Lists the files of a product version, by name.
+#[utoipa::path(
+    get,
+    path = "/api/products/{id}/versions/{version_id}/files",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The version's files by name", body = Vec<ProductVersionFileRecord>),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_product_version_files(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+) -> Result<Json<Vec<ProductVersionFileRecord>>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, id)
+        .fetch_of(product_id, version_id)
         .await?;
 
-    let record = transaction.repository::<ProductVersion>().update(id, patch).await?;
+    let files = transaction
+        .repository::<ProductVersionFile>()
+        .find(ProductVersionFileFilter::from_product_version(version_id))
+        .await?;
 
     transaction.commit().await?;
 
+    Ok(Json(files))
+}
+
+/// Adds a received file to a product version with its type; a type given by a name the file types lack is added to
+/// them.
+#[utoipa::path(
+    post,
+    path = "/api/products/{id}/versions/{version_id}/files",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    request_body = NewProductVersionFile,
+    responses(
+        (status = CREATED, description = "The added file", body = ProductVersionFileRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the file does not exist or the type is no file type (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn add_product_version_file(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Json(new): Json<NewProductVersionFile>,
+) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, version_id)
+        .await?;
+
+    let record = transaction
+        .repository::<ProductVersionFile>()
+        .insert(&(version_id, new))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Changes the type of a product version's file; a type given by a name the file types lack is added to them.
+#[utoipa::path(
+    patch,
+    path = "/api/products/{id}/versions/{version_id}/files/{file_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("file_id" = ProductVersionFileId, Path, description = "The identifier of the version's file"),
+    ),
+    request_body = ProductVersionFilePatch,
+    responses(
+        (status = OK, description = "The file as saved", body = ProductVersionFileRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such file", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the type is no file type (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_product_version_file(
+    State(mut database): State<Database>,
+    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionFileId)>,
+    Json(patch): Json<ProductVersionFilePatch>,
+) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
+    let record = database
+        .repository::<ProductVersionFile>()
+        .update_of(product_id, version_id, id, patch)
+        .await?;
+
     Ok(Json(record))
+}
+
+/// Removes a file from a product version for good, and deletes it unless something else holds it.
+#[utoipa::path(
+    delete,
+    path = "/api/products/{id}/versions/{version_id}/files/{file_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("file_id" = ProductVersionFileId, Path, description = "The identifier of the version's file"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The file is removed"),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such file", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_product_version_file(
+    State(mut database): State<Database>,
+    State(files): State<Files>,
+    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionFileId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    let removed_file_keys = database
+        .repository::<ProductVersionFile>()
+        .delete_of(product_id, version_id, id)
+        .await?;
+
+    files.discard_unkept(&removed_file_keys).await;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -660,5 +810,239 @@ mod tests {
         let (_, list) = app.get("/api/products").await;
 
         assert_eq!(list["total"], 2, "the products stay, without their category");
+    }
+
+    /// The start of a 3MF file, which is a ZIP archive.
+    const MODEL: &[u8] = b"PK\x03\x04\x14\x00\x00\x00\x08\x003D/3dmodel.model";
+
+    /// Uploads a file named `name` holding `content`, checking it is received, and returns its identifier.
+    async fn upload(app: &TestApp, name: &str, content: &[u8]) -> Value {
+        let (status, file) = app.upload("POST", "/api/files", name, content).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{file}");
+
+        file["id"].clone()
+    }
+
+    /// The content of the file `file_id`, checking it downloads.
+    async fn content(app: &TestApp, file_id: &Value) -> Vec<u8> {
+        let (status, _, content) = app.download(&format!("/api/files/{file_id}/content")).await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        content
+    }
+
+    /// « Lampe Ondra » with its first version, holding a 3MF model and a notice: the product's URI, the version's and
+    /// the version's file.
+    async fn lampe_ondra_with_files(app: &TestApp) -> (String, String, Value) {
+        let product = create(
+            app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let product_uri = format!("/api/products/{}", product["id"]);
+        let (status, v1) = app
+            .json("POST", &format!("{product_uri}/versions"), &json!({ "price": "120" }))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v1}");
+
+        let v1_uri = format!("{product_uri}/versions/{}", v1["id"]);
+        let model = upload(app, "Lampe Ondra.3mf", MODEL).await;
+        let (status, v1) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
+
+        assert_eq!(status, StatusCode::OK, "{v1}");
+        assert_eq!(v1["model_file_id"], model);
+
+        let notice = upload(app, "Notice Ondra.pdf", b"%PDF notice").await;
+        let (status, file) = app
+            .json(
+                "POST",
+                &format!("{v1_uri}/files"),
+                &json!({ "file_id": notice, "file_type": { "name": "Notice" } }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{file}");
+        assert_eq!(file["file_id"], notice);
+
+        (product_uri, v1_uri, file)
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_new_version_keeps_copies_of_the_files_and_the_model_of_the_one_on_sale(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let (_, v1) = app.get(&v1_uri).await;
+
+        assert_eq!(entries(&app, "file_type").await, [json!(["Notice", null, 1])]);
+
+        let (status, v2) = app
+            .json(
+                "POST",
+                &format!("{product_uri}/versions"),
+                &json!({ "copy_files": true }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+        assert_ne!(v2["model_file_id"], v1["model_file_id"], "the model is a copy");
+        assert_eq!(
+            content(&app, &v2["model_file_id"]).await,
+            MODEL,
+            "the copied model downloads unchanged"
+        );
+
+        let (status, v2_files) = app.get(&format!("{product_uri}/versions/{}/files", v2["id"])).await;
+        let copied_notice = &v2_files[0];
+
+        assert_eq!(status, StatusCode::OK, "{v2_files}");
+        assert_eq!(v2_files.as_array().unwrap().len(), 1);
+        assert_eq!(copied_notice["file_type_id"], notice["file_type_id"]);
+        assert_ne!(copied_notice["file_id"], notice["file_id"], "the notice is a copy");
+        assert_eq!(content(&app, &copied_notice["file_id"]).await, b"%PDF notice");
+        assert_eq!(
+            entries(&app, "file_type").await,
+            [json!(["Notice", null, 2])],
+            "the copied notice counts one more use of its type"
+        );
+
+        let (status, _) = app
+            .upload(
+                "PUT",
+                &format!("/api/files/{}/content", copied_notice["file_id"]),
+                "Notice Ondra v2.pdf",
+                b"%PDF notice v2",
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            content(&app, &notice["file_id"]).await,
+            b"%PDF notice",
+            "replacing a copy leaves the version it came from unchanged"
+        );
+
+        let (status, v3) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
+        let (_, v3_files) = app.get(&format!("{product_uri}/versions/{}/files", v3["id"])).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v3}");
+        assert_eq!(
+            v3["model_file_id"],
+            Value::Null,
+            "a version starts without files by default"
+        );
+        assert_eq!(v3_files, json!([]));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_model_is_a_3d_model_and_files_are_reached_through_their_own_version(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let (_, v1) = app.get(&v1_uri).await;
+        let notice_uri = format!("{v1_uri}/files/{}", notice["id"]);
+
+        let (status, error) = app
+            .json("PATCH", &v1_uri, &json!({ "model_file_id": notice["file_id"] }))
+            .await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a PDF is no 3D model: {error}"
+        );
+
+        let (status, error) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": 999_999 })).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "unknown_reference", "{error}");
+
+        let other = create(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Lumen" } }),
+        )
+        .await;
+        let elsewhere = format!(
+            "/api/products/{}/versions/{}/files/{}",
+            other["id"], v1["id"], notice["id"]
+        );
+
+        assert_eq!(
+            app.json("PATCH", &elsewhere, &json!({ "file_type": { "name": "Visuel" } }))
+                .await
+                .0,
+            StatusCode::NOT_FOUND,
+            "a file is reached only through its own product's version"
+        );
+
+        let (status, retyped) = app
+            .json("PATCH", &notice_uri, &json!({ "file_type": { "name": "Visuel" } }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{retyped}");
+        assert_eq!(
+            entries(&app, "file_type").await,
+            [json!(["Notice", null, 0]), json!(["Visuel", null, 1])],
+            "a new type name grows the file types"
+        );
+
+        let file_types = app.referential("file_type").await;
+        let (status, _) = app
+            .delete(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
+            .await;
+        let (_, files) = app.get(&format!("{v1_uri}/files")).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            files[0]["file_type_id"],
+            Value::Null,
+            "a deleted type empties its files' type"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn removing_a_file_a_model_or_a_product_deletes_the_files(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let notice_uri = format!("{v1_uri}/files/{}", notice["id"]);
+        let (_, v1) = app.get(&v1_uri).await;
+
+        let (status, _) = app.delete(&notice_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("/api/files/{}", notice["file_id"])).await.0,
+            StatusCode::NOT_FOUND,
+            "a removed file is deleted"
+        );
+
+        let (status, without_model) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": null })).await;
+
+        assert_eq!(status, StatusCode::OK, "{without_model}");
+        assert_eq!(
+            app.get(&format!("/api/files/{}", v1["model_file_id"])).await.0,
+            StatusCode::NOT_FOUND,
+            "a removed model is deleted"
+        );
+
+        let model = upload(&app, "Lampe Ondra.step", b"ISO-10303-21;").await;
+        let (status, _) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
+
+        assert_eq!(status, StatusCode::OK, "a STEP file is a 3D model");
+
+        let (status, _) = app.delete(&product_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("/api/files/{model}")).await.0,
+            StatusCode::NOT_FOUND,
+            "deleting a product deletes its versions' models"
+        );
+        assert_eq!(
+            std::fs::read_dir(app.storage_dir()).unwrap().count(),
+            0,
+            "with their contents"
+        );
     }
 }

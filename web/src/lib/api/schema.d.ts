@@ -435,7 +435,7 @@ export interface paths {
 		get: operations['get_product'];
 		put?: never;
 		post?: never;
-		/** Deletes a product for good. */
+		/** Deletes a product for good, with its versions, their files and their 3D models. */
 		delete: operations['delete_product'];
 		options?: never;
 		head?: never;
@@ -461,7 +461,8 @@ export interface paths {
 		/**
 		 * Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
 		 *     on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
-		 *     no description and a reseller divider of 2.2.
+		 *     no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
+		 *     of the version on sale, sharing their content, which either version can replace without changing the other.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -485,10 +486,50 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the description. An empty JSON object
-		 *     changes nothing and answers the version as it is.
+		 * Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A
+		 *     3D model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and
+		 *     answers the version as it is.
 		 */
 		patch: operations['update_product_version'];
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/files': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the files of a product version, by name. */
+		get: operations['list_product_version_files'];
+		put?: never;
+		/**
+		 * Adds a received file to a product version with its type; a type given by a name the file types lack is added to
+		 *     them.
+		 */
+		post: operations['add_product_version_file'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/files/{file_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a file from a product version for good, and deletes it unless something else holds it. */
+		delete: operations['delete_product_version_file'];
+		options?: never;
+		head?: never;
+		/** Changes the type of a product version's file; a type given by a name the file types lack is added to them. */
+		patch: operations['update_product_version_file'];
 		trace?: never;
 	};
 	'/api/referentials': {
@@ -1002,10 +1043,22 @@ export interface components {
 		 *     of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
 		 */
 		NewProductVersion: {
+			/**
+			 * @description Whether it starts with the files and the assembled 3D model of the version on sale, as copies sharing their
+			 *     content that either version can replace without changing the other; `false` by default.
+			 */
+			copy_files?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
+		};
+		/** @description A file to add to a product version. */
+		NewProductVersionFile: {
+			/** @description The file, received beforehand. */
+			file_id: components['schemas']['FileId'];
+			/** @description Its type, an entry of the file types, which gain an entry given by a name they lack. */
+			file_type: components['schemas']['ReferentialEntryRef'];
 		};
 		/** @description A referential the user creates, without entries. */
 		NewReferential: {
@@ -1204,17 +1257,41 @@ export interface components {
 		};
 		/**
 		 * Format: int64
+		 * @description The identifier of a file of a product version.
+		 */
+		ProductVersionFileId: number;
+		/** @description The fields of a product version's file to change; a field left out keeps its value. */
+		ProductVersionFilePatch: {
+			/** @description Its type, as [`NewProductVersionFile::file_type`] gives it. */
+			file_type?: components['schemas']['ReferentialEntryRef'];
+		};
+		ProductVersionFileRecord: {
+			/** @description The file, downloaded and replaced as any file; it never changes. */
+			file_id: components['schemas']['FileId'];
+			file_type_id?: components['schemas']['ReferentialEntryId'] | null;
+			/** @description The version it belongs to; it never changes. */
+			product_version_id: components['schemas']['ProductVersionId'];
+		} & {
+			id: components['schemas']['ProductVersionFileId'];
+		};
+		/**
+		 * Format: int64
 		 * @description The identifier of a product version.
 		 */
 		ProductVersionId: number;
-		/** @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description. */
+		/**
+		 * @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
+		 *     removes the 3D model.
+		 */
 		ProductVersionPatch: {
 			description?: components['schemas']['NonBlank'] | null;
+			model_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
 		ProductVersionRecord: {
 			description?: components['schemas']['NonBlank'] | null;
+			model_file_id?: components['schemas']['FileId'] | null;
 			/** @description Its number among the product's versions, from 1; it never changes. */
 			number: components['schemas']['Positive_i32'];
 			/** @description Its price excluding VAT. */
@@ -3468,7 +3545,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The product is deleted */
+			/** @description The product, its versions, their files and their 3D models are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -3732,7 +3809,207 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule */
+			/** @description The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_product_version_files: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version's files by name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionFileRecord'][];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_product_version_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProductVersionFile'];
+			};
+		};
+		responses: {
+			/** @description The added file */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionFileRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the file does not exist or the type is no file type (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_product_version_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The identifier of the version's file */
+				file_id: components['schemas']['ProductVersionFileId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The file is removed */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No version of this product has this identifier, or the version has no such file */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_product_version_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The identifier of the version's file */
+				file_id: components['schemas']['ProductVersionFileId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVersionFilePatch'];
+			};
+		};
+		responses: {
+			/** @description The file as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionFileRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such file */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the type is no file type (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

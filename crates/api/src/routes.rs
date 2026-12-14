@@ -83,6 +83,14 @@ impl Default for Routes {
                 ))
                 .routes(routes!(products::get_product_version, products::update_product_version))
                 .routes(routes!(
+                    products::list_product_version_files,
+                    products::add_product_version_file
+                ))
+                .routes(routes!(
+                    products::update_product_version_file,
+                    products::delete_product_version_file
+                ))
+                .routes(routes!(
                     printed_pieces::list_printed_pieces,
                     printed_pieces::create_printed_piece
                 ))
