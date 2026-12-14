@@ -2743,7 +2743,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2.",
+        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_options`, it starts with copies of the options of the version\non sale, with their values.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -2929,6 +2929,300 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/options": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists the options of a product version, those without an attribute first, then from the first added.",
+        "operationId": "list_product_version_options",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version's options, those without an attribute first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVersionOptionRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds an option to a product version: an attribute, under its name or a name of its own, with the values it uses.",
+        "operationId": "add_product_version_option",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProductVersionOption"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added option",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVersionOptionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/options/{option_id}": {
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Deletes an option of a product version for good.",
+        "operationId": "delete_product_version_option",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "option_id",
+            "in": "path",
+            "description": "The option's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionOptionId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The option is deleted"
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such option",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.\nChoosing another attribute without values leaves the option without values.",
+        "operationId": "update_product_version_option",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "option_id",
+            "in": "path",
+            "description": "The option's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionOptionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductVersionOptionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The option as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVersionOptionRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such option",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3608,6 +3902,61 @@
           },
           "404": {
             "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/referentials/{id}/uses": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Lists the items using a referential the user created as an attribute, the options of product versions, such as\nfor a confirmation before deleting it.",
+        "operationId": "list_referential_uses",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The items using the referential, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReferentialEntryUse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No referential has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -5122,6 +5471,10 @@
         "type": "object",
         "description": "A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value\nof the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.",
         "properties": {
+          "copy_options": {
+            "type": "boolean",
+            "description": "Whether it starts with copies of the options of the version on sale, with their values; `false` by default."
+          },
           "description": {
             "oneOf": [
               {
@@ -5139,6 +5492,37 @@
           },
           "reseller_divider": {
             "$ref": "#/components/schemas/ResellerDivider"
+          }
+        }
+      },
+      "NewProductVersionOption": {
+        "type": "object",
+        "description": "An option to add to a product version.",
+        "required": [
+          "referential_id"
+        ],
+        "properties": {
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Its own name; without it, the option takes its attribute's name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "referential_id": {
+            "$ref": "#/components/schemas/ReferentialId",
+            "description": "Its attribute, a referential the user created."
+          },
+          "value_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            },
+            "description": "The values it uses, entries of its attribute, each once."
           }
         }
       },
@@ -5621,6 +6005,94 @@
         "format": "int64",
         "description": "The identifier of a product version."
       },
+      "ProductVersionOptionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an option of a product version."
+      },
+      "ProductVersionOptionPatch": {
+        "type": "object",
+        "description": "The fields of an option to change; a field left out keeps its value, and `null` gives the option back its\nattribute's name. Choosing another attribute without values leaves the option without values.",
+        "properties": {
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "referential_id": {
+            "$ref": "#/components/schemas/ReferentialId"
+          },
+          "value_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
+          }
+        }
+      },
+      "ProductVersionOptionRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "An option of a product version: an attribute, such as Couleur, under its name or a name of its own, such as\n« Couleur du socle », with the values it uses.",
+            "required": [
+              "product_version_id",
+              "value_ids"
+            ],
+            "properties": {
+              "name": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank",
+                    "description": "Its own name; without it, the option takes its attribute's name, renamed with it. Deleting the attribute gives\nthe option the attribute's name as its own."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "product_version_id": {
+                "$ref": "#/components/schemas/ProductVersionId",
+                "description": "The version it is an option of; it never changes."
+              },
+              "referential_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReferentialId",
+                    "description": "Its attribute, a referential the user created; none once the attribute is deleted, until another is chosen."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "value_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReferentialEntryId"
+                },
+                "description": "The values it uses, entries of its attribute, in the attribute's order; deleting a value removes it."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ProductVersionOptionId"
+              }
+            }
+          }
+        ]
+      },
       "ProductVersionPatch": {
         "type": "object",
         "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the description.",
@@ -5804,7 +6276,7 @@
       },
       "ReferentialEntryUse": {
         "type": "object",
-        "description": "An item using an entry, such as a material of a material category.",
+        "description": "An item using an entry, such as a material of a material category, or using a referential, such as a product\nversion's option of an attribute.",
         "required": [
           "item",
           "item_id",

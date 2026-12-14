@@ -19,7 +19,9 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
     Repository, SqlCompat,
     handle::AsRepository,
-    models::{Builtin, Referential, ReferentialId, ReferentialKind, ReferentialShape},
+    models::{
+        Builtin, Referential, ReferentialId, ReferentialKind, ReferentialShape, product_version_option::option_uses,
+    },
     types::{Code, NonBlank, Shade},
 };
 
@@ -271,7 +273,8 @@ pub struct ReferentialEntryMetadata {
     pub uses: u64,
 }
 
-/// An item using an entry, such as a material of a material category.
+/// An item using an entry, such as a material of a material category, or using a referential, such as a product
+/// version's option of an attribute.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -318,7 +321,8 @@ impl Expanded<ReferentialEntry> {
              (SELECT count(*) FROM materials WHERE category_id = referential_entries.id) \
              + (SELECT count(*) FROM filaments WHERE kind_id = referential_entries.id) \
              + (SELECT count(*) FROM products \
-                WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) AS uses \
+                WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) \
+             + (SELECT count(*) FROM product_version_option_values WHERE entry_id = referential_entries.id) AS uses \
              FROM referential_entries \
              WHERE ($1::bigint IS NULL OR referential_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              ORDER BY referential_id, position, id LIMIT $3 OFFSET $4",
@@ -402,7 +406,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 
     /// The items using the entry `id`; none for an unknown entry.
     pub async fn uses(mut self, id: ReferentialEntryId) -> Result<Vec<ReferentialEntryUse>, Error> {
-        let uses = sqlx::query_as(
+        let uses = sqlx::query_as(concat!(
             "SELECT 'material' AS item, id AS item_id, name FROM materials WHERE category_id = $1 \
              UNION ALL SELECT 'filament', id, brand || ' ' || colour FROM filaments WHERE kind_id = $1 \
              UNION ALL SELECT 'product', products.id, concat_ws(' ', category.name, collection.name, products.name) \
@@ -410,8 +414,10 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
              LEFT JOIN referential_entries AS category ON category.id = products.category_id \
              LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
              WHERE products.category_id = $1 OR products.collection_id = $1 \
-             ORDER BY item, name",
-        )
+             UNION ALL ",
+            option_uses!("options.id IN (SELECT option_id FROM product_version_option_values WHERE entry_id = $1) "),
+            "ORDER BY item, name",
+        ))
         .bind(id)
         .fetch_all(self.executor())
         .await?;

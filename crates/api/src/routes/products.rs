@@ -1,10 +1,11 @@
-//! The products the brand sells and their versions.
+//! The products the brand sells, their versions and the versions' options.
 
 use acebau_database::{
     Connection, Database, Page, PageQuery, Record,
     models::{
-        NewProduct, NewProductVersion, Product, ProductId, ProductPatch, ProductVersion, ProductVersionFilter,
-        ProductVersionId, ProductVersionPatch,
+        NewProduct, NewProductVersion, NewProductVersionOption, Product, ProductId, ProductPatch, ProductVersion,
+        ProductVersionFilter, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
+        ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionPatch,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -14,6 +15,7 @@ use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, route
 type ProductRecord = Record<Product>;
 type ProductPage = Page<Record<Product>>;
 type ProductVersionRecord = Record<ProductVersion>;
+type ProductVersionOptionRecord = Record<ProductVersionOption>;
 
 /// Lists every product, or a page of them with how many there are, ordered by category, collection then name.
 #[utoipa::path(
@@ -146,7 +148,8 @@ pub async fn list_product_versions(
 
 /// Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
 /// on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
-/// no description and a reseller divider of 2.2.
+/// no description and a reseller divider of 2.2. With `copy_options`, it starts with copies of the options of the version
+/// on sale, with their values.
 #[utoipa::path(
     post,
     path = "/api/products/{id}/versions",
@@ -232,6 +235,141 @@ pub async fn update_product_version(
     transaction.commit().await?;
 
     Ok(Json(record))
+}
+
+/// Lists the options of a product version, those without an attribute first, then from the first added.
+#[utoipa::path(
+    get,
+    path = "/api/products/{id}/versions/{version_id}/options",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The version's options, those without an attribute first", body = Vec<ProductVersionOptionRecord>),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_product_version_options(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+) -> Result<Json<Vec<ProductVersionOptionRecord>>, ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, version_id)
+        .await?;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(version_id))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(options))
+}
+
+/// Adds an option to a product version: an attribute, under its name or a name of its own, with the values it uses.
+#[utoipa::path(
+    post,
+    path = "/api/products/{id}/versions/{version_id}/options",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    request_body = NewProductVersionOption,
+    responses(
+        (status = CREATED, description = "The added option", body = ProductVersionOptionRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn add_product_version_option(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Json(new): Json<NewProductVersionOption>,
+) -> Result<(StatusCode, Json<ProductVersionOptionRecord>), ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, version_id)
+        .await?;
+
+    let record = transaction
+        .repository::<ProductVersionOption>()
+        .insert(&(version_id, new))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.
+/// Choosing another attribute without values leaves the option without values.
+#[utoipa::path(
+    patch,
+    path = "/api/products/{id}/versions/{version_id}/options/{option_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
+    ),
+    request_body = ProductVersionOptionPatch,
+    responses(
+        (status = OK, description = "The option as saved", body = ProductVersionOptionRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such option", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_product_version_option(
+    State(mut database): State<Database>,
+    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionOptionId)>,
+    Json(patch): Json<ProductVersionOptionPatch>,
+) -> Result<Json<ProductVersionOptionRecord>, ErrorResponse> {
+    let record = database
+        .repository::<ProductVersionOption>()
+        .update_of(product_id, version_id, id, patch)
+        .await?;
+
+    Ok(Json(record))
+}
+
+/// Deletes an option of a product version for good.
+#[utoipa::path(
+    delete,
+    path = "/api/products/{id}/versions/{version_id}/options/{option_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The option is deleted"),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such option", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_product_version_option(
+    State(mut database): State<Database>,
+    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionOptionId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    database
+        .repository::<ProductVersionOption>()
+        .delete_of(product_id, version_id, id)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -660,5 +798,264 @@ mod tests {
         let (_, list) = app.get("/api/products").await;
 
         assert_eq!(list["total"], 2, "the products stay, without their category");
+    }
+
+    /// Creates the attribute `name` of shape `shape` with the values `values`: its URI, its identifier and the values.
+    async fn attribute(app: &TestApp, name: &str, shape: &str, values: &[&str]) -> (String, Value, Vec<Value>) {
+        let (status, attribute) = app
+            .json("POST", "/api/referentials", &json!({ "name": name, "shape": shape }))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{attribute}");
+
+        let uri = format!("/api/referentials/{}", attribute["id"]);
+        let mut entries = Vec::new();
+
+        for value in values {
+            let (status, entry) = app
+                .json("POST", &format!("{uri}/entries"), &json!({ "name": value }))
+                .await;
+
+            assert_eq!(status, StatusCode::CREATED, "{entry}");
+            entries.push(entry);
+        }
+
+        (uri, attribute["id"].clone(), entries)
+    }
+
+    /// Creates the product `product` with a first version: the URI of its versions and of that version.
+    async fn with_version(app: &TestApp, product: Value) -> (String, String) {
+        let product = create(app, product).await;
+        let versions_uri = format!("/api/products/{}/versions", product["id"]);
+        let (status, version) = app.json("POST", &versions_uri, &json!({ "price": "120" })).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{version}");
+
+        let version_uri = format!("{versions_uri}/{}", version["id"]);
+
+        (versions_uri, version_uri)
+    }
+
+    /// Adds the option `new` to the version at `version_uri`, checking it is added, and returns it.
+    async fn add_option(app: &TestApp, version_uri: &str, new: Value) -> Value {
+        let (status, option) = app.json("POST", &format!("{version_uri}/options"), &new).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{option}");
+
+        option
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn options_use_attributes_under_their_own_names_and_outlive_a_deleted_attribute(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (taille_uri, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
+        let (couleur_uri, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé", "Lin"]).await;
+        let [cafe, ble, lin] = [&colours[0], &colours[1], &colours[2]];
+        let (_, lampe) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let (_, applique) = with_version(
+            &app,
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+
+        let size = add_option(
+            &app,
+            &lampe,
+            json!({ "referential_id": taille, "value_ids": [sizes[0]["id"], sizes[1]["id"]] }),
+        )
+        .await;
+        let socle = add_option(
+            &app,
+            &lampe,
+            json!({ "referential_id": couleur, "name": "Couleur du socle", "value_ids": [lin["id"], cafe["id"]] }),
+        )
+        .await;
+        let abat_jour = add_option(
+            &app,
+            &lampe,
+            json!({ "referential_id": couleur, "name": "Couleur de l'abat-jour", "value_ids": [ble["id"]] }),
+        )
+        .await;
+        let applique_couleur = add_option(
+            &app,
+            &applique,
+            json!({ "referential_id": couleur, "value_ids": [cafe["id"]] }),
+        )
+        .await;
+
+        assert_eq!(
+            (&size["name"], &size["referential_id"]),
+            (&Value::Null, &taille),
+            "an option takes its attribute's name"
+        );
+        assert_eq!(
+            socle["value_ids"],
+            json!([cafe["id"], lin["id"]]),
+            "values follow the attribute's order"
+        );
+        assert_eq!(abat_jour["referential_id"], socle["referential_id"]);
+
+        let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
+        let (_, read_cafe) = app.get(&cafe_uri).await;
+        let (status, cafe_uses) = app.get(&format!("{cafe_uri}/uses")).await;
+
+        assert_eq!(status, StatusCode::OK, "{cafe_uses}");
+        assert_eq!((&read_cafe["code"], &read_cafe["uses"]), (&json!("CA"), &json!(2)));
+        assert_eq!(
+            cafe_uses,
+            json!([
+                { "item": "product_version_option", "item_id": applique_couleur["id"], "name": "Applique Ondra v1 · Couleur" },
+                { "item": "product_version_option", "item_id": socle["id"], "name": "Lampe Ondra v1 · Couleur du socle" },
+            ]),
+            "both products use Café"
+        );
+
+        let (status, _) = app.json("PATCH", &taille_uri, &json!({ "name": "Dimension" })).await;
+        let (_, taille_uses) = app.get(&format!("{taille_uri}/uses")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            taille_uses,
+            json!([{ "item": "product_version_option", "item_id": size["id"], "name": "Lampe Ondra v1 · Dimension" }]),
+            "renaming an attribute renames it in products"
+        );
+
+        let (status, _) = app.delete(&taille_uri).await;
+        let (_, options) = app.get(&format!("{lampe}/options")).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            options[0],
+            json!({
+                "id": size["id"],
+                "product_version_id": size["product_version_id"],
+                "referential_id": null,
+                "name": "Dimension",
+                "value_ids": [],
+            }),
+            "the option stays first, under its name, without its attribute or its deleted values"
+        );
+
+        let (status, rechosen) = app
+            .json(
+                "PATCH",
+                &format!("{lampe}/options/{}", size["id"]),
+                &json!({ "referential_id": couleur, "value_ids": [lin["id"]] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{rechosen}");
+        assert_eq!(rechosen["value_ids"], json!([lin["id"]]));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn options_keep_to_their_attribute_and_their_own_version(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café"]).await;
+        let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M"]).await;
+        let (_, lampe) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let (_, collections) = app.get(&app.referential("collection").await).await;
+        let collections = &collections["id"];
+
+        for (new, code) in [
+            (json!({ "referential_id": collections }), "invalid_input"),
+            (
+                json!({ "referential_id": couleur, "value_ids": [sizes[0]["id"]] }),
+                "invalid_input",
+            ),
+            (
+                json!({ "referential_id": couleur, "value_ids": [colours[0]["id"], colours[0]["id"]] }),
+                "invalid_input",
+            ),
+            (json!({ "referential_id": 999_999 }), "unknown_reference"),
+        ] {
+            let (status, error) = app.json("POST", &format!("{lampe}/options"), &new).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{new}");
+            assert_eq!(error["code"], code, "{new}: {error}");
+        }
+
+        let option = add_option(
+            &app,
+            &lampe,
+            json!({ "referential_id": taille, "value_ids": [sizes[0]["id"]] }),
+        )
+        .await;
+        let option_uri = format!("{lampe}/options/{}", option["id"]);
+        let (status, recoloured) = app
+            .json("PATCH", &option_uri, &json!({ "referential_id": couleur }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{recoloured}");
+        assert_eq!(
+            recoloured["value_ids"],
+            json!([]),
+            "another attribute starts without values"
+        );
+
+        let (_, other) = with_version(
+            &app,
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let elsewhere = format!("{other}/options/{}", option["id"]);
+
+        assert_eq!(
+            app.json("PATCH", &elsewhere, &json!({ "name": "Teinte" })).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(app.delete(&elsewhere).await.0, StatusCode::NOT_FOUND);
+
+        let (status, _) = app.delete(&option_uri).await;
+        let (_, options) = app.get(&format!("{lampe}/options")).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(options, json!([]));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_new_version_can_start_from_the_options_of_the_one_on_sale(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
+        let (versions_uri, v1) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let socle = add_option(
+            &app,
+            &v1,
+            json!({ "referential_id": couleur, "name": "Couleur du socle", "value_ids": [colours[1]["id"]] }),
+        )
+        .await;
+
+        let (status, v2) = app.json("POST", &versions_uri, &json!({ "copy_options": true })).await;
+        let (_, copied) = app.get(&format!("{versions_uri}/{}/options", v2["id"])).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+        assert_eq!(copied.as_array().unwrap().len(), 1);
+        assert_ne!(copied[0]["id"], socle["id"]);
+        assert_eq!(
+            (
+                &copied[0]["referential_id"],
+                &copied[0]["name"],
+                &copied[0]["value_ids"]
+            ),
+            (&socle["referential_id"], &socle["name"], &socle["value_ids"]),
+            "the copy keeps the attribute, the name and the values"
+        );
+
+        let (_, v3) = app.json("POST", &versions_uri, &json!({})).await;
+        let (_, none) = app.get(&format!("{versions_uri}/{}/options", v3["id"])).await;
+
+        assert_eq!(none, json!([]), "a version starts without options by default");
     }
 }

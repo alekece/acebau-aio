@@ -1,5 +1,5 @@
 //! The records the database stores: environments, machine models, machines, the referentials fields pick from and
-//! their entries, suppliers, materials, filaments, products with their versions, the shared settings, the metadata of files, and
+//! their entries, suppliers, materials, filaments, products with their versions and their options, the shared settings, the metadata of files, and
 //! printed pieces with the versions of their model.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
@@ -17,6 +17,7 @@ mod printed_piece;
 mod printed_piece_version;
 mod product;
 mod product_version;
+mod product_version_option;
 mod referential;
 mod referential_entry;
 mod settings;
@@ -42,6 +43,10 @@ pub use crate::models::{
     product_version::{
         NewProductVersion, ProductVersion, ProductVersionError, ProductVersionFilter, ProductVersionId,
         ProductVersionPatch, ResellerDivider,
+    },
+    product_version_option::{
+        NewProductVersionOption, ProductVersionOption, ProductVersionOptionError, ProductVersionOptionFilter,
+        ProductVersionOptionId, ProductVersionOptionPatch,
     },
     referential::{
         NewReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,
