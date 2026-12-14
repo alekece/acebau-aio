@@ -15,13 +15,14 @@ pub mod referentials;
 pub mod settings;
 pub mod suppliers;
 
-use axum::{Router, extract::DefaultBodyLimit, routing::get};
+use axum::{Router, extract::DefaultBodyLimit, middleware, routing::get};
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     api::{ApiDoc, ApiState},
+    cross_origin::reject_cross_origin_writes,
     json::Json,
     response::ErrorResponse,
 };
@@ -187,6 +188,7 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
+            .layer(middleware::from_fn(reject_cross_origin_writes))
             .layer(TraceLayer::new_for_http())
             .with_state(state)
     }

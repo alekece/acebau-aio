@@ -48,6 +48,9 @@ pub enum ErrorCode {
     ProfileTaken,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
+    /// The browser says a page of another origin sent this request, and the API refuses such requests when they
+    /// change data.
+    CrossOriginRequest,
 }
 
 impl PartialSchema for ErrorCode {
@@ -139,6 +142,10 @@ impl ErrorResponse {
 
     pub fn file_too_large() -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
+    }
+
+    pub fn cross_origin_request() -> Self {
+        Self::new(StatusCode::FORBIDDEN, ErrorCode::CrossOriginRequest)
     }
 }
 

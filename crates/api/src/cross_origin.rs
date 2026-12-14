@@ -1,0 +1,90 @@
+//! Requests that a page of another origin sends through the user's browser.
+
+use axum::{
+    extract::Request,
+    http::{HeaderName, HeaderValue},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+
+use crate::response::ErrorResponse;
+
+/// The header in which a browser tells how the origin that sent a request relates to the API's origin.
+const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
+/// Refuses a request that changes data, before its body is read, when its browser says a page of another origin
+/// sent it: `Sec-Fetch-Site` is `cross-site` or `same-site`. A request without that header, such as from the CLI,
+/// passes.
+pub async fn reject_cross_origin_writes(request: Request, next: Next) -> Response {
+    let cross_origin = matches!(
+        request.headers().get(SEC_FETCH_SITE).map(HeaderValue::as_bytes),
+        Some(b"cross-site" | b"same-site")
+    );
+
+    if cross_origin && !request.method().is_safe() {
+        return ErrorResponse::cross_origin_request().into_response();
+    }
+
+    next.run(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::testing::TestApp;
+
+    /// An upload of a file to `/api/files` whose browser says how its sender relates to the API's origin.
+    fn upload_from(site: Option<&'static str>) -> Request<Body> {
+        let mut request = TestApp::upload_request("POST", "/api/files", "socle.3mf", b"socle");
+
+        if let Some(site) = site {
+            request
+                .headers_mut()
+                .insert(SEC_FETCH_SITE, HeaderValue::from_static(site));
+        }
+
+        request
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn uploads_sent_by_another_origin_are_refused_and_store_nothing(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for site in ["cross-site", "same-site"] {
+            let (status, _, body) = app.send(upload_from(Some(site))).await;
+
+            assert_eq!(status, StatusCode::FORBIDDEN, "{site}");
+            assert_eq!(body["code"], "cross_origin_request", "{site}");
+        }
+
+        let (status, _) = app.get("/api/files/1").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND, "no file is recorded");
+        assert_eq!(fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+
+        for site in [Some("same-origin"), None] {
+            let (status, _, body) = app.send(upload_from(site)).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{site:?}: {body}");
+        }
+
+        assert_eq!(fs::read_dir(app.storage_dir()).unwrap().count(), 2);
+
+        let request = Request::get("/api/files/1")
+            .header(SEC_FETCH_SITE, "cross-site")
+            .body(Body::empty())
+            .unwrap();
+
+        let (status, ..) = app.send(request).await;
+
+        assert_eq!(status, StatusCode::OK, "reading is never refused");
+    }
+}

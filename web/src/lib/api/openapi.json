@@ -5851,6 +5851,13 @@
             "enum": [
               "file_too_large"
             ]
+          },
+          {
+            "type": "string",
+            "description": "The browser says a page of another origin sent this request, and the API refuses such requests when they\nchange data.\n",
+            "enum": [
+              "cross_origin_request"
+            ]
           }
         ],
         "description": "What went wrong, as a stable name a client maps to a translated message. Names are frozen: renaming one breaks every client that knows it."

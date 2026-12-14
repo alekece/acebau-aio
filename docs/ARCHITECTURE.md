@@ -54,6 +54,10 @@ MCP server exposing the same operations as the REST API.
 - Every failed request under `/api` answers with the same error body: a stable `code` that the web app
   translates, and in debug builds a `context` of details for developers. Error causes are logged, never sent to
   the client.
+- A request that changes data is refused when the browser's `Sec-Fetch-Site` header says a page of another origin
+  sent it. A request without the header, such as from the CLI, passes, so the API needs no list of allowed origins.
+  This relies on browsers reaching the app only over HTTPS or on `localhost`, the only addresses they send the
+  header to.
 
 ## Web app
 
