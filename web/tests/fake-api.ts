@@ -411,7 +411,9 @@ export class FakeApi {
 		const shown = (piece: StoredPiece): PrintedPiece => ({
 			id: piece.id,
 			reference: piece.reference,
-			current_version: this.currentOf(piece)
+			current_version: this.currentOf(piece),
+			profile_count: 0,
+			best_profile: null
 		});
 
 		if (path === '/api/printed-pieces') {

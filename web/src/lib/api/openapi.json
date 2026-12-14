@@ -2388,6 +2388,320 @@
         }
       }
     },
+    "/api/printed-pieces/{id}/versions/{version_id}/profiles": {
+      "get": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Lists the print profiles of a version of a printed piece, by machine model and nozzle diameter.",
+        "operationId": "list_print_profiles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version's print profiles, by machine model and nozzle diameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PrintProfileRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The printed piece has no version with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Adds a print profile to a version of a printed piece, for a machine model and nozzle diameter it has no profile for.",
+        "operationId": "add_print_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPrintProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added print profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProfileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The printed piece has no version with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The version has a profile for this machine model and nozzle diameter (`profile_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, such as a rating outside 1 to 5, or the machine model does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}": {
+      "delete": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Deletes a print profile of a version for good.",
+        "operationId": "delete_print_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          },
+          {
+            "name": "profile_id",
+            "in": "path",
+            "description": "The print profile's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintProfileId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The print profile is deleted"
+          },
+          "404": {
+            "description": "The piece's version has no profile with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the profile\nas it is.",
+        "operationId": "update_print_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          },
+          {
+            "name": "profile_id",
+            "in": "path",
+            "description": "The print profile's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintProfileId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintProfilePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The print profile as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProfileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The piece's version has no profile with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The version has another profile for this machine model and nozzle diameter (`profile_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the machine model does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products": {
       "get": {
         "tags": [
@@ -4247,6 +4561,13 @@
           },
           {
             "type": "string",
+            "description": "The piece version already has a print profile for this machine model and nozzle diameter.",
+            "enum": [
+              "profile_taken"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The file sent is larger than the API accepts.",
             "enum": [
               "file_too_large"
@@ -5037,6 +5358,40 @@
           }
         }
       },
+      "NewPrintProfile": {
+        "type": "object",
+        "description": "A print profile to add to a version, which the route adding it names.",
+        "required": [
+          "machine_model_id",
+          "nozzle_diameter",
+          "printing_time",
+          "filament_mass",
+          "quality"
+        ],
+        "properties": {
+          "filament_mass": {
+            "$ref": "#/components/schemas/Positive_Mass"
+          },
+          "machine_model_id": {
+            "$ref": "#/components/schemas/MachineModelId"
+          },
+          "nozzle_diameter": {
+            "$ref": "#/components/schemas/Positive_Length"
+          },
+          "pieces_per_plate": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most pieces a plate holds, 1 when left out.",
+            "minimum": 1
+          },
+          "printing_time": {
+            "$ref": "#/components/schemas/Positive_Time"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Rating"
+          }
+        }
+      },
       "NewPrintedPiece": {
         "type": "object",
         "description": "A printed piece to create, with its version 1, which is current.",
@@ -5263,6 +5618,14 @@
           "0.5"
         ]
       },
+      "Positive_Mass": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in g.",
+        "examples": [
+          "0.5"
+        ]
+      },
       "Positive_Percentage": {
         "$ref": "#/components/schemas/Fraction",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
@@ -5328,6 +5691,92 @@
           "0.5"
         ]
       },
+      "PrintProfileId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a print profile."
+      },
+      "PrintProfilePatch": {
+        "type": "object",
+        "properties": {
+          "filament_mass": {
+            "$ref": "#/components/schemas/Positive_Mass"
+          },
+          "machine_model_id": {
+            "$ref": "#/components/schemas/MachineModelId"
+          },
+          "nozzle_diameter": {
+            "$ref": "#/components/schemas/Positive_Length"
+          },
+          "pieces_per_plate": {
+            "$ref": "#/components/schemas/Positive_i32"
+          },
+          "printing_time": {
+            "$ref": "#/components/schemas/Positive_Time"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Rating"
+          }
+        }
+      },
+      "PrintProfileRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "How a version of a printed piece prints on a machine model with a nozzle diameter. A version has one profile per\nmachine model and nozzle diameter.",
+            "required": [
+              "printed_piece_version_id",
+              "machine_model_id",
+              "nozzle_diameter",
+              "printing_time",
+              "filament_mass",
+              "pieces_per_plate",
+              "quality"
+            ],
+            "properties": {
+              "filament_mass": {
+                "$ref": "#/components/schemas/Positive_Mass",
+                "description": "The filament one piece takes."
+              },
+              "machine_model_id": {
+                "$ref": "#/components/schemas/MachineModelId"
+              },
+              "nozzle_diameter": {
+                "$ref": "#/components/schemas/Positive_Length"
+              },
+              "pieces_per_plate": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The most pieces a plate holds.",
+                "minimum": 1
+              },
+              "printed_piece_version_id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId",
+                "description": "The version it describes; it never changes."
+              },
+              "printing_time": {
+                "$ref": "#/components/schemas/Positive_Time",
+                "description": "How long printing one piece takes."
+              },
+              "quality": {
+                "$ref": "#/components/schemas/Rating",
+                "description": "How well the piece comes out, from 1 to 5 stars."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/PrintProfileId"
+              }
+            }
+          }
+        ]
+      },
       "PrintedPieceId": {
         "type": "integer",
         "format": "int64",
@@ -5352,15 +5801,33 @@
         "required": [
           "id",
           "reference",
-          "current_version"
+          "current_version",
+          "profile_count",
+          "best_profile"
         ],
         "properties": {
+          "best_profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintProfileRecord",
+                "description": "The best rated print profile of its current version, then the fastest; null without profiles."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "current_version": {
             "$ref": "#/components/schemas/PrintedPieceVersionRecord",
             "description": "The version shown and printed, one of the piece's own."
           },
           "id": {
             "$ref": "#/components/schemas/PrintedPieceId"
+          },
+          "profile_count": {
+            "type": "integer",
+            "description": "How many print profiles its current version has.",
+            "minimum": 0
           },
           "reference": {
             "$ref": "#/components/schemas/NonBlank",
@@ -5694,6 +6161,13 @@
             }
           }
         ]
+      },
+      "Rating": {
+        "type": "integer",
+        "format": "int32",
+        "description": "A quality rating from 1 to 5 stars.",
+        "maximum": 5,
+        "minimum": 1
       },
       "ReferentialEntryId": {
         "type": "integer",

@@ -100,6 +100,14 @@ impl Default for Routes {
                     printed_pieces::delete_printed_piece_version
                 ))
                 .routes(routes!(
+                    printed_pieces::list_print_profiles,
+                    printed_pieces::add_print_profile
+                ))
+                .routes(routes!(
+                    printed_pieces::update_print_profile,
+                    printed_pieces::delete_print_profile
+                ))
+                .routes(routes!(
                     referentials::list_referentials,
                     referentials::create_referential
                 ))

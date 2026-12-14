@@ -10,7 +10,7 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
     Repository, SqlCompat,
     handle::AsRepository,
-    models::{File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
+    models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
     types::NonBlank,
 };
 
@@ -67,10 +67,11 @@ pub struct PrintedPiecePatch {
     pub current_version_id: Option<PrintedPieceVersionId>,
 }
 
-/// What is read beside a printed piece: its current version.
+/// What is read beside a printed piece: its current version and that version's print profiles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrintedPieceMetadata {
     pub current_version: PrintedPieceVersion,
+    pub current_profiles: CurrentProfiles,
 }
 
 impl Identity for PrintedPiece {
@@ -88,7 +89,7 @@ impl Expandable for PrintedPiece {
 
 impl PrintedPiece {
     /// The pieces among `ids`, or every piece without them, ordered by reference, from `offset`, at most `limit`, each
-    /// with its current version.
+    /// with its current version, how many profiles it has and the best rated of them, then the fastest.
     fn query<'q, O>(
         ids: Option<&'q [PrintedPieceId]>,
         offset: usize,
@@ -99,8 +100,18 @@ impl PrintedPiece {
     {
         sqlx::query_as(
             "SELECT printed_pieces.*, version.number AS current_number, \
-             version.description AS current_description, version.file_id AS current_file_id \
+             version.description AS current_description, version.file_id AS current_file_id, \
+             coalesce(best.profile_count, 0) AS profile_count, best.id AS best_id, \
+             best.printed_piece_version_id AS best_printed_piece_version_id, \
+             best.machine_model_id AS best_machine_model_id, best.nozzle_diameter AS best_nozzle_diameter, \
+             best.printing_time AS best_printing_time, best.filament_mass AS best_filament_mass, \
+             best.pieces_per_plate AS best_pieces_per_plate, best.quality AS best_quality \
              FROM printed_pieces JOIN printed_piece_versions AS version ON version.id = current_version_id \
+             LEFT JOIN LATERAL ( \
+                 SELECT *, count(*) OVER () AS profile_count FROM print_profiles \
+                 WHERE printed_piece_version_id = current_version_id \
+                 ORDER BY quality DESC, printing_time, id LIMIT 1 \
+             ) AS best ON true \
              WHERE $1::bigint[] IS NULL OR printed_pieces.id = ANY($1) \
              ORDER BY reference LIMIT $2 OFFSET $3",
         )
@@ -119,6 +130,7 @@ impl FromRow<'_, PgRow> for PrintedPieceMetadata {
                 description: row.try_get("current_description")?,
                 file_id: row.try_get("current_file_id")?,
             },
+            current_profiles: CurrentProfiles::from_row(row)?,
         })
     }
 }

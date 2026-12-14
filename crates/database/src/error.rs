@@ -3,7 +3,7 @@ use thiserror::Error as ThisError;
 use crate::{
     IsolationLevel,
     models::{EnvironmentError, OfferError, ProductVersionError, ReferentialEntryError, ReferentialError},
-    types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError},
+    types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError, RatingError},
 };
 
 /// A database operation that failed.
@@ -65,6 +65,12 @@ impl From<NonNegativeError> for Error {
 
 impl From<PercentageError> for Error {
     fn from(error: PercentageError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<RatingError> for Error {
+    fn from(error: RatingError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }

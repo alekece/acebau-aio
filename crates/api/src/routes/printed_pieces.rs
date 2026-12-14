@@ -3,7 +3,8 @@
 use acebau_database::{
     Connection, Database, Error, Expanded, Page, PageQuery, Record,
     models::{
-        NewPrintedPiece, NewPrintedPieceVersion, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
+        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
+        PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
         PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     types::NonBlank,
@@ -15,6 +16,7 @@ use utoipa::ToSchema;
 use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
 
 type PrintedPieceVersionRecord = Record<PrintedPieceVersion>;
+type PrintProfileRecord = Record<PrintProfile>;
 type PrintedPiecePage = Page<PrintedPieceResponse>;
 
 /// A printed piece with its current version.
@@ -25,6 +27,11 @@ pub struct PrintedPieceResponse {
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
     pub current_version: PrintedPieceVersionRecord,
+    /// How many print profiles its current version has.
+    pub profile_count: usize,
+    /// The best rated print profile of its current version, then the fastest; null without profiles.
+    #[schema(required = true)]
+    pub best_profile: Option<PrintProfileRecord>,
 }
 
 /// A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.
@@ -39,13 +46,17 @@ pub struct NewPrintedPieceVersionBody {
 
 impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
     fn from(piece: Record<Expanded<PrintedPiece>>) -> Self {
+        let Expanded { entity, metadata } = piece.data;
+
         Self {
             id: piece.id,
-            reference: piece.data.entity.reference,
+            reference: entity.reference,
             current_version: Record {
-                id: piece.data.entity.current_version_id,
-                data: piece.data.metadata.current_version,
+                id: entity.current_version_id,
+                data: metadata.current_version,
             },
+            profile_count: metadata.current_profiles.count,
+            best_profile: metadata.current_profiles.best,
         }
     }
 }
@@ -295,6 +306,132 @@ pub async fn delete_printed_piece_version(
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lists the print profiles of a version of a printed piece, by machine model and nozzle diameter.
+#[utoipa::path(
+    get,
+    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles",
+    tag = "printed pieces",
+    params(
+        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The version's print profiles, by machine model and nozzle diameter", body = Vec<PrintProfileRecord>),
+        (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_print_profiles(
+    State(mut database): State<Database>,
+    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+) -> Result<Json<Vec<PrintProfileRecord>>, ErrorResponse> {
+    database
+        .repository::<PrintedPieceVersion>()
+        .fetch_of(id, version_id)
+        .await?;
+
+    let profiles = database
+        .repository::<PrintProfile>()
+        .find(PrintProfileFilter::from_printed_piece_version(version_id))
+        .await?;
+
+    Ok(Json(profiles))
+}
+
+/// Adds a print profile to a version of a printed piece, for a machine model and nozzle diameter it has no profile for.
+#[utoipa::path(
+    post,
+    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles",
+    tag = "printed pieces",
+    params(
+        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+    ),
+    request_body = NewPrintProfile,
+    responses(
+        (status = CREATED, description = "The added print profile", body = PrintProfileRecord),
+        (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as a rating outside 1 to 5, or the machine model does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "The version has a profile for this machine model and nozzle diameter (`profile_taken`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn add_print_profile(
+    State(mut database): State<Database>,
+    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Json(new): Json<NewPrintProfile>,
+) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
+    database
+        .repository::<PrintedPieceVersion>()
+        .fetch_of(id, version_id)
+        .await?;
+
+    let profile = database.repository::<PrintProfile>().insert(&(version_id, new)).await?;
+
+    Ok((StatusCode::CREATED, Json(profile)))
+}
+
+/// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the profile
+/// as it is.
+#[utoipa::path(
+    patch,
+    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}",
+    tag = "printed pieces",
+    params(
+        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
+    ),
+    request_body = PrintProfilePatch,
+    responses(
+        (status = OK, description = "The print profile as saved", body = PrintProfileRecord),
+        (status = NOT_FOUND, description = "The piece's version has no profile with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the machine model does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "The version has another profile for this machine model and nozzle diameter (`profile_taken`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_print_profile(
+    State(mut database): State<Database>,
+    Path((id, version_id, profile_id)): Path<(PrintedPieceId, PrintedPieceVersionId, PrintProfileId)>,
+    Json(patch): Json<PrintProfilePatch>,
+) -> Result<Json<PrintProfileRecord>, ErrorResponse> {
+    let profile = database
+        .repository::<PrintProfile>()
+        .update_of(id, version_id, profile_id, patch)
+        .await?;
+
+    Ok(Json(profile))
+}
+
+/// Deletes a print profile of a version for good.
+#[utoipa::path(
+    delete,
+    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}",
+    tag = "printed pieces",
+    params(
+        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The print profile is deleted"),
+        (status = NOT_FOUND, description = "The piece's version has no profile with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_print_profile(
+    State(mut database): State<Database>,
+    Path((id, version_id, profile_id)): Path<(PrintedPieceId, PrintedPieceVersionId, PrintProfileId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    database
+        .repository::<PrintProfile>()
+        .delete_of(id, version_id, profile_id)
+        .await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -819,5 +956,179 @@ mod tests {
 
             assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
         }
+    }
+
+    /// Creates the machine model `name`, checking it is created, and returns its identifier.
+    async fn create_machine_model(app: &TestApp, name: &str) -> Value {
+        let body =
+            json!({ "brand": "Bambu Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
+        let (status, model) = app.json("POST", "/api/machine-models", &body).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{model}");
+
+        model["id"].clone()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_piece_has_the_profiles_of_its_current_version_and_the_best_rated_then_fastest(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = create_machine_model(&app, "P1S").await;
+        let k2 = create_machine_model(&app, "K2").await;
+        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let profiles_uri = format!("{piece_uri}/versions/{}/profiles", piece["current_version"]["id"]);
+
+        assert_eq!(
+            (&piece["profile_count"], &piece["best_profile"]),
+            (&json!(0), &Value::Null)
+        );
+
+        // 1 h 24 and 1 h 02, in seconds; 0.4 mm and 0.6 mm, in micrometres.
+        let p1s_profile = json!({
+            "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
+        });
+        let k2_profile = json!({
+            "machine_model_id": k2, "nozzle_diameter": "600", "printing_time": "3720", "filament_mass": "74", "quality": 4,
+        });
+
+        let (status, best) = app.json("POST", &profiles_uri, &p1s_profile).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{best}");
+        assert_eq!(
+            best["pieces_per_plate"], 1,
+            "a plate holds one piece unless told otherwise"
+        );
+
+        let (status, faster) = app.json("POST", &profiles_uri, &k2_profile).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{faster}");
+
+        let (status, duplicate) = app.json("POST", &profiles_uri, &p1s_profile).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{duplicate}");
+        assert_eq!(duplicate["code"], "profile_taken");
+
+        let (_, read) = app.get(&piece_uri).await;
+        let (_, list) = app.get("/api/printed-pieces").await;
+
+        assert_eq!(read["profile_count"], 2);
+        assert_eq!(read["best_profile"], best, "the best rated wins over the fastest");
+        assert_eq!(
+            (
+                &read["best_profile"]["printing_time"],
+                &read["best_profile"]["filament_mass"]
+            ),
+            (&json!("5040"), &json!("70"))
+        );
+        assert_eq!(list["records"][0], read);
+
+        let faster_uri = format!("{profiles_uri}/{}", faster["id"]);
+        let (status, rated) = app
+            .json("PATCH", &faster_uri, &json!({ "quality": 5, "pieces_per_plate": 4 }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{rated}");
+        assert_eq!(rated["pieces_per_plate"], 4);
+        assert_eq!(
+            app.get(&piece_uri).await.1["best_profile"],
+            rated,
+            "among the best rated, the fastest wins"
+        );
+
+        let (status, listed) = app.get(&profiles_uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listed, json!([best, rated]));
+
+        add_version(&app, &piece_uri, &json!({})).await;
+
+        let (_, blank) = app.get(&piece_uri).await;
+
+        assert_eq!(
+            (&blank["profile_count"], &blank["best_profile"]),
+            (&json!(0), &Value::Null),
+            "the profiles counted are the current version's"
+        );
+
+        let (status, _) = app.delete(&faster_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&profiles_uri).await.1, json!([best]));
+
+        let (status, _) = app.delete(&piece_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&profiles_uri).await.0,
+            StatusCode::NOT_FOUND,
+            "deleting a piece deletes its profiles"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn profiles_reject_invalid_values_and_other_pieces_versions(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = create_machine_model(&app, "P1S").await;
+        let socle = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let abat_jour = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR-M" })).await;
+        let profiles_uri = format!(
+            "/api/printed-pieces/{}/versions/{}/profiles",
+            socle["id"], socle["current_version"]["id"]
+        );
+        let profile = |quality: Value| json!({ "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": quality });
+
+        for body in [
+            profile(json!(0)),
+            profile(json!(6)),
+            profile(json!("5")),
+            profile(Value::Null),
+        ] {
+            let (status, error) = app.json("POST", &profiles_uri, &body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+        }
+
+        let unknown_model = json!({
+            "machine_model_id": 999_999, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 3,
+        });
+        let (status, error) = app.json("POST", &profiles_uri, &unknown_model).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "unknown_reference");
+
+        let other_version_uri = format!(
+            "/api/printed-pieces/{}/versions/{}/profiles",
+            abat_jour["id"], socle["current_version"]["id"]
+        );
+
+        for (status, error) in [
+            app.get(&other_version_uri).await,
+            app.json("POST", &other_version_uri, &profile(json!(5))).await,
+        ] {
+            assert_eq!(
+                status,
+                StatusCode::NOT_FOUND,
+                "a version is reached through its own piece"
+            );
+            assert_eq!(error["code"], "not_found");
+        }
+
+        let (_, created) = app.json("POST", &profiles_uri, &profile(json!(5))).await;
+        let other_uri = format!("{other_version_uri}/{}", created["id"]);
+
+        for (status, error) in [
+            app.json("PATCH", &other_uri, &json!({ "quality": 1 })).await,
+            app.delete(&other_uri).await,
+        ] {
+            assert_eq!(
+                status,
+                StatusCode::NOT_FOUND,
+                "a profile is reached through its own piece and version"
+            );
+            assert_eq!(error["code"], "not_found");
+        }
+
+        assert_eq!(app.get(&profiles_uri).await.1, json!([created]));
     }
 }

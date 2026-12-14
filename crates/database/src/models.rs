@@ -13,6 +13,7 @@ mod machine;
 mod machine_model;
 mod material;
 mod offer;
+mod print_profile;
 mod printed_piece;
 mod printed_piece_version;
 mod product;
@@ -33,6 +34,9 @@ pub use crate::models::{
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
     offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, UnitPrice},
+    print_profile::{
+        CurrentProfiles, NewPrintProfile, PrintProfile, PrintProfileFilter, PrintProfileId, PrintProfilePatch,
+    },
     printed_piece::{NewPrintedPiece, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch},
     printed_piece_version::{
         NewPrintedPieceVersion, PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId,
