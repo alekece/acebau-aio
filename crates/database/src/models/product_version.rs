@@ -590,7 +590,7 @@ mod tests {
         assert!(database.repository::<ProductVersion>().fetch_by_id(v1.id).await.is_ok());
         assert_eq!(
             database.repository::<File>().fetch_many(&file_ids).await.unwrap().len(),
-            2
+            file_ids.len()
         );
 
         database
