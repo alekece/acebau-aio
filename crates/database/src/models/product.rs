@@ -12,7 +12,8 @@ use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
     models::{
-        Collections, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
+        Collections, File, FileId, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId,
+        ReferentialEntryRef,
     },
     types::{Abbreviation, Code, NonBlank},
 };
@@ -300,17 +301,43 @@ impl<C: Connection> Repository<Product> for C {
         })
     }
 
+    /// Deletes the product for good, with its versions, their files and their 3D models unless something else holds
+    /// them.
     async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM products WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
+        self.repository::<Product>().delete_with_removed_file_keys(id).await?;
 
         Ok(())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Product, AsRepository> {
+    /// Deletes the product as [`Repository::delete`] does and returns the storage keys of the files it removes.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(mut self, id: ProductId) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction.repository::<Product>().lock(id).await?;
+
+        let file_ids: Vec<FileId> = sqlx::query_scalar(
+            "SELECT model_file_id FROM product_versions WHERE product_id = $1 AND model_file_id IS NOT NULL \
+             UNION ALL SELECT file_id FROM product_version_files \
+             JOIN product_versions ON product_versions.id = product_version_files.product_version_id \
+             WHERE product_versions.product_id = $1",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        sqlx::query("DELETE FROM products WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
     }
 }
 

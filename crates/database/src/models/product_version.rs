@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{Product, ProductId, ProductVersionOption},
+    models::{File, FileId, Product, ProductId, ProductVersionFile, ProductVersionOption},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -25,6 +25,9 @@ pub enum ProductVersionError {
     /// A reseller divider is not an exact decimal number of at least 1.
     #[error("a reseller divider is an exact decimal number of at least 1")]
     InvalidResellerDivider,
+    /// A version's assembled 3D model is not a 3MF, STEP or STL file.
+    #[error("an assembled 3D model is a 3MF, STEP or STL file")]
+    InvalidModel,
     /// The version on sale cannot be deleted while it is the product's current version.
     #[error("the version on sale stays until another version of its product is chosen")]
     OnSale,
@@ -61,6 +64,8 @@ pub struct ProductVersion {
     pub price: NonNegative<Price>,
     pub reseller_divider: ResellerDivider,
     pub description: Option<NonBlank>,
+    /// Its assembled 3D model, a 3MF, STEP or STL file, when it has one.
+    pub model_file_id: Option<FileId>,
 }
 
 /// A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value
@@ -86,12 +91,17 @@ pub struct NewProductVersion {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
+    /// Whether it starts with the files and the assembled 3D model of the version on sale, as copies sharing their
+    /// content that either version can replace without changing the other; `false` by default.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_files: bool,
     /// Whether it starts with copies of the options of the version on sale, with their values; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_options: bool,
 }
 
-/// The fields of a product version to change; a field left out keeps its value, and `null` clears the description.
+/// The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
+/// removes the 3D model.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -111,6 +121,10 @@ pub struct ProductVersionPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
+    /// Its assembled 3D model, a 3MF, STEP or STL file.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub model_file_id: Option<Option<FileId>>,
 }
 
 /// Which product versions to find: every one, or only those of a product.
@@ -288,6 +302,13 @@ impl<C: Connection> Repository<ProductVersion> for C {
             .next_number_of(*product_id)
             .await?;
 
+        let copied = source.as_ref().filter(|_| new.copy_files);
+
+        let model_file_id = match copied.and_then(|source| source.model_file_id) {
+            Some(source_model_file_id) => Some(transaction.repository::<File>().copy(source_model_file_id).await?.id),
+            None => None,
+        };
+
         let version = ProductVersion {
             product_id: *product_id,
             number,
@@ -303,19 +324,28 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .description
                 .clone()
                 .unwrap_or_else(|| source.as_ref().and_then(|version| version.description.clone())),
+            model_file_id,
         };
 
         let id = sqlx::query_scalar(
-            "INSERT INTO product_versions (product_id, number, price, reseller_divider, description) \
-             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+            "INSERT INTO product_versions (product_id, number, price, reseller_divider, description, model_file_id) \
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
         .bind(version.price)
         .bind(version.reseller_divider)
         .bind(&version.description)
+        .bind(version.model_file_id)
         .fetch_one(transaction.executor())
         .await?;
+
+        if let Some(source) = copied {
+            transaction
+                .repository::<ProductVersionFile>()
+                .copy_all(source.id, id)
+                .await?;
+        }
 
         if let Some(source) = source.filter(|_| new.copy_options) {
             transaction
@@ -335,47 +365,113 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(Record { id, data: version })
     }
 
-    /// Changes the version as [`Repository::update`] does.
+    /// Changes the version as [`Repository::update`] does, deleting the 3D model it gives up unless something else
+    /// holds it. Fails with [`Error::InvalidValue`] when the 3D model is not a 3MF, STEP or STL file, and with
+    /// [`Error::ForeignKeyViolation`] when it does not exist.
     async fn update(
         &mut self,
         id: ProductVersionId,
         patch: ProductVersionPatch,
     ) -> Result<Record<ProductVersion>, Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        let (version, _) = self
+            .repository::<ProductVersion>()
+            .update_of(product_id, id, patch)
+            .await?;
+
+        Ok(version)
+    }
+
+    /// Deletes a version that is not on sale for good, with its files and its 3D model unless something else holds
+    /// them. Fails with [`Error::NotFound`] when it does not exist, and with [`Error::InvalidValue`] when it is its
+    /// product's current version.
+    async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
+        self.repository::<ProductVersion>()
+            .delete_with_removed_file_keys(id)
+            .await?;
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
+    /// Changes the version `id` of the product `product_id` as [`Repository::update`] does and returns the storage
+    /// keys of the files it removes. Fails with [`Error::NotFound`] when the product has no such version.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn update_of(
+        mut self,
+        product_id: ProductId,
+        id: ProductVersionId,
+        patch: ProductVersionPatch,
+    ) -> Result<(Record<ProductVersion>, Vec<String>), Error> {
         let mut transaction = self.begin().await?;
 
-        let stored: ProductVersion = sqlx::query_as("SELECT * FROM product_versions WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+        let stored: ProductVersion =
+            sqlx::query_as("SELECT * FROM product_versions WHERE id = $1 AND product_id = $2 FOR UPDATE")
+                .bind(id)
+                .bind(product_id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::NotFound)?;
+
+        let previous_model_file_id = stored.model_file_id;
+        let model_file_id = patch.model_file_id.unwrap_or(previous_model_file_id);
+
+        if let Some(model_file_id) =
+            model_file_id.filter(|&model_file_id| Some(model_file_id) != previous_model_file_id)
+        {
+            let model: Option<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR SHARE")
+                .bind(model_file_id)
+                .fetch_optional(transaction.executor())
+                .await?;
+
+            if model.is_some_and(|model| !model.is_3d_model()) {
+                return Err(ProductVersionError::InvalidModel.into());
+            }
+        }
 
         let version = ProductVersion {
             price: patch.price.unwrap_or(stored.price),
             reseller_divider: patch.reseller_divider.unwrap_or(stored.reseller_divider),
             description: patch.description.unwrap_or(stored.description),
+            model_file_id,
             ..stored
         };
 
-        sqlx::query("UPDATE product_versions SET price = $2, reseller_divider = $3, description = $4 WHERE id = $1")
-            .bind(id)
-            .bind(version.price)
-            .bind(version.reseller_divider)
-            .bind(&version.description)
-            .execute(transaction.executor())
-            .await?;
+        sqlx::query(
+            "UPDATE product_versions SET price = $2, reseller_divider = $3, description = $4, model_file_id = $5 \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(version.price)
+        .bind(version.reseller_divider)
+        .bind(&version.description)
+        .bind(version.model_file_id)
+        .execute(transaction.executor())
+        .await?;
+
+        let removed_file_keys = if previous_model_file_id == version.model_file_id {
+            Vec::new()
+        } else {
+            transaction
+                .repository::<File>()
+                .delete_unheld(previous_model_file_id.as_slice())
+                .await?
+        };
 
         transaction.commit().await?;
 
-        Ok(Record { id, data: version })
+        Ok((Record { id, data: version }, removed_file_keys))
     }
 
-    /// Deletes a version that is not on sale for good. Fails with [`Error::NotFound`] when it does not exist, and
-    /// with [`Error::InvalidValue`] when it is its product's current version.
-    async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
+    /// Deletes the version as [`Repository::delete`] does and returns the storage keys of the files it removes.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(mut self, id: ProductVersionId) -> Result<Vec<String>, Error> {
         let mut transaction = self.begin().await?;
 
-        let is_current: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM products WHERE current_version_id = $1) \
+        let (is_current, model_file_id): (bool, Option<FileId>) = sqlx::query_as(
+            "SELECT EXISTS (SELECT FROM products WHERE current_version_id = $1), model_file_id \
              FROM product_versions WHERE id = $1 FOR UPDATE",
         )
         .bind(id)
@@ -387,14 +483,24 @@ impl<C: Connection> Repository<ProductVersion> for C {
             return Err(ProductVersionError::OnSale.into());
         }
 
+        let mut file_ids: Vec<FileId> =
+            sqlx::query_scalar("DELETE FROM product_version_files WHERE product_version_id = $1 RETURNING file_id")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
+
         sqlx::query("DELETE FROM product_versions WHERE id = $1")
             .bind(id)
             .execute(transaction.executor())
             .await?;
 
+        file_ids.extend(model_file_id);
+
+        let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
+
         transaction.commit().await?;
 
-        Ok(())
+        Ok(removed_file_keys)
     }
 }
 
@@ -406,7 +512,8 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_repository_contract, name, product},
+        models::{NewProductVersionFile, ReferentialEntryRef},
+        testing::{assert_repository_contract, file, name, product},
     };
 
     #[test]
@@ -421,6 +528,69 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_version_deletes_its_files_and_its_model(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let first = NewProductVersion {
+            price: Some(NonNegative::new(Price::new(50)).unwrap()),
+            ..Default::default()
+        };
+        let v1 = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, first))
+            .await
+            .unwrap();
+        let mut file_ids = Vec::new();
+
+        for label in ["desk.stl", "notice.pdf"] {
+            file_ids.push(database.repository::<File>().insert(&file(label)).await.unwrap().id);
+        }
+
+        let patch = ProductVersionPatch {
+            model_file_id: Some(Some(file_ids[0])),
+            ..Default::default()
+        };
+
+        database
+            .repository::<ProductVersion>()
+            .update(v1.id, patch)
+            .await
+            .unwrap();
+        database
+            .repository::<ProductVersionFile>()
+            .insert(&(
+                v1.id,
+                NewProductVersionFile {
+                    file_id: file_ids[1],
+                    file_type: ReferentialEntryRef::Name(name("Notice")),
+                },
+            ))
+            .await
+            .unwrap();
+        database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, NewProductVersion::default()))
+            .await
+            .unwrap();
+
+        let removed_file_keys = database
+            .repository::<ProductVersion>()
+            .delete_with_removed_file_keys(v1.id)
+            .await
+            .unwrap();
+
+        assert_eq!(removed_file_keys.len(), 2);
+        assert!(
+            database
+                .repository::<File>()
+                .fetch_many(&file_ids)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -444,6 +614,7 @@ mod tests {
                     price,
                     reseller_divider: ResellerDivider::DEFAULT,
                     description: None,
+                    model_file_id: None,
                 },
             )
         });

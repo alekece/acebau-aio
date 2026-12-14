@@ -969,7 +969,7 @@
             }
           },
           "422": {
-            "description": "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character",
+            "description": "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character, or the file is a product version's 3D model and the name sent is not a 3MF, STEP or STL file",
             "content": {
               "application/json": {
                 "schema": {
@@ -3081,7 +3081,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Deletes a product for good.",
+        "summary": "Deletes a product for good, with its versions, their files and their 3D models.",
         "operationId": "delete_product",
         "parameters": [
           {
@@ -3096,7 +3096,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The product is deleted"
+            "description": "The product, its versions, their files and their 3D models are deleted"
           },
           "404": {
             "description": "No product has this identifier",
@@ -3259,7 +3259,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_options`, it starts with copies of the options of the version\non sale, with their values.",
+        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the version on sale, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the version on sale, with their values.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -3390,7 +3390,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description. An empty JSON object\nchanges nothing and answers the version as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A\n3D model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and\nanswers the version as it is.",
         "operationId": "update_product_version",
         "parameters": [
           {
@@ -3444,7 +3444,311 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule",
+            "description": "The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/files": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists the files of a product version, by name.",
+        "operationId": "list_product_version_files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version's files by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVersionFileRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds a received file to a product version with its type; a type given by a name the file types lack is added to\nthem.",
+        "operationId": "add_product_version_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProductVersionFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVersionFileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file already belongs to a version's list (`name_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the file does not exist or the type is no file type (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/files/{file_id}": {
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Removes a file from a product version for good, and deletes it unless something else holds it.",
+        "operationId": "delete_product_version_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The identifier of the version's file",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The file is removed"
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Changes the type of a product version's file; a type given by a name the file types lack is added to them.",
+        "operationId": "update_product_version_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The identifier of the version's file",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductVersionFilePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The file as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVersionFileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the type is no file type (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6180,6 +6484,10 @@
         "type": "object",
         "description": "A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value\nof the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.",
         "properties": {
+          "copy_files": {
+            "type": "boolean",
+            "description": "Whether it starts with the files and the assembled 3D model of the version on sale, as copies sharing their\ncontent that either version can replace without changing the other; `false` by default."
+          },
           "copy_options": {
             "type": "boolean",
             "description": "Whether it starts with copies of the options of the version on sale, with their values; `false` by default."
@@ -6201,6 +6509,24 @@
           },
           "reseller_divider": {
             "$ref": "#/components/schemas/ResellerDivider"
+          }
+        }
+      },
+      "NewProductVersionFile": {
+        "type": "object",
+        "description": "A file to add to a product version.",
+        "required": [
+          "file_id",
+          "file_type"
+        ],
+        "properties": {
+          "file_id": {
+            "$ref": "#/components/schemas/FileId",
+            "description": "The file, received beforehand."
+          },
+          "file_type": {
+            "$ref": "#/components/schemas/ReferentialEntryRef",
+            "description": "Its type, an entry of the file types, which gain an entry given by a name they lack."
           }
         }
       },
@@ -6895,6 +7221,55 @@
           }
         }
       },
+      "ProductVersionFilePatch": {
+        "type": "object",
+        "description": "The fields of a product version's file to change; a field left out keeps its value.",
+        "properties": {
+          "file_type": {
+            "$ref": "#/components/schemas/ReferentialEntryRef",
+            "description": "Its type, as [`NewProductVersionFile::file_type`] gives it."
+          }
+        }
+      },
+      "ProductVersionFileRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A file of a product version, such as its notice, with its type, identified by the file itself: a file belongs to at\nmost one version.",
+            "required": [
+              "product_version_id"
+            ],
+            "properties": {
+              "file_type_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReferentialEntryId",
+                    "description": "An entry of the file types, such as Notice; deleting the entry empties it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "product_version_id": {
+                "$ref": "#/components/schemas/ProductVersionId",
+                "description": "The version it belongs to; it never changes."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/FileId"
+              }
+            }
+          }
+        ]
+      },
       "ProductVersionId": {
         "type": "integer",
         "format": "int64",
@@ -6990,12 +7365,23 @@
       },
       "ProductVersionPatch": {
         "type": "object",
-        "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the description.",
+        "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the description or\nremoves the 3D model.",
         "properties": {
           "description": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_file_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "Its assembled 3D model, a 3MF, STEP or STL file."
               },
               {
                 "type": "null"
@@ -7026,6 +7412,17 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "model_file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "Its assembled 3D model, a 3MF, STEP or STL file, when it has one."
                   },
                   {
                     "type": "null"

@@ -12,16 +12,17 @@
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
-use acebau_unit::{Decimal, Fraction, Price};
+use acebau_unit::{DataSize, Decimal, Fraction, Price};
+use time::OffsetDateTime;
 
 use crate::{
     Connection, Database, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, PageQuery,
     ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
     models::{
-        Filament, MaterialId, NewFilament, NewPrintedPiece, NewProduct, NewReferential, Offer, OfferId, OfferItem,
-        ReferentialEntryRef, ReferentialShape, SupplierId,
+        Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct, NewReferential, Offer, OfferId,
+        OfferItem, ReferentialEntryRef, ReferentialShape, SupplierId,
     },
-    types::{NonBlank, NonNegative, Positive, Shade},
+    types::{FileName, NonBlank, NonNegative, Positive, Shade},
 };
 
 pub(crate) struct RepositoryRows<E: Entity> {
@@ -311,6 +312,18 @@ pub(crate) fn name(text: &str) -> NonBlank {
 
 pub(crate) fn validated<E: Entity + Clone>(entity: E) -> (Validated<E>, E) {
     (entity.clone().validate().unwrap(), entity)
+}
+
+/// A file named `label`, whose content the storage keeps under `label`.
+pub(crate) fn file(label: &str) -> Validated<File> {
+    File {
+        name: FileName::new(label).unwrap(),
+        storage_key: label.to_owned(),
+        size: DataSize::from_bytes(12),
+        added_at: OffsetDateTime::UNIX_EPOCH,
+    }
+    .validate()
+    .unwrap()
 }
 
 pub(crate) fn piece(reference: &str) -> NewPrintedPiece {
