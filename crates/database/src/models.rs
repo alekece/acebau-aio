@@ -35,7 +35,8 @@ pub use crate::models::{
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
     offer::{Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, UnitPrice},
     print_profile::{
-        CurrentProfiles, NewPrintProfile, PrintProfile, PrintProfileFilter, PrintProfileId, PrintProfilePatch,
+        CurrentProfiles, MachineModelPrintProfile, NewPrintProfile, PrintProfile, PrintProfileFilter, PrintProfileId,
+        PrintProfilePatch,
     },
     printed_piece::{NewPrintedPiece, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch},
     printed_piece_version::{

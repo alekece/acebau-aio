@@ -1238,6 +1238,61 @@
         }
       }
     },
+    "/api/machine-models/{id}/print-profiles": {
+      "get": {
+        "tags": [
+          "machine-models"
+        ],
+        "summary": "Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model\ndeletes.",
+        "operationId": "list_machine_model_print_profiles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MachineModelId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The model's print profiles, by printed piece reference then version number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MachineModelPrintProfile"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/machines": {
       "get": {
         "tags": [
@@ -4960,6 +5015,30 @@
           },
           "power_consumption": {
             "$ref": "#/components/schemas/Positive_Power"
+          }
+        }
+      },
+      "MachineModelPrintProfile": {
+        "type": "object",
+        "description": "A print profile of a machine model, named by the printed piece and version it belongs to.",
+        "required": [
+          "id",
+          "printed_piece_reference",
+          "version_number"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PrintProfileId"
+          },
+          "printed_piece_reference": {
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "The reference of the printed piece."
+          },
+          "version_number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number of the version, among the piece's versions.",
+            "minimum": 1
           }
         }
       },

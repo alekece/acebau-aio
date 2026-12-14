@@ -1,7 +1,7 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, Error, Expanded, Page, PageQuery, Record,
+    Connection, Database, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
         PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
@@ -330,15 +330,19 @@ pub async fn list_print_profiles(
     State(mut database): State<Database>,
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<Json<Vec<PrintProfileRecord>>, ErrorResponse> {
-    database
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction
         .repository::<PrintedPieceVersion>()
         .fetch_of(id, version_id)
         .await?;
 
-    let profiles = database
+    let profiles = transaction
         .repository::<PrintProfile>()
         .find(PrintProfileFilter::from_printed_piece_version(version_id))
         .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(profiles))
 }
@@ -366,12 +370,19 @@ pub async fn add_print_profile(
     Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(new): Json<NewPrintProfile>,
 ) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
-    database
+    let mut transaction = database.begin().await?;
+
+    transaction
         .repository::<PrintedPieceVersion>()
         .fetch_of(id, version_id)
         .await?;
 
-    let profile = database.repository::<PrintProfile>().insert(&(version_id, new)).await?;
+    let profile = transaction
+        .repository::<PrintProfile>()
+        .insert(&(version_id, new))
+        .await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(profile)))
 }
@@ -1064,6 +1075,76 @@ mod tests {
             StatusCode::NOT_FOUND,
             "deleting a piece deletes its profiles"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_machine_model_lists_its_print_profiles_by_piece_and_version(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = create_machine_model(&app, "P1S").await;
+        let k2 = create_machine_model(&app, "K2").await;
+        let socle = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let shade = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR" })).await;
+        let socle_uri = format!("/api/printed-pieces/{}", socle["id"]);
+        let second = add_version(&app, &socle_uri, &json!({})).await;
+        let profile = |machine_model: &Value| {
+            json!({
+                "machine_model_id": machine_model, "nozzle_diameter": "400", "printing_time": "5040",
+                "filament_mass": "70", "quality": 5,
+            })
+        };
+
+        for version in [&second["id"], &socle["current_version"]["id"]] {
+            let uri = format!("{socle_uri}/versions/{version}/profiles");
+
+            assert_eq!(app.json("POST", &uri, &profile(&p1s)).await.0, StatusCode::CREATED);
+        }
+
+        let shade_uri = format!(
+            "/api/printed-pieces/{}/versions/{}/profiles",
+            shade["id"], shade["current_version"]["id"]
+        );
+
+        assert_eq!(
+            app.json("POST", &shade_uri, &profile(&p1s)).await.0,
+            StatusCode::CREATED
+        );
+        assert_eq!(app.json("POST", &shade_uri, &profile(&k2)).await.0, StatusCode::CREATED);
+
+        let (status, listed) = app.get(&format!("/api/machine-models/{p1s}/print-profiles")).await;
+        let named: Vec<_> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| json!([item["printed_piece_reference"], item["version_number"]]))
+            .collect();
+
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(
+            named,
+            [
+                json!(["ONDRA-ABAT-JOUR", 1]),
+                json!(["ONDRA-SOCLE-M", 1]),
+                json!(["ONDRA-SOCLE-M", 2])
+            ]
+        );
+        assert_eq!(
+            app.get(&format!("/api/machine-models/{k2}/print-profiles"))
+                .await
+                .1
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            app.get("/api/machine-models/0/print-profiles").await.0,
+            StatusCode::NOT_FOUND
+        );
+
+        let (status, _) = app.delete(&format!("/api/machine-models/{p1s}")).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&shade_uri).await.1.as_array().unwrap().len(), 1);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

@@ -227,6 +227,26 @@ export interface paths {
 		patch: operations['update_machine_model'];
 		trace?: never;
 	};
+	'/api/machine-models/{id}/print-profiles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model
+		 *     deletes.
+		 */
+		get: operations['list_machine_model_print_profiles'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/machines': {
 		parameters: {
 			query?: never;
@@ -917,6 +937,17 @@ export interface components {
 			maintenance_cost?: components['schemas']['NonNegative_PricePerPeriod'] | null;
 			name?: components['schemas']['NonBlank'];
 			power_consumption?: components['schemas']['Positive_Power'];
+		};
+		/** @description A print profile of a machine model, named by the printed piece and version it belongs to. */
+		MachineModelPrintProfile: {
+			id: components['schemas']['PrintProfileId'];
+			/** @description The reference of the printed piece. */
+			printed_piece_reference: components['schemas']['NonBlank'];
+			/**
+			 * Format: int32
+			 * @description The number of the version, among the piece's versions.
+			 */
+			version_number: number;
 		};
 		MachineModelRecord: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
@@ -2502,6 +2533,47 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_machine_model_print_profiles: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The model's identifier */
+				id: components['schemas']['MachineModelId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The model's print profiles, by printed piece reference then version number */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineModelPrintProfile'][];
+				};
+			};
+			/** @description No model has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

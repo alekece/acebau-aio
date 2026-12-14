@@ -59,6 +59,7 @@ impl Default for Routes {
                     machine_models::update_machine_model,
                     machine_models::delete_machine_model
                 ))
+                .routes(routes!(machine_models::list_machine_model_print_profiles))
                 .routes(routes!(machines::list_machines, machines::create_machine))
                 .routes(routes!(
                     machines::get_machine,

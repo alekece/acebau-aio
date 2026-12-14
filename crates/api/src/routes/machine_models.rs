@@ -1,8 +1,8 @@
 //! The printer machine models machines are bought as.
 
 use acebau_database::{
-    Database, Page, PageQuery, Record, Validated,
-    models::{MachineModel, MachineModelId, MachineModelPatch},
+    Connection, Database, IsolationLevel, Page, PageQuery, Record, Validated,
+    models::{MachineModel, MachineModelId, MachineModelPatch, MachineModelPrintProfile, PrintProfile},
 };
 use axum::{extract::State, http::StatusCode};
 
@@ -110,6 +110,34 @@ pub async fn delete_machine_model(
     id: Path<MachineModelId>,
 ) -> Result<StatusCode, ErrorResponse> {
     crud::delete::<MachineModel>(database, id).await
+}
+
+/// Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model
+/// deletes.
+#[utoipa::path(
+    get,
+    path = "/api/machine-models/{id}/print-profiles",
+    tag = "machine-models",
+    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    responses(
+        (status = OK, description = "The model's print profiles, by printed piece reference then version number", body = Vec<MachineModelPrintProfile>),
+        (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_machine_model_print_profiles(
+    State(mut database): State<Database>,
+    Path(id): Path<MachineModelId>,
+) -> Result<Json<Vec<MachineModelPrintProfile>>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction.repository::<MachineModel>().fetch_by_id(id).await?;
+
+    let profiles = transaction.repository::<PrintProfile>().of_machine_model(id).await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(profiles))
 }
 
 #[cfg(test)]
