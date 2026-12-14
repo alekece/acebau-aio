@@ -34,7 +34,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   the smallest unit of its dimension, so converting an input only multiplies. Store a ratio with the smallest
   numerator unit over the largest denominator unit (€/kg, €/h, €/kWh).
 - Run every multi-step change in one database transaction, and the reads of one request that must agree, such as
-  an existence check and the read that follows it, in one snapshot.
+  an existence check and the read that follows it, in one snapshot: it is part of the nominal path, not a guard
+  against an unlikely race.
 - One responsibility per crate: the data model with its persistence; exact units; stored file contents; only the
   HTTP layer knows HTTP. Serialization and API descriptions stay optional features.
 - A new table gets its own migration. A change to a table that no deployed release has yet edits the migration
