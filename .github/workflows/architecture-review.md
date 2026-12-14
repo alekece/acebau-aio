@@ -1,6 +1,6 @@
 ---
 name: Architecture review
-description: Reviews main for concrete architecture drift and proposes one verified refactoring.
+description: Reviews main for concrete architecture drift and proposes one verified fix.
 on:
   schedule:
     - cron: "0 9 * * 6"
@@ -18,7 +18,7 @@ engine:
   id: copilot
   model: claude-opus-5.5
 network:
-  allowed: [defaults, github, rust]
+  allowed: [defaults, github, rust, node]
 tools:
   edit:
   bash: true
@@ -108,7 +108,14 @@ services:
 env:
   DATABASE_URL: postgres://acebau:acebau-ci-only@host.docker.internal:5432/acebau
 steps:
+  - uses: pnpm/action-setup@v6
+    with:
+      package_json_file: web/package.json
+  - uses: actions/setup-node@v7.2.0
+    with:
+      node-version: 24
   - run: rustup toolchain install
+  - run: pnpm --dir web install --frozen-lockfile
 safe-outputs:
   report-issues: false
   require-agent-success: true
@@ -129,12 +136,16 @@ safe-outputs:
     create-issue: false
   create-pull-request:
     branch-prefix: "chore/architecture-review/"
-    title-prefix: "refactor: align "
     draft: false
     fallback-as-issue: false
     max: 1
-    max-patch-files: 5
-    allowed-files: ["crates/*/src/**/*.rs", "crates/*/tests/**/*.rs"]
+    max-patch-files: 10
+    allowed-files:
+      - "crates/*/src/**/*.rs"
+      - "crates/*/tests/**/*.rs"
+      - "crates/*/migrations/*.sql"
+      - "web/src/lib/api/openapi.json"
+      - "web/src/lib/api/schema.d.ts"
   noop:
     report-as-issue: false
 timeout-minutes: 35
@@ -152,21 +163,23 @@ real caller and a failure case. Look for inconsistent repository contracts, dupl
 unnecessary abstractions and writes that can break data integrity. Prioritize data loss and incorrect results.
 Check that the reported problem exists on this commit. Similar syntax alone does not justify a refactor.
 
-Search this repository’s open issues and pull requests for each candidate using the affected components and
-behavior. Skip candidates that overlap with tracked or in-progress work and leave coordination to the
-maintainer. Before submitting, check again for an open proposal from a `chore/architecture-review/` branch
-in this repository. Never create issues. Use only one safe output.
+Search this repository’s open pull requests for each candidate using the affected components and behavior.
+Skip a candidate an open pull request already covers; an open issue alone is no reason to skip. Before
+submitting, check again for an open proposal from a `chore/architecture-review/` branch in this repository.
+Never create issues. Use only one safe output.
 
 - For a completed scan with no drift, call noop with exactly `Clean architecture review`.
-- For overlap, unavailable evidence, failed checks or a decision needing the maintainer, describe the reason
-  in noop. For a decision, give the location, alternatives, trade-off and recommendation. The run deliberately
-  fails the completion check so this commit stays eligible for review.
-- For one local, behavior-preserving Rust improvement, stay within the permitted source and test paths.
-  Leave public contracts, schemas, migrations, dependencies, generated files and policy untouched. Reuse an
-  existing abstraction where it fits. Check the relevant observable contract before and after the change,
-  including its failure path. Run the affected tests, formatting and lint as documented in crates/AGENTS.md.
-  Inspect the final diff. If any verification fails or the change requires a broader decision, discard the
-  edits and use the incomplete path above.
-- Only after successful verification, open one ready PR titled `refactor: align <specific behavior>`.
-  Follow the chore template without an issue placeholder. Give the conflicting behaviors, concrete evidence,
-  verification commands and results, risk and rollback.
+- When every candidate is covered by an open pull request, or evidence is unavailable or checks fail, describe
+  the reason in noop. The run deliberately fails the completion check so this commit stays eligible for review.
+- Otherwise fix the most important candidate, staying within the permitted source, test, migration and generated
+  API paths. When the fix involves a trade-off, choose the option that best follows docs/ARCHITECTURE.md and the
+  specification yourself rather than deferring it. A migration only adds or alters without losing data. After
+  changing an API route or type, regenerate the API files as AGENTS.md documents. Leave dependencies, docs and
+  policy untouched. Reuse an existing abstraction where it fits. Check the relevant observable contract before
+  and after the change, including its failure path. Run the affected tests, formatting and lint as documented in
+  crates/AGENTS.md. Inspect the final diff. If any verification fails, discard the edits and use the noop path
+  above.
+- Only after successful verification, open one ready PR titled `refactor: align <specific behavior>` when
+  behavior is preserved, or `fix: align <specific behavior>` when it changes. Follow the chore template without
+  an issue placeholder. Give the conflicting behaviors, concrete evidence, the alternatives you weighed and why
+  you chose this one, verification commands and results, risk and rollback.
