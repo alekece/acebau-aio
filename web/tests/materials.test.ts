@@ -381,6 +381,20 @@ test('edits offers in place, sorts, searches and pages them, and asks before rem
 	expect(api.savedOffers).toHaveLength(3);
 });
 
+test('saves a new offer once when its confirmation is clicked twice', async ({ page }) => {
+	const api = fakeApi([{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon']);
+
+	await open(page, api, '/components/materials/1');
+	await page.getByRole('button', { name: 'Nouvelle offre' }).click();
+	await choose(page, '#offer-new-supplier', 'Amazon');
+	await page.locator('#offer-new-price').fill('12.90');
+	await page.locator('#offer-new-lot').fill('1000');
+	await page.getByRole('button', { name: 'Valider la ligne' }).dblclick();
+
+	await expect(offerRows(page)).toHaveCount(1);
+	expect(api.offers).toHaveLength(1);
+});
+
 test('keeps a new offer whose supplier no longer exists and says why', async ({ page }) => {
 	const api = fakeApi([{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon']);
 

@@ -210,6 +210,8 @@
 	let title = $state('');
 	let newProfile = $state<Profile | null>(null);
 	let newOffer = $state<ShownOffer | null>(null);
+	/** The new offer being saved, which a second confirmation must not send again. */
+	let savingOffer: ShownOffer | null = null;
 	let previewing = $state(false);
 	const previewTitle = $derived(piece ? `${title} · v${piece.current.number}` : '');
 
@@ -747,9 +749,14 @@
 		const offer = newOffer;
 
 		if (material) {
+			if (savingOffer === offer) return;
+
 			const { id } = material;
 
-			queueChange(materialResource(id), () => addMaterialOffer(id, offer)).catch(() => {});
+			savingOffer = offer;
+			queueChange(materialResource(id), () => addMaterialOffer(id, offer))
+				.catch(() => {})
+				.finally(() => (savingOffer = null));
 
 			return;
 		}
