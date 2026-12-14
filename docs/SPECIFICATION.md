@@ -246,9 +246,10 @@ its own page under it.
   collection was deleted is to complete, and is no longer compared, so that deleting never fails because two products
   have become alike.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
-  reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
-  version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
-  start from the price, description and files of the version on sale until then, and from its options and variants.
+  reseller divider, the labour time of its variants, the description, the files, the assembled 3D model, the options
+  and the variants. The chosen version is the one on sale, whose variants are listed and costed. A new version
+  becomes the one on sale and can start from the price, labour time, description and files of the version on sale
+  until then, and from its options and variants.
 - Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Then the version with its assembled
@@ -272,8 +273,7 @@ its own page under it.
 ### Variants
 
 - A variant is one combination of the version's options, with a **SKU**, a photo, its price when it differs from
-  the version's, its labour time, its own length, width, height and weight, all optional but the labour time,
-  and its recipe.
+  the version's, its own length, width, height and weight, all optional, and its recipe.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
   changed in the settings. Each part is replaced by a code and empty parts are left out with their separator;
   `{options}` puts the code of each option value, in the order of the options, with a dash between them:

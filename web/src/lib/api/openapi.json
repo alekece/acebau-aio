@@ -7641,8 +7641,7 @@
         "type": "object",
         "description": "A variant to add to a product version, which gets the SKU its values make.",
         "required": [
-          "values",
-          "labour_time"
+          "values"
         ],
         "properties": {
           "height": {
@@ -7654,9 +7653,6 @@
                 "type": "null"
               }
             ]
-          },
-          "labour_time": {
-            "$ref": "#/components/schemas/NonNegative_Time"
           },
           "length": {
             "oneOf": [
@@ -7740,6 +7736,17 @@
               {
                 "$ref": "#/components/schemas/NonBlank",
                 "description": "Its description; `null` gives it none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labour_time": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Time",
+                "description": "Its labour time; `null` leaves it unknown."
               },
               {
                 "type": "null"
@@ -8619,9 +8626,6 @@
               }
             ]
           },
-          "labour_time": {
-            "$ref": "#/components/schemas/NonNegative_Time"
-          },
           "length": {
             "oneOf": [
               {
@@ -8689,8 +8693,7 @@
             "required": [
               "product_version_id",
               "values",
-              "sku",
-              "labour_time"
+              "sku"
             ],
             "properties": {
               "height": {
@@ -8703,10 +8706,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "labour_time": {
-                "$ref": "#/components/schemas/NonNegative_Time",
-                "description": "The working time it takes to make."
               },
               "length": {
                 "oneOf": [
@@ -8966,6 +8965,16 @@
               }
             ]
           },
+          "labour_time": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "model_file_id": {
             "oneOf": [
               {
@@ -9001,6 +9010,17 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "labour_time": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonNegative_Time",
+                    "description": "The working time its variants take to make; unknown until set."
                   },
                   {
                     "type": "null"

@@ -1,13 +1,12 @@
 -- The variants of a product version, each a combination of the version's options: a SKU, unique within the version,
--- set at creation and kept, a photo, a price excluding VAT when it differs from the version's, the labour time and,
--- once packed, a length, a width, a height and a weight. Deleting a version deletes its variants.
+-- set at creation and kept, a photo, a price excluding VAT when it differs from the version's and, once packed, a
+-- length, a width, a height and a weight. Deleting a version deletes its variants.
 CREATE TABLE product_variants (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     product_version_id bigint NOT NULL REFERENCES product_versions ON DELETE CASCADE,
     sku text NOT NULL,
     photo_file_id bigint REFERENCES files,
     price numeric CHECK (price >= 0),
-    labour_time numeric NOT NULL CHECK (labour_time >= 0),
     length numeric CHECK (length > 0),
     width numeric CHECK (width > 0),
     height numeric CHECK (height > 0),
@@ -28,3 +27,6 @@ CREATE TABLE product_variant_values (
 );
 
 CREATE INDEX product_variant_values_option_id_entry_id ON product_variant_values (option_id, entry_id);
+
+-- The working time its variants take to make, unknown until set so that the versions already stored keep their data.
+ALTER TABLE product_versions ADD COLUMN labour_time numeric CHECK (labour_time >= 0);

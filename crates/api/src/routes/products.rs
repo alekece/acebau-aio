@@ -1085,14 +1085,14 @@ mod tests {
             .json(
                 "POST",
                 &versions_uri,
-                &json!({ "price": "157.50", "description": "Abat-jour en lin" }),
+                &json!({ "price": "157.50", "labour_time": "600", "description": "Abat-jour en lin" }),
             )
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v1}");
         assert_eq!(
-            (&v1["number"], &v1["price"], &v1["reseller_divider"]),
-            (&json!(1), &json!("157.50"), &json!("2.2"))
+            (&v1["number"], &v1["price"], &v1["reseller_divider"], &v1["labour_time"]),
+            (&json!(1), &json!("157.50"), &json!("2.2"), &json!("600"))
         );
 
         let (_, product) = app.get(&product_uri).await;
@@ -1105,8 +1105,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{v2}");
         assert_eq!(
-            (&v2["number"], &v2["price"], &v2["description"]),
-            (&json!(2), &json!("157.50"), &json!("Abat-jour en lin")),
+            (&v2["number"], &v2["price"], &v2["description"], &v2["labour_time"]),
+            (&json!(2), &json!("157.50"), &json!("Abat-jour en lin"), &json!("600")),
             "a new version starts from the one on sale"
         );
 
@@ -1115,13 +1115,22 @@ mod tests {
         assert_eq!(product["current_version_id"], v2["id"], "a new version goes on sale");
 
         let (status, v3) = app
-            .json("POST", &versions_uri, &json!({ "price": "180", "description": null }))
+            .json(
+                "POST",
+                &versions_uri,
+                &json!({ "price": "180", "labour_time": null, "description": null }),
+            )
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v3}");
         assert_eq!(
-            (&v3["price"], &v3["reseller_divider"], &v3["description"]),
-            (&json!("180"), &json!("2.5"), &Value::Null)
+            (
+                &v3["price"],
+                &v3["reseller_divider"],
+                &v3["description"],
+                &v3["labour_time"]
+            ),
+            (&json!("180"), &json!("2.5"), &Value::Null, &Value::Null)
         );
 
         let (status, chosen) = app
@@ -1150,6 +1159,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{changed}");
         assert_eq!(changed["price"], "160");
+        assert_eq!(changed["labour_time"], "600");
         assert_eq!(
             changed["description"], "Abat-jour en lin",
             "fields left out keep their value"
@@ -1159,8 +1169,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{v4}");
         assert_eq!(
-            (&v4["number"], &v4["price"], &v4["reseller_divider"]),
-            (&json!(4), &json!("160"), &json!("2.2")),
+            (&v4["number"], &v4["price"], &v4["reseller_divider"], &v4["labour_time"]),
+            (&json!(4), &json!("160"), &json!("2.2"), &json!("600")),
             "after going back to v1, a new version starts from v1, not from the highest one"
         );
 
@@ -1829,18 +1839,17 @@ mod tests {
         let (_, v2_options) = app.get(&format!("{v2}/options")).await;
         let [size, colour] = [&v2_options[0], &v2_options[1]];
         let [cafe, ble, lin] = [&colours[0], &colours[1], &colours[2]];
-        let labour_time = "600";
 
         let (l_cafe, l_cafe_uri) = add_variant(
             &app,
             &v2,
-            json!({ "values": [value(colour, cafe), value(size, &sizes[0])], "labour_time": labour_time }),
+            json!({ "values": [value(colour, cafe), value(size, &sizes[0])] }),
         )
         .await;
         let (l_ble, l_ble_uri) = add_variant(
             &app,
             &v2,
-            json!({ "values": [value(size, &sizes[0]), value(colour, ble)], "labour_time": labour_time }),
+            json!({ "values": [value(size, &sizes[0]), value(colour, ble)] }),
         )
         .await;
 
@@ -1859,7 +1868,7 @@ mod tests {
             .json(
                 "POST",
                 &format!("{v2}/variants"),
-                &json!({ "values": [value(size, &sizes[0]), value(colour, ble)], "labour_time": labour_time }),
+                &json!({ "values": [value(size, &sizes[0]), value(colour, ble)] }),
             )
             .await;
 
@@ -1872,10 +1881,7 @@ mod tests {
         let (v1_l_cafe, _) = add_variant(
             &app,
             &v1,
-            json!({
-                "values": [value(&v1_options[0], &sizes[0]), value(&v1_options[1], cafe)],
-                "labour_time": labour_time,
-            }),
+            json!({ "values": [value(&v1_options[0], &sizes[0]), value(&v1_options[1], cafe)] }),
         )
         .await;
 
@@ -2004,11 +2010,7 @@ mod tests {
             json!([value(&size, l), value(&colour, cafe), value(&elsewhere, cafe)]),
         ] {
             let (status, error) = app
-                .json(
-                    "POST",
-                    &format!("{lampe}/variants"),
-                    &json!({ "values": values, "labour_time": "600" }),
-                )
+                .json("POST", &format!("{lampe}/variants"), &json!({ "values": values }))
                 .await;
 
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{values}");
@@ -2023,39 +2025,26 @@ mod tests {
                 "values": [value(&size, l), value(&colour, cafe)],
                 "photo_file_id": photo,
                 "price": "150",
-                "labour_time": "900",
                 "length": "300000",
                 "weight": "1200",
             }),
         )
         .await;
 
-        assert_eq!(
-            (&variant["photo_file_id"], &variant["price"], &variant["labour_time"]),
-            (&photo, &json!("150"), &json!("900"))
-        );
+        assert_eq!((&variant["photo_file_id"], &variant["price"]), (&photo, &json!("150")));
         assert_eq!(
             (&variant["length"], &variant["width"], &variant["weight"]),
             (&json!("300000"), &Value::Null, &json!("1200"))
         );
 
         let (status, cleared) = app
-            .json(
-                "PATCH",
-                &variant_uri,
-                &json!({ "price": null, "length": null, "labour_time": "1200" }),
-            )
+            .json("PATCH", &variant_uri, &json!({ "price": null, "length": null }))
             .await;
 
         assert_eq!(status, StatusCode::OK, "{cleared}");
         assert_eq!(
-            (
-                &cleared["price"],
-                &cleared["length"],
-                &cleared["labour_time"],
-                &cleared["weight"]
-            ),
-            (&Value::Null, &Value::Null, &json!("1200"), &json!("1200")),
+            (&cleared["price"], &cleared["length"], &cleared["weight"]),
+            (&Value::Null, &Value::Null, &json!("1200")),
             "null gives the version's price back and clears a dimension; other fields stay"
         );
 
@@ -2157,7 +2146,6 @@ mod tests {
                 "values": [value(size, &sizes[0]), value(colour, ble)],
                 "photo_file_id": photo,
                 "price": "150",
-                "labour_time": "600",
                 "length": "300000",
                 "weight": "1200",
             }),
@@ -2300,12 +2288,7 @@ mod tests {
         let version_uri = format!("{product_uri}/versions/{}", version["id"]);
         let photo = upload(&app, "Lampe Ondra Mira.png", b"PNG").await;
 
-        let (variant, _) = add_variant(
-            &app,
-            &version_uri,
-            json!({ "values": [], "photo_file_id": photo, "labour_time": "0" }),
-        )
-        .await;
+        let (variant, _) = add_variant(&app, &version_uri, json!({ "values": [], "photo_file_id": photo })).await;
 
         assert_eq!(
             variant["sku"], "OND-LAM-MIR",
