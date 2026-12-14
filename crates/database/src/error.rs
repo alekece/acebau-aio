@@ -3,8 +3,8 @@ use thiserror::Error as ThisError;
 use crate::{
     IsolationLevel,
     models::{
-        EnvironmentError, OfferError, ProductVersionError, ProductVersionOptionError, ReferentialEntryError,
-        ReferentialError,
+        EnvironmentError, OfferError, ProductVariantError, ProductVersionError, ProductVersionOptionError,
+        ReferentialEntryError, ReferentialError,
     },
     types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError, RatingError},
 };
@@ -98,6 +98,12 @@ impl From<OfferError> for Error {
 
 impl From<ProductVersionError> for Error {
     fn from(error: ProductVersionError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<ProductVariantError> for Error {
+    fn from(error: ProductVariantError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }

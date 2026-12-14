@@ -1,12 +1,13 @@
-//! The products the brand sells, their versions and the versions' files and options.
+//! The products the brand sells, their versions and the versions' files, options and variants.
 
 use acebau_database::{
     Connection, Database, IsolationLevel, Page, PageQuery, Record,
     models::{
-        FileId, NewProduct, NewProductVersion, NewProductVersionFile, NewProductVersionOption, Product, ProductId,
-        ProductPatch, ProductVersion, ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch,
-        ProductVersionFilter, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionPatch,
+        FileId, MadeSku, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
+        NewProductVersionOption, Product, ProductId, ProductPatch, ProductVariant, ProductVariantFilter,
+        ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
+        ProductVersionFilePatch, ProductVersionFilter, ProductVersionId, ProductVersionOption,
+        ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionPatch,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -18,6 +19,7 @@ type ProductPage = Page<Record<Product>>;
 type ProductVersionRecord = Record<ProductVersion>;
 type ProductVersionFileRecord = Record<ProductVersionFile>;
 type ProductVersionOptionRecord = Record<ProductVersionOption>;
+type ProductVariantRecord = Record<ProductVariant>;
 
 /// Lists every product, or a page of them with how many there are, ordered by category, collection then name.
 #[utoipa::path(
@@ -102,14 +104,14 @@ pub async fn update_product(
     crud::update::<Product>(database, id, patch).await
 }
 
-/// Deletes a product for good, with its versions, their files and their 3D models.
+/// Deletes a product for good, with its versions and their variants, files, 3D models and photos.
 #[utoipa::path(
     delete,
     path = "/api/products/{id}",
     tag = "products",
     params(("id" = ProductId, Path, description = "The product's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The product, its versions, their files and their 3D models are deleted"),
+        (status = NO_CONTENT, description = "The product, its versions and their variants, files, 3D models and photos are deleted"),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -523,6 +525,251 @@ pub async fn delete_product_version_option(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Lists the variants of a product version, by SKU.
+#[utoipa::path(
+    get,
+    path = "/api/products/{id}/versions/{version_id}/variants",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The version's variants by SKU", body = Vec<ProductVariantRecord>),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_product_variants(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+) -> Result<Json<Vec<ProductVariantRecord>>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, version_id)
+        .await?;
+
+    let variants = transaction
+        .repository::<ProductVariant>()
+        .find(ProductVariantFilter::from_product_version(version_id))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(variants))
+}
+
+/// Adds a variant to a product version: one value of each option of the version that uses values, among those the
+/// option uses. It gets the SKU of the pattern `{collection}-{category}-{name}-{options}`, each part replaced by the
+/// code of the product's collection, category and name and `{options}` by the codes of its values in the order of the
+/// options, joined by dashes; an empty part is left out with its separator.
+#[utoipa::path(
+    post,
+    path = "/api/products/{id}/versions/{version_id}/variants",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    request_body = NewProductVariant,
+    responses(
+        (status = CREATED, description = "The added variant", body = ProductVariantRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn add_product_variant(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Json(new): Json<NewProductVariant>,
+) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, version_id)
+        .await?;
+
+    let record = transaction
+        .repository::<ProductVariant>()
+        .insert(&(version_id, new))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Reads a variant of a product version.
+#[utoipa::path(
+    get,
+    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The variant", body = ProductVariantRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_product_variant(
+    State(mut database): State<Database>,
+    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    let record = transaction
+        .repository::<ProductVariant>()
+        .fetch_of(product_id, version_id, product_variant_id)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(record))
+}
+
+/// Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
+/// price or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps
+/// its SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing
+/// and answers the variant as it is.
+#[utoipa::path(
+    patch,
+    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    request_body = ProductVariantPatch,
+    responses(
+        (status = OK, description = "The variant as saved", body = ProductVariantRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or the photo does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_product_variant(
+    State(mut database): State<Database>,
+    State(files): State<Files>,
+    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Json(patch): Json<ProductVariantPatch>,
+) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
+    let (record, removed_file_keys) = database
+        .repository::<ProductVariant>()
+        .update_of(product_id, version_id, product_variant_id, patch)
+        .await?;
+
+    files.discard_unkept(&removed_file_keys).await;
+
+    Ok(Json(record))
+}
+
+/// Deletes a variant of a product version for good, with its photo unless something else holds it.
+#[utoipa::path(
+    delete,
+    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The variant and its photo are deleted"),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_product_variant(
+    State(mut database): State<Database>,
+    State(files): State<Files>,
+    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    let removed_file_keys = database
+        .repository::<ProductVariant>()
+        .delete_of(product_id, version_id, product_variant_id)
+        .await?;
+
+    files.discard_unkept(&removed_file_keys).await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tells the SKU a variant's values make now, from the codes of its product and its values: the SKU it has, another
+/// one no other variant of the version has, which regenerating gives it, another one a variant of the version has, or
+/// none when an option of the version lacks its value.
+#[utoipa::path(
+    get,
+    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The SKU the variant's values make, compared with its own", body = MadeSku),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_product_variant_sku(
+    State(mut database): State<Database>,
+    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+) -> Result<Json<MadeSku>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    let made = transaction
+        .repository::<ProductVariant>()
+        .made_sku_of(product_id, version_id, product_variant_id)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(made))
+}
+
+/// Regenerates a variant's SKU: gives it the SKU its values make now, when no other variant of the version has it. A
+/// variant already having it stays as it is.
+#[utoipa::path(
+    put,
+    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The variant with its regenerated SKU", body = ProductVariantRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The variant's values make no SKU, since an option of the version lacks its value", body = ErrorResponse),
+        (status = CONFLICT, description = "Another variant of the version has the SKU the values make (`sku_taken`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn regenerate_product_variant_sku(
+    State(mut database): State<Database>,
+    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
+    let record = database
+        .repository::<ProductVariant>()
+        .regenerate_sku_of(product_id, version_id, product_variant_id)
+        .await?;
+
+    Ok(Json(record))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
@@ -801,14 +1048,14 @@ mod tests {
             .json(
                 "POST",
                 &versions_uri,
-                &json!({ "price": "157.50", "description": "Abat-jour en lin" }),
+                &json!({ "price": "157.50", "labour_time": "600", "description": "Abat-jour en lin" }),
             )
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v1}");
         assert_eq!(
-            (&v1["number"], &v1["price"], &v1["reseller_divider"]),
-            (&json!(1), &json!("157.50"), &json!("2.2"))
+            (&v1["number"], &v1["price"], &v1["reseller_divider"], &v1["labour_time"]),
+            (&json!(1), &json!("157.50"), &json!("2.2"), &json!("600"))
         );
 
         let (_, product) = app.get(&product_uri).await;
@@ -821,8 +1068,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{v2}");
         assert_eq!(
-            (&v2["number"], &v2["price"], &v2["description"]),
-            (&json!(2), &json!("157.50"), &json!("Abat-jour en lin")),
+            (&v2["number"], &v2["price"], &v2["description"], &v2["labour_time"]),
+            (&json!(2), &json!("157.50"), &json!("Abat-jour en lin"), &json!("600")),
             "a new version starts from the one on sale"
         );
 
@@ -831,13 +1078,22 @@ mod tests {
         assert_eq!(product["current_version_id"], v2["id"], "a new version goes on sale");
 
         let (status, v3) = app
-            .json("POST", &versions_uri, &json!({ "price": "180", "description": null }))
+            .json(
+                "POST",
+                &versions_uri,
+                &json!({ "price": "180", "labour_time": null, "description": null }),
+            )
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v3}");
         assert_eq!(
-            (&v3["price"], &v3["reseller_divider"], &v3["description"]),
-            (&json!("180"), &json!("2.5"), &Value::Null)
+            (
+                &v3["price"],
+                &v3["reseller_divider"],
+                &v3["description"],
+                &v3["labour_time"]
+            ),
+            (&json!("180"), &json!("2.5"), &Value::Null, &Value::Null)
         );
 
         let (status, chosen) = app
@@ -866,6 +1122,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{changed}");
         assert_eq!(changed["price"], "160");
+        assert_eq!(changed["labour_time"], "600");
         assert_eq!(
             changed["description"], "Abat-jour en lin",
             "fields left out keep their value"
@@ -875,8 +1132,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{v4}");
         assert_eq!(
-            (&v4["number"], &v4["price"], &v4["reseller_divider"]),
-            (&json!(4), &json!("160"), &json!("2.2")),
+            (&v4["number"], &v4["price"], &v4["reseller_divider"], &v4["labour_time"]),
+            (&json!(4), &json!("160"), &json!("2.2"), &json!("600")),
             "after going back to v1, a new version starts from v1, not from the highest one"
         );
 
@@ -1501,5 +1758,353 @@ mod tests {
         let (_, none) = app.get(&format!("{versions_uri}/{}/options", v3["id"])).await;
 
         assert_eq!(none, json!([]), "a version starts without options by default");
+    }
+
+    /// A variant value: the value `value` of the option `option`.
+    fn value(option: &Value, value: &Value) -> Value {
+        json!({ "option_id": option["id"], "value_id": value["id"] })
+    }
+
+    /// Adds the variant `new` to the version at `version_uri`, checking it is added, and returns it with its URI.
+    async fn add_variant(app: &TestApp, version_uri: &str, new: Value) -> (Value, String) {
+        let (status, variant) = app.json("POST", &format!("{version_uri}/variants"), &new).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{variant}");
+
+        let uri = format!("{version_uri}/variants/{}", variant["id"]);
+
+        (variant, uri)
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn variants_keep_their_sku_unique_within_their_version_until_regenerated(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, taille, sizes) = attribute(&app, "Taille", "code", &["L"]).await;
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé", "Lin"]).await;
+        let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+        let (versions_uri, v1) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+
+        add_option(
+            &app,
+            &v1,
+            json!({ "referential_id": taille, "value_ids": [sizes[0]["id"]] }),
+        )
+        .await;
+        add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
+
+        let (_, v2) = app.json("POST", &versions_uri, &json!({ "copy_options": true })).await;
+        let v2 = format!("{versions_uri}/{}", v2["id"]);
+        let (_, v1_options) = app.get(&format!("{v1}/options")).await;
+        let (_, v2_options) = app.get(&format!("{v2}/options")).await;
+        let [size, colour] = [&v2_options[0], &v2_options[1]];
+        let [cafe, ble, lin] = [&colours[0], &colours[1], &colours[2]];
+
+        let (l_cafe, l_cafe_uri) = add_variant(
+            &app,
+            &v2,
+            json!({ "values": [value(colour, cafe), value(size, &sizes[0])] }),
+        )
+        .await;
+        let (l_ble, l_ble_uri) = add_variant(
+            &app,
+            &v2,
+            json!({ "values": [value(size, &sizes[0]), value(colour, ble)] }),
+        )
+        .await;
+
+        assert_eq!(
+            (&l_cafe["sku"], &l_ble["sku"]),
+            (&json!("OND-LAM-L-CA"), &json!("OND-LAM-L-BL")),
+            "a SKU joins the codes of the collection, the category and the values, leaving out the missing name"
+        );
+        assert_eq!(
+            l_cafe["values"],
+            json!([value(size, &sizes[0]), value(colour, cafe)]),
+            "values follow the options"
+        );
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{v2}/variants"),
+                &json!({ "values": [value(size, &sizes[0]), value(colour, ble)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "variant_taken",
+            "two variants of a version cannot share their values"
+        );
+
+        let (v1_l_cafe, _) = add_variant(
+            &app,
+            &v1,
+            json!({ "values": [value(&v1_options[0], &sizes[0]), value(&v1_options[1], cafe)] }),
+        )
+        .await;
+
+        assert_eq!(
+            v1_l_cafe["sku"], "OND-LAM-L-CA",
+            "a SKU is unique within its version only"
+        );
+
+        let (status, error) = app
+            .json(
+                "PATCH",
+                &l_cafe_uri,
+                &json!({ "values": [value(size, &sizes[0]), value(colour, ble)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "variant_taken",
+            "a variant cannot take the values of another"
+        );
+
+        let (status, same) = app
+            .json(
+                "PATCH",
+                &l_cafe_uri,
+                &json!({ "values": [value(size, &sizes[0]), value(colour, cafe)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{same}");
+        assert_eq!(
+            same["sku"], "OND-LAM-L-CA",
+            "resending its own values keeps the variant as it is"
+        );
+
+        for (uri, colour_value) in [(&l_cafe_uri, lin), (&l_ble_uri, cafe)] {
+            let (status, changed) = app
+                .json(
+                    "PATCH",
+                    uri,
+                    &json!({ "values": [value(size, &sizes[0]), value(colour, colour_value)] }),
+                )
+                .await;
+
+            assert_eq!(status, StatusCode::OK, "{changed}");
+            assert_eq!(changed["values"][1], value(colour, colour_value));
+        }
+
+        let (_, l_lin) = app.get(&l_cafe_uri).await;
+        let (_, l_cafe) = app.get(&l_ble_uri).await;
+
+        assert_eq!(
+            (&l_lin["sku"], &l_cafe["sku"]),
+            (&json!("OND-LAM-L-CA"), &json!("OND-LAM-L-BL")),
+            "changing the values keeps the SKU"
+        );
+        assert_eq!(
+            app.get(&format!("{l_cafe_uri}/sku")).await.1,
+            json!({ "status": "free", "sku": "OND-LAM-L-LI" })
+        );
+        assert_eq!(
+            app.get(&format!("{l_ble_uri}/sku")).await.1,
+            json!({ "status": "taken", "sku": "OND-LAM-L-CA" })
+        );
+
+        let (status, error) = app.json("PUT", &format!("{l_ble_uri}/sku"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "sku_taken", "regenerating needs the SKU to be free");
+
+        let (status, regenerated) = app.json("PUT", &format!("{l_cafe_uri}/sku"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK, "{regenerated}");
+        assert_eq!(regenerated["sku"], "OND-LAM-L-LI");
+        assert_eq!(
+            app.get(&format!("{l_cafe_uri}/sku")).await.1,
+            json!({ "status": "current" })
+        );
+        assert_eq!(
+            app.get(&format!("{l_ble_uri}/sku")).await.1,
+            json!({ "status": "free", "sku": "OND-LAM-L-CA" }),
+            "a regenerated SKU frees the previous one"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn variants_take_one_value_of_each_option_and_follow_their_values(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
+        let (couleur_uri, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
+        let (_, lampe) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let (_, applique) = with_version(
+            &app,
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let size = add_option(
+            &app,
+            &lampe,
+            json!({ "referential_id": taille, "value_ids": [sizes[1]["id"]] }),
+        )
+        .await;
+        let colour = add_option(
+            &app,
+            &lampe,
+            json!({ "referential_id": couleur, "value_ids": [colours[0]["id"], colours[1]["id"]] }),
+        )
+        .await;
+        let elsewhere = add_option(
+            &app,
+            &applique,
+            json!({ "referential_id": couleur, "value_ids": [colours[0]["id"]] }),
+        )
+        .await;
+        let [l, cafe, ble] = [&sizes[1], &colours[0], &colours[1]];
+
+        for values in [
+            json!([value(&size, l)]),
+            json!([value(&size, &sizes[0]), value(&colour, cafe)]),
+            json!([value(&size, l), value(&colour, cafe), value(&colour, ble)]),
+            json!([value(&size, l), value(&colour, cafe), value(&elsewhere, cafe)]),
+        ] {
+            let (status, error) = app
+                .json("POST", &format!("{lampe}/variants"), &json!({ "values": values }))
+                .await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{values}");
+            assert_eq!(error["code"], "invalid_input", "{values}: {error}");
+        }
+
+        let photo = upload(&app, "Lampe Ondra L Café.jpg", b"JPEG").await;
+        let (variant, variant_uri) = add_variant(
+            &app,
+            &lampe,
+            json!({
+                "values": [value(&size, l), value(&colour, cafe)],
+                "photo_file_id": photo,
+                "price": "150",
+                "length": "300000",
+                "weight": "1200",
+            }),
+        )
+        .await;
+
+        assert_eq!((&variant["photo_file_id"], &variant["price"]), (&photo, &json!("150")));
+        assert_eq!(
+            (&variant["length"], &variant["width"], &variant["weight"]),
+            (&json!("300000"), &Value::Null, &json!("1200"))
+        );
+
+        let (status, cleared) = app
+            .json("PATCH", &variant_uri, &json!({ "price": null, "length": null }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{cleared}");
+        assert_eq!(
+            (&cleared["price"], &cleared["length"], &cleared["weight"]),
+            (&Value::Null, &Value::Null, &json!("1200")),
+            "null gives the version's price back and clears a dimension; other fields stay"
+        );
+
+        let (status, _) = app
+            .json(
+                "PATCH",
+                &format!("{lampe}/options/{}", colour["id"]),
+                &json!({ "name": "Teinte" }),
+            )
+            .await;
+        let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
+        let (status_code, _) = app
+            .json("PATCH", &cafe_uri, &json!({ "name": "Moka", "code": "MO" }))
+            .await;
+        let (_, variant) = app.get(&variant_uri).await;
+
+        assert_eq!((status, status_code), (StatusCode::OK, StatusCode::OK));
+        assert_eq!(
+            variant["values"],
+            json!([value(&size, l), value(&colour, cafe)]),
+            "changing an option or renaming a value keeps the variant's values"
+        );
+        assert_eq!(variant["sku"], "OND-LAM-L-CA", "changing a code keeps the SKU");
+        assert_eq!(
+            app.get(&format!("{variant_uri}/sku")).await.1,
+            json!({ "status": "free", "sku": "OND-LAM-L-MO" })
+        );
+
+        let (status, _) = app.delete(&cafe_uri).await;
+        let (_, variant) = app.get(&variant_uri).await;
+
+        assert_eq!(
+            status,
+            StatusCode::NO_CONTENT,
+            "a value used by a variant can be deleted"
+        );
+        assert_eq!(
+            variant["values"],
+            json!([value(&size, l)]),
+            "the variant stays without it"
+        );
+        assert_eq!(
+            app.get(&format!("{variant_uri}/sku")).await.1,
+            json!({ "status": "none" })
+        );
+
+        let (status, error) = app.json("PUT", &format!("{variant_uri}/sku"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "invalid_input", "values missing an option make no SKU");
+
+        let elsewhere_uri = format!("{applique}/variants/{}", variant["id"]);
+
+        assert_eq!(app.get(&elsewhere_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(app.delete(&elsewhere_uri).await.0, StatusCode::NOT_FOUND);
+
+        let (status, _) = app.delete(&variant_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&format!("{lampe}/variants")).await.1, json!([]));
+        assert_eq!(
+            app.get(&format!("/api/files/{photo}")).await.0,
+            StatusCode::NOT_FOUND,
+            "deleting a variant deletes its photo"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_product_deletes_its_variants_and_their_photos(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let product = create(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "Mira" }),
+        )
+        .await;
+        let product_uri = format!("/api/products/{}", product["id"]);
+        let (_, version) = app
+            .json("POST", &format!("{product_uri}/versions"), &json!({ "price": "120" }))
+            .await;
+        let version_uri = format!("{product_uri}/versions/{}", version["id"]);
+        let photo = upload(&app, "Lampe Ondra Mira.png", b"PNG").await;
+
+        let (variant, _) = add_variant(&app, &version_uri, json!({ "values": [], "photo_file_id": photo })).await;
+
+        assert_eq!(
+            variant["sku"], "OND-LAM-MIR",
+            "a version without options has a variant without values"
+        );
+
+        let (status, _) = app.delete(&product_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("/api/files/{photo}")).await.0,
+            StatusCode::NOT_FOUND,
+            "deleting a product deletes its variants' photos"
+        );
+        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 0);
     }
 }

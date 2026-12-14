@@ -3450,7 +3450,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Deletes a product for good, with its versions, their files and their 3D models.",
+        "summary": "Deletes a product for good, with its versions and their variants, files, 3D models and photos.",
         "operationId": "delete_product",
         "parameters": [
           {
@@ -3465,7 +3465,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The product, its versions, their files and their 3D models are deleted"
+            "description": "The product, its versions and their variants, files, 3D models and photos are deleted"
           },
           "404": {
             "description": "No product has this identifier",
@@ -4412,6 +4412,546 @@
           },
           "422": {
             "description": "The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/variants": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists the variants of a product version, by SKU.",
+        "operationId": "list_product_variants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version's variants by SKU",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVariantRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds a variant to a product version: one value of each option of the version that uses values, among those the\noption uses. It gets the SKU of the pattern `{collection}-{category}-{name}-{options}`, each part replaced by the\ncode of the product's collection, category and name and `{options}` by the codes of its values in the order of the\noptions, joined by dashes; an empty part is left out with its separator.",
+        "operationId": "add_product_variant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProductVariant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Reads a variant of a product version.",
+        "operationId": "get_product_variant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Deletes a variant of a product version for good, with its photo unless something else holds it.",
+        "operationId": "delete_product_variant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The variant and its photo are deleted"
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's\nprice or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps\nits SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing\nand answers the variant as it is.",
+        "operationId": "update_product_variant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductVariantPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The variant as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another variant of the version takes these values (`variant_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or the photo does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Tells the SKU a variant's values make now, from the codes of its product and its values: the SKU it has, another\none no other variant of the version has, which regenerating gives it, another one a variant of the version has, or\nnone when an option of the version lacks its value.",
+        "operationId": "get_product_variant_sku",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SKU the variant's values make, compared with its own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeSku"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Regenerates a variant's SKU: gives it the SKU its values make now, when no other variant of the version has it. A\nvariant already having it stays as it is.",
+        "operationId": "regenerate_product_variant_sku",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The variant with its regenerated SKU",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another variant of the version has the SKU the values make (`sku_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The variant's values make no SKU, since an option of the version lacks its value",
             "content": {
               "application/json": {
                 "schema": {
@@ -5847,6 +6387,20 @@
           },
           {
             "type": "string",
+            "description": "Another variant of the product version already takes these option values.",
+            "enum": [
+              "variant_taken"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "Another variant of the product version already has this SKU.",
+            "enum": [
+              "sku_taken"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The file sent is larger than the API accepts.",
             "enum": [
               "file_too_large"
@@ -6481,6 +7035,79 @@
           "broken"
         ]
       },
+      "MadeSku": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "They make the SKU the variant has.",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "current"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "They make another SKU, which no other variant of the version has: regenerating gives it to the variant.",
+            "required": [
+              "sku",
+              "status"
+            ],
+            "properties": {
+              "sku": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "free"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "They make another SKU, which another variant of the version has.",
+            "required": [
+              "sku",
+              "status"
+            ],
+            "properties": {
+              "sku": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "taken"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "They make none: an option of the version lacks its value, or no part of the SKU has a code.",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The SKU a variant's values make now, compared with the SKU it keeps."
+      },
       "Material": {
         "type": "object",
         "description": "A supply that goes into a product, such as an E14 socket or a shipping box.",
@@ -6910,6 +7537,84 @@
           }
         }
       },
+      "NewProductVariant": {
+        "type": "object",
+        "description": "A variant to add to a product version, which gets the SKU its values make.",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "height": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Length"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "length": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Length"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "photo_file_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "Its photo, a file received beforehand."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "Its price excluding VAT, when it differs from its version's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantValue"
+            },
+            "description": "Its values: one of each option of its version that uses values, among those the option uses."
+          },
+          "weight": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Mass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Length"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewProductVersion": {
         "type": "object",
         "description": "A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value\nof the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.",
@@ -6927,6 +7632,17 @@
               {
                 "$ref": "#/components/schemas/NonBlank",
                 "description": "Its description; `null` gives it none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labour_time": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Time",
+                "description": "Its labour time; `null` leaves it unknown."
               },
               {
                 "type": "null"
@@ -7763,6 +8479,208 @@
           }
         }
       },
+      "ProductVariantId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a variant of a product version."
+      },
+      "ProductVariantPatch": {
+        "type": "object",
+        "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the\nvariant its version's price or clears a packed dimension. Its SKU is kept.",
+        "properties": {
+          "height": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Length"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "length": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Length"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "photo_file_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantValue"
+            },
+            "description": "All its values, as [`NewProductVariant::values`] gives them."
+          },
+          "weight": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Mass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_Length"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ProductVariantRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A variant of a product version: one combination of the version's options, with its SKU.",
+            "required": [
+              "product_version_id",
+              "values",
+              "sku"
+            ],
+            "properties": {
+              "height": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length",
+                    "description": "Its height once packed."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "length": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length",
+                    "description": "Its length once packed."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "photo_file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "Its photo, when it has one."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonNegative_Price",
+                    "description": "Its price excluding VAT, when it differs from its version's."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "product_version_id": {
+                "$ref": "#/components/schemas/ProductVersionId",
+                "description": "The version it is a variant of; it never changes."
+              },
+              "sku": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Its SKU, unique within its version: made at creation from the codes of its product and its values, and kept\nwhen they change."
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductVariantValue"
+                },
+                "description": "Its values, one per option of its version, in the order of the options. An option has none once its value\nis deleted or no longer used, or when the option was given values after the variant."
+              },
+              "weight": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Mass",
+                    "description": "Its weight once packed."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "width": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length",
+                    "description": "Its width once packed."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ProductVariantId"
+              }
+            }
+          }
+        ]
+      },
+      "ProductVariantValue": {
+        "type": "object",
+        "description": "The value a variant takes for an option of its version.",
+        "required": [
+          "option_id",
+          "value_id"
+        ],
+        "properties": {
+          "option_id": {
+            "$ref": "#/components/schemas/ProductVersionOptionId"
+          },
+          "value_id": {
+            "$ref": "#/components/schemas/ReferentialEntryId",
+            "description": "One of the values the option uses, an entry of its attribute; renaming the entry renames it."
+          }
+        }
+      },
       "ProductVersionFilePatch": {
         "type": "object",
         "description": "The fields of a product version's file to change; a field left out keeps its value.",
@@ -7919,6 +8837,16 @@
               }
             ]
           },
+          "labour_time": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "model_file_id": {
             "oneOf": [
               {
@@ -7954,6 +8882,17 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "labour_time": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonNegative_Time",
+                    "description": "The working time its variants take to make; unknown until set."
                   },
                   {
                     "type": "null"

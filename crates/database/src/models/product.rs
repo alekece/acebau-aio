@@ -301,8 +301,8 @@ impl<C: Connection> Repository<Product> for C {
         })
     }
 
-    /// Deletes the product for good, with its versions, their files and their 3D models unless something else holds
-    /// them.
+    /// Deletes the product for good, with its versions and their variants, and their files, 3D models and photos
+    /// unless something else holds them.
     async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
         self.repository::<Product>().delete_with_removed_file_keys(id).await?;
 
@@ -322,7 +322,10 @@ impl<C: Connection> Handle<'_, C, Product, AsRepository> {
             "SELECT model_file_id FROM product_versions WHERE product_id = $1 AND model_file_id IS NOT NULL \
              UNION ALL SELECT file_id FROM product_version_files \
              JOIN product_versions ON product_versions.id = product_version_files.product_version_id \
-             WHERE product_versions.product_id = $1",
+             WHERE product_versions.product_id = $1 \
+             UNION ALL SELECT photo_file_id FROM product_variants \
+             JOIN product_versions ON product_versions.id = product_variants.product_version_id \
+             WHERE product_versions.product_id = $1 AND photo_file_id IS NOT NULL",
         )
         .bind(id)
         .fetch_all(transaction.executor())
