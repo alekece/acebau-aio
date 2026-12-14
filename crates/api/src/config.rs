@@ -5,7 +5,7 @@ use acebau_database::{
     models::{Settings, SettingsPatch},
     types::{NonNegative, Percentage, Positive},
 };
-use acebau_unit::{DataSize, Fraction};
+use acebau_unit::{DataSize, Scalar};
 use clap::{Args, builder::TypedValueParser};
 use clap_config_fallback::ConfigArgs;
 use deranged::RangedU32;
@@ -39,15 +39,15 @@ pub struct ApiConfig {
 
     /// The overhead rate the shared settings start from, at least 0, such as `0.3` for 30 % more. Used only while no
     /// setting has been set; the settings change through the API.
-    #[arg(long, env = "ACEBAU_OVERHEAD_RATE", value_parser = str::parse::<Fraction>.try_map(NonNegative::new))]
-    pub overhead_rate: Option<NonNegative<Fraction>>,
+    #[arg(long, env = "ACEBAU_OVERHEAD_RATE", value_parser = str::parse::<Scalar>.try_map(NonNegative::new))]
+    pub overhead_rate: Option<NonNegative<Scalar>>,
 
     /// The lifetime warning the shared settings start from, above 0 and at most 1, such as `0.8`. Used only while no
     /// setting has been set; the settings change through the API.
     #[arg(
         long,
         env = "ACEBAU_LIFETIME_WARNING",
-        value_parser = str::parse::<Fraction>.try_map(Percentage::new).try_map(Positive::new)
+        value_parser = str::parse::<Scalar>.try_map(Percentage::new).try_map(Positive::new)
     )]
     pub lifetime_warning: Option<Positive<Percentage>>,
 }

@@ -4,7 +4,7 @@ use num_rational::BigRational;
 use num_traits::Zero;
 
 use crate::{
-    Decimal, Energy, Fraction, Metric, Power, Ratio, Time, TimeUnit, Unit,
+    Decimal, Energy, Metric, Power, Ratio, Scalar, Time, TimeUnit, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -55,7 +55,7 @@ impl<U: Unit> Exact<Metric<U>> {
     }
 
     /// The share `self` is of `whole`. Fails when `whole` is zero.
-    pub fn checked_fraction_of(self, whole: Self) -> Result<Exact<Fraction>, InexactError> {
+    pub fn checked_fraction_of(self, whole: Self) -> Result<Exact<Scalar>, InexactError> {
         self.divided(whole.value).map(Exact::from_rational)
     }
 
@@ -216,7 +216,7 @@ mod tests {
                 .unwrap()
                 .carried()
                 .unwrap(),
-            Fraction::new(dec!(0.25))
+            Scalar::new(dec!(0.25))
         );
     }
 

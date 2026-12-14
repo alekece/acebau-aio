@@ -2,7 +2,7 @@
 
 use std::num::NonZeroUsize;
 
-use acebau_unit::{Fraction, PricePerEnergy, PricePerPeriod, PricePerTime};
+use acebau_unit::{PricePerEnergy, PricePerPeriod, PricePerTime, Scalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
@@ -76,7 +76,7 @@ impl Entity for Environment {
 
     /// Rejects a usage of 0: machines that never print have no hourly cost.
     fn validate(self) -> Result<Validated<Self>, Error> {
-        if *self.usage == Fraction::default() {
+        if *self.usage == Scalar::default() {
             return Err(EnvironmentError::ZeroUsage.into());
         }
 
@@ -220,7 +220,7 @@ mod tests {
         Environment {
             name: NonBlank::new("Local").unwrap(),
             electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2016))).unwrap(),
-            usage: Percentage::new(Fraction::new(usage)).unwrap(),
+            usage: Percentage::new(Scalar::new(usage)).unwrap(),
             fixed_costs: None,
             labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
         }

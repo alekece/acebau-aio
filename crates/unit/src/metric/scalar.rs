@@ -1,14 +1,15 @@
 use crate::{Decimal, Metric, Unit};
 
-/// A dimensionless share of a whole: 0.35 for 35 %.
-pub type Fraction = Metric<FractionUnit>;
+/// An exact number without unit, such as a share of a whole (0.35 for 35 %) or an amount counted in an item's own
+/// unit.
+pub type Scalar = Metric<ScalarUnit>;
 
-/// The unit of a dimensionless share of a whole.
+/// The unit of a [`Scalar`]: none.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct FractionUnit;
+pub struct ScalarUnit;
 
-impl Unit for FractionUnit {
-    const NAME: &'static str = "Fraction";
+impl Unit for ScalarUnit {
+    const NAME: &'static str = "Scalar";
     const UNITS: &'static [Self] = &[Self];
 
     fn factor(self) -> Decimal {

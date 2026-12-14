@@ -1,11 +1,11 @@
 mod data_size;
 mod energy;
-mod fraction;
 mod length;
 mod mass;
 mod period;
 mod power;
 mod price;
+mod scalar;
 mod time;
 
 use std::{cmp::Ordering, fmt, str::FromStr};
@@ -15,12 +15,12 @@ use num_rational::BigRational;
 pub use self::{
     data_size::{DataSize, DataSizeUnit},
     energy::{Energy, EnergyUnit},
-    fraction::{Fraction, FractionUnit},
     length::{Length, LengthUnit},
     mass::{Mass, MassUnit},
     period::{Period, PeriodUnit},
     power::{Power, PowerUnit},
     price::{Price, PriceUnit},
+    scalar::{Scalar, ScalarUnit},
     time::{Time, TimeUnit},
 };
 use crate::{
@@ -282,8 +282,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        DataSize, Decimal, Energy, EnergyUnit, Fraction, FractionUnit, InexactError, Length, LengthUnit, Mass,
-        MassUnit, Metric, ParseError, Period, PeriodUnit, PowerUnit, PriceUnit, Time, TimeUnit, Unit,
+        DataSize, Decimal, Energy, EnergyUnit, InexactError, Length, LengthUnit, Mass, MassUnit, Metric, ParseError,
+        Period, PeriodUnit, PowerUnit, PriceUnit, Scalar, ScalarUnit, Time, TimeUnit, Unit,
     };
 
     /// Checks that `text` reads as a metric of `U` that displays as `text`.
@@ -338,7 +338,7 @@ mod tests {
         assert_eq!("0.2 mm".parse::<Length>().unwrap(), Length::new(200));
         assert_eq!("1 kg".parse::<Mass>().unwrap(), Mass::from_grams(1000));
         assert_eq!("1 yr".parse::<Period>().unwrap(), Period::from_months(12));
-        assert_eq!("0.35".parse::<Fraction>().unwrap(), Fraction::new(dec!(0.35)));
+        assert_eq!("0.35".parse::<Scalar>().unwrap(), Scalar::new(dec!(0.35)));
         assert_eq!(
             "256 MiB".parse::<DataSize>().unwrap(),
             DataSize::from_bytes(268_435_456)
@@ -352,7 +352,7 @@ mod tests {
         assert_round_trip::<MassUnit>("250 g");
         assert_round_trip::<PriceUnit>("-12.40 €");
         assert_round_trip::<PeriodUnit>("3 mo");
-        assert_round_trip::<FractionUnit>("0.35");
+        assert_round_trip::<ScalarUnit>("0.35");
     }
 
     #[test]
@@ -373,8 +373,8 @@ mod tests {
             "`min` is not a unit of Time: expected one of s, h"
         );
         assert_eq!(
-            "35 %".parse::<Fraction>().unwrap_err().to_string(),
-            "`%` is not a unit of Fraction: expected no unit"
+            "35 %".parse::<Scalar>().unwrap_err().to_string(),
+            "`%` is not a unit of Scalar: expected no unit"
         );
     }
 
@@ -418,7 +418,7 @@ mod tests {
             r#""2000""#
         );
         assert_eq!(
-            serde_json::to_string(&crate::Fraction::new(dec!(0.35))).unwrap(),
+            serde_json::to_string(&crate::Scalar::new(dec!(0.35))).unwrap(),
             r#""0.35""#
         );
     }

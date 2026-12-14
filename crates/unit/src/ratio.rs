@@ -273,8 +273,8 @@ mod tests {
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, FractionUnit, InexactError, ParseError, PeriodUnit, Price, PricePerEnergy,
-        PricePerPeriod, PricePerTime, PriceUnit, Ratio, TimePerPeriod, TimeUnit,
+        Decimal, Energy, EnergyUnit, InexactError, ParseError, PeriodUnit, Price, PricePerEnergy, PricePerPeriod,
+        PricePerTime, PriceUnit, Ratio, ScalarUnit, TimePerPeriod, TimeUnit,
     };
 
     #[test]
@@ -332,16 +332,16 @@ mod tests {
             TimePerPeriod::with_units(8760, TimeUnit::Hour, PeriodUnit::Year)
         );
         assert_eq!(
-            "0.5 1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
-            Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
+            "0.5 1/h".parse::<Ratio<ScalarUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(dec!(0.5), ScalarUnit, TimeUnit::Hour)
         );
         assert_eq!(
-            "0.5\t1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
-            Ratio::with_units(dec!(0.5), FractionUnit, TimeUnit::Hour)
+            "0.5\t1/h".parse::<Ratio<ScalarUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(dec!(0.5), ScalarUnit, TimeUnit::Hour)
         );
         assert_eq!(
-            "\t1/h".parse::<Ratio<FractionUnit, TimeUnit>>().unwrap(),
-            Ratio::with_units(1, FractionUnit, TimeUnit::Hour)
+            "\t1/h".parse::<Ratio<ScalarUnit, TimeUnit>>().unwrap(),
+            Ratio::with_units(1, ScalarUnit, TimeUnit::Hour)
         );
     }
 

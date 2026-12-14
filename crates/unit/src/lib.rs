@@ -27,8 +27,8 @@ pub use crate::{
     error::ParseError,
     exact::Exact,
     metric::{
-        DataSize, DataSizeUnit, Energy, EnergyUnit, Fraction, FractionUnit, Length, LengthUnit, Mass, MassUnit, Metric,
-        Period, PeriodUnit, Power, PowerUnit, Price, PriceUnit, Time, TimeUnit,
+        DataSize, DataSizeUnit, Energy, EnergyUnit, Length, LengthUnit, Mass, MassUnit, Metric, Period, PeriodUnit,
+        Power, PowerUnit, Price, PriceUnit, Scalar, ScalarUnit, Time, TimeUnit,
     },
     ratio::Ratio,
     rational::InexactError,

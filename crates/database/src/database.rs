@@ -203,7 +203,7 @@ impl Connection for Transaction<'_> {
 mod tests {
     use std::num::NonZeroUsize;
 
-    use acebau_unit::{Fraction, PricePerEnergy, PricePerTime};
+    use acebau_unit::{PricePerEnergy, PricePerTime, Scalar};
     use rust_decimal::dec;
 
     use super::*;
@@ -224,7 +224,7 @@ mod tests {
         Environment {
             name: NonBlank::new(name).unwrap(),
             electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2))).unwrap(),
-            usage: Percentage::new(Fraction::new(dec!(0.35))).unwrap(),
+            usage: Percentage::new(Scalar::new(dec!(0.35))).unwrap(),
             fixed_costs: None,
             labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
         }

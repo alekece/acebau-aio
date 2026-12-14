@@ -48,7 +48,7 @@ pub struct ProductVersionId(pub i64);
     feature = "serde",
     derive(serde_with::DeserializeFromStr, serde_with::SerializeDisplay)
 )]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = acebau_unit::Fraction))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = acebau_unit::Scalar))]
 pub struct ResellerDivider(Decimal);
 
 /// A version of a product, with the price it sells at. The one on sale is the product's current version.
