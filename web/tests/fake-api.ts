@@ -12,6 +12,9 @@ type ModelPatch = components['schemas']['MachineModelPatch'];
 type Machine = components['schemas']['MachineResponse'];
 type NewMachine = components['schemas']['Machine'];
 type MachinePatch = components['schemas']['MachinePatch'];
+type Material = components['schemas']['MaterialResponse'];
+type NewMaterial = components['schemas']['NewMaterial'];
+type MaterialPatch = components['schemas']['MaterialPatch'];
 type Supplier = components['schemas']['SupplierRecord'];
 type NewSupplier = components['schemas']['Supplier'];
 type SupplierPatch = components['schemas']['SupplierPatch'];
@@ -120,6 +123,9 @@ export type StoredProduct = Product & { versions: ProductVersion[]; files: Produ
 export type MachineSeed = Omit<NewMachine, 'state'> &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
 
+/** A material to start with: its fields, and optionally the figures of its offers the API would send for it. */
+export type MaterialSeed = NewMaterial & Partial<Pick<Material, 'best_price' | 'offer_count'>>;
+
 /** The records of one API resource, such as `/api/machine-models`, and how the API stores and orders them. */
 class Resource<Item extends { id: number }, New extends object, Patch extends object> {
 	readonly items: Item[] = [];
@@ -203,6 +209,14 @@ export class FakeApi {
 		['nickname'],
 		(machine) => machine.nickname
 	);
+	readonly #materials = new Resource<Material, MaterialSeed, MaterialPatch>(
+		'/api/materials',
+		// The figures are fixed rather than calculated: the web app only shows what the API calculates.
+		{ category_id: null, kind: 'component', note: null, best_price: null, offer_count: 0 },
+		['name', 'note'],
+		(material) => material.name,
+		FakeApi.#materialCategory
+	);
 	readonly #suppliers = new Resource<Supplier, NewSupplier, SupplierPatch>(
 		'/api/suppliers',
 		{ website: null, email: null, phone: null, note: null },
@@ -259,12 +273,14 @@ export class FakeApi {
 		builtins: Partial<Record<BuiltinReferential, EntrySeed[]>> = {},
 		referentials: ReferentialSeed[] = [],
 		pieces: PieceSeed[] = [],
+		materials: MaterialSeed[] = [],
 		products: ProductSeed[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
 		for (const body of machines) this.#machines.create(body);
 		for (const body of suppliers) this.#suppliers.create(body);
+		for (const body of materials) this.#materials.create(body);
 		for (const [builtin, seeds] of Object.entries(builtins) as Array<
 			[BuiltinReferential, EntrySeed[]]
 		>) {
@@ -349,6 +365,15 @@ export class FakeApi {
 		return this.#machines.saved;
 	}
 
+	get materials() {
+		return this.#materials.items;
+	}
+
+	/** Every request body sent to create or change a material, in order. */
+	get savedMaterials() {
+		return this.#materials.saved;
+	}
+
 	get suppliers() {
 		return this.#suppliers.items;
 	}
@@ -382,6 +407,7 @@ export class FakeApi {
 
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
+		if (this.#materials.serves(path)) return FakeApi.#answerFor(route, path, this.#materials);
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/referentials' || path.startsWith('/api/referentials/'))
 			return this.#answerForReferentials(route, path);
@@ -1299,6 +1325,17 @@ export class FakeApi {
 		const phone = parsePhoneNumberFromString(fields.phone, 'FR');
 
 		return phone?.isValid() ? { ...fields, phone: phone.number } : undefined;
+	}
+
+	/** A material's category given by its identifier, as the API stores it. */
+	static #materialCategory(fields: Partial<Material> & Pick<MaterialPatch, 'category'>) {
+		const { category, ...stored } = fields;
+
+		if (category === undefined) return stored;
+
+		if (category === null) return { ...stored, category_id: null };
+
+		return 'id' in category ? { ...stored, category_id: category.id } : undefined;
 	}
 
 	static #error(route: Route, status: number, code: ErrorCode) {

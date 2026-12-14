@@ -70,6 +70,7 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 		{},
 		[],
 		[],
+		[],
 		[{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]
 	);
 

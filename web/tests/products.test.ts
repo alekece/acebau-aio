@@ -14,7 +14,7 @@ async function open(page: Page, api: FakeApi, path = '/products') {
 }
 
 function withProducts(products: ProductSeed[]) {
-	return new FakeApi([], [], [], [], {}, [], [], products);
+	return new FakeApi([], [], [], [], {}, [], [], [], products);
 }
 
 function rows(page: Page) {
