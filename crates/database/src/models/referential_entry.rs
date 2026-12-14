@@ -321,7 +321,8 @@ impl Expanded<ReferentialEntry> {
              + (SELECT count(*) FROM products \
                 WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) \
              + (SELECT count(*) FROM product_version_files WHERE file_type_id = referential_entries.id) \
-             + (SELECT count(*) FROM product_version_option_values WHERE entry_id = referential_entries.id) AS uses \
+             + (SELECT count(*) FROM product_version_option_values WHERE entry_id = referential_entries.id) \
+             + (SELECT count(*) FROM product_variant_values WHERE entry_id = referential_entries.id) AS uses \
              FROM referential_entries \
              WHERE ($1::bigint IS NULL OR referential_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              ORDER BY referential_id, position, id LIMIT $3 OFFSET $4",
@@ -418,6 +419,14 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
              UNION ALL ",
             "SELECT item, item_id, name FROM product_version_option_uses \
              WHERE item_id IN (SELECT option_id FROM product_version_option_values WHERE entry_id = $1) \
+             UNION ALL SELECT 'product_variant', product_variants.id, \
+             concat_ws(' ', category.name, collection.name, products.name, 'v' || product_versions.number) \
+             || ' · ' || product_variants.sku FROM product_variants \
+             JOIN product_versions ON product_versions.id = product_variants.product_version_id \
+             JOIN products ON products.id = product_versions.product_id \
+             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
+             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
+             WHERE product_variants.id IN (SELECT variant_id FROM product_variant_values WHERE entry_id = $1) \
              ORDER BY item, name",
         ))
         .bind(id)

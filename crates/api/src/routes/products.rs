@@ -469,7 +469,9 @@ pub async fn add_product_version_option(
 }
 
 /// Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.
-/// Choosing another attribute without values leaves the option without values.
+/// Choosing another attribute without values leaves the option without values. The variants taking a value the option
+/// stops using are deleted, with their photos unless something else holds them; listing the version's variants with
+/// that option and value tells which beforehand.
 #[utoipa::path(
     patch,
     path = "/api/products/{id}/versions/{version_id}/options/{option_id}",
@@ -489,18 +491,22 @@ pub async fn add_product_version_option(
 )]
 pub async fn update_product_version_option(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionOptionId)>,
     Json(patch): Json<ProductVersionOptionPatch>,
 ) -> Result<Json<ProductVersionOptionRecord>, ErrorResponse> {
-    let record = database
+    let (record, removed_file_keys) = database
         .repository::<ProductVersionOption>()
         .update_of(product_id, version_id, id, patch)
         .await?;
 
+    files.discard_unkept(&removed_file_keys).await;
+
     Ok(Json(record))
 }
 
-/// Deletes an option of a product version for good.
+/// Deletes an option of a product version for good, with the variants taking one of its values and their photos
+/// unless something else holds them; listing the version's variants with that option tells which beforehand.
 #[utoipa::path(
     delete,
     path = "/api/products/{id}/versions/{version_id}/options/{option_id}",
@@ -511,24 +517,28 @@ pub async fn update_product_version_option(
         ("option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The option is deleted"),
+        (status = NO_CONTENT, description = "The option, the variants taking one of its values and their photos are deleted"),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such option", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_product_version_option(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionOptionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
+    let removed_file_keys = database
         .repository::<ProductVersionOption>()
         .delete_of(product_id, version_id, id)
         .await?;
 
+    files.discard_unkept(&removed_file_keys).await;
+
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the variants of a product version, by SKU.
+/// Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,
+/// such as for a confirmation before removing the option or unpicking the value.
 #[utoipa::path(
     get,
     path = "/api/products/{id}/versions/{version_id}/variants",
@@ -536,16 +546,19 @@ pub async fn delete_product_version_option(
     params(
         ("id" = ProductId, Path, description = "The product's identifier"),
         ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ProductVariantFilter,
     ),
     responses(
-        (status = OK, description = "The version's variants by SKU", body = Vec<ProductVariantRecord>),
+        (status = OK, description = "The version's variants by SKU, those the query keeps", body = Vec<ProductVariantRecord>),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn list_product_variants(
     State(mut database): State<Database>,
     Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Query(filter): Query<ProductVariantFilter>,
 ) -> Result<Json<Vec<ProductVariantRecord>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
@@ -556,7 +569,7 @@ pub async fn list_product_variants(
 
     let variants = transaction
         .repository::<ProductVariant>()
-        .find(ProductVariantFilter::from_product_version(version_id))
+        .find(filter.with_product_version(version_id))
         .await?;
 
     transaction.commit().await?;
@@ -2109,6 +2122,150 @@ mod tests {
             app.get(&format!("/api/files/{photo}")).await.0,
             StatusCode::NOT_FOUND,
             "deleting a variant deletes its photo"
+        );
+    }
+
+    /// Lampe Ondra v2 with the options Taille (L) and Couleur (Café, Blé) and the variants L Café and L Blé: the URIs
+    /// of the version and of Couleur, the options, the values L, Café and Blé, and the variants.
+    async fn lampe_ondra_l_cafe_and_l_ble(app: &TestApp) -> (String, String, [Value; 2], [Value; 3], [Value; 2]) {
+        let (_, taille, sizes) = attribute(app, "Taille", "code", &["L"]).await;
+        let (couleur_uri, couleur, colours) = attribute(app, "Couleur", "colour", &["Café", "Blé"]).await;
+        let (versions_uri, _) = with_version(
+            app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+        let (_, v2) = app.json("POST", &versions_uri, &json!({})).await;
+        let v2 = format!("{versions_uri}/{}", v2["id"]);
+        let [l, cafe, ble] = [&sizes[0], &colours[0], &colours[1]];
+
+        let size = add_option(app, &v2, json!({ "referential_id": taille, "value_ids": [l["id"]] })).await;
+        let colour = add_option(
+            app,
+            &v2,
+            json!({ "referential_id": couleur, "value_ids": [cafe["id"], ble["id"]] }),
+        )
+        .await;
+        let (l_cafe, _) = add_variant(app, &v2, json!({ "values": [value(&size, l), value(&colour, cafe)] })).await;
+        let (l_ble, _) = add_variant(app, &v2, json!({ "values": [value(&size, l), value(&colour, ble)] })).await;
+
+        (
+            v2,
+            couleur_uri,
+            [size, colour],
+            [l.clone(), cafe.clone(), ble.clone()],
+            [l_cafe, l_ble],
+        )
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn unpicking_a_value_or_removing_an_option_deletes_the_variants_taking_it(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (v2, couleur_uri, [size, colour], [l, cafe, ble], [l_cafe, l_ble]) =
+            lampe_ondra_l_cafe_and_l_ble(&app).await;
+        let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
+        let (_, read_cafe) = app.get(&cafe_uri).await;
+        let (status, cafe_uses) = app.get(&format!("{cafe_uri}/uses")).await;
+
+        assert_eq!(status, StatusCode::OK, "{cafe_uses}");
+        assert_eq!(read_cafe["uses"], 2, "the option and the variant count as uses");
+        assert_eq!(
+            cafe_uses,
+            json!([
+                { "item": "product_variant", "item_id": l_cafe["id"], "name": "Lampe Ondra v2 · OND-LAM-L-CA" },
+                { "item": "product_version_option", "item_id": colour["id"], "name": "Lampe Ondra v2 · Couleur" },
+            ]),
+            "a value's uses list the variants taking it"
+        );
+
+        let (status, _) = app.delete(&cafe_uri).await;
+        let l_cafe_uri = format!("{v2}/variants/{}", l_cafe["id"]);
+        let (_, l_variant) = app.get(&l_cafe_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            (&l_variant["values"], &l_variant["sku"]),
+            (&json!([value(&size, &l)]), &json!("OND-LAM-L-CA")),
+            "deleting a value keeps its variants without it"
+        );
+
+        let photo = upload(&app, "L Blé.png", b"PNG").await;
+        let l_ble_uri = format!("{v2}/variants/{}", l_ble["id"]);
+        let (status, _) = app.json("PATCH", &l_ble_uri, &json!({ "photo_file_id": photo })).await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let colour_uri = format!("{v2}/options/{}", colour["id"]);
+        let (status, unpicked) = app
+            .get(&format!("{v2}/variants?option={}&value={}", colour["id"], ble["id"]))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{unpicked}");
+        assert_eq!(
+            unpicked,
+            json!([app.get(&l_ble_uri).await.1]),
+            "unpicking Blé would delete L Blé"
+        );
+
+        let (status, _) = app.json("PATCH", &colour_uri, &json!({ "value_ids": [] })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            app.get(&format!("{v2}/variants")).await.1,
+            json!([l_variant]),
+            "unpicking a value deletes the variants taking it"
+        );
+        assert_eq!(
+            app.get(&format!("/api/files/{photo}")).await.0,
+            StatusCode::NOT_FOUND,
+            "and their photos"
+        );
+
+        let (status, _) = app
+            .json("PATCH", &colour_uri, &json!({ "value_ids": [ble["id"]] }))
+            .await;
+        let (new_l_ble, _) =
+            add_variant(&app, &v2, json!({ "values": [value(&size, &l), value(&colour, &ble)] })).await;
+        let (_, removed) = app.get(&format!("{v2}/variants?option={}", colour["id"])).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            removed,
+            json!([new_l_ble]),
+            "removing Couleur would delete the variants taking one of its values only"
+        );
+        assert_eq!(
+            app.get(&format!("{v2}/variants?value={}", ble["id"])).await.1,
+            json!([new_l_ble])
+        );
+
+        let (status, _) = app.delete(&colour_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("{v2}/variants")).await.1,
+            json!([l_variant]),
+            "removing an option deletes the variants taking one of its values"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_values_keeps_variants_even_when_they_become_alike(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (v2, couleur_uri, [size, _], [l, cafe, ble], _) = lampe_ondra_l_cafe_and_l_ble(&app).await;
+
+        for colour in [cafe, ble] {
+            let (status, error) = app.delete(&format!("{couleur_uri}/entries/{}", colour["id"])).await;
+
+            assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
+        }
+
+        let (_, variants) = app.get(&format!("{v2}/variants")).await;
+
+        assert_eq!(
+            [&variants[0]["values"], &variants[1]["values"]],
+            [&json!([value(&size, &l)]), &json!([value(&size, &l)])],
+            "both variants stay, alike"
         );
     }
 

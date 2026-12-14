@@ -706,13 +706,18 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** Deletes an option of a product version for good. */
+		/**
+		 * Deletes an option of a product version for good, with the variants taking one of its values and their photos
+		 *     unless something else holds them; listing the version's variants with that option tells which beforehand.
+		 */
 		delete: operations['delete_product_version_option'];
 		options?: never;
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.
-		 *     Choosing another attribute without values leaves the option without values.
+		 *     Choosing another attribute without values leaves the option without values. The variants taking a value the option
+		 *     stops using are deleted, with their photos unless something else holds them; listing the version's variants with
+		 *     that option and value tells which beforehand.
 		 */
 		patch: operations['update_product_version_option'];
 		trace?: never;
@@ -724,7 +729,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the variants of a product version, by SKU. */
+		/**
+		 * Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,
+		 *     such as for a confirmation before removing the option or unpicking the value.
+		 */
 		get: operations['list_product_variants'];
 		put?: never;
 		/**
@@ -1819,7 +1827,7 @@ export interface components {
 			sku: components['schemas']['NonBlank'];
 			/**
 			 * @description Its values, one per option of its version, in the order of the options. An option has none once its value
-			 *     is deleted or no longer used, or when the option was given values after the variant.
+			 *     is deleted from its attribute, or when the option was given values after the variant.
 			 */
 			values: components['schemas']['ProductVariantValue'][];
 			weight?: components['schemas']['Positive_Mass'] | null;
@@ -1857,7 +1865,8 @@ export interface components {
 		ProductVersionOptionId: number;
 		/**
 		 * @description The fields of an option to change; a field left out keeps its value, and `null` gives the option back its
-		 *     attribute's name. Choosing another attribute without values leaves the option without values.
+		 *     attribute's name. Choosing another attribute without values leaves the option without values. The variants taking
+		 *     a value the option stops using are deleted.
 		 */
 		ProductVersionOptionPatch: {
 			name?: components['schemas']['NonBlank'] | null;
@@ -5412,7 +5421,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The option is deleted */
+			/** @description The option, the variants taking one of its values and their photos are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -5499,7 +5508,12 @@ export interface operations {
 	};
 	list_product_variants: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Only the variants taking a value of the option with this identifier. */
+				option?: components['schemas']['ProductVersionOptionId'];
+				/** @description Only the variants taking the value with this identifier. */
+				value?: components['schemas']['ReferentialEntryId'];
+			};
 			header?: never;
 			path: {
 				/** @description The product's identifier */
@@ -5511,7 +5525,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version's variants by SKU */
+			/** @description The version's variants by SKU, those the query keeps */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -5522,6 +5536,15 @@ export interface operations {
 			};
 			/** @description No version of this product has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description A query parameter is malformed */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

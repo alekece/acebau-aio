@@ -4287,7 +4287,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Deletes an option of a product version for good.",
+        "summary": "Deletes an option of a product version for good, with the variants taking one of its values and their photos\nunless something else holds them; listing the version's variants with that option tells which beforehand.",
         "operationId": "delete_product_version_option",
         "parameters": [
           {
@@ -4320,7 +4320,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The option is deleted"
+            "description": "The option, the variants taking one of its values and their photos are deleted"
           },
           "404": {
             "description": "No version of this product has this identifier, or the version has no such option",
@@ -4348,7 +4348,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.\nChoosing another attribute without values leaves the option without values.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.\nChoosing another attribute without values leaves the option without values. The variants taking a value the option\nstops using are deleted, with their photos unless something else holds them; listing the version's variants with\nthat option and value tells which beforehand.",
         "operationId": "update_product_version_option",
         "parameters": [
           {
@@ -4438,7 +4438,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Lists the variants of a product version, by SKU.",
+        "summary": "Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,\nsuch as for a confirmation before removing the option or unpicking the value.",
         "operationId": "list_product_variants",
         "parameters": [
           {
@@ -4458,11 +4458,29 @@
             "schema": {
               "$ref": "#/components/schemas/ProductVersionId"
             }
+          },
+          {
+            "name": "option",
+            "in": "query",
+            "description": "Only the variants taking a value of the option with this identifier.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionOptionId"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "description": "Only the variants taking the value with this identifier.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The version's variants by SKU",
+            "description": "The version's variants by SKU, those the query keeps",
             "content": {
               "application/json": {
                 "schema": {
@@ -4476,6 +4494,16 @@
           },
           "404": {
             "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -8760,7 +8788,7 @@
                 "items": {
                   "$ref": "#/components/schemas/ProductVariantValue"
                 },
-                "description": "Its values, one per option of its version, in the order of the options. An option has none once its value\nis deleted or no longer used, or when the option was given values after the variant."
+                "description": "Its values, one per option of its version, in the order of the options. An option has none once its value\nis deleted from its attribute, or when the option was given values after the variant."
               },
               "weight": {
                 "oneOf": [
@@ -8877,7 +8905,7 @@
       },
       "ProductVersionOptionPatch": {
         "type": "object",
-        "description": "The fields of an option to change; a field left out keeps its value, and `null` gives the option back its\nattribute's name. Choosing another attribute without values leaves the option without values.",
+        "description": "The fields of an option to change; a field left out keeps its value, and `null` gives the option back its\nattribute's name. Choosing another attribute without values leaves the option without values. The variants taking\na value the option stops using are deleted.",
         "properties": {
           "name": {
             "oneOf": [
