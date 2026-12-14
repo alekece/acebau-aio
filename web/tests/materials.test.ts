@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './coverage.js';
-import { FakeApi, type MaterialSeed } from './fake-api.js';
+import { FakeApi, type EntrySeed, type MaterialSeed } from './fake-api.js';
 
 const LIST = '/components?tab=materials';
 
@@ -13,8 +13,8 @@ const socket: MaterialSeed = {
 	offer_count: 2
 };
 
-function fakeApi(materials: MaterialSeed[] = []) {
-	return new FakeApi([], [], [], [], {}, [], [], materials);
+function fakeApi(materials: MaterialSeed[] = [], categories: EntrySeed[] = []) {
+	return new FakeApi([], [], [], [], { material_category: categories }, [], [], materials);
 }
 
 async function open(page: Page, api: FakeApi, path = LIST) {
@@ -46,7 +46,7 @@ test('lists materials with their best price, sorting, search and pages of 15 row
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toContainText('Câble textile');
 	await expect(rows(page).first()).toContainText('1,25 €/m');
-	await expect(rows(page).first().getByRole('cell').nth(2)).toHaveText('2');
+	await expect(rows(page).first().getByRole('cell').nth(3)).toHaveText('2');
 	await expect(rows(page).nth(2)).toContainText('—');
 
 	await page.getByRole('button', { name: 'Meilleur prix' }).click();
@@ -112,7 +112,7 @@ test('adds a material, saves its fields when left, duplicates and deletes it', a
 
 	await page.getByRole('link', { name: 'Matériaux' }).click();
 	await expect(rows(page).first()).toContainText('Câble textile 2×0,75 mm²');
-	await expect(rows(page).first().getByRole('cell').nth(2)).toHaveText('0');
+	await expect(rows(page).first().getByRole('cell').nth(3)).toHaveText('0');
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 	await expect(dialog.locator('#material-name')).toHaveValue('Câble textile 2×0,75 mm² (copie)');
 	await expect(dialog.locator('#material-unit')).toHaveText('Mètres');
@@ -148,6 +148,51 @@ test('a duplicated material keeps its category', async ({ page }) => {
 	await expect(page).toHaveURL(/\/components\/materials\/2$/);
 	expect(api.savedMaterials[0]).toMatchObject({ name: 'Douille E14 (copie)', category: { id: 7 } });
 	expect(api.materials[1].category_id).toBe(7);
+});
+
+test('picks a category or creates one, lists it and warns while there is none', async ({
+	page
+}) => {
+	const api = fakeApi([socket, { name: 'Câble textile', unit: 'metre' }], [{ name: 'Électrique' }]);
+
+	await open(page, api);
+	await expect(rows(page).first().getByRole('button', { name: 'Aucune catégorie' })).toBeVisible();
+
+	await rows(page).first().getByRole('button', { name: 'Aucune catégorie' }).click();
+	await expect(page).toHaveURL(/\/components\/materials\/2$/);
+	await expect(page.locator('#material-category')).toHaveText('Choisir une catégorie');
+
+	await page.locator('#material-category').click();
+	await page.getByRole('option', { name: 'Électrique' }).click();
+	await expect
+		.poll(() => api.materials[1].category_id)
+		.toBe(api.entries('material_category')[0].id);
+	expect(api.savedMaterials.at(-1)).toEqual({ category: { name: 'Électrique' } });
+
+	await page.goto('/components/materials/1');
+	await page.locator('#material-category').click();
+	await page.locator('[data-slot="command-input"]').fill('Luminaire');
+	await page.getByRole('option', { name: 'Créer « Luminaire »' }).click();
+	await expect(page.locator('#material-category')).toHaveText('Luminaire');
+	await expect.poll(() => api.materials[0].category_id).not.toBeNull();
+	expect(api.entries('material_category').map((entry) => entry.name)).toEqual([
+		'Électrique',
+		'Luminaire'
+	]);
+
+	await page.reload();
+	await expect(page.locator('#material-category')).toHaveText('Luminaire');
+
+	await page.getByRole('link', { name: 'Matériaux' }).click();
+	await expect(rows(page).first()).toContainText('Électrique');
+	await expect(rows(page).nth(1)).toContainText('Luminaire');
+	await expect(page.getByRole('button', { name: 'Aucune catégorie' })).toHaveCount(0);
+
+	await page.getByPlaceholder('Rechercher…').fill('lumin');
+	await expect(rows(page)).toHaveCount(1);
+	await page.getByPlaceholder('Rechercher…').fill('');
+	await page.getByRole('button', { name: 'Catégorie' }).click();
+	await expect(rows(page).first()).toContainText('Électrique');
 });
 
 test('says why a material request failed from its error code', async ({ page }) => {

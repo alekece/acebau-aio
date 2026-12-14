@@ -108,6 +108,7 @@
 	"material_name": "Name",
 	"material_category": "Category",
 	"material_category_choose": "Choose a category",
+	"material_no_category": "No category",
 	"material_delete_description": "The material is deleted for good, along with its offers.",
 	"filament_add": "New filament",
 	"filament_brand": "Brand",
