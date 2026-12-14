@@ -976,6 +976,10 @@ mod tests {
                 "invalid_input",
             ),
             (json!({ "referential_id": 999_999 }), "unknown_reference"),
+            (
+                json!({ "referential_id": 999_999, "value_ids": [colours[0]["id"]] }),
+                "unknown_reference",
+            ),
         ] {
             let (status, error) = app.json("POST", &format!("{lampe}/options"), &new).await;
 

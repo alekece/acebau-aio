@@ -189,7 +189,8 @@ impl ProductVersionOption {
 impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
     /// Checks the rules of `option` against the stored attributes, keeping its attribute until the transaction ends.
     /// Fails as [`ProductVersionOption::check`] does, with [`ProductVersionOptionError::BuiltinAttribute`] for a
-    /// built-in referential, and with [`ProductVersionOptionError::InvalidValues`] for a value of another referential.
+    /// built-in referential, with [`Error::ForeignKeyViolation`] for an attribute that does not exist, and with
+    /// [`ProductVersionOptionError::InvalidValues`] for a value of another referential.
     async fn validate(mut self, option: &ProductVersionOption) -> Result<(), Error> {
         option.check()?;
 
@@ -203,8 +204,14 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
                 .fetch_optional(self.executor())
                 .await?;
 
-        if is_custom == Some(false) {
-            return Err(ProductVersionOptionError::BuiltinAttribute.into());
+        match is_custom {
+            None => {
+                return Err(Error::ForeignKeyViolation {
+                    constraint: "product_version_options_referential_id_fkey".to_owned(),
+                });
+            }
+            Some(false) => return Err(ProductVersionOptionError::BuiltinAttribute.into()),
+            Some(true) => {}
         }
 
         let own_values: i64 =
