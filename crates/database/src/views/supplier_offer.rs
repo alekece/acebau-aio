@@ -7,6 +7,8 @@ use crate::{
 };
 
 /// An offer with the name of the item it sells: a material's name, or a filament's brand, kind and colour.
+///
+/// It is a view because the name is derived from either kind of item, and the offers are ordered by it.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct SupplierOffer {
     #[sqlx(flatten)]
