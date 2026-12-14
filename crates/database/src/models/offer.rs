@@ -2,7 +2,7 @@
 
 use std::{cmp::Ordering, num::NonZeroUsize};
 
-use acebau_unit::{Decimal, Exact, InexactError, Mass, Price, PricePerMass};
+use acebau_unit::{Decimal, Exact, Fraction, InexactError, Mass, Price, PricePerMass};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, postgres::PgRow};
@@ -14,7 +14,7 @@ use crate::{
     Transaction, Validated,
     handle::AsRepository,
     models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
-    types::{NonBlank, NonNegative, Positive, Quantity},
+    types::{NonBlank, NonNegative, Positive},
 };
 
 /// The identifier of an offer.
@@ -81,7 +81,9 @@ pub struct Offer {
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
     /// metres, or 1000 for a 1 kg spool of filament, counted in grams.
-    pub quantity_per_lot: Positive<Quantity>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Positive<Fraction>))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(value_type = Option<Positive<Fraction>>))))]
+    pub quantity_per_lot: Positive<Decimal>,
 }
 
 /// An offer to create for an item, which the route creating it names.
@@ -98,7 +100,8 @@ pub struct NewOffer {
     /// The price of one lot.
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit.
-    pub quantity_per_lot: Positive<Quantity>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Positive<Fraction>))]
+    pub quantity_per_lot: Positive<Decimal>,
 }
 
 /// The price of one unit of an offer's item: its lot price over its quantity per lot. Two unit prices are equal when
@@ -106,7 +109,7 @@ pub struct NewOffer {
 #[derive(Debug, Clone, Copy)]
 pub struct UnitPrice {
     pub lot_price: NonNegative<Price>,
-    pub quantity_per_lot: Positive<Quantity>,
+    pub quantity_per_lot: Positive<Decimal>,
 }
 
 /// An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg.
@@ -188,7 +191,7 @@ impl Entity for Offer {
     fn validate(self) -> Result<Validated<Self>, Error> {
         // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
         if let Some(fixed) = self.item.fixed_quantity_per_lot()
-            && Mass::new(**self.quantity_per_lot) != fixed
+            && Mass::new(*self.quantity_per_lot) != fixed
         {
             return Err(OfferError::InvalidQuantityPerLot.into());
         }
@@ -241,7 +244,7 @@ impl NewFilamentOffer {
             brand: None,
             link: self.link,
             lot_price: self.lot_price,
-            quantity_per_lot: Positive::new(Quantity::new(spool.value()))?,
+            quantity_per_lot: Positive::new(spool.value())?,
         })
     }
 }
@@ -266,7 +269,7 @@ impl FromRow<'_, PgRow> for ItemOffers {
             .map(|(lot_price, quantity_per_lot)| {
                 Some(UnitPrice {
                     lot_price: NonNegative::new(Price::new(lot_price)).ok()?,
-                    quantity_per_lot: Positive::new(Quantity::new(quantity_per_lot)).ok()?,
+                    quantity_per_lot: Positive::new(quantity_per_lot).ok()?,
                 })
             })
             .collect::<Option<_>>()
@@ -281,7 +284,7 @@ impl UnitPrice {
     /// only when it is too large for a decimal.
     pub fn price(self) -> Result<Price, InexactError> {
         Exact::from(*self.lot_price)
-            .checked_divided_by(**self.quantity_per_lot)?
+            .checked_divided_by(*self.quantity_per_lot)?
             .carried()
     }
 
@@ -289,7 +292,7 @@ impl UnitPrice {
     /// places when a decimal cannot hold it. Fails only when it is too large for a decimal.
     pub fn price_per_mass(self) -> Result<PricePerMass, InexactError> {
         Exact::from(*self.lot_price)
-            .checked_per(Exact::from(Mass::new(**self.quantity_per_lot)))?
+            .checked_per(Exact::from(Mass::new(*self.quantity_per_lot)))?
             .carried()
     }
 }
@@ -325,8 +328,8 @@ impl PartialOrd for UnitPrice {
 impl Ord for UnitPrice {
     fn cmp(&self, other: &Self) -> Ordering {
         Exact::from(*self.lot_price)
-            .scaled(**other.quantity_per_lot)
-            .cmp(&Exact::from(*other.lot_price).scaled(**self.quantity_per_lot))
+            .scaled(*other.quantity_per_lot)
+            .cmp(&Exact::from(*other.lot_price).scaled(*self.quantity_per_lot))
     }
 }
 
@@ -530,7 +533,6 @@ impl<C: Connection> Repository<Offer> for C {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::Decimal;
     use rust_decimal::dec;
     use sqlx::PgPool;
 
@@ -555,7 +557,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|price| (price.lot_price.value(), **price.quantity_per_lot))
+            .map(|price| (price.lot_price.value(), *price.quantity_per_lot))
             .collect()
     }
 
@@ -584,7 +586,7 @@ mod tests {
             ..offer(dec!(19.99), dec!(1000))
         };
         let short_spool = Offer {
-            quantity_per_lot: Positive::new(Quantity::new(dec!(500))).unwrap(),
+            quantity_per_lot: Positive::new(dec!(500)).unwrap(),
             ..spool.clone()
         };
 
@@ -616,7 +618,7 @@ mod tests {
         database.repository::<Offer>().update(ids[1], brand).await.unwrap();
 
         let quantity = OfferPatch {
-            quantity_per_lot: Some(Positive::new(Quantity::new(dec!(12))).unwrap()),
+            quantity_per_lot: Some(Positive::new(dec!(12)).unwrap()),
             ..OfferPatch::default()
         };
 
@@ -699,7 +701,7 @@ mod tests {
             .id;
 
         let short_lot = OfferPatch {
-            quantity_per_lot: Some(Positive::new(Quantity::new(dec!(500))).unwrap()),
+            quantity_per_lot: Some(Positive::new(dec!(500)).unwrap()),
             ..OfferPatch::default()
         };
 

@@ -21,7 +21,7 @@ use crate::{
         Filament, MaterialId, NewFilament, NewPrintedPiece, NewProduct, NewReferential, Offer, OfferId, OfferItem,
         ReferentialEntryRef, ReferentialShape, SupplierId,
     },
-    types::{NonBlank, NonNegative, Positive, Quantity, Shade},
+    types::{NonBlank, NonNegative, Positive, Shade},
 };
 
 pub(crate) struct RepositoryRows<E: Entity> {
@@ -364,7 +364,7 @@ pub(crate) fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
         brand: None,
         link: None,
         lot_price: NonNegative::new(Price::new(lot_price)).unwrap(),
-        quantity_per_lot: Positive::new(Quantity::new(quantity_per_lot)).unwrap(),
+        quantity_per_lot: Positive::new(quantity_per_lot).unwrap(),
     }
 }
 

@@ -1,7 +1,7 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Connection, Database, Entity, Expanded, Page, PageQuery, Record,
+    Connection, Database, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId, OfferItem,
         OfferPatch,
@@ -72,7 +72,7 @@ impl FilamentOfferResponse {
     }
 
     /// The offer `offer` with its price history, read from `database`.
-    async fn read(database: &mut Database, offer: Record<Offer>) -> Result<Self, ErrorResponse> {
+    async fn read(database: &mut impl Connection, offer: Record<Offer>) -> Result<Self, ErrorResponse> {
         let filter = OfferPriceFilter {
             offer_id: Some(offer.id),
             ..OfferPriceFilter::default()
@@ -234,7 +234,9 @@ pub async fn list_filament_offers(
     State(mut database): State<Database>,
     Path(id): Path<FilamentId>,
 ) -> Result<Json<Vec<FilamentOfferResponse>>, ErrorResponse> {
-    database.repository::<Filament>().ensure_exists(id).await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction.repository::<Filament>().ensure_exists(id).await?;
 
     let offers = OfferFilter {
         filament_id: Some(id),
@@ -245,8 +247,10 @@ pub async fn list_filament_offers(
         ..OfferPriceFilter::default()
     };
 
-    let offers = database.repository::<Offer>().find(offers).await?;
-    let prices = database.view::<OfferPrice>().find(prices).await?;
+    let offers = transaction.repository::<Offer>().find(offers).await?;
+    let prices = transaction.view::<OfferPrice>().find(prices).await?;
+
+    transaction.commit().await?;
 
     Ok(Json(
         offers
@@ -275,15 +279,17 @@ pub async fn add_filament_offer(
     Path(id): Path<FilamentId>,
     Json(new): Json<NewFilamentOffer>,
 ) -> Result<(StatusCode, Json<FilamentOfferResponse>), ErrorResponse> {
-    database.repository::<Filament>().ensure_exists(id).await?;
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Filament>().ensure_exists(id).await?;
 
     let offer = new.offer(id)?.validate()?;
-    let offer = database.repository::<Offer>().insert(&offer).await?;
+    let offer = transaction.repository::<Offer>().insert(&offer).await?;
+    let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(FilamentOfferResponse::read(&mut database, offer).await?),
-    ))
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price
@@ -310,12 +316,17 @@ pub async fn update_filament_offer(
     Path((id, offer_id)): Path<(FilamentId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<FilamentOfferResponse>, ErrorResponse> {
-    let offer = database
+    let mut transaction = database.begin().await?;
+
+    let offer = transaction
         .repository::<Offer>()
         .update_of(OfferItem::Filament(id), offer_id, patch)
         .await?;
+    let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
-    Ok(Json(FilamentOfferResponse::read(&mut database, offer).await?))
+    transaction.commit().await?;
+
+    Ok(Json(response))
 }
 
 /// Deletes an offer of a filament and its price history for good.

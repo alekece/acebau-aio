@@ -1,7 +1,7 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, Entity, Expanded, Page, PageQuery, Record,
+    Connection, Database, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferFilter, OfferId, OfferItem, OfferPatch,
     },
@@ -171,14 +171,18 @@ pub async fn list_material_offers(
     State(mut database): State<Database>,
     Path(id): Path<MaterialId>,
 ) -> Result<Json<Vec<OfferResponse>>, ErrorResponse> {
-    database.repository::<Material>().ensure_exists(id).await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction.repository::<Material>().ensure_exists(id).await?;
 
     let filter = OfferFilter {
         material_id: Some(id),
         ..OfferFilter::default()
     };
 
-    let offers = database.repository::<Offer>().find(filter).await?;
+    let offers = transaction.repository::<Offer>().find(filter).await?;
+
+    transaction.commit().await?;
 
     Ok(Json(offers.into_iter().map(OfferResponse::from).collect()))
 }
@@ -202,10 +206,14 @@ pub async fn add_material_offer(
     Path(id): Path<MaterialId>,
     Json(new): Json<NewOffer>,
 ) -> Result<(StatusCode, Json<OfferResponse>), ErrorResponse> {
-    database.repository::<Material>().ensure_exists(id).await?;
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Material>().ensure_exists(id).await?;
 
     let offer = new.offer(OfferItem::Material(id)).validate()?;
-    let offer = database.repository::<Offer>().insert(&offer).await?;
+    let offer = transaction.repository::<Offer>().insert(&offer).await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(offer.into())))
 }
@@ -234,10 +242,14 @@ pub async fn update_material_offer(
     Path((id, offer_id)): Path<(MaterialId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<OfferResponse>, ErrorResponse> {
-    let offer = database
+    let mut transaction = database.begin().await?;
+
+    let offer = transaction
         .repository::<Offer>()
         .update_of(OfferItem::Material(id), offer_id, patch)
         .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(offer.into()))
 }
