@@ -15,7 +15,7 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
     SqlCompat,
     models::{MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef, UnitPrice},
-    types::{NonBlank, NonNegative, Positive, Quantity},
+    types::{NonBlank, NonNegative, Positive},
 };
 
 /// The identifier of a material.
@@ -145,7 +145,7 @@ impl FromRow<'_, PgRow> for MaterialMetadata {
             .map(|(lot_price, quantity_per_lot)| {
                 Some(UnitPrice {
                     lot_price: NonNegative::new(Price::new(lot_price)).ok()?,
-                    quantity_per_lot: Positive::new(Quantity::new(quantity_per_lot)).ok()?,
+                    quantity_per_lot: Positive::new(quantity_per_lot).ok()?,
                 })
             })
             .collect::<Option<_>>()

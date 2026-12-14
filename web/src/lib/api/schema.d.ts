@@ -1048,7 +1048,7 @@ export interface components {
 			/** @description The price of one lot. */
 			lot_price: components['schemas']['NonNegative_Price'];
 			/** @description How much of the item one lot holds, in the item's unit. */
-			quantity_per_lot: components['schemas']['Positive_Quantity'];
+			quantity_per_lot: components['schemas']['Positive_Fraction'];
 			supplier_id: components['schemas']['SupplierId'];
 		};
 		/** @description A printed piece to create, with its version 1, which is current. */
@@ -1145,7 +1145,7 @@ export interface components {
 			 * @description How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
 			 *     metres, or 1000 for a 1 kg spool of filament, counted in grams.
 			 */
-			quantity_per_lot: components['schemas']['Positive_Quantity'];
+			quantity_per_lot: components['schemas']['Positive_Fraction'];
 			supplier_id: components['schemas']['SupplierId'];
 		};
 		/**
@@ -1157,7 +1157,7 @@ export interface components {
 			brand?: components['schemas']['NonBlank'] | null;
 			link?: components['schemas']['NonBlank'] | null;
 			lot_price?: components['schemas']['NonNegative_Price'];
-			quantity_per_lot?: components['schemas']['Positive_Quantity'];
+			quantity_per_lot?: components['schemas']['Positive_Fraction'];
 			supplier_id?: components['schemas']['SupplierId'];
 		};
 		/** @description An offer with the price of one unit of its item, calculated each time it is read. */
@@ -1181,6 +1181,12 @@ export interface components {
 		PhoneNumber: string;
 		/**
 		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		Positive_Fraction: string;
+		/**
+		 * Format: decimal
 		 * @description An exact decimal number, in µm.
 		 * @example 0.5
 		 */
@@ -1193,11 +1199,6 @@ export interface components {
 		 * @example 0.5
 		 */
 		Positive_Power: string;
-		/**
-		 * @description An exact amount of an item counted in the item's own unit, such as 10 for a 10 m roll of a material counted in
-		 *     metres. Read from and written as the exact decimal it holds, such as `10`.
-		 */
-		Positive_Quantity: components['schemas']['Fraction'];
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in s.

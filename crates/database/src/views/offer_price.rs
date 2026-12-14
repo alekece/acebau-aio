@@ -1,12 +1,12 @@
 //! The price history of offers.
 
-use acebau_unit::Price;
+use acebau_unit::{Decimal, Price};
 use time::Date;
 
 use crate::{
     Connection, Error, View,
     models::OfferId,
-    types::{NonNegative, Positive, Quantity},
+    types::{NonNegative, Positive},
 };
 
 /// A lot price and quantity per lot an offer has had, from the day it took them.
@@ -15,7 +15,7 @@ pub struct OfferPrice {
     pub offer_id: OfferId,
     pub changed_on: Date,
     pub lot_price: NonNegative<Price>,
-    pub quantity_per_lot: Positive<Quantity>,
+    pub quantity_per_lot: Positive<Decimal>,
 }
 
 /// Which price history entries to find: every one, or only those of an offer.

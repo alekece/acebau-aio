@@ -5407,7 +5407,7 @@
             "description": "The price of one lot."
           },
           "quantity_per_lot": {
-            "$ref": "#/components/schemas/Positive_Quantity",
+            "$ref": "#/components/schemas/Positive_Fraction",
             "description": "How much of the item one lot holds, in the item's unit."
           },
           "supplier_id": {
@@ -5660,7 +5660,7 @@
             "description": "The price of one lot."
           },
           "quantity_per_lot": {
-            "$ref": "#/components/schemas/Positive_Quantity",
+            "$ref": "#/components/schemas/Positive_Fraction",
             "description": "How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in\nmetres, or 1000 for a 1 kg spool of filament, counted in grams."
           },
           "supplier_id": {
@@ -5700,7 +5700,7 @@
             "$ref": "#/components/schemas/NonNegative_Price"
           },
           "quantity_per_lot": {
-            "$ref": "#/components/schemas/Positive_Quantity"
+            "$ref": "#/components/schemas/Positive_Fraction"
           },
           "supplier_id": {
             "$ref": "#/components/schemas/SupplierId"
@@ -5770,6 +5770,14 @@
         "type": "string",
         "description": "A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with\nthe country code, a French number having 9 digits after `+33`.\n\nBuilding or deserializing one reads it as people write it: spaces, dots, dashes, slashes and grouping\nparentheses are ignored, an optional French trunk prefix `(0)` is ignored only after `+33` or `0033`, `00`\nstands for `+`, and a number without a country prefix, such as `02 97 00 00 00`, is French. One read from the\ndatabase must already be in E.164 form."
       },
+      "Positive_Fraction": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, without unit.",
+        "examples": [
+          "0.5"
+        ]
+      },
       "Positive_Length": {
         "type": "string",
         "format": "decimal",
@@ -5789,10 +5797,6 @@
         "examples": [
           "0.5"
         ]
-      },
-      "Positive_Quantity": {
-        "$ref": "#/components/schemas/Fraction",
-        "description": "An exact amount of an item counted in the item's own unit, such as 10 for a 10 m roll of a material counted in\nmetres. Read from and written as the exact decimal it holds, such as `10`."
       },
       "Positive_Time": {
         "type": "string",
