@@ -2,7 +2,7 @@
 
 use std::num::NonZeroUsize;
 
-use acebau_unit::{Decimal, Price};
+use acebau_unit::{Decimal, Fraction, Price};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
@@ -145,7 +145,7 @@ impl FromRow<'_, PgRow> for MaterialMetadata {
             .map(|(lot_price, quantity_per_lot)| {
                 Some(UnitPrice {
                     lot_price: NonNegative::new(Price::new(lot_price)).ok()?,
-                    quantity_per_lot: Positive::new(quantity_per_lot).ok()?,
+                    quantity_per_lot: Positive::new(Fraction::new(quantity_per_lot)).ok()?,
                 })
             })
             .collect::<Option<_>>()

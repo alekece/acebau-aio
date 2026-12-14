@@ -712,6 +712,9 @@ mod tests {
             offer("-1", "10"),
             offer("12.90", "0"),
             offer("12.90", "ten"),
+            offer("12.90", "1e3"),
+            offer("12.90", "0.12345678901234567890123456789"),
+            json!({ "supplier_id": supplier["id"], "lot_price": "12.90", "quantity_per_lot": 12.5 }),
             json!({ "supplier_id": supplier["id"], "quantity_per_lot": "10" }),
         ] {
             let (status, error) = app.json("POST", &offers_uri, &body).await;

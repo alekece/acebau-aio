@@ -2,7 +2,7 @@
 
 use std::{cmp::Ordering, num::NonZeroUsize};
 
-use acebau_unit::{Decimal, Exact, Fraction, InexactError, Mass, Price};
+use acebau_unit::{Exact, Fraction, InexactError, Mass, Price};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, postgres::PgRow};
@@ -80,7 +80,7 @@ pub struct Offer {
     /// metres, or 1000 for a 1 kg spool of filament, counted in grams.
     #[cfg_attr(feature = "utoipa", schema(value_type = Positive<Fraction>))]
     #[patch(attribute(cfg_attr(feature = "utoipa", schema(value_type = Option<Positive<Fraction>>))))]
-    pub quantity_per_lot: Positive<Decimal>,
+    pub quantity_per_lot: Positive<Fraction>,
 }
 
 /// An offer to create for an item, which the route creating it names.
@@ -98,7 +98,7 @@ pub struct NewOffer {
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit.
     #[cfg_attr(feature = "utoipa", schema(value_type = Positive<Fraction>))]
-    pub quantity_per_lot: Positive<Decimal>,
+    pub quantity_per_lot: Positive<Fraction>,
 }
 
 /// The price of one unit of an offer's item: its lot price over its quantity per lot. Two unit prices are equal when
@@ -106,7 +106,7 @@ pub struct NewOffer {
 #[derive(Debug, Clone, Copy)]
 pub struct UnitPrice {
     pub lot_price: NonNegative<Price>,
-    pub quantity_per_lot: Positive<Decimal>,
+    pub quantity_per_lot: Positive<Fraction>,
 }
 
 /// Which offers to find: every one, or only those of a material, a filament or a supplier.
@@ -168,7 +168,7 @@ impl Entity for Offer {
     fn validate(self) -> Result<Validated<Self>, Error> {
         // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
         if let Some(fixed) = self.item.fixed_quantity_per_lot()
-            && Mass::new(*self.quantity_per_lot) != fixed
+            && Mass::new(self.quantity_per_lot.value()) != fixed
         {
             return Err(OfferError::InvalidQuantityPerLot.into());
         }
@@ -210,7 +210,7 @@ impl UnitPrice {
     /// only when it is too large for a decimal.
     pub fn price(self) -> Result<Price, InexactError> {
         Exact::from(*self.lot_price)
-            .checked_divided_by(*self.quantity_per_lot)?
+            .checked_divided_by(self.quantity_per_lot.value())?
             .carried()
     }
 }
@@ -246,8 +246,8 @@ impl PartialOrd for UnitPrice {
 impl Ord for UnitPrice {
     fn cmp(&self, other: &Self) -> Ordering {
         Exact::from(*self.lot_price)
-            .scaled(*other.quantity_per_lot)
-            .cmp(&Exact::from(*other.lot_price).scaled(*self.quantity_per_lot))
+            .scaled(other.quantity_per_lot.value())
+            .cmp(&Exact::from(*other.lot_price).scaled(self.quantity_per_lot.value()))
     }
 }
 
@@ -451,6 +451,7 @@ impl<C: Connection> Repository<Offer> for C {
 
 #[cfg(test)]
 mod tests {
+    use acebau_unit::Decimal;
     use rust_decimal::dec;
     use sqlx::PgPool;
 
@@ -472,7 +473,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|price| (price.lot_price.value(), *price.quantity_per_lot))
+            .map(|price| (price.lot_price.value(), price.quantity_per_lot.value()))
             .collect()
     }
 
@@ -501,7 +502,7 @@ mod tests {
             ..offer(dec!(19.99), dec!(1000))
         };
         let short_spool = Offer {
-            quantity_per_lot: Positive::new(dec!(500)).unwrap(),
+            quantity_per_lot: Positive::new(Fraction::new(dec!(500))).unwrap(),
             ..spool.clone()
         };
 
@@ -533,7 +534,7 @@ mod tests {
         database.repository::<Offer>().update(ids[1], brand).await.unwrap();
 
         let quantity = OfferPatch {
-            quantity_per_lot: Some(Positive::new(dec!(12)).unwrap()),
+            quantity_per_lot: Some(Positive::new(Fraction::new(dec!(12))).unwrap()),
             ..OfferPatch::default()
         };
 
@@ -616,7 +617,7 @@ mod tests {
             .id;
 
         let short_lot = OfferPatch {
-            quantity_per_lot: Some(Positive::new(dec!(500)).unwrap()),
+            quantity_per_lot: Some(Positive::new(Fraction::new(dec!(500))).unwrap()),
             ..OfferPatch::default()
         };
 
