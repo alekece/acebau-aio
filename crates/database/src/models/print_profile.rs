@@ -198,6 +198,27 @@ impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
         .await?)
     }
 
+    /// Gives the version `to` a copy of each profile of the version `from`.
+    pub(super) async fn copy_all(
+        mut self,
+        from: PrintedPieceVersionId,
+        to: PrintedPieceVersionId,
+    ) -> Result<(), Error> {
+        sqlx::query(
+            "INSERT INTO print_profiles \
+             (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, filament_mass, \
+             pieces_per_plate, quality) \
+             SELECT $2, machine_model_id, nozzle_diameter, printing_time, filament_mass, pieces_per_plate, quality \
+             FROM print_profiles WHERE printed_piece_version_id = $1 ORDER BY id",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(self.executor())
+        .await?;
+
+        Ok(())
+    }
+
     /// Changes the profile `id` of the version `printed_piece_version_id` of the piece `printed_piece_id` as
     /// [`Repository::update`] does. Fails with [`Error::NotFound`] for another version's profile.
     pub async fn update_of(
