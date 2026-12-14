@@ -52,6 +52,7 @@
 		marginsOf,
 		productName,
 		products,
+		standIns,
 		resellerPrice,
 		skuOf,
 		type RecipeLine
@@ -82,7 +83,11 @@
 	// Each change is sent as soon as it is made; the example stands in for the API.
 	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
-	const product = $derived(products.find((item) => item.slug === page.params.slug));
+	// A variant of a product from the API lives in its stand-in until the API serves variants; an example product is
+	// found by its slug.
+	const product = $derived(
+		standIns[Number(page.params.id)] ?? products.find((item) => item.slug === page.params.id)
+	);
 	const version = $derived(product && currentVersion(product));
 	// Found once per address, so the variant stays on the page while its SKU is being retyped.
 	let index = $state(-1);
@@ -151,7 +156,7 @@
 
 		// The address follows the SKU, so a regenerated one can still be reloaded and shared.
 		if (variant.sku !== page.params.sku) {
-			void goto(resolve('/products/[slug]/[sku]', { slug: product.slug, sku: variant.sku }), {
+			void goto(resolve('/products/[id]/[sku]', { id: product.slug, sku: variant.sku }), {
 				replace: true,
 				reset: false
 			});
@@ -337,7 +342,7 @@
 			{#if product}
 				<Breadcrumb.Separator />
 				<Breadcrumb.Item>
-					<Breadcrumb.Link href={resolve('/products/[slug]', { slug: product.slug })}>
+					<Breadcrumb.Link href={resolve('/products/[id]', { id: product.slug })}>
 						{productName(product)}
 					</Breadcrumb.Link>
 				</Breadcrumb.Item>

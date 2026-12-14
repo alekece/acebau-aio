@@ -577,6 +577,22 @@ mod tests {
             ))
             .await
             .unwrap();
+
+        let on_sale = database
+            .repository::<ProductVersion>()
+            .delete_with_removed_file_keys(v1.id)
+            .await;
+
+        assert!(
+            matches!(&on_sale, Err(Error::InvalidValue(error)) if error.downcast_ref() == Some(&ProductVersionError::OnSale)),
+            "{on_sale:?}"
+        );
+        assert!(database.repository::<ProductVersion>().fetch_by_id(v1.id).await.is_ok());
+        assert_eq!(
+            database.repository::<File>().fetch_many(&file_ids).await.unwrap().len(),
+            2
+        );
+
         database
             .repository::<ProductVariant>()
             .insert(&(

@@ -12,6 +12,9 @@ type ModelPatch = components['schemas']['MachineModelPatch'];
 type Machine = components['schemas']['MachineResponse'];
 type NewMachine = components['schemas']['Machine'];
 type MachinePatch = components['schemas']['MachinePatch'];
+type Material = components['schemas']['MaterialResponse'];
+type NewMaterial = components['schemas']['NewMaterial'];
+type MaterialPatch = components['schemas']['MaterialPatch'];
 type Supplier = components['schemas']['SupplierRecord'];
 type NewSupplier = components['schemas']['Supplier'];
 type SupplierPatch = components['schemas']['SupplierPatch'];
@@ -22,6 +25,15 @@ type PrintedPiecePatch = components['schemas']['PrintedPiecePatch'];
 type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
 type NewPrintedPieceVersion = components['schemas']['NewPrintedPieceVersion'];
 type PrintedPieceVersionPatch = components['schemas']['PrintedPieceVersionPatch'];
+type Product = components['schemas']['ProductRecord'];
+type NewProduct = components['schemas']['NewProduct'];
+type ProductPatch = components['schemas']['ProductPatch'];
+type ProductVersion = components['schemas']['ProductVersionRecord'];
+type NewProductVersion = components['schemas']['NewProductVersion'];
+type ProductVersionPatch = components['schemas']['ProductVersionPatch'];
+type ProductVersionFile = components['schemas']['ProductVersionFileRecord'];
+type NewProductVersionFile = components['schemas']['NewProductVersionFile'];
+type EntryRef = components['schemas']['ReferentialEntryRef'];
 type ErrorCode = components['schemas']['ErrorCode'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
 type ReferentialShape = components['schemas']['ReferentialShape'];
@@ -93,9 +105,26 @@ export type StoredPiece = {
 	versions: PrintedPieceVersion[];
 };
 
+/**
+ * A product to start with: the names of its category and collection, an absent one standing for a deleted entry, its
+ * own name, and the price of each of its versions, from the first; the last one is on sale.
+ */
+export type ProductSeed = {
+	category?: string;
+	collection?: string;
+	name?: string;
+	prices?: string[];
+};
+
+/** A product as the fake API stores it, with its versions, from the first, and their files. */
+export type StoredProduct = Product & { versions: ProductVersion[]; files: ProductVersionFile[] };
+
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
+
+/** A material to start with: its fields, and optionally the figures of its offers the API would send for it. */
+export type MaterialSeed = NewMaterial & Partial<Pick<Material, 'best_price' | 'offer_count'>>;
 
 /** The records of one API resource, such as `/api/machine-models`, and how the API stores and orders them. */
 class Resource<Item extends { id: number }, New extends object, Patch extends object> {
@@ -180,6 +209,14 @@ export class FakeApi {
 		['nickname'],
 		(machine) => machine.nickname
 	);
+	readonly #materials = new Resource<Material, MaterialSeed, MaterialPatch>(
+		'/api/materials',
+		// The figures are fixed rather than calculated: the web app only shows what the API calculates.
+		{ category_id: null, kind: 'component', note: null, best_price: null, offer_count: 0 },
+		['name', 'note'],
+		(material) => material.name,
+		FakeApi.#materialCategory
+	);
 	readonly #suppliers = new Resource<Supplier, NewSupplier, SupplierPatch>(
 		'/api/suppliers',
 		{ website: null, email: null, phone: null, note: null },
@@ -214,6 +251,7 @@ export class FakeApi {
 	/** The stored files, by identifier. */
 	readonly files = new Map<number, FakeFile>();
 	readonly pieces: StoredPiece[] = [];
+	readonly products: StoredProduct[] = [];
 	/** The print profiles of the models, named by piece and version as the API lists them. */
 	readonly printProfiles: Array<{
 		id: number;
@@ -224,6 +262,8 @@ export class FakeApi {
 	#nextFileId = 1;
 	#nextPieceId = 1;
 	#nextVersionId = 1;
+	#nextProductId = 1;
+	#nextProductVersionId = 1;
 
 	constructor(
 		environments: NewEnvironment[] = [],
@@ -232,12 +272,15 @@ export class FakeApi {
 		suppliers: NewSupplier[] = [],
 		builtins: Partial<Record<BuiltinReferential, EntrySeed[]>> = {},
 		referentials: ReferentialSeed[] = [],
-		pieces: PieceSeed[] = []
+		pieces: PieceSeed[] = [],
+		materials: MaterialSeed[] = [],
+		products: ProductSeed[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
 		for (const body of machines) this.#machines.create(body);
 		for (const body of suppliers) this.#suppliers.create(body);
+		for (const body of materials) this.#materials.create(body);
 		for (const [builtin, seeds] of Object.entries(builtins) as Array<
 			[BuiltinReferential, EntrySeed[]]
 		>) {
@@ -259,6 +302,17 @@ export class FakeApi {
 			const piece = this.#createPiece({ reference, description, file_id: fileIds[0] });
 
 			for (const file_id of fileIds.slice(1)) this.#addVersion(piece, { file_id });
+		}
+		for (const { category, collection, name, prices = [] } of products) {
+			const product = this.#createProduct({
+				category: { name: category ?? '-' },
+				collection: { name: collection ?? '-' },
+				name
+			});
+
+			if (category === undefined) product.category_id = null;
+			if (collection === undefined) product.collection_id = null;
+			for (const price of prices) this.#addProductVersion(product, { price });
 		}
 	}
 
@@ -311,6 +365,15 @@ export class FakeApi {
 		return this.#machines.saved;
 	}
 
+	get materials() {
+		return this.#materials.items;
+	}
+
+	/** Every request body sent to create or change a material, in order. */
+	get savedMaterials() {
+		return this.#materials.saved;
+	}
+
 	get suppliers() {
 		return this.#suppliers.items;
 	}
@@ -344,11 +407,13 @@ export class FakeApi {
 
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
+		if (this.#materials.serves(path)) return FakeApi.#answerFor(route, path, this.#materials);
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/referentials' || path.startsWith('/api/referentials/'))
 			return this.#answerForReferentials(route, path);
 		if (path.startsWith('/api/files')) return this.#answerForFiles(route, path);
 		if (path.startsWith('/api/printed-pieces')) return this.#answerForPieces(route, path);
+		if (path.startsWith('/api/products')) return this.#answerForProducts(route, path);
 		if (path === '/api/settings') return this.#answerForSettings(route);
 
 		return FakeApi.#error(route, 404, 'not_found');
@@ -622,6 +687,274 @@ export class FakeApi {
 		}
 
 		return undefined;
+	}
+
+	/** The version of `product` on sale. */
+	currentVersionOf(product: StoredProduct) {
+		return product.versions.find((version) => version.id === product.current_version_id);
+	}
+
+	/** The files of the version `version`, with their names and types. */
+	filesOf(product: StoredProduct, version: ProductVersion) {
+		return product.files
+			.filter((file) => file.product_version_id === version.id)
+			.map((file) => ({
+				name: this.files.get(file.id)?.record.name,
+				type: this.entries('file_type').find((entry) => entry.id === file.file_type_id)?.name
+			}));
+	}
+
+	/** The product routes: the list, each product, its versions and their files. */
+	#answerForProducts(route: Route, path: string) {
+		const request = route.request();
+		const method = request.method();
+		const shown = (product: StoredProduct): Product => ({
+			id: product.id,
+			category_id: product.category_id,
+			collection_id: product.collection_id,
+			name: product.name,
+			code: product.code,
+			current_version_id: product.current_version_id
+		});
+
+		if (path === '/api/products') {
+			if (method === 'GET') {
+				const records = this.products.map(shown);
+
+				return route.fulfill({ json: { records, total: records.length } });
+			}
+
+			const body = request.postDataJSON() as NewProduct;
+			const product = this.#createProduct(body);
+
+			if (this.#productTaken(product)) {
+				this.products.pop();
+
+				return FakeApi.#error(route, 409, 'name_taken');
+			}
+
+			return route.fulfill({ status: 201, json: shown(product) });
+		}
+
+		const [, id, versionId, files, fileId] =
+			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(\/files(?:\/(\d+))?)?)?)?$/.exec(path) ?? [];
+		const product = this.products.find((item) => item.id === Number(id));
+
+		if (!product) return FakeApi.#error(route, 404, 'not_found');
+
+		if (path.endsWith('/versions')) {
+			if (method === 'GET') return route.fulfill({ json: product.versions });
+
+			const body = request.postDataJSON() as NewProductVersion;
+			const previous = this.currentVersionOf(product);
+
+			if (!previous && body.price === undefined) return FakeApi.#error(route, 422, 'invalid_input');
+
+			const added = this.#addProductVersion(product, {
+				price: body.price ?? previous?.price,
+				reseller_divider: body.reseller_divider ?? previous?.reseller_divider,
+				description: body.description === undefined ? previous?.description : body.description
+			});
+
+			if (body.copy_files && previous) {
+				const copy = (fileId: number) => {
+					const file = this.files.get(fileId)!;
+
+					return this.#storeFile(file.record.name, file.content).id;
+				};
+
+				if (previous.model_file_id) added.model_file_id = copy(previous.model_file_id);
+				for (const file of product.files.filter(
+					(item) => item.product_version_id === previous.id
+				)) {
+					product.files.push({ ...file, id: copy(file.id), product_version_id: added.id });
+				}
+			}
+
+			return route.fulfill({ status: 201, json: added });
+		}
+
+		if (versionId) {
+			const version = product.versions.find((item) => item.id === Number(versionId));
+
+			if (!version) return FakeApi.#error(route, 404, 'not_found');
+
+			if (files) return this.#answerForProductFiles(route, product, version, fileId);
+
+			if (method === 'GET') return route.fulfill({ json: version });
+
+			if (method === 'PATCH') {
+				const patch = request.postDataJSON() as ProductVersionPatch;
+				const refusal =
+					FakeApi.#descriptionRefusal(patch.description) ?? this.#fileRefusal(patch.model_file_id);
+
+				if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+				if (patch.model_file_id !== undefined) {
+					if (version.model_file_id) this.files.delete(version.model_file_id);
+					version.model_file_id = patch.model_file_id;
+				}
+				if (patch.price !== undefined) version.price = patch.price;
+				if (patch.reseller_divider !== undefined) version.reseller_divider = patch.reseller_divider;
+				if (patch.description !== undefined)
+					version.description = patch.description?.trim() || null;
+
+				return route.fulfill({ json: version });
+			}
+
+			return FakeApi.#error(route, 405, 'method_not_allowed');
+		}
+
+		if (method === 'GET') return route.fulfill({ json: shown(product) });
+
+		if (method === 'PATCH') {
+			const patch = request.postDataJSON() as ProductPatch;
+			const changed = {
+				...product,
+				category_id: patch.category
+					? this.#entryId('product_category', patch.category)
+					: product.category_id,
+				collection_id: patch.collection
+					? this.#entryId('collection', patch.collection)
+					: product.collection_id,
+				name: patch.name === undefined ? product.name : patch.name?.trim() || null,
+				code:
+					patch.name === null
+						? null
+						: (product.code ?? patch.name?.trim().slice(0, 3).toUpperCase() ?? null),
+				current_version_id: patch.current_version_id ?? product.current_version_id
+			};
+
+			if (!product.versions.some((version) => version.id === changed.current_version_id)) {
+				return FakeApi.#error(route, 422, 'unknown_reference');
+			}
+
+			if (this.#productTaken(changed)) return FakeApi.#error(route, 409, 'name_taken');
+
+			Object.assign(product, changed);
+
+			return route.fulfill({ json: shown(product) });
+		}
+
+		if (method === 'DELETE') {
+			for (const version of product.versions) {
+				if (version.model_file_id) this.files.delete(version.model_file_id);
+			}
+			for (const file of product.files) this.files.delete(file.id);
+			this.products.splice(this.products.indexOf(product), 1);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** The routes of a version's files: listing them, adding one with its type, and removing one. */
+	#answerForProductFiles(
+		route: Route,
+		product: StoredProduct,
+		version: ProductVersion,
+		fileId: string | undefined
+	) {
+		const request = route.request();
+		const files = product.files.filter((file) => file.product_version_id === version.id);
+
+		if (fileId === undefined) {
+			if (request.method() === 'GET') return route.fulfill({ json: files });
+
+			const body = request.postDataJSON() as NewProductVersionFile;
+			const refusal = this.#fileRefusal(body.file_id);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			const file = {
+				id: body.file_id,
+				product_version_id: version.id,
+				file_type_id: this.#entryId('file_type', body.file_type)
+			};
+
+			product.files.push(file);
+
+			return route.fulfill({ status: 201, json: file });
+		}
+
+		const file = files.find((item) => item.id === Number(fileId));
+
+		if (!file) return FakeApi.#error(route, 404, 'not_found');
+
+		if (request.method() === 'DELETE') {
+			product.files.splice(product.files.indexOf(file), 1);
+			this.files.delete(file.id);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** Creates the product, without a version, its category and collection joining their vocabularies by name. */
+	#createProduct({ category, collection, name }: NewProduct) {
+		const product: StoredProduct = {
+			id: this.#nextProductId++,
+			category_id: this.#entryId('product_category', category),
+			collection_id: this.#entryId('collection', collection),
+			name: name?.trim() || null,
+			code: name ? name.trim().slice(0, 3).toUpperCase() : null,
+			current_version_id: null,
+			versions: [],
+			files: []
+		};
+
+		this.products.push(product);
+
+		return product;
+	}
+
+	/** Adds the product's version numbered after its highest, which goes on sale. */
+	#addProductVersion(
+		product: StoredProduct,
+		fields: Pick<ProductVersionPatch, 'price' | 'reseller_divider' | 'description'>
+	) {
+		const version: ProductVersion = {
+			id: this.#nextProductVersionId++,
+			product_id: product.id,
+			number: Math.max(0, ...product.versions.map((item) => item.number)) + 1,
+			price: fields.price ?? '0',
+			reseller_divider: fields.reseller_divider ?? '2.2',
+			description: fields.description?.trim() || null,
+			model_file_id: null
+		};
+
+		product.versions.push(version);
+		product.current_version_id = version.id;
+
+		return version;
+	}
+
+	/** Whether another product has the category, collection and name of `product`. */
+	#productTaken(product: Product) {
+		return this.products.some(
+			(other) =>
+				other.id !== product.id &&
+				other.category_id === product.category_id &&
+				other.collection_id === product.collection_id &&
+				other.name === product.name
+		);
+	}
+
+	/** The entry of the built-in referential `builtin` that `ref` names, added to it when it lacks a name given. */
+	#entryId(builtin: BuiltinReferential, ref: EntryRef) {
+		const referential = this.#referentials.find((item) => item.builtin === builtin)!;
+
+		if ('id' in ref) return ref.id;
+
+		const existing = referential.entries.find((entry) => entry.name === ref.name.trim());
+
+		if (existing) return existing.id;
+
+		this.#seed(referential, [{ name: ref.name.trim() }]);
+
+		return referential.entries.at(-1)!.id;
 	}
 
 	/** The settings route: the settings, and a change to some of them; a page size must be a whole number above 0. */
@@ -992,6 +1325,17 @@ export class FakeApi {
 		const phone = parsePhoneNumberFromString(fields.phone, 'FR');
 
 		return phone?.isValid() ? { ...fields, phone: phone.number } : undefined;
+	}
+
+	/** A material's category given by its identifier, as the API stores it. */
+	static #materialCategory(fields: Partial<Material> & Pick<MaterialPatch, 'category'>) {
+		const { category, ...stored } = fields;
+
+		if (category === undefined) return stored;
+
+		if (category === null) return { ...stored, category_id: null };
+
+		return 'id' in category ? { ...stored, category_id: category.id } : undefined;
 	}
 
 	static #error(route: Route, status: number, code: ErrorCode) {
