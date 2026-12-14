@@ -13,7 +13,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
-	import { euros, exactly } from '#lib/format.js';
+	import { euros } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -45,7 +45,6 @@
 		models,
 		printedProfiles,
 		setPrintedProfiles,
-		units,
 		type ExampleKind,
 		type Filament,
 		type Kind,
@@ -58,6 +57,7 @@
 		listMaterials,
 		materialBody,
 		materialForm,
+		unitPriceText,
 		type Material,
 		type MaterialForm
 	} from './materials.js';
@@ -82,11 +82,6 @@
 	} from './suppliers.js';
 
 	const euro = euros();
-	const preciseEuro = new Intl.NumberFormat(getLocale(), {
-		style: 'currency',
-		currency: 'EUR',
-		maximumFractionDigits: 3
-	});
 	const gram = new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'gram' });
 
 	const lists: Record<ExampleKind, Filament[]> = { filaments };
@@ -196,9 +191,7 @@
 
 	/** The material's best price per unit, such as « 1,25 €/m », or a dash without offers. */
 	function bestPriceText(material: Material) {
-		if (material.best_price === null) return '—';
-
-		return `${exactly(preciseEuro, material.best_price)}${units[material.unit].per()}`;
+		return unitPriceText(material.best_price, material.unit);
 	}
 
 	/** The profiles of the piece's current version. */

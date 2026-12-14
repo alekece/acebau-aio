@@ -13,8 +13,21 @@ const socket: MaterialSeed = {
 	offer_count: 2
 };
 
-function fakeApi(materials: MaterialSeed[] = [], categories: EntrySeed[] = []) {
-	return new FakeApi([], [], [], [], { material_category: categories }, [], [], materials);
+function fakeApi(
+	materials: MaterialSeed[] = [],
+	categories: EntrySeed[] = [],
+	suppliers: string[] = []
+) {
+	return new FakeApi(
+		[],
+		[],
+		[],
+		suppliers.map((name) => ({ name })),
+		{ material_category: categories },
+		[],
+		[],
+		materials
+	);
 }
 
 async function open(page: Page, api: FakeApi, path = LIST) {
@@ -27,6 +40,34 @@ function rows(page: Page) {
 		.getByRole('tabpanel')
 		.getByRole('row')
 		.filter({ hasNot: page.getByRole('columnheader') });
+}
+
+/** The saved offers of the material page, each with its unit price. */
+function offerRows(page: Page) {
+	return page.getByRole('row').filter({ hasText: '€/m' });
+}
+
+/** Picks `name` in the combobox `id`, creating it when it is not offered yet. */
+async function choose(page: Page, id: string, name: string) {
+	await page.locator(id).click();
+	await page.getByPlaceholder('Rechercher…').last().fill(name);
+	await page
+		.getByRole('option', { name: new RegExp(`^(${name}|Créer « ${name} »)$`) })
+		.first()
+		.click();
+}
+
+/** Fills in a new offer of the material page, its lot in centimetres, then confirms it. */
+async function addOffer(
+	page: Page,
+	offer: { supplier: string; price: string; lot: string; link: string }
+) {
+	await page.getByRole('button', { name: 'Nouvelle offre' }).click();
+	await choose(page, '#offer-new-supplier', offer.supplier);
+	await page.locator('#offer-new-price').fill(offer.price);
+	await page.locator('#offer-new-lot').fill(offer.lot);
+	await page.locator('#offer-new-link').fill(offer.link);
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
 }
 
 test('lists materials with their best price, sorting, search and pages of 15 rows', async ({
@@ -216,4 +257,153 @@ test('says why a material request failed from its error code', async ({ page }) 
 
 	await page.goto('/components/materials/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
+});
+
+test('adds a material with two offers, one from a supplier typed anew', async ({ page }) => {
+	const api = fakeApi([], [], ['Amazon']);
+
+	await open(page, api);
+	await page.getByRole('button', { name: 'Nouveau matériau' }).click();
+	await page.getByRole('dialog').locator('#material-name').fill('Câble textile');
+	await page.getByRole('dialog').locator('#material-unit').click();
+	await page.getByRole('option', { name: 'Mètres' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+	await expect(page).toHaveURL(/\/components\/materials\/1$/);
+	await expect(page.getByText('Aucune offre')).toBeVisible();
+
+	await addOffer(page, {
+		supplier: 'Amazon',
+		price: '12.90',
+		lot: '1000',
+		link: 'https://www.amazon.fr/cable'
+	});
+	await expect(offerRows(page)).toHaveCount(1);
+	await addOffer(page, {
+		supplier: 'Lumière & Co',
+		price: '25',
+		lot: '2000',
+		link: 'https://lumiere.example/cable'
+	});
+	await expect(offerRows(page)).toHaveCount(2);
+
+	expect(api.suppliers.map((supplier) => supplier.name)).toEqual(['Amazon', 'Lumière & Co']);
+	expect(api.savedOffers).toEqual([
+		{
+			supplier_id: 1,
+			brand: null,
+			lot_price: '12.9',
+			quantity_per_lot: '10',
+			link: 'https://www.amazon.fr/cable'
+		},
+		{
+			supplier_id: 2,
+			brand: null,
+			lot_price: '25',
+			quantity_per_lot: '20',
+			link: 'https://lumiere.example/cable'
+		}
+	]);
+
+	await page.reload();
+	await expect(offerRows(page).filter({ hasText: 'Amazon' })).toContainText('1,29 €/m');
+	await expect(offerRows(page).filter({ hasText: 'Lumière & Co' })).toContainText('1,25 €/m');
+	await expect(page.locator('#offer-1-lot')).toHaveValue('2000');
+	for (const [supplier, link] of [
+		['Amazon', 'https://www.amazon.fr/cable'],
+		['Lumière & Co', 'https://lumiere.example/cable']
+	]) {
+		await expect(
+			offerRows(page).filter({ hasText: supplier }).getByRole('link', { name: 'Ouvrir le lien' })
+		).toHaveAttribute('href', link);
+	}
+
+	await page.getByRole('link', { name: 'Matériaux' }).click();
+	await expect(rows(page).first()).toContainText('1,25 €/m');
+	await expect(rows(page).first().getByRole('cell').nth(3)).toHaveText('2');
+
+	await page.goto('/components?tab=suppliers');
+	await expect(rows(page).filter({ hasText: 'Lumière & Co' })).toHaveCount(1);
+});
+
+test('edits offers in place, sorts, searches and pages them, and asks before removing one', async ({
+	page
+}) => {
+	const api = fakeApi([{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon', 'Ikea']);
+
+	for (let price = 11; price <= 21; price++) {
+		api.addOffer(1, { supplier_id: 1, lot_price: String(price), quantity_per_lot: '10' });
+	}
+
+	await open(page, api, '/components/materials/1');
+	await expect(offerRows(page)).toHaveCount(10);
+	await page.getByRole('button', { name: 'Page suivante' }).click();
+	await expect(offerRows(page)).toHaveCount(1);
+	await expect(offerRows(page)).toContainText('2,10 €/m');
+	await page.getByRole('button', { name: 'Page précédente' }).click();
+
+	await page.getByRole('button', { name: 'Prix unitaire' }).click();
+	await page.getByRole('button', { name: 'Prix unitaire' }).click();
+	await expect(offerRows(page).first()).toContainText('2,10 €/m');
+
+	await page.getByPlaceholder('Rechercher…').fill('1,50');
+	await expect(offerRows(page)).toHaveCount(1);
+	await page.getByPlaceholder('Rechercher…').fill('');
+	await page.getByRole('button', { name: 'Prix unitaire' }).click();
+
+	await page.locator('#offer-0-price').fill('9');
+	await page.locator('#offer-0-price').press('Tab');
+	await expect(offerRows(page).first()).toContainText('0,90 €/m');
+	expect(api.savedOffers.at(-1)).toEqual({ lot_price: '9' });
+
+	await page.locator('#offer-0-brand').fill('Lumi');
+	await page.locator('#offer-0-brand').press('Tab');
+	await expect.poll(() => api.offers[0].brand).toBe('Lumi');
+	expect(api.savedOffers.at(-1)).toEqual({ brand: 'Lumi' });
+
+	await choose(page, '#offer-0-supplier', 'Ikea');
+	await expect.poll(() => api.offers[0].supplier_id).toBe(2);
+	expect(api.savedOffers.at(-1)).toEqual({ supplier_id: 2 });
+
+	await page.getByRole('button', { name: 'Nouvelle offre' }).click();
+	await expect(page.getByRole('button', { name: 'Valider la ligne' })).toBeDisabled();
+	await page.getByRole('button', { name: 'Annuler' }).click();
+	await expect(page.locator('#offer-new-price')).toHaveCount(0);
+
+	await offerRows(page).first().getByRole('button', { name: 'Retirer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText("L'offre est supprimée définitivement.");
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(page.locator('#offer-0-brand')).not.toHaveValue('Lumi');
+	expect(api.offers).toHaveLength(10);
+	expect(api.materials[0]).toMatchObject({ best_price: '1.2', offer_count: 10 });
+	expect(api.savedOffers).toHaveLength(3);
+});
+
+test('saves a new offer once when its confirmation is clicked twice', async ({ page }) => {
+	const api = fakeApi([{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon']);
+
+	await open(page, api, '/components/materials/1');
+	await page.getByRole('button', { name: 'Nouvelle offre' }).click();
+	await choose(page, '#offer-new-supplier', 'Amazon');
+	await page.locator('#offer-new-price').fill('12.90');
+	await page.locator('#offer-new-lot').fill('1000');
+	await page.getByRole('button', { name: 'Valider la ligne' }).dblclick();
+
+	await expect(offerRows(page)).toHaveCount(1);
+	expect(api.offers).toHaveLength(1);
+});
+
+test('keeps a new offer whose supplier no longer exists and says why', async ({ page }) => {
+	const api = fakeApi([{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon']);
+
+	await open(page, api, '/components/materials/1');
+	await expect(page.getByText('Aucune offre')).toBeVisible();
+	api.suppliers.splice(0, 1);
+	await addOffer(page, { supplier: 'Amazon', price: '12.90', lot: '1000', link: '' });
+
+	await expect(page.getByText("Un élément choisi n'existe plus")).toBeVisible();
+	await expect(page.locator('#offer-new-price')).toHaveValue('12.90');
+	expect(api.offers).toHaveLength(0);
 });

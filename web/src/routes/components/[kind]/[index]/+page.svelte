@@ -4,6 +4,7 @@
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
@@ -55,11 +56,9 @@
 		filamentName,
 		filaments,
 		models,
-		offersOfMaterial,
 		printedProfiles,
 		setPrintedProfiles,
 		suppliers,
-		units,
 		type Kind,
 		type Offer,
 		type Profile
@@ -68,11 +67,17 @@
 	import MaterialFields from '../../MaterialFields.svelte';
 	import {
 		listMaterialCategories,
+		listMaterialOffers,
 		MATERIAL_FIELDS,
 		materialBody,
 		materialForm,
+		quantityUnits,
+		unitPriceText,
 		type MaterialForm,
-		type MaterialPatch
+		type MaterialOffer,
+		type MaterialPatch,
+		type NewOffer,
+		type OfferPatch
 	} from '../../materials.js';
 	import PieceFields from '../../PieceFields.svelte';
 	import {
@@ -88,12 +93,27 @@
 	} from '../../pieces.js';
 	import SupplierFields from '../../SupplierFields.svelte';
 	import {
+		listSuppliers,
 		SUPPLIER_FIELDS,
 		supplierBody,
 		supplierForm,
+		type Supplier,
 		type SupplierForm,
 		type SupplierPatch
 	} from '../../suppliers.js';
+
+	/** An offer as its table shows it; one from the API also has its identifier and the unit price it calculates. */
+	type ShownOffer = Offer & { id?: number; unitPrice?: string | null };
+	/** An offer of the material shown, from the API. */
+	type SavedOffer = Required<ShownOffer>;
+
+	const OFFER_FIELDS = [
+		'supplier',
+		'brand',
+		'price',
+		'perLot',
+		'link'
+	] as const satisfies ReadonlyArray<keyof Offer>;
 
 	const euro = euros();
 	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
@@ -129,8 +149,12 @@
 	let materialCategories = $state<string[]>();
 	// Each material's fields as last saved, by identifier, so a save sends only what changed since.
 	const savedMaterials = new SvelteMap<number, MaterialForm>();
-	// The example offers of the material shown, until the API serves them.
-	let materialOffers = $state<Offer[]>([]);
+	// The offers of the material shown, from the oldest.
+	let materialOffers = $state<SavedOffer[]>([]);
+	// Each offer's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedOffers = new SvelteMap<number, SavedOffer>();
+	// The suppliers an offer of the material can come from.
+	let offerSuppliers = $state<Supplier[]>([]);
 	const filament = $derived(kind === 'filaments' ? filaments[index] : undefined);
 	// The supplier comes from the API, found by its identifier in the address; its fields are edited in place.
 	let supplier = $state<SupplierForm & { id: number }>();
@@ -139,7 +163,7 @@
 	let loadError = $state<unknown>();
 	let loads = 0;
 
-	const offers = $derived(material ? materialOffers : filament?.offers);
+	const offers = $derived<ShownOffer[] | undefined>(material ? materialOffers : filament?.offers);
 	const supplierName = $derived(supplier?.name);
 	const sold = $derived(
 		supplierName
@@ -163,7 +187,12 @@
 			supplier: (offer) => offer.supplier,
 			brand: (offer) => offer.brand,
 			price: (offer) => Number(offer.price),
-			lot: (offer) => Number(offer.perLot)
+			lot: (offer) => Number(offer.perLot),
+			unit: {
+				// An offer without a unit price sorts after every priced one.
+				key: (offer) => new Big(offer.unitPrice ?? Number.MAX_SAFE_INTEGER),
+				text: (offer) => (material ? unitPriceText(offer.unitPrice ?? null, material.unit) : '')
+			}
 		},
 		'table'
 	);
@@ -180,7 +209,9 @@
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 	let newProfile = $state<Profile | null>(null);
-	let newOffer = $state<Offer | null>(null);
+	let newOffer = $state<ShownOffer | null>(null);
+	/** The new offer being saved, which a second confirmation must not send again. */
+	let savingOffer: ShownOffer | null = null;
 	let previewing = $state(false);
 	const previewTitle = $derived(piece ? `${title} · v${piece.current.number}` : '');
 
@@ -275,13 +306,7 @@
 
 	/** Runs `change` of the piece `id` after its earlier saves, its status showing in the header; rejects as it does. */
 	function queuePieceChange(id: number, change: (id: number) => Promise<unknown>) {
-		let outcome: Promise<unknown> = Promise.resolve();
-		const queued = resourceAutosave(pieceResource(id)).save(
-			() => (outcome = change(id)),
-			pieceResource(id)
-		);
-
-		return queued.then(() => outcome);
+		return queueChange(pieceResource(id), () => change(id));
 	}
 
 	/** Queues `change` of the piece shown after its earlier saves, its status showing in the header. */
@@ -387,12 +412,14 @@
 	function openMaterial(id: number) {
 		const load = ++loads;
 		const read = async () => {
-			const [loaded, entries] = await Promise.all([
+			const [loaded, entries, offered, known] = await Promise.all([
 				ApiError.unwrap(api.GET('/api/materials/{id}', { params: { path: { id } } })),
-				listMaterialCategories()
+				listMaterialCategories(),
+				listMaterialOffers(id),
+				listSuppliers()
 			]);
 
-			return { loaded, entries };
+			return { loaded, entries, offered, known };
 		};
 
 		material = undefined;
@@ -400,7 +427,7 @@
 		settled(materialResource(id))
 			.then(() => fresh(read))
 			.then(
-				({ loaded, entries }) => {
+				({ loaded, entries, offered, known }) => {
 					if (load !== loads) return;
 
 					const category = entries.find((entry) => entry.id === loaded.category_id)?.name;
@@ -408,7 +435,9 @@
 
 					materialCategories = entries.map((entry) => entry.name);
 					savedMaterials.set(id, form);
-					materialOffers = offersOfMaterial(id);
+					offerSuppliers = known;
+					materialOffers = offered.map(shownOffer);
+					for (const offer of materialOffers) savedOffers.set(offer.id, { ...offer });
 					material = { ...form, id };
 					title = loaded.name;
 				},
@@ -455,6 +484,130 @@
 		);
 	}
 
+	/** An offer of the material as its table shows it, with its supplier's name. */
+	function shownOffer(offer: MaterialOffer): SavedOffer {
+		return {
+			id: offer.id,
+			supplier: offerSuppliers.find((item) => item.id === offer.supplier_id)?.name ?? '',
+			brand: offer.brand ?? '',
+			price: offer.lot_price,
+			perLot: offer.quantity_per_lot,
+			link: offer.link ?? '',
+			unitPrice: offer.unit_price
+		};
+	}
+
+	/** The identifier of the supplier named `name`, created first when no supplier has this name. */
+	async function supplierId(name: string) {
+		const known = offerSuppliers.find((item) => item.name === name);
+
+		if (known) return known.id;
+
+		const created = await ApiError.unwrap(api.POST('/api/suppliers', { body: { name } }));
+
+		offerSuppliers.push(created);
+
+		return created.id;
+	}
+
+	/** The `fields` of an offer as the API takes them, a blank brand or link cleared. */
+	async function offerBody(offer: Offer, fields: readonly (typeof OFFER_FIELDS)[number][]) {
+		const optional = (text: string) => (text.trim() === '' ? null : text);
+		const body: OfferPatch = {};
+
+		for (const field of fields) {
+			if (field === 'supplier') body.supplier_id = await supplierId(offer.supplier);
+			if (field === 'brand') body.brand = optional(offer.brand);
+			if (field === 'price') body.lot_price = offer.price;
+			if (field === 'perLot') body.quantity_per_lot = offer.perLot;
+			if (field === 'link') body.link = optional(offer.link);
+		}
+
+		return body;
+	}
+
+	/** Queues a save of what changed in the offer, as it is when left; a required field left blank is not sent. */
+	function saveOffer(offer: SavedOffer) {
+		if (!material) return;
+
+		const { id } = material;
+		const current = $state.snapshot(offer);
+
+		void resourceAutosave(materialResource(id)).save(async () => {
+			const saved = savedOffers.get(current.id);
+
+			if (!saved) return;
+
+			const fields = OFFER_FIELDS.filter(
+				(field) =>
+					current[field] !== saved[field] &&
+					(current[field] || field === 'brand' || field === 'link')
+			);
+
+			if (fields.length === 0) return;
+
+			const request = api.PATCH('/api/materials/{id}/offers/{offer_id}', {
+				params: { path: { id, offer_id: current.id } },
+				body: await offerBody(current, fields)
+			});
+			const updated = await ApiError.unwrap(request);
+
+			savedOffers.set(current.id, { ...saved, ...current, unitPrice: updated.unit_price });
+			offer.unitPrice = updated.unit_price;
+		}, materialResource(id));
+	}
+
+	/** Adds the offer to the material `id`, then shows it in the table where it lands in the chosen order. */
+	async function addMaterialOffer(id: number, offer: ShownOffer) {
+		const body = (await offerBody($state.snapshot(offer), OFFER_FIELDS)) as NewOffer;
+		const request = api.POST('/api/materials/{id}/offers', { params: { path: { id } }, body });
+		const added = shownOffer(await ApiError.unwrap(request));
+
+		savedOffers.set(added.id, { ...added });
+		if (material?.id !== id) return;
+
+		materialOffers.push(added);
+		if (newOffer === offer) newOffer = null;
+		showOffer(materialOffers.at(-1)!);
+	}
+
+	/** Deletes the offer of the material `id` for good; a failure says why and keeps it. */
+	async function deleteMaterialOffer(id: number, offer: SavedOffer) {
+		const request = api.DELETE('/api/materials/{id}/offers/{offer_id}', {
+			params: { path: { id, offer_id: offer.id } }
+		});
+
+		await ApiError.unwrap(request).catch((error: unknown) => {
+			toast.error(ApiError.message(error));
+			throw error;
+		});
+
+		if (materialOffers.includes(offer)) materialOffers.splice(materialOffers.indexOf(offer), 1);
+	}
+
+	/** Asks to remove the offer; the confirmation removes it from the item shown when asked. */
+	function askOfferDeletion(offer: ShownOffer) {
+		if (!offers) return;
+
+		const id = material?.id;
+
+		askDeletion({
+			title: m.offer_delete_title({ name: offer.supplier }),
+			description: m.offer_delete_description(),
+			remove:
+				id === undefined
+					? removeFrom(offers, offer)
+					: () =>
+							queueChange(materialResource(id), () => deleteMaterialOffer(id, offer as SavedOffer))
+		});
+	}
+
+	/** Saves a change of the offer: through the API for a material's, on this page for a filament's. */
+	function offerChanged(offer: ShownOffer) {
+		if (material) saveOffer(offer as SavedOffer);
+		else save();
+	}
+
 	/** Shows the supplier `id` once no save of it is in flight, by this page or one left since. */
 	function openSupplier(id: number) {
 		const load = ++loads;
@@ -483,6 +636,14 @@
 
 	function supplierResource(id: number) {
 		return `/api/suppliers/${id}`;
+	}
+
+	/** Runs `change` after the earlier saves of `resource`, its status showing in the header; rejects as it does. */
+	function queueChange(resource: string, change: () => Promise<unknown>) {
+		let outcome: Promise<unknown> = Promise.resolve();
+		const queued = resourceAutosave(resource).save(() => (outcome = change()), resource);
+
+		return queued.then(() => outcome);
 	}
 
 	function resourceAutosave(resource: string) {
@@ -532,7 +693,7 @@
 			return;
 		}
 
-		// A piece's profiles and a material's offers stay on this page until the API serves them.
+		// A piece's profiles and a filament stay on this page until the API serves them.
 		if (kind === 'filaments') title = currentName();
 		void autosave.save();
 	}
@@ -559,6 +720,10 @@
 			return saveMaterialField(materialField);
 		}
 
+		const offerRow = /^offer-(\d+)-/.exec(target.id);
+
+		if (kind === 'materials' && offerRow) return saveOffer(materialOffers[Number(offerRow[1])]);
+
 		if (kind !== 'suppliers') return save();
 
 		const name = target.id.replace('supplier-site', 'supplier-website').replace('supplier-', '');
@@ -573,7 +738,7 @@
 		newOffer = { supplier: '', brand: '', price: '', perLot: '', link: '' };
 	}
 
-	function offerReady(offer: Offer, withLot: boolean) {
+	function offerReady(offer: ShownOffer, withLot: boolean) {
 		return Boolean(offer.supplier && offer.price && (!withLot || offer.perLot));
 	}
 
@@ -583,10 +748,27 @@
 
 		const offer = newOffer;
 
+		if (material) {
+			if (savingOffer === offer) return;
+
+			const { id } = material;
+
+			savingOffer = offer;
+			queueChange(materialResource(id), () => addMaterialOffer(id, offer))
+				.catch(() => {})
+				.finally(() => (savingOffer = null));
+
+			return;
+		}
+
 		offers.push(offer);
 		newOffer = null;
-		offerView.page = Math.floor(offerView.matching.indexOf(offer) / offerView.perPage) + 1;
+		showOffer(offer);
 		save();
+	}
+
+	function showOffer(offer: ShownOffer) {
+		offerView.page = Math.floor(offerView.matching.indexOf(offer) / offerView.perPage) + 1;
 	}
 
 	function addProfile() {
@@ -901,6 +1083,13 @@
 							label={m.offer_per_lot()}
 							class="w-40 min-w-40"
 						/>
+						<SortableHead
+							view={offerView}
+							column="unit"
+							label={m.offer_unit_price()}
+							class="w-32 min-w-32"
+							end
+						/>
 					{/if}
 					<Table.Head class="min-w-48">{m.offer_link()}</Table.Head>
 					<Table.Head class="w-28 min-w-28">
@@ -913,13 +1102,13 @@
 					{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
 				{:else}
 					{#if !newOffer}
-						<EmptyRow columns={6} icon={StoreIcon} label={m.offer_none()} />
+						<EmptyRow columns={withLot ? 7 : 4} icon={StoreIcon} label={m.offer_none()} />
 					{/if}
 				{/each}
 				{#if newOffer}
 					{@render offerRow(newOffer, 'offer-new', withLot, true)}
 				{:else}
-					<AddRow columns={withLot ? 6 : 4} label={m.offer_add()} onclick={addOffer} />
+					<AddRow columns={withLot ? 7 : 4} label={m.offer_add()} onclick={addOffer} />
 				{/if}
 			</Table.Body>
 		</Table.Root>
@@ -1014,16 +1203,21 @@
 	</Table.Row>
 {/snippet}
 
-{#snippet offerRow(offer: Offer, id: string, withLot: boolean, pending: boolean)}
+{#snippet offerRow(offer: ShownOffer, id: string, withLot: boolean, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<CreatableCombobox
 				id={`${id}-supplier`}
 				label={m.offer_supplier()}
-				bind:value={() => offer.supplier, (value) => ((offer.supplier = value), pending || save())}
-				options={suppliers.map((item) => item.name)}
+				bind:value={
+					() => offer.supplier,
+					(value) => ((offer.supplier = value), pending || offerChanged(offer))
+				}
+				options={(material ? offerSuppliers : suppliers).map((item) => item.name)}
 				placeholder={m.offer_supplier_choose()}
-				oncreate={(name: string) => suppliers.push({ name, site: '' })}
+				oncreate={(name: string) =>
+					// A material's offer creates its new supplier once the offer is saved.
+					material || suppliers.push({ name, site: '' })}
 			/>
 		</Table.Cell>
 		{#if withLot}
@@ -1050,9 +1244,13 @@
 					id={`${id}-lot`}
 					label={m.offer_per_lot()}
 					bind:value={offer.perLot}
-					units={units[material?.unit ?? 'piece'].entries()}
+					units={quantityUnits(material?.unit ?? 'piece')}
 					preferred={material?.unit === 'gram' ? display.mass_unit : display.length_unit}
 				/>
+			</Table.Cell>
+			<!-- The unit price is the API's, rounded for display only. -->
+			<Table.Cell class="text-right tabular-nums">
+				{pending || !material ? '' : unitPriceText(offer.unitPrice ?? null, material.unit)}
 			</Table.Cell>
 		{/if}
 		<Table.Cell>
@@ -1064,13 +1262,7 @@
 				ready={offerReady(offer, withLot)}
 				onconfirm={confirmOffer}
 				oncancel={() => (newOffer = null)}
-				onremove={() =>
-					offers &&
-					askDeletion({
-						title: m.offer_delete_title({ name: offer.supplier }),
-						description: m.offer_delete_description(),
-						remove: removeFrom(offers, offer)
-					})}
+				onremove={() => askOfferDeletion(offer)}
 			>
 				{#if offer.link && !pending}
 					<IconButton label={m.offer_open()} href={offer.link} target="_blank" rel="noreferrer">
