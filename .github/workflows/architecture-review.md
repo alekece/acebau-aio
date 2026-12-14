@@ -155,7 +155,9 @@ safe-outputs:
     fallback-as-issue: false
     max: 4
     allowed-files:
+      - "crates/*/src/*.rs"
       - "crates/*/src/**/*.rs"
+      - "crates/*/tests/*.rs"
       - "crates/*/tests/**/*.rs"
       - "crates/*/migrations/*.sql"
       - "web/src/lib/api/openapi.json"
@@ -183,7 +185,8 @@ not. A pull request review sees only its own diff; look for what accumulates acr
    a first review; read `git diff <commit>..HEAD` and look at how the new code fits the code around it.
 2. One area of the code, taken in turn: a domain operation with its route, model and tests, or a shared module.
    The repo memory records the areas already reviewed; take one never reviewed, otherwise the one reviewed least
-   recently. After the review, record the area with this commit and today's date.
+   recently. Once the review completes, with a clean noop, pull requests or an issue, record the area with this
+   commit and today's date; record nothing when the run fails.
 
 Look for business rules written in more than one place, handlers or models doing another layer's work, items with
 more than one responsibility, abstractions used once or missing where a pattern repeats, names that do not follow
@@ -200,7 +203,7 @@ introducing the code already settled, or that the maintainer already declined in
 pull request from a `chore/architecture-review/` branch. Before submitting, check again for an open proposal from
 such a branch.
 
-- When nothing needs improving, call noop with exactly `Clean architecture review`.
+- When nothing needs improving, call noop with exactly `Clean architecture review`; it is then the only output.
 - When evidence is unavailable or checks fail, describe the reason in noop. The run then fails, so this commit
   stays eligible for review.
 - For each improvement whose best solution is clear, implement all of it within the permitted source, test,

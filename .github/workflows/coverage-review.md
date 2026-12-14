@@ -128,7 +128,7 @@ safe-outputs:
     fallback-as-issue: false
     max: 1
     max-patch-files: 3
-    allowed-files: ["crates/*/tests/*.rs", "crates/*/src/**/*.rs", "web/tests/*.test.ts"]
+    allowed-files: ["crates/*/tests/*.rs", "crates/*/src/*.rs", "crates/*/src/**/*.rs", "web/tests/*.test.ts"]
   noop:
     report-as-issue: false
 timeout-minutes: 35
