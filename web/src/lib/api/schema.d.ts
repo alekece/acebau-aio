@@ -1090,7 +1090,8 @@ export interface components {
 			| 'profile_taken'
 			| 'variant_taken'
 			| 'sku_taken'
-			| 'file_too_large';
+			| 'file_too_large'
+			| 'cross_origin_request';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
 			code: components['schemas']['ErrorCode'];
