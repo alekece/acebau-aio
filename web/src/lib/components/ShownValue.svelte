@@ -16,12 +16,12 @@
 	} = $props();
 </script>
 
-<!-- A calculated value shown among fields: shaped like one, but shaded and inert, so nobody tries to type in it.
-	The read-only textbox role is what lets it be marked invalid; <output> stays so a label can name it. -->
+<!-- A calculated value shown among fields: shaped like one, but shaded and inert, so nobody tries to type in it. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <output
 	{id}
 	role="textbox"
+	aria-live="polite"
 	aria-readonly="true"
 	aria-invalid={invalid || undefined}
 	class={cn(
