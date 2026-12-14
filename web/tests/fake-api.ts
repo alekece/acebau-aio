@@ -423,7 +423,10 @@ export class FakeApi {
 	#answer(route: Route) {
 		const path = new URL(route.request().url()).pathname;
 
-		if (route.request().method() === 'DELETE') this.#deleteMachinesOf(path);
+		if (route.request().method() === 'DELETE') {
+			this.#deleteMachinesOf(path);
+			this.#deleteOffersOf(path);
+		}
 
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		const modelProfiles = /^\/api\/machine-models\/(\d+)\/print-profiles$/.exec(path);
@@ -465,6 +468,9 @@ export class FakeApi {
 			return route.fulfill({ json });
 		}
 		if (this.#filaments.serves(path)) return FakeApi.#answerFor(route, path, this.#filaments);
+		const supplierOffers = /^\/api\/suppliers\/(\d+)\/offers$/.exec(path);
+
+		if (supplierOffers) return this.#answerForSupplierOffers(route, Number(supplierOffers[1]));
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/referentials' || path.startsWith('/api/referentials/'))
 			return this.#answerForReferentials(route, path);
@@ -524,6 +530,43 @@ export class FakeApi {
 		this.#price(kind, item);
 
 		return route.fulfill({ json: offer });
+	}
+
+	/** The offers of the supplier `supplierId` with the name of their item, by item name, then from the oldest. */
+	#answerForSupplierOffers(route: Route, supplierId: number) {
+		if (!this.#suppliers.items.some((supplier) => supplier.id === supplierId)) {
+			return FakeApi.#error(route, 404, 'not_found');
+		}
+
+		const kinds = this.entries('filament_kind');
+		const itemName = (offer: Offer) => {
+			if (offer.material_id)
+				return this.materials.find((item) => item.id === offer.material_id)!.name;
+
+			const filament = this.filaments.find((item) => item.id === offer.filament_id)!;
+			const kind = kinds.find((entry) => entry.id === filament.kind_id)?.name;
+
+			return [filament.brand, kind, filament.colour].filter(Boolean).join(' ');
+		};
+		const json = this.offers
+			.filter((offer) => offer.supplier_id === supplierId)
+			.map((offer) => ({ ...offer, item_name: itemName(offer) }))
+			.toSorted((a, b) => a.item_name.localeCompare(b.item_name) || a.id - b.id);
+
+		return route.fulfill({ json });
+	}
+
+	/** Deletes the offers of a supplier deleted at `path`, then calculates their items' figures again. */
+	#deleteOffersOf(path: string) {
+		const [, id] = /^\/api\/suppliers\/(\d+)$/.exec(path) ?? [];
+
+		if (id === undefined) return;
+
+		const kept = this.offers.filter((offer) => offer.supplier_id !== Number(id));
+
+		this.offers.splice(0, this.offers.length, ...kept);
+		for (const material of this.materials) this.#price('materials', material);
+		for (const filament of this.filaments) this.#price('filaments', filament);
 	}
 
 	/** Adds an offer to the material, or the filament, `itemId` as the API stores it, and returns it. */

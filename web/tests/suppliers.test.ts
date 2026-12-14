@@ -247,3 +247,86 @@ test('says why a supplier request failed from its error code', async ({ page }) 
 	await page.goto('/components/suppliers/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
 });
+
+/** A supplier selling a material and a filament, and another selling the material too. */
+function sellingApi() {
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[{ name: 'Atelier Nord' }, { name: 'Comptoir Sud' }],
+		{ filament_kind: [{ name: 'PLA Matte' }] },
+		[],
+		[],
+		[{ name: 'Câble textile', unit: 'metre' }],
+		[],
+		[{ brand: 'Marque Alpha', kind: { name: 'PLA Matte' }, colour: 'Café', shade: '#6f4e37' }]
+	);
+
+	api.addOffer(1, { supplier_id: 1, brand: 'Filéo', lot_price: '12.90', quantity_per_lot: '10' });
+	api.addOffer(1, { supplier_id: 2, lot_price: '14', quantity_per_lot: '10' });
+	api.addOffer(1, { supplier_id: 1, lot_price: '16.99', quantity_per_lot: '1000' }, 'filaments');
+
+	return api;
+}
+
+test('lists the offers of a supplier, each opening its item', async ({ page }) => {
+	const api = sellingApi();
+
+	await open(page, api, '/components/suppliers/1');
+
+	const offers = page.getByRole('row').filter({ has: page.getByRole('link') });
+
+	await expect(offers).toHaveCount(2);
+	await expect(offers.nth(0).getByRole('cell')).toHaveText(['Câble textile', 'Filéo', '1,29 €/m']);
+	await expect(offers.nth(1).getByRole('cell')).toHaveText([
+		'Marque Alpha PLA Matte Café',
+		'',
+		'16,99 €/kg'
+	]);
+
+	await offers.nth(1).getByRole('cell').nth(2).click();
+	await expect(page).toHaveURL(/\/components\/filaments\/1$/);
+	await expect(page.getByRole('heading', { name: 'Marque Alpha PLA Matte Café' })).toBeVisible();
+});
+
+test('shows the supplier again when going back from one of its items', async ({ page }) => {
+	const api = sellingApi();
+
+	await open(page, api, '/components/suppliers/1');
+	await page.getByRole('link', { name: 'Câble textile' }).click();
+	await expect(page).toHaveURL(/\/components\/materials\/1$/);
+	await expect(page.locator('#material-name')).toHaveValue('Câble textile');
+
+	await page.goBack();
+	await expect(page).toHaveURL(/\/components\/suppliers\/1$/);
+	await expect(page.getByRole('heading', { name: 'Atelier Nord' })).toBeVisible();
+	await expect(page.locator('#supplier-name')).toHaveValue('Atelier Nord');
+	await expect(page.locator('#material-name')).toHaveCount(0);
+});
+
+test('lists the items of its offers when deleting a supplier, then deletes them', async ({
+	page
+}) => {
+	const api = sellingApi();
+
+	await open(page, api);
+	await rows(page)
+		.filter({ hasText: 'Atelier Nord' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('avec ses offres sur');
+	await expect(confirmation.getByRole('listitem')).toHaveText([
+		'Câble textile',
+		'Marque Alpha PLA Matte Café'
+	]);
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(rows(page).filter({ hasText: 'Atelier Nord' })).toHaveCount(0);
+	expect(api.offers.map((offer) => offer.supplier_id)).toEqual([2]);
+	expect(api.materials[0].offer_count).toBe(1);
+	expect(api.filaments[0].offer_count).toBe(0);
+});

@@ -14,7 +14,7 @@
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
-	import { euros, fileSize } from '#lib/format.js';
+	import { fileSize } from '#lib/format.js';
 	import { modelFormat } from '#lib/model-format.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
@@ -65,6 +65,7 @@
 		filamentBody,
 		filamentForm,
 		filamentName,
+		kilogramPriceText,
 		listFilamentChoices,
 		listFilamentKinds,
 		type FilamentChoices,
@@ -75,23 +76,28 @@
 	import MaterialFields from '../../MaterialFields.svelte';
 	import {
 		listMaterialCategories,
+		listMaterials,
 		MATERIAL_FIELDS,
 		materialBody,
 		materialForm,
 		quantityUnits,
 		unitPriceText,
 		type MaterialForm,
-		type MaterialPatch
+		type MaterialPatch,
+		type MaterialUnit
 	} from '../../materials.js';
 	import {
 		addOffer as postOffer,
 		changeOffer,
 		deleteOffer,
 		listOffers,
+		listSupplierOffers,
+		offeredItem,
 		type NewOffer,
 		type Offer,
 		type OfferedItem,
-		type OfferPatch
+		type OfferPatch,
+		type SupplierOffer
 	} from '../../offers.js';
 	import PieceFields from '../../PieceFields.svelte';
 	import {
@@ -122,6 +128,15 @@
 	type ShownOffer = OfferForm & { id?: number; unitPrice?: string | null };
 	/** An offer of the item shown, from the API. */
 	type SavedOffer = Required<ShownOffer>;
+	/** An offer of the supplier shown, with the item it sells and its price per unit of that item. */
+	type SoldOffer = {
+		id: number;
+		item: OfferedItem;
+		name: string;
+		brand: string;
+		price: string | null;
+		priceText: string;
+	};
 
 	const OFFER_FIELDS = [
 		'supplier',
@@ -133,7 +148,6 @@
 	/** The fields of a filament's offer, a spool of 1 kg without brand. */
 	const FILAMENT_OFFER_FIELDS = ['supplier', 'price', 'link'] as const;
 
-	const euro = euros();
 	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
 
 	const tabs: Record<Kind, () => string> = {
@@ -184,6 +198,8 @@
 	let supplier = $state<SupplierForm & { id: number }>();
 	// Each supplier's fields as last saved, by identifier, so a save sends only what changed since.
 	const savedSuppliers = new SvelteMap<number, SupplierForm>();
+	// The offers of the supplier shown, by item name.
+	let sold = $state<SoldOffer[]>([]);
 	let loadError = $state<unknown>();
 	let loads = 0;
 
@@ -194,8 +210,6 @@
 			undefined
 	);
 	const offers = $derived<ShownOffer[] | undefined>(offered ? itemOffers : undefined);
-	// The offers a supplier makes are not listed yet.
-	const sold: Array<{ name: string; brand: string; kind: Kind; at: number; offer: OfferForm }> = [];
 
 	const offerView = new TableView(
 		() => offers ?? [],
@@ -217,7 +231,11 @@
 		{
 			name: (entry) => entry.name,
 			brand: (entry) => entry.brand,
-			price: (entry) => Number(entry.offer.price)
+			price: {
+				// An offer without a price sorts after every priced one.
+				key: (entry) => new Big(entry.price ?? Number.MAX_SAFE_INTEGER),
+				text: (entry) => entry.priceText
+			}
 		},
 		'table'
 	);
@@ -231,13 +249,15 @@
 	let previewing = $state(false);
 	const previewTitle = $derived(piece ? `${title} · v${piece.current.number}` : '');
 
-	// A new page, even of another kind with the same index, starts from its saved name.
+	// A new page, even of another kind with the same index, starts from its saved name and shows only its item.
 	$effect.pre(() => {
 		const shown = kind;
 		const id = index;
 
 		untrack(() => {
 			title = '';
+			piece = material = filament = supplier = undefined;
+			loadError = undefined;
 			if (shown === 'pieces') openPiece(id);
 			if (shown === 'materials') openMaterial(id);
 			if (shown === 'filaments') openFilament(id);
@@ -276,8 +296,6 @@
 	function openPiece(id: number) {
 		const load = ++loads;
 
-		piece = undefined;
-		loadError = undefined;
 		settled(pieceResource(id))
 			.then(() => fresh(() => readPiece(id)))
 			.then(
@@ -435,8 +453,6 @@
 			return { loaded, entries, offered, known };
 		};
 
-		material = undefined;
-		loadError = undefined;
 		settled(materialResource(id))
 			.then(() => fresh(read))
 			.then(
@@ -513,8 +529,6 @@
 			return { loaded: filamentForm(loaded, kind), choices, offered, known };
 		};
 
-		filament = undefined;
-		loadError = undefined;
 		settled(filamentResource(id))
 			.then(() => fresh(read))
 			.then(
@@ -702,19 +716,23 @@
 	function openSupplier(id: number) {
 		const load = ++loads;
 		const read = () =>
-			ApiError.unwrap(api.GET('/api/suppliers/{id}', { params: { path: { id } } }));
+			Promise.all([
+				ApiError.unwrap(api.GET('/api/suppliers/{id}', { params: { path: { id } } })),
+				listSupplierOffers(id),
+				listMaterials()
+			]);
 
-		supplier = undefined;
-		loadError = undefined;
 		settled(supplierResource(id))
 			.then(() => fresh(read))
 			.then(
-				(loaded) => {
+				([loaded, offered, materials]) => {
 					if (load !== loads) return;
 
 					const form = supplierForm(loaded);
+					const units = new Map(materials.map((item) => [item.id, item.unit]));
 
 					savedSuppliers.set(id, form);
+					sold = offered.map((offer) => soldOffer(offer, units));
 					supplier = { ...form, id };
 					title = loaded.name;
 				},
@@ -722,6 +740,24 @@
 					if (load === loads) loadError = error;
 				}
 			);
+	}
+
+	/**
+	 * An offer of the supplier as its table shows it: a filament's price per kilogram, or a material's per unit of the
+	 * material, its unit found in `units`.
+	 */
+	function soldOffer(offer: SupplierOffer, units: Map<number, MaterialUnit>): SoldOffer {
+		const item = offeredItem(offer);
+		const shown = { id: offer.id, item, name: offer.item_name, brand: offer.brand ?? '' };
+
+		if (item.kind === 'filaments') {
+			return { ...shown, price: offer.lot_price, priceText: kilogramPriceText(offer.lot_price) };
+		}
+
+		const unit = units.get(item.id);
+		const priceText = unit ? unitPriceText(offer.unit_price, unit) : '—';
+
+		return { ...shown, price: offer.unit_price, priceText };
 	}
 
 	function supplierResource(id: number) {
@@ -1108,10 +1144,10 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each soldView.rows as entry (entry.offer)}
+						{#each soldView.rows as entry (entry.id)}
 							{@const href = resolve('/components/[kind]/[index]', {
-								kind: entry.kind,
-								index: String(entry.at)
+								kind: entry.item.kind,
+								index: String(entry.item.id)
 							})}
 							<Table.Row
 								class="cursor-pointer"
@@ -1119,10 +1155,8 @@
 							>
 								<Table.Cell><RowLink {href}>{entry.name}</RowLink></Table.Cell>
 								<Table.Cell>{entry.brand}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(entry.offer.price))}
-									<span class="text-muted-foreground">{m.unit_excluding_vat_kilogram()}</span>
-								</Table.Cell>
+								<!-- The price is the API's, rounded for display only. -->
+								<Table.Cell class="text-right tabular-nums">{entry.priceText}</Table.Cell>
 							</Table.Row>
 						{:else}
 							<EmptyRow columns={3} icon={StoreIcon} label={m.offer_none()} />
