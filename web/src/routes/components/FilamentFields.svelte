@@ -5,30 +5,33 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { filaments, type Filament } from './example.svelte.js';
+	import { rgbToShade, shadeToRgb } from '../settings/referentials.js';
+	import type { FilamentChoices, FilamentField, FilamentForm } from './filaments.js';
 
 	let {
 		filament = $bindable(),
+		choices = $bindable(),
 		onchange
 	}: {
-		filament: Filament;
-		/** Called when a choice is picked; typed fields report their changes through the form. */
-		onchange?: () => void;
+		filament: FilamentForm;
+		/** What the fields pick from; a brand, kind or colour typed anew is added. */
+		choices: FilamentChoices;
+		/** Called with the fields a pick changed; typed fields report their changes through the form. */
+		onchange: (...fields: FilamentField[]) => void;
 	} = $props();
 
-	// Brands, types and colours already used, to pick again rather than retype.
-	const known = (field: 'brand' | 'type' | 'color') =>
-		[...new Set(filaments.map((item) => item[field]).filter(Boolean))].toSorted((left, right) =>
-			left.localeCompare(right)
-		);
+	const colourNames = $derived([...new Set(choices.colours.map((colour) => colour.name))]);
 
-	/** Takes a known colour with the swatch it already has. */
-	function chooseColor(color: string) {
-		filament.color = color;
-		filament.swatch =
-			filaments.find((item) => item !== filament && item.color === color)?.swatch ??
-			filament.swatch;
-		onchange?.();
+	/** Takes a known colour with the shade it already shows. */
+	function chooseColour(name: string) {
+		if (name === filament.colour) return;
+
+		const shade = choices.colours.find((colour) => colour.name === name)?.shade ?? filament.shade;
+		const changed: FilamentField[] = shade === filament.shade ? ['colour'] : ['colour', 'shade'];
+
+		filament.colour = name;
+		filament.shade = shade;
+		onchange(...changed);
 	}
 </script>
 
@@ -38,43 +41,48 @@
 		<CreatableCombobox
 			required
 			id="filament-brand"
-			bind:value={() => filament.brand, (value) => ((filament.brand = value), onchange?.())}
-			options={known('brand')}
+			bind:value={() => filament.brand, (value) => ((filament.brand = value), onchange('brand'))}
+			options={choices.brands}
 			placeholder={m.recipe_choose()}
-			oncreate={() => {}}
+			oncreate={(name: string) => choices.brands.push(name)}
 		/>
 	</Field.Field>
 {/snippet}
 
-{#snippet type()}
+{#snippet kind()}
 	<Field.Field>
-		<Field.Label for="filament-type" required>{m.filament_type()}</Field.Label>
+		<Field.Label for="filament-kind" required>{m.filament_type()}</Field.Label>
 		<CreatableCombobox
 			required
-			id="filament-type"
-			bind:value={() => filament.type, (value) => ((filament.type = value), onchange?.())}
-			options={known('type')}
+			id="filament-kind"
+			bind:value={() => filament.kind, (value) => ((filament.kind = value), onchange('kind'))}
+			options={choices.kinds}
 			placeholder={m.recipe_choose()}
-			oncreate={() => {}}
+			oncreate={(name: string) => choices.kinds.push(name)}
 		/>
 	</Field.Field>
 {/snippet}
 
-{#snippet color()}
+{#snippet colour()}
 	<Field.Field>
-		<Field.Label for="filament-color" required>{m.filament_color()}</Field.Label>
+		<Field.Label for="filament-colour" required>{m.filament_color()}</Field.Label>
 		<div class="flex gap-2">
 			<div class="min-w-0 flex-1">
 				<CreatableCombobox
 					required
-					id="filament-color"
-					bind:value={() => filament.color, chooseColor}
-					options={known('color')}
+					id="filament-colour"
+					bind:value={() => filament.colour, chooseColour}
+					options={colourNames}
 					placeholder={m.recipe_choose()}
-					oncreate={() => {}}
+					oncreate={(name: string) => choices.colours.push({ name, shade: filament.shade })}
 				/>
 			</div>
-			<ColorInput label={m.filament_swatch()} bind:value={filament.swatch} />
+			<!-- The shade saves once picked, not at each colour crossed on the way. -->
+			<ColorInput
+				id="filament-shade"
+				label={m.filament_swatch()}
+				bind:value={() => shadeToRgb(filament.shade), (rgb) => (filament.shade = rgbToShade(rgb))}
+			/>
 		</div>
 	</Field.Field>
 {/snippet}
@@ -89,7 +97,7 @@
 <!-- Short fields share lines, two to a line. -->
 <div class="grid items-start gap-4 sm:grid-cols-2">
 	{@render brand()}
-	{@render type()}
-	{@render color()}
+	{@render kind()}
+	{@render colour()}
 	{@render note()}
 </div>

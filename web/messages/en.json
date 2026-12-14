@@ -190,6 +190,7 @@
 	"material_kind_component": "Component",
 	"material_kind_packaging": "Packaging",
 	"material_none": "No material yet",
+	"filament_none": "No filament yet",
 	"per_piece": "/piece",
 	"per_metre": "/m",
 	"per_gram": "/g",
