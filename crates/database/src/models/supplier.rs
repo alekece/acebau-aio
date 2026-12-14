@@ -8,7 +8,7 @@ use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
-    types::{Email, NonBlank, PhoneNumber},
+    types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
 
 /// The identifier of a supplier.
@@ -44,7 +44,7 @@ pub struct Supplier {
     pub name: NonBlank,
     /// The address of its website.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub website: Option<NonBlank>,
+    pub website: Option<WebAddress>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub email: Option<Email>,
     /// Read as French without a country prefix, and answered in its international E.164 form.
