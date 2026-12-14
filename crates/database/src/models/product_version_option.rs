@@ -1,6 +1,9 @@
 //! The options of product versions, each an attribute with the values it uses, and their PostgreSQL storage.
 
-use std::{collections::HashSet, num::NonZeroUsize};
+use std::{
+    collections::{HashMap, HashSet},
+    num::NonZeroUsize,
+};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -213,9 +216,15 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
         Ok(())
     }
 
-    /// Gives the version `to` a copy of each option of the version `from`, with its values.
-    pub(super) async fn copy_all(mut self, from: ProductVersionId, to: ProductVersionId) -> Result<(), Error> {
+    /// Gives the version `to` a copy of each option of the version `from`, with its values, and returns the copy of
+    /// each option by the option it copies.
+    pub(super) async fn copy_all(
+        mut self,
+        from: ProductVersionId,
+        to: ProductVersionId,
+    ) -> Result<HashMap<ProductVersionOptionId, ProductVersionOptionId>, Error> {
         let mut transaction = self.begin().await?;
+        let mut copies = HashMap::new();
 
         let options =
             ProductVersionOption::query(ProductVersionOptionFilter::from_product_version(from), None, 0, None)
@@ -237,11 +246,13 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
                 .repository::<ProductVersionOption>()
                 .add_values(id, &option)
                 .await?;
+
+            copies.insert(option.id, id);
         }
 
         transaction.commit().await?;
 
-        Ok(())
+        Ok(copies)
     }
 
     /// Gives the options of the attribute `referential_id`, about to be deleted, its name `name` when they have none of

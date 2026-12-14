@@ -1,7 +1,10 @@
 //! The variants of product versions, each a combination of the version's options with its SKU, and their PostgreSQL
 //! storage.
 
-use std::{collections::HashSet, num::NonZeroUsize};
+use std::{
+    collections::{HashMap, HashSet},
+    num::NonZeroUsize,
+};
 
 use acebau_unit::{Length, Mass, Price};
 #[cfg(feature = "serde")]
@@ -99,6 +102,22 @@ pub struct NewProductVariant {
     pub height: Option<Positive<Length>>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub weight: Option<Positive<Mass>>,
+}
+
+/// A copy of a variant to add to its version, with values of its own, which gets the SKU they make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ProductVariantCopy {
+    /// Its values, as [`NewProductVariant::values`] gives them.
+    pub values: Vec<ProductVariantValue>,
+    /// Whether it takes its source's price; `true` by default.
+    #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
+    pub copy_price: bool,
+    /// Whether it takes its source's photo, as a copy sharing its content that either variant can replace without
+    /// changing the other, and its packed dimensions and weight; `true` by default.
+    #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
+    pub copy_characteristics: bool,
 }
 
 /// The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
@@ -401,6 +420,88 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .await
     }
 
+    /// Stores `variant` with its values and returns its identifier. Fails with [`Error::UniqueViolation`] when another
+    /// variant of its version has its SKU, and with [`Error::ForeignKeyViolation`] when its photo does not exist.
+    async fn store(mut self, variant: &ProductVariant) -> Result<ProductVariantId, Error> {
+        let id = sqlx::query_scalar(
+            "INSERT INTO product_variants \
+             (product_version_id, sku, photo_file_id, price, length, width, height, weight) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+        )
+        .bind(variant.product_version_id)
+        .bind(&variant.sku)
+        .bind(variant.photo_file_id)
+        .bind(variant.price)
+        .bind(variant.length)
+        .bind(variant.width)
+        .bind(variant.height)
+        .bind(variant.weight)
+        .fetch_one(self.executor())
+        .await?;
+
+        self.repository::<ProductVariant>()
+            .set_values(id, &variant.values)
+            .await?;
+
+        Ok(id)
+    }
+
+    /// A copy of the photo `photo_file_id`, when there is one, sharing its content.
+    async fn copy_photo(mut self, photo_file_id: Option<FileId>) -> Result<Option<FileId>, Error> {
+        match photo_file_id {
+            Some(photo_file_id) => Ok(Some(self.repository::<File>().copy(photo_file_id).await?.id)),
+            None => Ok(None),
+        }
+    }
+
+    /// Gives the version `to` a copy of each variant of the version `from`, keeping its SKU, its values taking the
+    /// options of `to` that `option_copies` gives for each option of `from`, and its photo as a copy sharing its
+    /// content.
+    pub(super) async fn copy_all(
+        mut self,
+        from: ProductVersionId,
+        to: ProductVersionId,
+        option_copies: &HashMap<ProductVersionOptionId, ProductVersionOptionId>,
+    ) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        let sources = transaction
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_product_version(from))
+            .await?;
+
+        for source in sources {
+            let source = source.data;
+
+            let photo_file_id = transaction
+                .repository::<ProductVariant>()
+                .copy_photo(source.photo_file_id)
+                .await?;
+
+            let values = source
+                .values
+                .iter()
+                .map(|value| ProductVariantValue {
+                    option_id: option_copies[&value.option_id],
+                    value_id: value.value_id,
+                })
+                .collect();
+
+            let variant = ProductVariant {
+                product_version_id: to,
+                values,
+                photo_file_id,
+                ..source
+            };
+
+            transaction.repository::<ProductVariant>().store(&variant).await?;
+        }
+
+        transaction.commit().await?;
+
+        Ok(())
+    }
+
     /// Gives the variant `id` the values `values`, replacing those it had.
     async fn set_values(mut self, id: ProductVariantId, values: &[ProductVariantValue]) -> Result<(), Error> {
         let option_ids: Vec<ProductVersionOptionId> = values.iter().map(|value| value.option_id).collect();
@@ -545,6 +646,59 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
             variant.data.sku = sku;
         }
+
+        transaction.commit().await?;
+
+        Ok(variant)
+    }
+
+    /// Adds to the version `product_version_id` of the product `product_id` a copy of its variant `id`, as `copy`
+    /// describes, with the SKU its values make. Fails with [`Error::NotFound`] when the product has no such version or
+    /// the version no such variant, and otherwise as [`Repository::insert`] does.
+    pub async fn copy_of(
+        mut self,
+        product_id: ProductId,
+        product_version_id: ProductVersionId,
+        id: ProductVariantId,
+        copy: ProductVariantCopy,
+    ) -> Result<Record<ProductVariant>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let source = transaction
+            .repository::<ProductVariant>()
+            .fetch_of(product_id, product_version_id, id)
+            .await?
+            .data;
+
+        let new = if copy.copy_characteristics {
+            NewProductVariant {
+                values: copy.values,
+                photo_file_id: transaction
+                    .repository::<ProductVariant>()
+                    .copy_photo(source.photo_file_id)
+                    .await?,
+                price: source.price.filter(|_| copy.copy_price),
+                length: source.length,
+                width: source.width,
+                height: source.height,
+                weight: source.weight,
+            }
+        } else {
+            NewProductVariant {
+                values: copy.values,
+                photo_file_id: None,
+                price: source.price.filter(|_| copy.copy_price),
+                length: None,
+                width: None,
+                height: None,
+                weight: None,
+            }
+        };
+
+        let variant = transaction
+            .repository::<ProductVariant>()
+            .insert(&(product_version_id, new))
+            .await?;
 
         transaction.commit().await?;
 
@@ -748,26 +902,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             weight: new.weight,
         };
 
-        let id = sqlx::query_scalar(
-            "INSERT INTO product_variants \
-             (product_version_id, sku, photo_file_id, price, length, width, height, weight) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-        )
-        .bind(variant.product_version_id)
-        .bind(&variant.sku)
-        .bind(variant.photo_file_id)
-        .bind(variant.price)
-        .bind(variant.length)
-        .bind(variant.width)
-        .bind(variant.height)
-        .bind(variant.weight)
-        .fetch_one(transaction.executor())
-        .await?;
-
-        transaction
-            .repository::<ProductVariant>()
-            .set_values(id, &variant.values)
-            .await?;
+        let id = transaction.repository::<ProductVariant>().store(&variant).await?;
 
         transaction.commit().await?;
 

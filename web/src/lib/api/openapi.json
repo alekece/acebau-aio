@@ -3628,7 +3628,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the version on sale, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the version on sale, with their values.",
+        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the version on sale, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the version on sale, with their values. With\n`copy_variants`, it starts with copies of the variants of the version on sale, which keep their SKUs, along with\ncopies of its options whose values they take, and their photos as copies sharing their content.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -4794,6 +4794,106 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or the photo does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies": {
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a\ncopy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.",
+        "operationId": "copy_product_variant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The identifier of the variant to copy",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductVariantCopy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU",
             "content": {
               "application/json": {
                 "schema": {
@@ -7627,6 +7727,10 @@
             "type": "boolean",
             "description": "Whether it starts with copies of the options of the version on sale, with their values; `false` by default."
           },
+          "copy_variants": {
+            "type": "boolean",
+            "description": "Whether it starts with copies of the variants of the version on sale, keeping their SKUs, along with copies of\nits options whose values they take; `false` by default."
+          },
           "description": {
             "oneOf": [
               {
@@ -8476,6 +8580,30 @@
             "type": "integer",
             "description": "How many values the whole list holds.",
             "minimum": 0
+          }
+        }
+      },
+      "ProductVariantCopy": {
+        "type": "object",
+        "description": "A copy of a variant to add to its version, with values of its own, which gets the SKU they make.",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "copy_characteristics": {
+            "type": "boolean",
+            "description": "Whether it takes its source's photo, as a copy sharing its content that either variant can replace without\nchanging the other, and its packed dimensions and weight; `true` by default."
+          },
+          "copy_price": {
+            "type": "boolean",
+            "description": "Whether it takes its source's price; `true` by default."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantValue"
+            },
+            "description": "Its values, as [`NewProductVariant::values`] gives them."
           }
         }
       },

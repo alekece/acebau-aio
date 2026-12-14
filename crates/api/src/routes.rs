@@ -116,6 +116,7 @@ impl Default for Routes {
                     products::update_product_variant,
                     products::delete_product_variant
                 ))
+                .routes(routes!(products::copy_product_variant))
                 .routes(routes!(
                     products::get_product_variant_sku,
                     products::regenerate_product_variant_sku

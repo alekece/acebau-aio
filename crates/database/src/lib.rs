@@ -14,6 +14,8 @@ pub mod models;
 mod page;
 mod record;
 mod repository;
+#[cfg(feature = "serde")]
+pub mod serde;
 mod singleton;
 mod sql;
 #[cfg(test)]
