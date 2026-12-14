@@ -218,11 +218,13 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             .ok_or(Error::NotFound)
     }
 
-    /// The version on sale of the product `product_id`; none when it has no version.
+    /// The version on sale of the product `product_id`, locked until the transaction ends so its variants stay as they
+    /// are; none when it has no version.
     async fn current_of(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
         let version = sqlx::query_as(
             "SELECT product_versions.* FROM product_versions \
-             JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1",
+             JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1 \
+             FOR UPDATE OF product_versions",
         )
         .bind(product_id)
         .fetch_optional(self.executor())
