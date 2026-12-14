@@ -472,7 +472,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
-		 *     it current. A copied file is a copy sharing its content, which either can replace without changing the other.
+		 *     it current. A copied file is a copy sharing its content, which either can replace without changing the other, and
+		 *     a copy starts with copies of the print profiles unless asked not to.
 		 */
 		post: operations['add_printed_piece_version'];
 		delete?: never;
@@ -1301,6 +1302,8 @@ export interface components {
 		/** @description A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number. */
 		NewPrintedPieceVersion: {
 			copy_from?: components['schemas']['PrintedPieceVersionId'] | null;
+			/** @description Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default. */
+			copy_print_profiles?: boolean;
 		};
 		/** @description A product to create. */
 		NewProduct: {
