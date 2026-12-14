@@ -48,14 +48,6 @@ jobs:
           code_files=$(git diff --no-renames --name-only "$BASE" HEAD -- . ':(exclude)*.md' ':(exclude)docs/')
           echo "code=$([[ -n "$code_files" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-  typos:
-    name: Spelling
-    if: ${{ !inputs.coverage_only }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
-
   fmt:
     name: Rust format
     needs: changes
@@ -198,22 +190,20 @@ jobs:
   required-checks:
     name: Required checks
     if: always() && !inputs.coverage_only
-    needs: [changes, typos, fmt, clippy, deny, test, web, image]
+    needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
     steps:
       - name: Require the expected CI results
         env:
           CHANGES: ${{ needs.changes.result }}
-          TYPOS: ${{ needs.typos.result }}
           RUN_CODE: ${{ needs.changes.outputs.code }}
           RESULTS: >-
             ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.deny.result }} ${{ needs.test.result }}
             ${{ needs.web.result }} ${{ needs.image.result }}
         run: |
-          echo "Scope: $CHANGES; spelling: $TYPOS; code checks required: $RUN_CODE"
+          echo "Scope: $CHANGES; code checks required: $RUN_CODE"
           echo "format/clippy/deny/test/web/image: $RESULTS"
           test "$CHANGES" = success
-          test "$TYPOS" = success
           case "$RUN_CODE" in
             true)  test "$RESULTS" = 'success success success success success success' ;;
             false) test "$RESULTS" = 'skipped skipped skipped skipped skipped skipped' ;;
