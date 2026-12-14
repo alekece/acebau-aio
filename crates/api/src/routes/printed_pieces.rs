@@ -43,14 +43,8 @@ pub struct NewPrintedPieceVersionBody {
     #[serde(default)]
     pub copy_from: Option<PrintedPieceVersionId>,
     /// Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default.
-    #[serde(default = "NewPrintedPieceVersionBody::default_copy_print_profiles")]
+    #[serde(default = "acebau_database::serde::boolean_true")]
     pub copy_print_profiles: bool,
-}
-
-impl NewPrintedPieceVersionBody {
-    const fn default_copy_print_profiles() -> bool {
-        true
-    }
 }
 
 impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {

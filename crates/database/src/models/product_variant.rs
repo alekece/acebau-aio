@@ -115,11 +115,11 @@ pub struct ProductVariantCopy {
     /// Its values, as [`NewProductVariant::values`] gives them.
     pub values: Vec<ProductVariantValue>,
     /// Whether it takes its source's price; `true` by default.
-    #[cfg_attr(feature = "serde", serde(default = "copies_by_default"))]
+    #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_price: bool,
     /// Whether it takes its source's photo, as a copy sharing its content that either variant can replace without
     /// changing the other, and its packed dimensions and weight; `true` by default.
-    #[cfg_attr(feature = "serde", serde(default = "copies_by_default"))]
+    #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_characteristics: bool,
 }
 
@@ -186,12 +186,6 @@ pub enum MadeSku {
 pub struct ProductVariantFilter {
     /// Only the variants of the version with this identifier.
     pub product_version: Option<ProductVersionId>,
-}
-
-/// What a copy takes by default.
-#[cfg(feature = "serde")]
-const fn copies_by_default() -> bool {
-    true
 }
 
 /// The codes a SKU is made of: those of a product's collection, category and name, and those of a variant's values
@@ -681,60 +675,47 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     ) -> Result<Record<ProductVariant>, Error> {
         let mut transaction = self.begin().await?;
 
-        transaction
-            .repository::<ProductVariant>()
-            .lock_version(Some(product_id), product_version_id)
-            .await?;
-
         let source = transaction
             .repository::<ProductVariant>()
             .fetch_of(product_id, product_version_id, id)
             .await?
             .data;
 
-        let values = transaction
-            .repository::<ProductVariant>()
-            .check_values(product_version_id, None, &copy.values)
-            .await?;
-
-        let sku = transaction
-            .repository::<ProductVariant>()
-            .make_sku(product_version_id, &values)
-            .await?
-            .ok_or(ProductVariantError::NoSku)?;
-
-        let price = if copy.copy_price { source.price } else { None };
-
-        let variant = if copy.copy_characteristics {
-            ProductVariant {
-                values,
-                sku,
+        let new = if copy.copy_characteristics {
+            NewProductVariant {
+                values: copy.values,
                 photo_file_id: transaction
                     .repository::<ProductVariant>()
                     .copy_photo(source.photo_file_id)
                     .await?,
-                price,
-                ..source
+                price: source.price.filter(|_| copy.copy_price),
+                labour_time: source.labour_time,
+                length: source.length,
+                width: source.width,
+                height: source.height,
+                weight: source.weight,
             }
         } else {
-            ProductVariant {
-                values,
-                sku,
+            NewProductVariant {
+                values: copy.values,
                 photo_file_id: None,
-                price,
+                price: source.price.filter(|_| copy.copy_price),
+                labour_time: source.labour_time,
                 length: None,
                 width: None,
                 height: None,
                 weight: None,
-                ..source
             }
         };
 
-        let id = transaction.repository::<ProductVariant>().store(&variant).await?;
+        let variant = transaction
+            .repository::<ProductVariant>()
+            .insert(&(product_version_id, new))
+            .await?;
 
         transaction.commit().await?;
 
-        Ok(Record { id, data: variant })
+        Ok(variant)
     }
 
     /// Changes the variant `id` of the version `product_version_id` of the product `product_id` as
