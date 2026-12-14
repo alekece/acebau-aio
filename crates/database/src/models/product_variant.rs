@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, num::NonZeroUsize};
 
-use acebau_unit::{Length, Mass, Price, Time};
+use acebau_unit::{Length, Mass, Price};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
@@ -68,8 +68,6 @@ pub struct ProductVariant {
     pub photo_file_id: Option<FileId>,
     /// Its price excluding VAT, when it differs from its version's.
     pub price: Option<NonNegative<Price>>,
-    /// The working time it takes to make.
-    pub labour_time: NonNegative<Time>,
     /// Its length once packed.
     pub length: Option<Positive<Length>>,
     /// Its width once packed.
@@ -93,7 +91,6 @@ pub struct NewProductVariant {
     /// Its price excluding VAT, when it differs from its version's.
     #[cfg_attr(feature = "serde", serde(default))]
     pub price: Option<NonNegative<Price>>,
-    pub labour_time: NonNegative<Time>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub length: Option<Positive<Length>>,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -123,12 +120,6 @@ pub struct ProductVariantPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub price: Option<Option<NonNegative<Price>>>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub labour_time: Option<NonNegative<Time>>,
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub length: Option<Option<Positive<Length>>>,
@@ -286,7 +277,6 @@ impl FromRow<'_, PgRow> for ProductVariant {
             sku: row.try_get("sku")?,
             photo_file_id: row.try_get("photo_file_id")?,
             price: row.try_get("price")?,
-            labour_time: row.try_get("labour_time")?,
             length: row.try_get("length")?,
             width: row.try_get("width")?,
             height: row.try_get("height")?,
@@ -601,7 +591,6 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             sku: stored.sku,
             photo_file_id: patch.photo_file_id.unwrap_or(stored.photo_file_id),
             price: patch.price.unwrap_or(stored.price),
-            labour_time: patch.labour_time.unwrap_or(stored.labour_time),
             length: patch.length.unwrap_or(stored.length),
             width: patch.width.unwrap_or(stored.width),
             height: patch.height.unwrap_or(stored.height),
@@ -609,13 +598,12 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         };
 
         sqlx::query(
-            "UPDATE product_variants SET photo_file_id = $2, price = $3, labour_time = $4, length = $5, width = $6, \
-             height = $7, weight = $8 WHERE id = $1",
+            "UPDATE product_variants SET photo_file_id = $2, price = $3, length = $4, width = $5, height = $6, \
+             weight = $7 WHERE id = $1",
         )
         .bind(id)
         .bind(variant.photo_file_id)
         .bind(variant.price)
-        .bind(variant.labour_time)
         .bind(variant.length)
         .bind(variant.width)
         .bind(variant.height)
@@ -754,7 +742,6 @@ impl<C: Connection> Repository<ProductVariant> for C {
             sku,
             photo_file_id: new.photo_file_id,
             price: new.price,
-            labour_time: new.labour_time,
             length: new.length,
             width: new.width,
             height: new.height,
@@ -763,14 +750,13 @@ impl<C: Connection> Repository<ProductVariant> for C {
 
         let id = sqlx::query_scalar(
             "INSERT INTO product_variants \
-             (product_version_id, sku, photo_file_id, price, labour_time, length, width, height, weight) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+             (product_version_id, sku, photo_file_id, price, length, width, height, weight) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(variant.product_version_id)
         .bind(&variant.sku)
         .bind(variant.photo_file_id)
         .bind(variant.price)
-        .bind(variant.labour_time)
         .bind(variant.length)
         .bind(variant.width)
         .bind(variant.height)
@@ -958,7 +944,6 @@ mod tests {
                 option_id: option.id,
                 value_id,
             }];
-            let labour_time = NonNegative::new(Time::new(600)).unwrap();
 
             (
                 (
@@ -967,7 +952,6 @@ mod tests {
                         values: values.clone(),
                         photo_file_id: None,
                         price: None,
-                        labour_time,
                         length: None,
                         width: None,
                         height: None,
@@ -980,7 +964,6 @@ mod tests {
                     sku: NonBlank::new(&format!("OND-LAM-DES-{code}")).unwrap(),
                     photo_file_id: None,
                     price: None,
-                    labour_time,
                     length: None,
                     width: None,
                     height: None,

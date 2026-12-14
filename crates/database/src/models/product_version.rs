@@ -2,7 +2,7 @@
 
 use std::{num::NonZeroUsize, str::FromStr};
 
-use acebau_unit::{Decimal, Price};
+use acebau_unit::{Decimal, Price, Time};
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -63,6 +63,8 @@ pub struct ProductVersion {
     /// Its price excluding VAT.
     pub price: NonNegative<Price>,
     pub reseller_divider: ResellerDivider,
+    /// The working time its variants take to make; unknown until set.
+    pub labour_time: Option<NonNegative<Time>>,
     pub description: Option<NonBlank>,
     /// Its assembled 3D model, a 3MF, STEP or STL file, when it has one.
     pub model_file_id: Option<FileId>,
@@ -87,6 +89,10 @@ pub struct NewProductVersion {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
+    /// Its labour time; `null` leaves it unknown.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub labour_time: Option<Option<NonNegative<Time>>>,
     /// Its description; `null` gives it none.
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
@@ -118,6 +124,9 @@ pub struct ProductVersionPatch {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub labour_time: Option<Option<NonNegative<Time>>>,
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
@@ -320,6 +329,9 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .reseller_divider
                 .or(source.as_ref().map(|version| version.reseller_divider))
                 .unwrap_or(ResellerDivider::DEFAULT),
+            labour_time: new
+                .labour_time
+                .unwrap_or_else(|| source.as_ref().and_then(|version| version.labour_time)),
             description: new
                 .description
                 .clone()
@@ -328,13 +340,14 @@ impl<C: Connection> Repository<ProductVersion> for C {
         };
 
         let id = sqlx::query_scalar(
-            "INSERT INTO product_versions (product_id, number, price, reseller_divider, description, model_file_id) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, description, \
+             model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
         .bind(version.price)
         .bind(version.reseller_divider)
+        .bind(version.labour_time)
         .bind(&version.description)
         .bind(version.model_file_id)
         .fetch_one(transaction.executor())
@@ -434,18 +447,20 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         let version = ProductVersion {
             price: patch.price.unwrap_or(stored.price),
             reseller_divider: patch.reseller_divider.unwrap_or(stored.reseller_divider),
+            labour_time: patch.labour_time.unwrap_or(stored.labour_time),
             description: patch.description.unwrap_or(stored.description),
             model_file_id,
             ..stored
         };
 
         sqlx::query(
-            "UPDATE product_versions SET price = $2, reseller_divider = $3, description = $4, model_file_id = $5 \
-             WHERE id = $1",
+            "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, description = $5, \
+             model_file_id = $6 WHERE id = $1",
         )
         .bind(id)
         .bind(version.price)
         .bind(version.reseller_divider)
+        .bind(version.labour_time)
         .bind(&version.description)
         .bind(version.model_file_id)
         .execute(transaction.executor())
@@ -512,7 +527,6 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::Time;
     use rust_decimal::dec;
     use sqlx::PgPool;
 
@@ -601,7 +615,6 @@ mod tests {
                     values: Vec::new(),
                     photo_file_id: Some(file_ids[2]),
                     price: None,
-                    labour_time: NonNegative::new(Time::new(600)).unwrap(),
                     length: None,
                     width: None,
                     height: None,
@@ -653,6 +666,7 @@ mod tests {
                     number: Positive::new(number).unwrap(),
                     price,
                     reseller_divider: ResellerDivider::DEFAULT,
+                    labour_time: None,
                     description: None,
                     model_file_id: None,
                 },

@@ -1410,7 +1410,6 @@ export interface components {
 		/** @description A variant to add to a product version, which gets the SKU its values make. */
 		NewProductVariant: {
 			height?: components['schemas']['Positive_Length'] | null;
-			labour_time: components['schemas']['NonNegative_Time'];
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'] | null;
@@ -1432,6 +1431,7 @@ export interface components {
 			/** @description Whether it starts with copies of the options of the version on sale, with their values; `false` by default. */
 			copy_options?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
+			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
@@ -1756,7 +1756,6 @@ export interface components {
 		 */
 		ProductVariantPatch: {
 			height?: components['schemas']['Positive_Length'] | null;
-			labour_time?: components['schemas']['NonNegative_Time'];
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'] | null;
@@ -1767,8 +1766,6 @@ export interface components {
 		};
 		ProductVariantRecord: {
 			height?: components['schemas']['Positive_Length'] | null;
-			/** @description The working time it takes to make. */
-			labour_time: components['schemas']['NonNegative_Time'];
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'] | null;
@@ -1842,12 +1839,14 @@ export interface components {
 		 */
 		ProductVersionPatch: {
 			description?: components['schemas']['NonBlank'] | null;
+			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			model_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
 		ProductVersionRecord: {
 			description?: components['schemas']['NonBlank'] | null;
+			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			model_file_id?: components['schemas']['FileId'] | null;
 			/** @description Its number among the product's versions, from 1; it never changes. */
 			number: components['schemas']['Positive_i32'];
