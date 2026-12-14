@@ -14,7 +14,7 @@ use crate::{
     Transaction, Validated,
     handle::AsRepository,
     models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
-    types::{NonBlank, NonNegative, Positive},
+    types::{NonBlank, NonNegative, Positive, WebAddress},
 };
 
 /// The identifier of an offer.
@@ -76,7 +76,7 @@ pub struct Offer {
     pub supplier_id: SupplierId,
     pub brand: Option<NonBlank>,
     /// The address of its page on the supplier's website.
-    pub link: Option<NonBlank>,
+    pub link: Option<WebAddress>,
     /// The price of one lot.
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
@@ -96,7 +96,7 @@ pub struct NewOffer {
     pub brand: Option<NonBlank>,
     /// The address of its page on the supplier's website.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub link: Option<NonBlank>,
+    pub link: Option<WebAddress>,
     /// The price of one lot.
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit.
@@ -120,7 +120,7 @@ pub struct NewFilamentOffer {
     pub supplier_id: SupplierId,
     /// The address of its page on the supplier's website.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub link: Option<NonBlank>,
+    pub link: Option<WebAddress>,
     /// The price of one spool of 1 kg.
     pub lot_price: NonNegative<Price>,
 }

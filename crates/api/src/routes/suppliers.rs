@@ -291,6 +291,48 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_supplier_website_is_a_web_address(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for (name, website) in [("First", "https://example.com/item"), ("Second", "http://example.com")] {
+            let body = json!({ "name": name, "website": website });
+            let (status, created) = app.json("POST", "/api/suppliers", &body).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            assert_eq!(created["website"], website);
+        }
+
+        let (_, created) = app.json("POST", "/api/suppliers", &json!({ "name": "Example" })).await;
+        let uri = format!("/api/suppliers/{}", created["id"]);
+
+        for website in ["javascript:alert(1)", "ftp://example.com", "example.com", ""] {
+            let body = json!({ "name": "Other", "website": website });
+            let (status, error) = app.json("POST", "/api/suppliers", &body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error["code"], "invalid_input", "{body}");
+
+            let (status, error) = app.json("PATCH", &uri, &json!({ "website": website })).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{website}");
+            assert_eq!(error["code"], "invalid_input", "{website}");
+        }
+
+        assert_eq!(app.get(&uri).await.1, created, "a refused website changes nothing");
+        assert_eq!(app.get("/api/suppliers").await.1["total"], 3);
+
+        let (_, updated) = app
+            .json("PATCH", &uri, &json!({ "website": "https://example.com" }))
+            .await;
+
+        assert_eq!(updated["website"], "https://example.com");
+
+        let (_, cleared) = app.json("PATCH", &uri, &json!({ "website": null })).await;
+
+        assert_eq!(cleared["website"], Value::Null);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn supplier_names_are_unique(pool: PgPool) {
         let app = TestApp::new(pool);
         let (_, created) = app

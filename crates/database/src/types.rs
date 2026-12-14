@@ -10,6 +10,7 @@ mod positive;
 mod rating;
 mod shade;
 mod string;
+mod web_address;
 
 pub use crate::types::{
     code::{Abbreviation, Code, CodeError},
@@ -22,4 +23,5 @@ pub use crate::types::{
     rating::{Rating, RatingError},
     shade::{Shade, ShadeError},
     string::{NonBlank, NonBlankError},
+    web_address::{WebAddress, WebAddressError},
 };
