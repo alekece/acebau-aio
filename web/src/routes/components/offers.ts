@@ -6,6 +6,7 @@ export type Offer = components['schemas']['OfferResponse'];
 export type NewOffer = components['schemas']['NewOffer'];
 export type NewFilamentOffer = components['schemas']['NewFilamentOffer'];
 export type OfferPatch = components['schemas']['OfferPatch'];
+export type SupplierOffer = components['schemas']['SupplierOfferResponse'];
 
 /** An item offers sell: a material or a filament, by its identifier. */
 export type OfferedItem = { kind: 'materials'; id: number } | { kind: 'filaments'; id: number };
@@ -17,6 +18,20 @@ export function listOffers({ kind, id }: OfferedItem): Promise<Offer[]> {
 	return kind === 'materials'
 		? ApiError.unwrap(api.GET('/api/materials/{id}/offers', params))
 		: ApiError.unwrap(api.GET('/api/filaments/{id}/offers', params));
+}
+
+/** The item `offer` sells. */
+export function offeredItem(offer: Offer): OfferedItem {
+	return offer.material_id === null
+		? { kind: 'filaments', id: offer.filament_id! }
+		: { kind: 'materials', id: offer.material_id };
+}
+
+/** The offers of the supplier `supplierId`, materials and filaments together, by item name. */
+export function listSupplierOffers(supplierId: number): Promise<SupplierOffer[]> {
+	const params = { params: { path: { id: supplierId } } };
+
+	return ApiError.unwrap(api.GET('/api/suppliers/{id}/offers', params));
 }
 
 /** Adds an offer to the item: a material's gives its brand and quantity per lot, a filament's is a spool of 1 kg. */

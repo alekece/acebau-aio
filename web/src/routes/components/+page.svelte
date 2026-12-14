@@ -68,6 +68,7 @@
 		type Material,
 		type MaterialForm
 	} from './materials.js';
+	import { listSupplierOffers } from './offers.js';
 	import PieceFields from './PieceFields.svelte';
 	import {
 		attachFile,
@@ -404,13 +405,29 @@
 		await reload(materials);
 	}
 
-	/** Deletes the supplier for good, then lists what remains. */
+	/** Asks to delete the supplier, listing the materials and filaments whose offers it would delete. */
+	async function askSupplierDeletion(supplier: Supplier) {
+		const offers = await listSupplierOffers(supplier.id).catch(failed);
+		const items = [...new Set(offers.map((offer) => offer.item_name))];
+
+		askDeletion({
+			title: m.delete_title({ name: supplier.name }),
+			description:
+				items.length > 0
+					? m.supplier_delete_cascade_description()
+					: m.supplier_delete_description(),
+			alsoDeleted: items,
+			remove: () => deleteSupplier(supplier)
+		});
+	}
+
+	/** Deletes the supplier for good, with its offers, then lists what remains and the prices left. */
 	async function deleteSupplier(supplier: Supplier) {
 		const request = api.DELETE('/api/suppliers/{id}', { params: { path: { id: supplier.id } } });
 
 		await ApiError.unwrap(request).catch(failed);
 		suppliers.deleted(supplier.id);
-		await reload(suppliers);
+		await Promise.all([reload(suppliers), reload(materials), reload(filaments)]);
 	}
 </script>
 
@@ -690,12 +707,7 @@
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicatingSupplier(supplier)}
-										ondelete={() =>
-											askDeletion({
-												title: m.delete_title({ name: supplier.name }),
-												description: m.supplier_delete_description(),
-												remove: () => deleteSupplier(supplier)
-											})}
+										ondelete={() => askSupplierDeletion(supplier)}
 									/>
 								</Table.Cell>
 							</Table.Row>
