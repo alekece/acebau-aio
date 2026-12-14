@@ -119,7 +119,7 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 	await open(page, api);
 	await page.getByRole('button', { name: 'Nouveau filament' }).click();
 
-	const dialog = page.getByRole('dialog');
+	const dialog = page.getByRole('dialog', { name: 'Nouveau filament' });
 
 	await choose(page, '#filament-brand', 'Marque Gamma');
 	await choose(page, '#filament-kind', 'PLA');
@@ -164,9 +164,12 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 	const gamma = rows(page).filter({ hasText: 'Marque Gamma' });
 
 	await gamma.getByRole('button', { name: 'Dupliquer' }).click();
-	await expect(dialog.locator('#filament-colour')).toHaveText('Sable (copie)');
-	await expect(dialog.locator('#filament-kind')).toHaveText('PLA Silk');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	const copyDialog = page.getByRole('dialog', { name: 'Dupliquer' });
+
+	await expect(copyDialog.locator('#filament-colour')).toHaveText('Sable (copie)');
+	await expect(copyDialog.locator('#filament-kind')).toHaveText('PLA Silk');
+	await copyDialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/filaments\/3$/);
 	expect(api.filaments[2]).toMatchObject({ colour: 'Sable (copie)', note: 'Bobine en carton' });
@@ -254,10 +257,13 @@ test('says why a filament request failed from its error code', async ({ page }) 
 	await open(page, api);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 	await choose(page, '#filament-colour', 'Café');
-	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
+
+	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
-	await expect(page.getByRole('dialog')).toBeVisible();
+	await expect(dialog).toBeVisible();
 	expect(api.filaments).toHaveLength(1);
 
 	await page.goto('/components/filaments/9');
