@@ -365,15 +365,6 @@ export function duration(minutes: number) {
 	return hours ? `${hours} h ${rest}` : `${minutes} min`;
 }
 
-/** The offers of each material from the API, by identifier, until the API serves them. */
-const materialOffers = $state<Record<number, Offer[]>>({});
-
-/** The offers of the material `id`, kept while the app stays open. */
-export function offersOfMaterial(id: number): Offer[] {
-	materialOffers[id] ??= [];
-	return materialOffers[id];
-}
-
 /** An empty filament, as the creation dialog starts from. */
 export function blankFilament(): Filament {
 	return { brand: '', type: '', color: '', swatch: '', note: '', price: 0, offers: [] };

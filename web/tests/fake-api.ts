@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import Big from 'big.js';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 
 import type { components } from '../src/lib/api/schema.js';
@@ -15,6 +16,9 @@ type MachinePatch = components['schemas']['MachinePatch'];
 type Material = components['schemas']['MaterialResponse'];
 type NewMaterial = components['schemas']['NewMaterial'];
 type MaterialPatch = components['schemas']['MaterialPatch'];
+type Offer = components['schemas']['OfferResponse'];
+type NewOffer = components['schemas']['NewOffer'];
+type OfferPatch = components['schemas']['OfferPatch'];
 type Supplier = components['schemas']['SupplierRecord'];
 type NewSupplier = components['schemas']['Supplier'];
 type SupplierPatch = components['schemas']['SupplierPatch'];
@@ -259,6 +263,11 @@ export class FakeApi {
 		printed_piece_reference: string;
 		version_number: number;
 	}> = [];
+	/** The offers of the materials, from the oldest, with the unit price the API calculates. */
+	readonly offers: Offer[] = [];
+	/** Every request body sent to create or change an offer, in order. */
+	readonly savedOffers: Array<NewOffer | OfferPatch> = [];
+	#nextOfferId = 1;
 	#nextFileId = 1;
 	#nextPieceId = 1;
 	#nextVersionId = 1;
@@ -407,6 +416,14 @@ export class FakeApi {
 
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
+		const materialOffers = /^\/api\/materials\/(\d+)\/offers(?:\/(\d+))?$/.exec(path);
+
+		if (materialOffers) {
+			const [, material, offer] = materialOffers;
+
+			return this.#answerForMaterialOffers(route, Number(material), offer);
+		}
+
 		if (this.#materials.serves(path)) return FakeApi.#answerFor(route, path, this.#materials);
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/referentials' || path.startsWith('/api/referentials/'))
@@ -417,6 +434,90 @@ export class FakeApi {
 		if (path === '/api/settings') return this.#answerForSettings(route);
 
 		return FakeApi.#error(route, 404, 'not_found');
+	}
+
+	/** The offer routes of the material `materialId`; a change of its offers calculates its figures again. */
+	#answerForMaterialOffers(route: Route, materialId: number, offerId: string | undefined) {
+		const request = route.request();
+		const method = request.method();
+		const material = this.#materials.items.find((item) => item.id === materialId);
+
+		if (!material) return FakeApi.#error(route, 404, 'not_found');
+
+		const offers = this.offers.filter((offer) => offer.material_id === materialId);
+
+		if (offerId === undefined && method === 'GET') return route.fulfill({ json: offers });
+
+		const offer = offers.find((item) => item.id === Number(offerId));
+
+		if (offerId !== undefined && !offer) return FakeApi.#error(route, 404, 'not_found');
+
+		if (offer && method === 'DELETE') {
+			this.offers.splice(this.offers.indexOf(offer), 1);
+			this.#priceMaterial(material);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		if (method !== (offer ? 'PATCH' : 'POST'))
+			return FakeApi.#error(route, 405, 'method_not_allowed');
+
+		const body = request.postDataJSON() as OfferPatch;
+		const fields = { ...offer, ...body };
+
+		if (!fields.supplier_id || !fields.lot_price || !fields.quantity_per_lot) {
+			return FakeApi.#error(route, 422, 'invalid_input');
+		}
+
+		if (!this.#suppliers.items.some((supplier) => supplier.id === fields.supplier_id)) {
+			return FakeApi.#error(route, 422, 'unknown_reference');
+		}
+
+		this.savedOffers.push(body);
+
+		if (!offer)
+			return route.fulfill({ status: 201, json: this.addOffer(materialId, fields as NewOffer) });
+
+		Object.assign(offer, FakeApi.#storedOffer(offer.id, materialId, fields as NewOffer));
+		this.#priceMaterial(material);
+
+		return route.fulfill({ json: offer });
+	}
+
+	/** Adds an offer to the material `materialId` as the API stores it, and returns it. */
+	addOffer(materialId: number, fields: NewOffer) {
+		const offer = FakeApi.#storedOffer(this.#nextOfferId++, materialId, fields);
+
+		this.offers.push(offer);
+		this.#priceMaterial(this.#materials.items.find((material) => material.id === materialId)!);
+
+		return offer;
+	}
+
+	/** An offer of the material `materialId` as the API stores it, with its unit price. */
+	static #storedOffer(id: number, materialId: number, fields: NewOffer): Offer {
+		return {
+			brand: null,
+			link: null,
+			...fields,
+			id,
+			material_id: materialId,
+			filament_id: null,
+			unit_price: new Big(fields.lot_price).div(fields.quantity_per_lot).toString()
+		};
+	}
+
+	/** Sets the material's best price and number of offers from its offers, as the API calculates them. */
+	#priceMaterial(material: Material) {
+		const prices = this.offers
+			.filter((offer) => offer.material_id === material.id)
+			.map((offer) => offer.unit_price!);
+
+		material.offer_count = prices.length;
+		material.best_price = prices.reduce<string | null>(
+			(best, price) => (best === null || new Big(price).lt(best) ? price : best),
+			null
+		);
 	}
 
 	/** The file routes: storing a file from a multipart form, reading it, downloading and replacing its content. */
