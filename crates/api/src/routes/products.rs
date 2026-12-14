@@ -1847,6 +1847,34 @@ mod tests {
             "a SKU is unique within its version only"
         );
 
+        let (status, error) = app
+            .json(
+                "PATCH",
+                &l_cafe_uri,
+                &json!({ "values": [value(size, &sizes[0]), value(colour, ble)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "variant_taken",
+            "a variant cannot take the values of another"
+        );
+
+        let (status, same) = app
+            .json(
+                "PATCH",
+                &l_cafe_uri,
+                &json!({ "values": [value(size, &sizes[0]), value(colour, cafe)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{same}");
+        assert_eq!(
+            same["sku"], "OND-LAM-L-CA",
+            "resending its own values keeps the variant as it is"
+        );
+
         for (uri, colour_value) in [(&l_cafe_uri, lin), (&l_ble_uri, cafe)] {
             let (status, changed) = app
                 .json(

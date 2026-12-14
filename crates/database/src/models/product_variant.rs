@@ -351,7 +351,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     }
 
     /// The SKU the values `values`, in the order of the options, make for a variant of the version
-    /// `product_version_id`; none when no part of it has a code.
+    /// `product_version_id`; none when no part of it has a code or a value no longer exists.
     async fn make_sku(
         mut self,
         product_version_id: ProductVersionId,
@@ -377,6 +377,10 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .bind(&value_ids)
         .fetch_all(self.executor())
         .await?;
+
+        if values.len() < value_ids.len() {
+            return Ok(None);
+        }
 
         let codes = SkuCodes {
             collection,
@@ -997,5 +1001,64 @@ mod tests {
             |row| &row.sku,
         )
         .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn values_that_no_longer_exist_make_no_sku(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+
+        let version = database
+            .repository::<ProductVersion>()
+            .insert(&(
+                desk.id,
+                NewProductVersion {
+                    price: Some(NonNegative::new(Price::new(50)).unwrap()),
+                    ..Default::default()
+                },
+            ))
+            .await
+            .unwrap();
+
+        let couleur = database
+            .repository::<Referential>()
+            .insert(&referential("Couleur"))
+            .await
+            .unwrap();
+
+        let colour = database
+            .repository::<ReferentialEntry>()
+            .insert(&NewReferentialEntry {
+                referential_id: couleur.id,
+                name: name("Café"),
+                code: Some(code("CA")),
+                shade: None,
+            })
+            .await
+            .unwrap();
+
+        let option_id = ProductVersionOptionId(1);
+        let existing = ProductVariantValue {
+            option_id,
+            value_id: colour.id,
+        };
+        let missing = ProductVariantValue {
+            option_id,
+            value_id: ReferentialEntryId::new(*colour.id + 1000),
+        };
+
+        let sku = database
+            .repository::<ProductVariant>()
+            .make_sku(version.id, &[existing])
+            .await
+            .unwrap();
+        let none = database
+            .repository::<ProductVariant>()
+            .make_sku(version.id, &[existing, missing])
+            .await
+            .unwrap();
+
+        assert_eq!(sku.map(|sku| sku.to_string()), Some("OND-LAM-DES-CA".to_owned()));
+        assert_eq!(none, None);
     }
 }
