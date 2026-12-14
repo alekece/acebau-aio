@@ -14,7 +14,7 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
     handle::AsRepository,
-    models::{BuiltinReferential, ProductVersionOption, ReferentialEntryUse, product_version_option::option_uses},
+    models::{BuiltinReferential, ProductVersionOption, ReferentialEntryUse},
     types::{Abbreviation, NonBlank},
 };
 
@@ -209,10 +209,12 @@ impl<C: Connection> Handle<'_, C, Referential, AsRepository> {
     /// The items using the referential `id` as an attribute, the options of product versions, by name; none for an
     /// unknown referential.
     pub async fn uses(mut self, id: ReferentialId) -> Result<Vec<ReferentialEntryUse>, Error> {
-        let uses = sqlx::query_as(option_uses!("options.referential_id = $1 ORDER BY name"))
-            .bind(id)
-            .fetch_all(self.executor())
-            .await?;
+        let uses = sqlx::query_as(
+            "SELECT item, item_id, name FROM product_version_option_uses WHERE referential_id = $1 ORDER BY name",
+        )
+        .bind(id)
+        .fetch_all(self.executor())
+        .await?;
 
         Ok(uses)
     }

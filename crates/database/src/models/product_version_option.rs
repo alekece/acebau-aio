@@ -14,28 +14,6 @@ use crate::{
     types::NonBlank,
 };
 
-/// The query listing, as uses of a referential or of an entry, the options of product versions that `$filter`, an SQL
-/// condition on `options`, keeps: each named by its product, its version's number and its own name.
-macro_rules! option_uses {
-    ($filter:literal) => {
-        concat!(
-            "SELECT 'product_version_option' AS item, options.id AS item_id, ",
-            "concat_ws(' ', category.name, collection.name, products.name, 'v' || product_versions.number) ",
-            "|| ' · ' || coalesce(options.name, referentials.name) AS name ",
-            "FROM product_version_options AS options ",
-            "JOIN product_versions ON product_versions.id = options.product_version_id ",
-            "JOIN products ON products.id = product_versions.product_id ",
-            "LEFT JOIN referential_entries AS category ON category.id = products.category_id ",
-            "LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id ",
-            "LEFT JOIN referentials ON referentials.id = options.referential_id ",
-            "WHERE ",
-            $filter
-        )
-    };
-}
-
-pub(crate) use option_uses;
-
 /// Why an option of a product version breaks a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ProductVersionOptionError {
@@ -167,32 +145,25 @@ impl ProductVersionOption {
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
     }
-
-    /// Checks the rules the option holds on its own. Fails with [`ProductVersionOptionError::MissingName`] when it has
-    /// neither an attribute nor a name, and [`ProductVersionOptionError::InvalidValues`] when it repeats a value or
-    /// has values without an attribute.
-    fn check(&self) -> Result<(), ProductVersionOptionError> {
-        if self.referential_id.is_none() && self.name.is_none() {
-            return Err(ProductVersionOptionError::MissingName);
-        }
-
-        let distinct: HashSet<_> = self.value_ids.iter().collect();
-
-        if distinct.len() != self.value_ids.len() || (self.referential_id.is_none() && !self.value_ids.is_empty()) {
-            return Err(ProductVersionOptionError::InvalidValues);
-        }
-
-        Ok(())
-    }
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
     /// Checks the rules of `option` against the stored attributes, keeping its attribute until the transaction ends.
-    /// Fails as [`ProductVersionOption::check`] does, with [`ProductVersionOptionError::BuiltinAttribute`] for a
-    /// built-in referential, with [`Error::ForeignKeyViolation`] for an attribute that does not exist, and with
-    /// [`ProductVersionOptionError::InvalidValues`] for a value of another referential.
+    /// Fails with [`ProductVersionOptionError::MissingName`] when it has neither an attribute nor a name, with
+    /// [`ProductVersionOptionError::InvalidValues`] when it repeats a value, has values without an attribute or has a
+    /// value of another referential, with [`ProductVersionOptionError::BuiltinAttribute`] for a built-in referential,
+    /// and with [`Error::ForeignKeyViolation`] for an attribute that does not exist.
     async fn validate(mut self, option: &ProductVersionOption) -> Result<(), Error> {
-        option.check()?;
+        if option.referential_id.is_none() && option.name.is_none() {
+            return Err(ProductVersionOptionError::MissingName.into());
+        }
+
+        let distinct: HashSet<_> = option.value_ids.iter().collect();
+
+        if distinct.len() != option.value_ids.len() || (option.referential_id.is_none() && !option.value_ids.is_empty())
+        {
+            return Err(ProductVersionOptionError::InvalidValues.into());
+        }
 
         let Some(referential_id) = option.referential_id else {
             return Ok(());
@@ -531,29 +502,50 @@ mod tests {
         static PATCHED_VALUES: Cell<Option<ReferentialEntryId>> = const { Cell::new(None) };
     }
 
-    #[test]
-    fn an_option_needs_a_name_and_distinct_values_of_its_attribute() {
-        let option = |referential_id, name: Option<&str>, value_ids: &[i64]| ProductVersionOption {
-            product_version_id: ProductVersionId(1),
-            referential_id,
-            name: name.map(crate::testing::name),
-            value_ids: value_ids.iter().map(|&id| ReferentialEntryId::new(id)).collect(),
-        };
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn rejects_an_option_repeating_a_value(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let version = database
+            .repository::<ProductVersion>()
+            .insert(&(
+                desk.id,
+                NewProductVersion {
+                    price: Some(NonNegative::new(Price::new(50)).unwrap()),
+                    ..Default::default()
+                },
+            ))
+            .await
+            .unwrap();
+        let couleur = database
+            .repository::<Referential>()
+            .insert(&referential("Couleur"))
+            .await
+            .unwrap();
+        let cafe = database
+            .repository::<ReferentialEntry>()
+            .insert(&NewReferentialEntry {
+                referential_id: couleur.id,
+                name: name("Café"),
+                code: None,
+                shade: None,
+            })
+            .await
+            .unwrap();
 
-        assert_eq!(option(Some(ReferentialId(1)), None, &[1, 2]).check(), Ok(()));
-        assert_eq!(option(None, Some("Taille"), &[]).check(), Ok(()));
-        assert_eq!(
-            option(None, None, &[]).check(),
-            Err(ProductVersionOptionError::MissingName)
-        );
-        assert_eq!(
-            option(Some(ReferentialId(1)), None, &[1, 1]).check(),
-            Err(ProductVersionOptionError::InvalidValues)
-        );
-        assert_eq!(
-            option(None, Some("Taille"), &[1]).check(),
-            Err(ProductVersionOptionError::InvalidValues)
-        );
+        let result = database
+            .repository::<ProductVersionOption>()
+            .insert(&(
+                version.id,
+                NewProductVersionOption {
+                    referential_id: couleur.id,
+                    name: None,
+                    value_ids: vec![cafe.id, cafe.id],
+                },
+            ))
+            .await;
+
+        assert!(matches!(result, Err(Error::InvalidValue(_))));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

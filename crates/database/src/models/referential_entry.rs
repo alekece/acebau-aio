@@ -19,9 +19,7 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
     Repository, SqlCompat,
     handle::AsRepository,
-    models::{
-        Builtin, Referential, ReferentialId, ReferentialKind, ReferentialShape, product_version_option::option_uses,
-    },
+    models::{Builtin, Referential, ReferentialId, ReferentialKind, ReferentialShape},
     types::{Code, NonBlank, Shade},
 };
 
@@ -415,8 +413,9 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
              LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
              WHERE products.category_id = $1 OR products.collection_id = $1 \
              UNION ALL ",
-            option_uses!("options.id IN (SELECT option_id FROM product_version_option_values WHERE entry_id = $1) "),
-            "ORDER BY item, name",
+            "SELECT item, item_id, name FROM product_version_option_uses \
+             WHERE item_id IN (SELECT option_id FROM product_version_option_values WHERE entry_id = $1) \
+             ORDER BY item, name",
         ))
         .bind(id)
         .fetch_all(self.executor())
