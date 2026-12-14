@@ -65,6 +65,7 @@ impl Default for Routes {
                     machine_models::update_machine_model,
                     machine_models::delete_machine_model
                 ))
+                .routes(routes!(machine_models::list_machine_model_print_profiles))
                 .routes(routes!(machines::list_machines, machines::create_machine))
                 .routes(routes!(
                     machines::get_machine,
@@ -125,6 +126,14 @@ impl Default for Routes {
                 .routes(routes!(
                     printed_pieces::update_printed_piece_version,
                     printed_pieces::delete_printed_piece_version
+                ))
+                .routes(routes!(
+                    printed_pieces::list_print_profiles,
+                    printed_pieces::add_print_profile
+                ))
+                .routes(routes!(
+                    printed_pieces::update_print_profile,
+                    printed_pieces::delete_print_profile
                 ))
                 .routes(routes!(
                     referentials::list_referentials,

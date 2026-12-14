@@ -214,6 +214,13 @@ export class FakeApi {
 	/** The stored files, by identifier. */
 	readonly files = new Map<number, FakeFile>();
 	readonly pieces: StoredPiece[] = [];
+	/** The print profiles of the models, named by piece and version as the API lists them. */
+	readonly printProfiles: Array<{
+		id: number;
+		machine_model_id: number;
+		printed_piece_reference: string;
+		version_number: number;
+	}> = [];
 	#nextFileId = 1;
 	#nextPieceId = 1;
 	#nextVersionId = 1;
@@ -323,6 +330,18 @@ export class FakeApi {
 		if (route.request().method() === 'DELETE') this.#deleteMachinesOf(path);
 
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
+		const modelProfiles = /^\/api\/machine-models\/(\d+)\/print-profiles$/.exec(path);
+
+		if (modelProfiles) {
+			const id = Number(modelProfiles[1]);
+
+			return this.#models.items.some((model) => model.id === id)
+				? route.fulfill({
+						json: this.printProfiles.filter((profile) => profile.machine_model_id === id)
+					})
+				: FakeApi.#error(route, 404, 'not_found');
+		}
+
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
@@ -418,7 +437,9 @@ export class FakeApi {
 		const shown = (piece: StoredPiece): PrintedPiece => ({
 			id: piece.id,
 			reference: piece.reference,
-			current_version: this.currentOf(piece)
+			current_version: this.currentOf(piece),
+			profile_count: 0,
+			best_profile: null
 		});
 
 		if (path === '/api/printed-pieces') {
@@ -843,7 +864,7 @@ export class FakeApi {
 		return `${code}${number}`;
 	}
 
-	/** Deletes the machines of the model or in the environment deleted at `path`, as the database cascades. */
+	/** Deletes the machines, and a model's print profiles, of the model or environment deleted at `path`, as the database cascades. */
 	#deleteMachinesOf(path: string) {
 		const [, kind, id] = /^\/api\/(machine-models|environments)\/(\d+)$/.exec(path) ?? [];
 
@@ -853,6 +874,12 @@ export class FakeApi {
 		const machines = this.#machines.items;
 
 		machines.splice(0, machines.length, ...machines.filter((item) => item[field] !== Number(id)));
+
+		if (kind === 'machine-models') {
+			const profiles = this.printProfiles.filter((item) => item.machine_model_id !== Number(id));
+
+			this.printProfiles.splice(0, this.printProfiles.length, ...profiles);
+		}
 	}
 
 	/** The machine routes: a list filtered by model or environment, and the shared record routes. */

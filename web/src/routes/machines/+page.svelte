@@ -340,21 +340,41 @@
 	}
 
 	/**
-	 * Asks to delete a model or an environment, listing the machines deleted with it as the API has them now. Once
-	 * that confirmation is closed or another asked for, nothing more is shown.
+	 * Asks to delete a model or an environment, listing what is deleted with it as the API has it now. Once that
+	 * confirmation is closed or another asked for, nothing more is shown.
 	 */
 	async function askCascadeDeletion(
-		filter: { machine_model: number } | { environment: number },
-		ask: (attached: Machine[]) => Omit<NonNullable<typeof deletion>, 'remove'>,
+		attachedTo: () => Promise<string[]>,
+		ask: (attached: string[]) => Omit<NonNullable<typeof deletion>, 'remove'>,
 		deleteWith: () => Promise<void>
 	) {
 		const session = ++deletionSession;
-		const request = api.GET('/api/machines', { params: { query: filter } });
-		const attached = await ApiError.unwrap(request).catch(failed);
+		const attached = await attachedTo().catch(failed);
 
 		if (session !== deletionSession) return;
 
 		showDeletion({ ...ask(attached), remove: () => deleteWith().catch(failed) });
+	}
+
+	/** The nicknames of the machines of a model or in an environment. */
+	async function machineNames(filter: { machine_model: number } | { environment: number }) {
+		const request = api.GET('/api/machines', { params: { query: filter } });
+
+		return (await ApiError.unwrap(request)).map((machine) => machine.nickname);
+	}
+
+	/** The print profiles of a model, named by piece and version. */
+	async function printProfileNames(model: Model) {
+		const request = api.GET('/api/machine-models/{id}/print-profiles', {
+			params: { path: { id: model.id } }
+		});
+
+		return (await ApiError.unwrap(request)).map((profile) =>
+			m.model_print_profile({
+				piece: profile.printed_piece_reference,
+				version: profile.version_number
+			})
+		);
 	}
 
 	/** Shows the state picked at once, then saves it after the saves of the machine still in flight. */
@@ -547,13 +567,16 @@
 										onduplicate={() => startDuplicating('models', model)}
 										ondelete={() =>
 											askCascadeDeletion(
-												{ machine_model: model.id },
+												async () => [
+													...(await machineNames({ machine_model: model.id })),
+													...(await printProfileNames(model))
+												],
 												(attached) => ({
 													title: m.delete_title({ name: modelName(model) }),
 													description: attached.length
 														? m.model_delete_cascade_description()
 														: m.model_delete_description(),
-													alsoDeleted: attached.map((machine) => machine.nickname)
+													alsoDeleted: attached
 												}),
 												() => deleteModel(model)
 											)}
@@ -643,13 +666,13 @@
 										onduplicate={() => startDuplicating('environments', environment)}
 										ondelete={() =>
 											askCascadeDeletion(
-												{ environment: environment.id },
+												() => machineNames({ environment: environment.id }),
 												(attached) => ({
 													title: m.delete_title({ name: environment.name }),
 													description: attached.length
 														? m.environment_delete_cascade_description()
 														: m.environment_delete_description(),
-													alsoDeleted: attached.map((machine) => machine.nickname)
+													alsoDeleted: attached
 												}),
 												() => deleteEnvironment(environment)
 											)}

@@ -267,6 +267,26 @@ export interface paths {
 		patch: operations['update_machine_model'];
 		trace?: never;
 	};
+	'/api/machine-models/{id}/print-profiles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model
+		 *     deletes.
+		 */
+		get: operations['list_machine_model_print_profiles'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/machines': {
 		parameters: {
 			query?: never;
@@ -426,7 +446,10 @@ export interface paths {
 		get: operations['get_printed_piece'];
 		put?: never;
 		post?: never;
-		/** Deletes a printed piece for good, with its versions and their files, unless another piece's version holds one. */
+		/**
+		 * Deletes a printed piece for good, with its versions, their print profiles and their files, unless another
+		 *     piece's version holds one.
+		 */
 		delete: operations['delete_printed_piece'];
 		options?: never;
 		head?: never;
@@ -469,8 +492,8 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a version for good, with its file unless another version holds it. When it was current, the piece's
-		 *     highest remaining version becomes current; when it was the last, the piece is deleted.
+		 * Deletes a version for good, with its print profiles and its file unless another version holds it. When it was
+		 *     current, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.
 		 */
 		delete: operations['delete_printed_piece_version'];
 		options?: never;
@@ -480,6 +503,45 @@ export interface paths {
 		 *     version gives up is deleted unless another version holds it.
 		 */
 		patch: operations['update_printed_piece_version'];
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}/versions/{version_id}/profiles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the print profiles of a version of a printed piece, by machine model and nozzle diameter. */
+		get: operations['list_print_profiles'];
+		put?: never;
+		/** Adds a print profile to a version of a printed piece, for a machine model and nozzle diameter it has no profile for. */
+		post: operations['add_print_profile'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes a print profile of a version for good. */
+		delete: operations['delete_print_profile'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the profile
+		 *     as it is.
+		 */
+		patch: operations['update_print_profile'];
 		trace?: never;
 	};
 	'/api/products': {
@@ -929,6 +991,7 @@ export interface components {
 			| 'name_taken'
 			| 'code_taken'
 			| 'unit_in_use'
+			| 'profile_taken'
 			| 'file_too_large';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
@@ -1084,6 +1147,17 @@ export interface components {
 			name?: components['schemas']['NonBlank'];
 			power_consumption?: components['schemas']['Positive_Power'];
 		};
+		/** @description A print profile of a machine model, named by the printed piece and version it belongs to. */
+		MachineModelPrintProfile: {
+			id: components['schemas']['PrintProfileId'];
+			/** @description The reference of the printed piece. */
+			printed_piece_reference: components['schemas']['NonBlank'];
+			/**
+			 * Format: int32
+			 * @description The number of the version, among the piece's versions.
+			 */
+			version_number: number;
+		};
 		MachineModelRecord: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
 			average_lifetime: components['schemas']['Positive_Time'];
@@ -1209,6 +1283,19 @@ export interface components {
 			/** @description How much of the item one lot holds, in the item's unit. */
 			quantity_per_lot: components['schemas']['Positive_Fraction'];
 			supplier_id: components['schemas']['SupplierId'];
+		};
+		/** @description A print profile to add to a version, which the route adding it names. */
+		NewPrintProfile: {
+			filament_mass: components['schemas']['Positive_Mass'];
+			machine_model_id: components['schemas']['MachineModelId'];
+			nozzle_diameter: components['schemas']['Positive_Length'];
+			/**
+			 * Format: int32
+			 * @description The most pieces a plate holds, 1 when left out.
+			 */
+			pieces_per_plate?: number;
+			printing_time: components['schemas']['Positive_Time'];
+			quality: components['schemas']['Rating'];
 		};
 		/** @description A printed piece to create, with its version 1, which is current. */
 		NewPrintedPiece: {
@@ -1380,6 +1467,12 @@ export interface components {
 		 * @example 0.5
 		 */
 		Positive_Length: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in g.
+		 * @example 0.5
+		 */
+		Positive_Mass: string;
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Positive_Percentage: components['schemas']['Fraction'];
 		/**
@@ -1436,6 +1529,38 @@ export interface components {
 		PricePerTime: string;
 		/**
 		 * Format: int64
+		 * @description The identifier of a print profile.
+		 */
+		PrintProfileId: number;
+		PrintProfilePatch: {
+			filament_mass?: components['schemas']['Positive_Mass'];
+			machine_model_id?: components['schemas']['MachineModelId'];
+			nozzle_diameter?: components['schemas']['Positive_Length'];
+			pieces_per_plate?: components['schemas']['Positive_i32'];
+			printing_time?: components['schemas']['Positive_Time'];
+			quality?: components['schemas']['Rating'];
+		};
+		PrintProfileRecord: {
+			/** @description The filament one piece takes. */
+			filament_mass: components['schemas']['Positive_Mass'];
+			machine_model_id: components['schemas']['MachineModelId'];
+			nozzle_diameter: components['schemas']['Positive_Length'];
+			/**
+			 * Format: int32
+			 * @description The most pieces a plate holds.
+			 */
+			pieces_per_plate: number;
+			/** @description The version it describes; it never changes. */
+			printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
+			/** @description How long printing one piece takes. */
+			printing_time: components['schemas']['Positive_Time'];
+			/** @description How well the piece comes out, from 1 to 5 stars. */
+			quality: components['schemas']['Rating'];
+		} & {
+			id: components['schemas']['PrintProfileId'];
+		};
+		/**
+		 * Format: int64
 		 * @description The identifier of a printed piece.
 		 */
 		PrintedPieceId: number;
@@ -1447,9 +1572,12 @@ export interface components {
 		};
 		/** @description A printed piece with its current version. */
 		PrintedPieceResponse: {
+			best_profile: components['schemas']['PrintProfileRecord'] | null;
 			/** @description The version shown and printed, one of the piece's own. */
 			current_version: components['schemas']['PrintedPieceVersionRecord'];
 			id: components['schemas']['PrintedPieceId'];
+			/** @description How many print profiles its current version has. */
+			profile_count: number;
 			/** @description Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`. */
 			reference: components['schemas']['NonBlank'];
 		};
@@ -1578,6 +1706,11 @@ export interface components {
 		} & {
 			id: components['schemas']['ProductVersionId'];
 		};
+		/**
+		 * Format: int32
+		 * @description A quality rating from 1 to 5 stars.
+		 */
+		Rating: number;
 		/**
 		 * Format: int64
 		 * @description The identifier of an entry, which no entry of another referential shares.
@@ -2971,6 +3104,47 @@ export interface operations {
 			};
 		};
 	};
+	list_machine_model_print_profiles: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The model's identifier */
+				id: components['schemas']['MachineModelId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The model's print profiles, by printed piece reference then version number */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MachineModelPrintProfile'][];
+				};
+			};
+			/** @description No model has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_machines: {
 		parameters: {
 			query?: {
@@ -3784,7 +3958,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The printed piece, its versions and their files are deleted */
+			/** @description The printed piece, its versions, their print profiles and their files are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -3983,7 +4157,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version is deleted */
+			/** @description The version and its print profiles are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -4047,6 +4221,224 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_print_profiles: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version's print profiles, by machine model and nozzle diameter */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintProfileRecord'][];
+				};
+			};
+			/** @description The printed piece has no version with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_print_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewPrintProfile'];
+			};
+		};
+		responses: {
+			/** @description The added print profile */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintProfileRecord'];
+				};
+			};
+			/** @description The printed piece has no version with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The version has a profile for this machine model and nozzle diameter (`profile_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, such as a rating outside 1 to 5, or the machine model does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_print_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+				/** @description The print profile's identifier */
+				profile_id: components['schemas']['PrintProfileId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The print profile is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The piece's version has no profile with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_print_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['PrintedPieceVersionId'];
+				/** @description The print profile's identifier */
+				profile_id: components['schemas']['PrintProfileId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PrintProfilePatch'];
+			};
+		};
+		responses: {
+			/** @description The print profile as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PrintProfileRecord'];
+				};
+			};
+			/** @description The piece's version has no profile with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The version has another profile for this machine model and nozzle diameter (`profile_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the machine model does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

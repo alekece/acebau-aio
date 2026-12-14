@@ -44,6 +44,8 @@ pub enum ErrorCode {
     CodeTaken,
     /// The record's unit cannot change while quantities elsewhere are counted in it.
     UnitInUse,
+    /// The piece version already has a print profile for this machine model and nozzle diameter.
+    ProfileTaken,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
 }
@@ -127,6 +129,10 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::CodeTaken)
     }
 
+    pub fn profile_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::ProfileTaken)
+    }
+
     pub fn unit_in_use() -> Self {
         Self::new(StatusCode::CONFLICT, ErrorCode::UnitInUse)
     }
@@ -149,6 +155,11 @@ impl From<DatabaseError> for ErrorResponse {
             // PostgreSQL names a unique constraint on a `code` column after it.
             DatabaseError::UniqueViolation { constraint } if constraint.ends_with("_code_key") => {
                 return Self::code_taken();
+            }
+            DatabaseError::UniqueViolation { constraint }
+                if constraint == "print_profiles_machine_model_nozzle_key" =>
+            {
+                return Self::profile_taken();
             }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
             DatabaseError::ForeignKeyViolation { constraint } if constraint == "offers_material_unit_fkey" => {

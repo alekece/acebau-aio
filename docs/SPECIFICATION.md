@@ -139,7 +139,8 @@ describes.
 - Columns: brand, name, average power, lifetime and number of machines.
 - Fields: brand, name, average power (W or kW), lifetime in printing hours and yearly maintenance.
 - Its page lists its machines: nickname, environment, nozzle and state.
-- Deleting a model deletes the machines that use it; the confirmation says so and lists them.
+- Deleting a model deletes the machines and the print profiles that use it; the confirmation says so and lists them,
+  the profiles by printed piece and version.
 
 ### Environments
 

@@ -266,6 +266,32 @@ test('deleting an environment lists the machines deleted with it', async ({ page
 	await expect(rows(page).first()).toContainText('Ailleurs');
 });
 
+test('deleting a model lists the machines and print profiles deleted with it', async ({ page }) => {
+	const api = fakeApi([machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })]);
+
+	api.printProfiles.push(
+		{ id: 1, machine_model_id: 1, printed_piece_reference: 'ONDRA-SOCLE-M', version_number: 2 },
+		{ id: 2, machine_model_id: 2, printed_piece_reference: 'AUTRE-PIECE', version_number: 1 }
+	);
+
+	await open(page, api, '/machines?tab=models');
+	await rows(page).filter({ hasText: 'P1S' }).getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText(
+		"Le modèle est supprimé définitivement, avec les machines et les profils d'impression qui l'utilisent :"
+	);
+	await expect(confirmation).toContainText('Bambi');
+	await expect(confirmation).toContainText('ONDRA-SOCLE-M, version 2');
+	await expect(confirmation).not.toContainText('Ailleurs');
+	await expect(confirmation).not.toContainText('AUTRE-PIECE');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(rows(page).filter({ hasText: 'P1S' })).toHaveCount(0);
+	expect(api.printProfiles.map((profile) => profile.id)).toEqual([2]);
+});
+
 test('deletes a machine from the list', async ({ page }) => {
 	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
 
