@@ -383,8 +383,8 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(version)
     }
 
-    /// Deletes a version that is not on sale for good, with its files and its 3D model unless something else holds
-    /// them. Fails with [`Error::NotFound`] when it does not exist, and with [`Error::InvalidValue`] when it is its
+    /// Deletes a version that is not on sale for good, with its variants, and its files, its 3D model and its variants'
+    /// photos unless something else holds them. Fails with [`Error::NotFound`] when it does not exist, and with [`Error::InvalidValue`] when it is its
     /// product's current version.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         self.repository::<ProductVersion>()
@@ -489,12 +489,18 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .fetch_all(transaction.executor())
                 .await?;
 
+        let photo_file_ids: Vec<Option<FileId>> =
+            sqlx::query_scalar("DELETE FROM product_variants WHERE product_version_id = $1 RETURNING photo_file_id")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
+
         sqlx::query("DELETE FROM product_versions WHERE id = $1")
             .bind(id)
             .execute(transaction.executor())
             .await?;
 
-        file_ids.extend(model_file_id);
+        file_ids.extend(photo_file_ids.into_iter().flatten().chain(model_file_id));
 
         let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
 
@@ -506,13 +512,14 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
 
 #[cfg(test)]
 mod tests {
+    use acebau_unit::Time;
     use rust_decimal::dec;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database,
-        models::{NewProductVersionFile, ReferentialEntryRef},
+        models::{NewProductVariant, NewProductVersionFile, ProductVariant, ReferentialEntryRef},
         testing::{assert_repository_contract, file, name, product},
     };
 
@@ -531,7 +538,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn deleting_a_version_deletes_its_files_and_its_model(pool: PgPool) {
+    async fn deleting_a_version_deletes_its_files_its_model_and_its_variants_photos(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let first = NewProductVersion {
@@ -545,7 +552,7 @@ mod tests {
             .unwrap();
         let mut file_ids = Vec::new();
 
-        for label in ["desk.stl", "notice.pdf"] {
+        for label in ["desk.stl", "notice.pdf", "desk.jpg"] {
             file_ids.push(database.repository::<File>().insert(&file(label)).await.unwrap().id);
         }
 
@@ -571,6 +578,23 @@ mod tests {
             .await
             .unwrap();
         database
+            .repository::<ProductVariant>()
+            .insert(&(
+                v1.id,
+                NewProductVariant {
+                    values: Vec::new(),
+                    photo_file_id: Some(file_ids[2]),
+                    price: None,
+                    labour_time: NonNegative::new(Time::new(600)).unwrap(),
+                    length: None,
+                    width: None,
+                    height: None,
+                    weight: None,
+                },
+            ))
+            .await
+            .unwrap();
+        database
             .repository::<ProductVersion>()
             .insert(&(desk.id, NewProductVersion::default()))
             .await
@@ -582,7 +606,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(removed_file_keys.len(), 2);
+        assert_eq!(removed_file_keys.len(), 3);
         assert!(
             database
                 .repository::<File>()
