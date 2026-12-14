@@ -49,6 +49,7 @@ impl TestApp {
             &FilesConfig {
                 storage_dir: storage_dir.path().to_owned(),
                 max_file_size: "1 KiB".parse().unwrap(),
+                orphan_retention: "1 h".parse().unwrap(),
             },
         )
         .unwrap();

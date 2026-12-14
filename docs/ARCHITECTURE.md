@@ -31,7 +31,9 @@ All Rust code lives under `crates/` in one Cargo workspace.
 - `acebau-storage`: the content of files, kept under opaque keys. It is independent of PostgreSQL, so it can move to
   another storage system, such as an object store, if needs evolve. The database holds only the files' metadata, and
   the API coordinates both: it keeps the content before the metadata referring to it commits, and deletes replaced
-  content only after.
+  content only after. Files left behind by a failure, such as a file received but never attached, are deleted by a
+  background cleanup once older than a configured retention period. It runs at startup and after each file
+  received rather than on a timer.
 - `acebau-unit`: exact quantities and money. A quantity or a ratio carries its units in its type and is stored in
   its canonical units. A calculation runs on exact values, rounding only its result, to ten decimal places, when a
   decimal cannot hold it.

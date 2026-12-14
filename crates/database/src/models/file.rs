@@ -211,19 +211,43 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
 
     /// Deletes the files that no version of a printed piece or of a product, nor any variant, holds and returns their
     /// storage keys.
-    pub(super) async fn delete_unheld(mut self, file_ids: &[FileId]) -> Result<Vec<String>, Error> {
+    pub(super) async fn delete_unheld(self, file_ids: &[FileId]) -> Result<Vec<String>, Error> {
+        self.delete_unheld_among(file_ids, None).await
+    }
+
+    /// Deletes the files added before `time` that no version of a printed piece or of a product, nor any variant,
+    /// holds. Fails with [`Error::ForeignKeyViolation`] when one of them becomes held while they are deleted.
+    pub async fn delete_unheld_added_before(mut self, time: OffsetDateTime) -> Result<(), Error> {
+        let file_ids: Vec<FileId> = sqlx::query_scalar("SELECT id FROM files WHERE added_at < $1")
+            .bind(time)
+            .fetch_all(self.executor())
+            .await?;
+
+        self.delete_unheld_among(&file_ids, Some(time)).await?;
+
+        Ok(())
+    }
+
+    /// Deletes the files among `file_ids`, added before `added_before` when it is set, that no version of a printed
+    /// piece or of a product, nor any variant, holds and returns their storage keys.
+    async fn delete_unheld_among(
+        mut self,
+        file_ids: &[FileId],
+        added_before: Option<OffsetDateTime>,
+    ) -> Result<Vec<String>, Error> {
         if file_ids.is_empty() {
             return Ok(Vec::new());
         }
 
         let deleted = sqlx::query_scalar(
-            "DELETE FROM files WHERE id = ANY($1) \
+            "DELETE FROM files WHERE id = ANY($1) AND ($2::timestamptz IS NULL OR added_at < $2) \
              AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id) \
              AND NOT EXISTS (SELECT FROM product_versions WHERE model_file_id = files.id) \
              AND NOT EXISTS (SELECT FROM product_version_files WHERE file_id = files.id) \
              AND NOT EXISTS (SELECT FROM product_variants WHERE photo_file_id = files.id) RETURNING storage_key",
         )
         .bind(file_ids)
+        .bind(added_before)
         .fetch_all(self.executor())
         .await?;
 

@@ -44,7 +44,7 @@ impl Api {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
-        let files = Files::open(database.clone(), &config.files)?;
+        let files = Files::open(database.clone(), &config.files)?.with_orphan_cleanup();
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -119,6 +119,7 @@ mod tests {
             files: FilesConfig {
                 storage_dir: "storage".into(),
                 max_file_size: "1 B".parse().unwrap(),
+                orphan_retention: "1 h".parse().unwrap(),
             },
             overhead_rate: None,
             lifetime_warning: None,

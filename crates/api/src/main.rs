@@ -18,6 +18,7 @@ struct Cli {
 }
 
 #[derive(Subcommand, ConfigSubcommand)]
+#[expect(clippy::large_enum_variant, reason = "parsed once, at startup")]
 enum Command {
     /// Serves the API until asked to stop.
     Serve(ApiConfig),

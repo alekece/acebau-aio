@@ -1,4 +1,4 @@
-use std::{fs, io, path::PathBuf};
+use std::{fs, io, path::PathBuf, time::SystemTime};
 
 use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
@@ -70,6 +70,33 @@ impl Storage {
             })
     }
 
+    /// The keys of the contents kept that were last written before `time`. Fails with [`Error::Io`] when the
+    /// storage cannot be listed.
+    pub async fn keys_written_before(&self, time: SystemTime) -> Result<Vec<StorageKey>, Error> {
+        let mut entries = tokio::fs::read_dir(&self.directory).await?;
+        let mut keys = Vec::new();
+
+        while let Some(entry) = entries.next_entry().await? {
+            // Content being received is not kept under a key yet.
+            let Some(key) = entry.file_name().to_str().and_then(|name| name.parse().ok()) else {
+                continue;
+            };
+
+            let written_at = match entry.metadata().await {
+                Ok(metadata) => metadata.modified()?,
+                // Deleted since it was listed.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+
+            if written_at < time {
+                keys.push(key);
+            }
+        }
+
+        Ok(keys)
+    }
+
     /// Deletes the content kept under `key`, if any. Fails with [`Error::Io`] when it cannot be deleted.
     pub async fn delete(&self, key: &StorageKey) -> Result<(), Error> {
         match tokio::fs::remove_file(self.directory.join(key)).await {
@@ -104,6 +131,8 @@ impl Upload {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tempfile::TempDir;
     use tokio::io::AsyncReadExt;
 
@@ -140,6 +169,30 @@ mod tests {
 
         assert!(matches!(storage.read(&key).await, Err(Error::NotFound(_))));
         assert!(storage.read(&other_key).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn only_contents_written_before_a_time_are_listed() {
+        let directory = TempDir::new().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let old_key = StorageKey::generate();
+        let new_key = StorageKey::generate();
+        let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+
+        storage.keep(storage.upload().unwrap(), &old_key).await.unwrap();
+        storage.keep(storage.upload().unwrap(), &new_key).await.unwrap();
+        fs::File::options()
+            .write(true)
+            .open(directory.path().join(&old_key))
+            .unwrap()
+            .set_modified(hour_ago - Duration::from_secs(1))
+            .unwrap();
+
+        let _receiving = storage.upload().unwrap();
+        let soon = SystemTime::now() + Duration::from_secs(1);
+
+        assert_eq!(storage.keys_written_before(hour_ago).await.unwrap(), [old_key]);
+        assert_eq!(storage.keys_written_before(soon).await.unwrap().len(), 2);
     }
 
     #[tokio::test]

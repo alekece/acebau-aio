@@ -80,6 +80,11 @@ pub struct FilesConfig {
     /// The largest file the API receives, 256 MiB by default.
     #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "256 MiB")]
     pub max_file_size: DataSize,
+
+    /// How long a file nothing uses, such as one received but never attached, is kept before it is deleted in the
+    /// background, from 1 h to 8760 h, 24 h by default, such as `48 h`.
+    #[arg(long, env = "ACEBAU_ORPHAN_RETENTION", default_value = "24 h")]
+    pub orphan_retention: RangedDuration<3600, 31_536_000>,
 }
 
 /// How the API uses its database connections; an unset value keeps the database's default.
