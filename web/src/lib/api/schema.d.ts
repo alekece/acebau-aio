@@ -2066,7 +2066,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character */
+			/** @description The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character, or the file is a product version's 3D model and the name sent is not a 3MF, STEP or STL file */
 			422: {
 				headers: {
 					[name: string]: unknown;

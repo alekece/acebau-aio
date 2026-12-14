@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use crate::{
     Apply, Connection, Database, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Validated, handle::AsRepository, types::FileName,
+    SqlCompat, Validated, handle::AsRepository, models::ProductVersionError, types::FileName,
 };
 
 /// The identifier of a file.
@@ -120,6 +120,8 @@ impl<C: Connection> Repository<File> for C {
         Ok(record)
     }
 
+    /// Fails with [`ProductVersionError::InvalidModel`] when the file would no longer be a 3D model while a product
+    /// version holds it as its model.
     async fn update(&mut self, id: FileId, patch: FilePatch) -> Result<Record<File>, Error> {
         let (file, _) = self.repository::<File>().update_with_previous_key(id, patch).await?;
 
@@ -154,7 +156,9 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         .ok_or(Error::NotFound)
     }
 
-    /// Changes the file as [`Repository::update`] does and returns its previous storage key when the key changes.
+    /// Changes the file as [`Repository::update`] does, failing with [`ProductVersionError::InvalidModel`] when it
+    /// would no longer be a 3D model while a product version holds it as its model, and returns its previous storage
+    /// key when the key changes.
     /// After the outermost transaction commits, check whether any file still keeps that key before discarding it.
     pub async fn update_with_previous_key(
         mut self,
@@ -176,6 +180,18 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
             .map(|_| record.storage_key.clone());
 
         let file = patch.apply(record.data).validate()?;
+
+        if !file.is_3d_model() {
+            let is_model: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE model_file_id = $1)")
+                    .bind(id)
+                    .fetch_one(transaction.executor())
+                    .await?;
+
+            if is_model {
+                return Err(ProductVersionError::InvalidModel.into());
+            }
+        }
 
         let updated = sqlx::query_as(
             "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",

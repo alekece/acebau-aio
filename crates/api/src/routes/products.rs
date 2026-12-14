@@ -942,6 +942,22 @@ mod tests {
         let (_, v1_uri, notice) = lampe_ondra_with_files(&app).await;
         let (_, v1) = app.get(&v1_uri).await;
         let notice_uri = format!("{v1_uri}/files/{}", notice["id"]);
+        let model_id = v1["model_file_id"].clone();
+        let model_uri = format!("/api/files/{model_id}/content");
+
+        let (status, error) = app.upload("PUT", &model_uri, "Lampe Ondra.pdf", b"%PDF").await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a model cannot be renamed to a PDF: {error}"
+        );
+        assert_eq!(content(&app, &model_id).await, MODEL, "the model is unchanged");
+
+        let (status, replaced) = app.upload("PUT", &model_uri, "Lampe Ondra.stl", b"solid").await;
+
+        assert_eq!(status, StatusCode::OK, "{replaced}");
+        assert_eq!(content(&app, &model_id).await, b"solid");
 
         let (status, error) = app
             .json("PATCH", &v1_uri, &json!({ "model_file_id": notice["file_id"] }))
@@ -988,6 +1004,16 @@ mod tests {
         );
 
         let file_types = app.referential("file_type").await;
+        let (status, uses) = app
+            .get(&format!("{file_types}/entries/{}/uses", retyped["file_type_id"]))
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            uses,
+            json!([{ "item": "product_version_file", "item_id": notice["id"], "name": "Notice Ondra.pdf" }])
+        );
+
         let (status, _) = app
             .delete(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
             .await;
