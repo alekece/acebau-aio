@@ -35,7 +35,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   numerator unit over the largest denominator unit (€/kg, €/h, €/kWh).
 - Run every multi-step change in one database transaction, and the reads of one request that must agree, such as
   an existence check and the read that follows it, in one snapshot: it is part of the nominal path, not a guard
-  against an unlikely race.
+  against an unlikely race. Read them in one query when that query makes sense on its own and serves several
+  callers; otherwise read through the repositories in one repeatable-read transaction rather than writing a query
+  for a single use.
 - One responsibility per crate: the data model with its persistence; exact units; stored file contents; only the
   HTTP layer knows HTTP. Serialization and API descriptions stay optional features.
 - A new table gets its own migration. A change to a table that no deployed release has yet edits the migration
@@ -52,8 +54,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - A module groups the types, traits and functions of one scope; split it into submodules only when it grows large.
 - Within a file: type aliases, constants, errors, types, traits, implementations, then handlers. Keep each type's
   impls under it. Prefer a widely used crate over hand-written boilerplate.
-- No `macro_rules!`: a function, a method, a trait or a parameterized query does the same with its types visible.
-  A macro is only for the same code repeated on many types, where nothing generic can express it.
+- Prefer a function, a method, a trait or a parameterized query to a `macro_rules!`: they keep their types visible.
+  A macro stays private to the module that declares it and is used only there, unless it is part of a library's
+  public interface.
 - A reusable value type offers the usual traits that make sense for it: comparison, ordering, hashing, display,
   and serialization both ways.
 - A module names its error variants after what happened in its own domain, and groups causes that are the same
