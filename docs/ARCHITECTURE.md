@@ -58,6 +58,9 @@ MCP server exposing the same operations as the REST API.
   sent it. A request without the header, such as from the CLI, passes, so the API needs no list of allowed origins.
   This relies on browsers reaching the app only over HTTPS or on `localhost`, the only addresses they send the
   header to.
+- Change events: PostgreSQL triggers notify one shared `LISTEN` connection, and `/api/events` sends each changed
+  record to every client as a server-sent event. A stream ends when changes may have been missed, and the client
+  reloads its lists, rather than the API replaying them.
 
 ## Web app
 
