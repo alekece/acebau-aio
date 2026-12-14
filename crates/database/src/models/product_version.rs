@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{File, FileId, Product, ProductId, ProductVersionFile, ProductVersionOption},
+    models::{File, FileId, Product, ProductId, ProductVariant, ProductVersionFile, ProductVersionOption},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -98,6 +98,10 @@ pub struct NewProductVersion {
     /// Whether it starts with copies of the options of the version on sale, with their values; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_options: bool,
+    /// Whether it starts with copies of the variants of the version on sale, keeping their SKUs, along with copies of
+    /// its options whose values they take; `false` by default.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_variants: bool,
 }
 
 /// The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
@@ -347,11 +351,18 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .await?;
         }
 
-        if let Some(source) = source.filter(|_| new.copy_options) {
-            transaction
+        if let Some(source) = source.filter(|_| new.copy_options || new.copy_variants) {
+            let option_copies = transaction
                 .repository::<ProductVersionOption>()
                 .copy_all(source.id, id)
                 .await?;
+
+            if new.copy_variants {
+                transaction
+                    .repository::<ProductVariant>()
+                    .copy_all(source.id, id, &option_copies)
+                    .await?;
+            }
         }
 
         sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")

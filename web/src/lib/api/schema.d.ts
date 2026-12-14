@@ -605,7 +605,9 @@ export interface paths {
 		 *     on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
 		 *     no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
 		 *     of the version on sale, sharing their content, which either version can replace without changing the other. With
-		 *     `copy_options`, it starts with copies of the options of the version on sale, with their values.
+		 *     `copy_options`, it starts with copies of the options of the version on sale, with their values. With
+		 *     `copy_variants`, it starts with copies of the variants of the version on sale, which keep their SKUs, along with
+		 *     copies of its options whose values they take, and their photos as copies sharing their content.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -731,6 +733,27 @@ export interface paths {
 		 *     options, joined by dashes; an empty part is left out with its separator.
 		 */
 		post: operations['add_product_variant'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
+		 *     new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
+		 *     copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.
+		 */
+		post: operations['copy_product_variant'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1428,6 +1451,11 @@ export interface components {
 			copy_files?: boolean;
 			/** @description Whether it starts with copies of the options of the version on sale, with their values; `false` by default. */
 			copy_options?: boolean;
+			/**
+			 * @description Whether it starts with copies of the variants of the version on sale, keeping their SKUs, along with copies of
+			 *     its options whose values they take; `false` by default.
+			 */
+			copy_variants?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
@@ -1741,6 +1769,18 @@ export interface components {
 			records: components['schemas']['ProductRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;
+		};
+		/** @description A copy of a variant to add to its version, with values of its own, which gets the SKU they make. */
+		ProductVariantCopy: {
+			/**
+			 * @description Whether it takes its source's photo, as a copy sharing its content that either variant can replace without
+			 *     changing the other, and its packed dimensions and weight; `true` by default.
+			 */
+			copy_characteristics?: boolean;
+			/** @description Whether it takes its source's price; `true` by default. */
+			copy_price?: boolean;
+			/** @description Its values, as [`NewProductVariant::values`] gives them. */
+			values: components['schemas']['ProductVariantValue'][];
 		};
 		/**
 		 * Format: int64
@@ -5543,6 +5583,73 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	copy_product_variant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The identifier of the variant to copy */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVariantCopy'];
+			};
+		};
+		responses: {
+			/** @description The added copy */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU */
 			422: {
 				headers: {
 					[name: string]: unknown;

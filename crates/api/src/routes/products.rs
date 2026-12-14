@@ -4,10 +4,11 @@ use acebau_database::{
     Connection, Database, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileId, MadeSku, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
-        NewProductVersionOption, Product, ProductId, ProductPatch, ProductVariant, ProductVariantFilter,
-        ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
-        ProductVersionFilePatch, ProductVersionFilter, ProductVersionId, ProductVersionOption,
-        ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionPatch,
+        NewProductVersionOption, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
+        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
+        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
+        ProductVersionPatch,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -165,7 +166,9 @@ pub async fn list_product_versions(
 /// on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
 /// no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
 /// of the version on sale, sharing their content, which either version can replace without changing the other. With
-/// `copy_options`, it starts with copies of the options of the version on sale, with their values.
+/// `copy_options`, it starts with copies of the options of the version on sale, with their values. With
+/// `copy_variants`, it starts with copies of the variants of the version on sale, which keep their SKUs, along with
+/// copies of its options whose values they take, and their photos as copies sharing their content.
 #[utoipa::path(
     post,
     path = "/api/products/{id}/versions",
@@ -600,6 +603,40 @@ pub async fn add_product_variant(
         .await?;
 
     transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
+/// new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
+/// copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.
+#[utoipa::path(
+    post,
+    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies",
+    tag = "products",
+    params(
+        ("id" = ProductId, Path, description = "The product's identifier"),
+        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The identifier of the variant to copy"),
+    ),
+    request_body = ProductVariantCopy,
+    responses(
+        (status = CREATED, description = "The added copy", body = ProductVariantRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU", body = ErrorResponse),
+        (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn copy_product_variant(
+    State(mut database): State<Database>,
+    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Json(copy): Json<ProductVariantCopy>,
+) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
+    let record = database
+        .repository::<ProductVariant>()
+        .copy_of(product_id, version_id, id, copy)
+        .await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -2084,6 +2121,168 @@ mod tests {
             StatusCode::NOT_FOUND,
             "deleting a variant deletes its photo"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn copies_of_variants_take_their_source_and_a_new_version_its_variants(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, taille, sizes) = attribute(&app, "Taille", "code", &["L"]).await;
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé", "Lin"]).await;
+        let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+        let (versions_uri, v1) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+        )
+        .await;
+
+        add_option(
+            &app,
+            &v1,
+            json!({ "referential_id": taille, "value_ids": [sizes[0]["id"]] }),
+        )
+        .await;
+        add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
+
+        let (_, v2) = app.json("POST", &versions_uri, &json!({ "copy_options": true })).await;
+        let v2 = format!("{versions_uri}/{}", v2["id"]);
+        let (_, v2_options) = app.get(&format!("{v2}/options")).await;
+        let [size, colour] = [&v2_options[0], &v2_options[1]];
+        let [cafe, ble, lin] = [&colours[0], &colours[1], &colours[2]];
+        let photo = upload(&app, "L Blé.png", b"PNG").await;
+
+        let (l_ble, l_ble_uri) = add_variant(
+            &app,
+            &v2,
+            json!({
+                "values": [value(size, &sizes[0]), value(colour, ble)],
+                "photo_file_id": photo,
+                "price": "150",
+                "labour_time": "600",
+                "length": "300000",
+                "weight": "1200",
+            }),
+        )
+        .await;
+
+        let (status, l_lin) = app
+            .json(
+                "POST",
+                &format!("{l_ble_uri}/copies"),
+                &json!({ "values": [value(size, &sizes[0]), value(colour, lin)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{l_lin}");
+        assert_eq!(l_lin["sku"], "OND-LAM-L-LI", "a copy gets the SKU its values make");
+        assert_eq!(
+            (&l_lin["price"], &l_lin["length"], &l_lin["weight"]),
+            (&l_ble["price"], &l_ble["length"], &l_ble["weight"]),
+            "a copy takes its source's price and characteristics by default"
+        );
+        assert_ne!(
+            l_lin["photo_file_id"], photo,
+            "a copy takes a copy of its source's photo"
+        );
+        assert_eq!(content(&app, &l_lin["photo_file_id"]).await, b"PNG");
+
+        let (status, l_cafe) = app
+            .json(
+                "POST",
+                &format!("{l_ble_uri}/copies"),
+                &json!({
+                    "values": [value(size, &sizes[0]), value(colour, cafe)],
+                    "copy_price": false,
+                    "copy_characteristics": false,
+                }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{l_cafe}");
+        assert_eq!(
+            (
+                &l_cafe["sku"],
+                &l_cafe["photo_file_id"],
+                &l_cafe["price"],
+                &l_cafe["length"],
+                &l_cafe["weight"]
+            ),
+            (
+                &json!("OND-LAM-L-CA"),
+                &Value::Null,
+                &Value::Null,
+                &Value::Null,
+                &Value::Null
+            ),
+            "a copy takes neither its source's characteristics nor its price when asked not to"
+        );
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{l_ble_uri}/copies"),
+                &json!({ "values": [value(size, &sizes[0]), value(colour, ble)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "variant_taken",
+            "a copy cannot take the values of another variant"
+        );
+
+        let (status, v3) = app.json("POST", &versions_uri, &json!({ "copy_variants": true })).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v3}");
+
+        let v3 = format!("{versions_uri}/{}", v3["id"]);
+        let (_, v3_options) = app.get(&format!("{v3}/options")).await;
+        let (_, v2_variants) = app.get(&format!("{v2}/variants")).await;
+        let (_, v3_variants) = app.get(&format!("{v3}/variants")).await;
+        let skus = |variants: &Value| -> Vec<Value> {
+            variants
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|variant| variant["sku"].clone())
+                .collect()
+        };
+
+        assert_eq!(
+            v3_options.as_array().unwrap().len(),
+            2,
+            "copying variants copies the options"
+        );
+        assert_eq!(
+            skus(&v3_variants),
+            skus(&v2_variants),
+            "the copied variants keep their SKUs"
+        );
+        assert_eq!(
+            v3_variants[0]["values"],
+            json!([value(&v3_options[0], &sizes[0]), value(&v3_options[1], ble)]),
+            "the copied variants take the copied options' values"
+        );
+        assert_eq!(v3_variants[0]["price"], l_ble["price"]);
+        assert_ne!(
+            v3_variants[0]["photo_file_id"], photo,
+            "a copied variant takes a copy of its photo"
+        );
+
+        let (status, _) = app
+            .json(
+                "PATCH",
+                &format!("{v3}/variants/{}", v3_variants[0]["id"]),
+                &json!({ "price": "180", "photo_file_id": null }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            app.get(&l_ble_uri).await.1,
+            l_ble,
+            "changing a copied variant leaves its source unchanged"
+        );
+        assert_eq!(content(&app, &photo).await, b"PNG");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
