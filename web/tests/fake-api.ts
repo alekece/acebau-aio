@@ -36,8 +36,14 @@ type SettingsPatch = components['schemas']['SettingsPatch'];
  * items using it. */
 export type EntrySeed = { name: string; code?: string; shade?: string; uses?: string[] };
 
-/** A referential the user created to start with: its name, its shape and its entries, in order. */
-export type ReferentialSeed = { name: string; shape: ReferentialShape; entries?: EntrySeed[] };
+/** A referential the user created to start with: its name, its shape, its entries, in order, and the names of the
+ * options using it as their attribute. */
+export type ReferentialSeed = {
+	name: string;
+	shape: ReferentialShape;
+	entries?: EntrySeed[];
+	uses?: string[];
+};
 
 /** An entry as the fake API stores it. */
 type StoredEntry = {
@@ -55,6 +61,7 @@ type StoredReferential = {
 	name?: string;
 	shape: ReferentialShape;
 	entries: StoredEntry[];
+	uses: string[];
 };
 
 const BUILTIN_SHAPES: Record<BuiltinReferential, ReferentialShape> = {
@@ -199,7 +206,7 @@ export class FakeApi {
 
 	readonly #referentials: StoredReferential[] = (
 		Object.entries(BUILTIN_SHAPES) as Array<[BuiltinReferential, ReferentialShape]>
-	).map(([builtin, shape], index) => ({ id: index + 1, builtin, shape, entries: [] }));
+	).map(([builtin, shape], index) => ({ id: index + 1, builtin, shape, entries: [], uses: [] }));
 	#nextReferentialId = this.#referentials.length + 1;
 	// One sequence for every referential, as an identifier names an entry of one referential only.
 	#nextEntryId = 1;
@@ -232,8 +239,8 @@ export class FakeApi {
 				seeds
 			);
 		}
-		for (const { name, shape, entries = [] } of referentials) {
-			const referential = { id: this.#nextReferentialId++, name, shape, entries: [] };
+		for (const { name, shape, entries = [], uses = [] } of referentials) {
+			const referential = { id: this.#nextReferentialId++, name, shape, entries: [], uses };
 
 			this.#referentials.push(referential);
 			this.#seed(referential, entries);
@@ -645,7 +652,7 @@ export class FakeApi {
 			}
 
 			const body = request.postDataJSON() as NewReferential;
-			const referential = { ...body, name: body.name.trim(), id: 0, entries: [] };
+			const referential = { ...body, name: body.name.trim(), id: 0, entries: [], uses: [] };
 			const refusal = this.#referentialRefusal(referential);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
@@ -661,6 +668,16 @@ export class FakeApi {
 		if (!referential) return FakeApi.#error(route, 404, 'not_found');
 
 		if (entries === undefined) {
+			if (uses !== undefined) {
+				const listed: EntryUse[] = referential.uses.map((name, index) => ({
+					item: 'product_version_option',
+					item_id: index + 1,
+					name
+				}));
+
+				return route.fulfill({ json: listed });
+			}
+
 			if (method === 'GET') return route.fulfill({ json: shownReferential(referential) });
 
 			if (referential.builtin !== undefined) return FakeApi.#error(route, 422, 'invalid_input');

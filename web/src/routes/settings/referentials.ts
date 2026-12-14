@@ -65,6 +65,13 @@ export function entryUses(id: number, entryId: number) {
 	return ApiError.unwrap(request).then((uses) => uses.map((use) => use.name));
 }
 
+/** The names of the items using an attribute: the options of product versions. */
+export function referentialUses(id: number) {
+	const request = api.GET('/api/referentials/{id}/uses', { params: { path: { id } } });
+
+	return ApiError.unwrap(request).then((uses) => uses.map((use) => use.name));
+}
+
 export function deleteEntry(id: number, entryId: number) {
 	const request = api.DELETE('/api/referentials/{id}/entries/{entry_id}', {
 		params: { path: { id, entry_id: entryId } }

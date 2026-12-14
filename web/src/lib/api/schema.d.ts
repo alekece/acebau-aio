@@ -501,7 +501,8 @@ export interface paths {
 		/**
 		 * Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
 		 *     on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
-		 *     no description and a reseller divider of 2.2.
+		 *     no description and a reseller divider of 2.2. With `copy_options`, it starts with copies of the options of the version
+		 *     on sale, with their values.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -529,6 +530,45 @@ export interface paths {
 		 *     changes nothing and answers the version as it is.
 		 */
 		patch: operations['update_product_version'];
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/options': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the options of a product version, those without an attribute first, then from the first added. */
+		get: operations['list_product_version_options'];
+		put?: never;
+		/** Adds an option to a product version: an attribute, under its name or a name of its own, with the values it uses. */
+		post: operations['add_product_version_option'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{id}/versions/{version_id}/options/{option_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes an option of a product version for good. */
+		delete: operations['delete_product_version_option'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.
+		 *     Choosing another attribute without values leaves the option without values.
+		 */
+		patch: operations['update_product_version_option'];
 		trace?: never;
 	};
 	'/api/referentials': {
@@ -620,6 +660,26 @@ export interface paths {
 		};
 		/** Lists the items using an entry of a referential, such as for a confirmation before deleting it. */
 		get: operations['list_entry_uses'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/referentials/{id}/uses': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the items using a referential the user created as an attribute, the options of product versions, such as
+		 *     for a confirmation before deleting it.
+		 */
+		get: operations['list_referential_uses'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1075,10 +1135,20 @@ export interface components {
 		 *     of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
 		 */
 		NewProductVersion: {
+			/** @description Whether it starts with copies of the options of the version on sale, with their values; `false` by default. */
+			copy_options?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
+		};
+		/** @description An option to add to a product version. */
+		NewProductVersionOption: {
+			name?: components['schemas']['NonBlank'] | null;
+			/** @description Its attribute, a referential the user created. */
+			referential_id: components['schemas']['ReferentialId'];
+			/** @description The values it uses, entries of its attribute, each once. */
+			value_ids?: components['schemas']['ReferentialEntryId'][];
 		};
 		/** @description A referential the user creates, without entries. */
 		NewReferential: {
@@ -1324,6 +1394,30 @@ export interface components {
 		 * @description The identifier of a product version.
 		 */
 		ProductVersionId: number;
+		/**
+		 * Format: int64
+		 * @description The identifier of an option of a product version.
+		 */
+		ProductVersionOptionId: number;
+		/**
+		 * @description The fields of an option to change; a field left out keeps its value, and `null` gives the option back its
+		 *     attribute's name. Choosing another attribute without values leaves the option without values.
+		 */
+		ProductVersionOptionPatch: {
+			name?: components['schemas']['NonBlank'] | null;
+			referential_id?: components['schemas']['ReferentialId'];
+			value_ids?: components['schemas']['ReferentialEntryId'][];
+		};
+		ProductVersionOptionRecord: {
+			name?: components['schemas']['NonBlank'] | null;
+			/** @description The version it is an option of; it never changes. */
+			product_version_id: components['schemas']['ProductVersionId'];
+			referential_id?: components['schemas']['ReferentialId'] | null;
+			/** @description The values it uses, entries of its attribute, in the attribute's order; deleting a value removes it. */
+			value_ids: components['schemas']['ReferentialEntryId'][];
+		} & {
+			id: components['schemas']['ProductVersionOptionId'];
+		};
 		/** @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description. */
 		ProductVersionPatch: {
 			description?: components['schemas']['NonBlank'] | null;
@@ -1381,7 +1475,10 @@ export interface components {
 			 */
 			uses: number;
 		};
-		/** @description An item using an entry, such as a material of a material category. */
+		/**
+		 * @description An item using an entry, such as a material of a material category, or using a referential, such as a product
+		 *     version's option of an attribute.
+		 */
 		ReferentialEntryUse: {
 			/** @description The kind of item, such as `material`. */
 			item: string;
@@ -4066,6 +4163,206 @@ export interface operations {
 			};
 		};
 	};
+	list_product_version_options: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version's options, those without an attribute first */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionOptionRecord'][];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_product_version_option: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewProductVersionOption'];
+			};
+		};
+		responses: {
+			/** @description The added option */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionOptionRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_product_version_option: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The option's identifier */
+				option_id: components['schemas']['ProductVersionOptionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The option is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No version of this product has this identifier, or the version has no such option */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_product_version_option: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				version_id: components['schemas']['ProductVersionId'];
+				/** @description The option's identifier */
+				option_id: components['schemas']['ProductVersionOptionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVersionOptionPatch'];
+			};
+		};
+		responses: {
+			/** @description The option as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionOptionRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such option */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_referentials: {
 		parameters: {
 			query?: never;
@@ -4575,6 +4872,47 @@ export interface operations {
 				};
 			};
 			/** @description The referential has no entry with this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_referential_uses: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The items using the referential, by name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReferentialEntryUse'][];
+				};
+			};
+			/** @description No referential has this identifier */
 			404: {
 				headers: {
 					[name: string]: unknown;

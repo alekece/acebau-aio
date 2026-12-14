@@ -401,6 +401,34 @@ pub async fn list_entry_uses(
     Ok(Json(uses))
 }
 
+/// Lists the items using a referential the user created as an attribute, the options of product versions, such as
+/// for a confirmation before deleting it.
+#[utoipa::path(
+    get,
+    path = "/api/referentials/{id}/uses",
+    tag = "referentials",
+    params(("id" = ReferentialId, Path, description = "The referential's identifier")),
+    responses(
+        (status = OK, description = "The items using the referential, by name", body = Vec<ReferentialEntryUse>),
+        (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_referential_uses(
+    State(mut database): State<Database>,
+    Path(id): Path<ReferentialId>,
+) -> Result<Json<Vec<ReferentialEntryUse>>, ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Referential>().ensure_exists(id).await?;
+
+    let uses = transaction.repository::<Referential>().uses(id).await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(uses))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
