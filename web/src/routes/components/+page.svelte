@@ -1,7 +1,9 @@
 <script lang="ts">
 	import BoxIcon from '@lucide/svelte/icons/box';
+	import PackageIcon from '@lucide/svelte/icons/package';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import StoreIcon from '@lucide/svelte/icons/store';
+	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -11,7 +13,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
-	import { euros } from '#lib/format.js';
+	import { euros, exactly } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -36,24 +38,28 @@
 
 	import {
 		bestOf,
-		blank,
+		blankFilament,
 		duration,
 		filamentName,
 		filaments,
-		materials,
 		models,
 		printedProfiles,
 		setPrintedProfiles,
 		units,
 		type ExampleKind,
 		type Filament,
-		type Item,
 		type Kind,
-		type Material,
 		type Profile
 	} from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
 	import MaterialFields from './MaterialFields.svelte';
+	import {
+		listMaterials,
+		materialBody,
+		materialForm,
+		type Material,
+		type MaterialForm
+	} from './materials.js';
 	import PieceFields from './PieceFields.svelte';
 	import {
 		attachFile,
@@ -82,7 +88,7 @@
 	});
 	const gram = new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'gram' });
 
-	const lists: Record<ExampleKind, Item[]> = { materials, filaments };
+	const lists: Record<ExampleKind, Filament[]> = { filaments };
 
 	const addLabels: Record<Kind, () => string> = {
 		pieces: m.piece_add,
@@ -99,8 +105,10 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Kind; copy: boolean } | null>(null);
-	let draft = $state<Item | SupplierForm | PieceDraft>(blank('materials'));
+	let draft = $state<Filament | MaterialForm | SupplierForm | PieceDraft>(blankFilament());
 	let draftInvalid = $state(false);
+	// The category a material copy keeps, until the dialog edits it.
+	let draftCategory = $state<number | null>(null);
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -119,6 +127,7 @@
 	});
 
 	const pieces = new ApiList(listPieces);
+	const materials = new ApiList(listMaterials);
 	const suppliers = new ApiList(listSuppliers);
 
 	const views = {
@@ -129,11 +138,14 @@
 			time: (piece) => Number(bestOf(profilesOf(piece))?.minutes ?? Infinity),
 			filament: (piece) => Number(bestOf(profilesOf(piece))?.grams ?? Infinity)
 		}),
-		materials: new TableView(() => materials, {
+		materials: new TableView(() => materials.items, {
 			name: (material) => material.name,
-			category: (material) => material.category,
-			price: (material) => material.unitPrice,
-			offers: (material) => material.offers.length
+			price: {
+				// A material without offers has no price and sorts after every priced one.
+				key: (material) => new Big(material.best_price ?? Number.MAX_SAFE_INTEGER),
+				text: bestPriceText
+			},
+			offers: (material) => material.offer_count
 		}),
 		filaments: new TableView(() => filaments, {
 			brand: (filament) => filament.brand,
@@ -152,26 +164,33 @@
 	};
 
 	/** Opens the item's own page, where all its fields are edited. */
-	function pageOf(kind: ExampleKind, item: Item) {
+	function pageOf(kind: ExampleKind, item: Filament) {
 		return resolve('/components/[kind]/[index]', {
 			kind,
 			index: String(lists[kind].indexOf(item))
 		});
 	}
 
-	function open(kind: ExampleKind, item: Item, section?: string) {
+	function open(kind: ExampleKind, item: Filament, section?: string) {
 		void goto(pageOf(kind, item)).then(() =>
 			section ? document.getElementById(section)?.scrollIntoView() : undefined
 		);
 	}
 
-	/** The page of the piece or supplier from the API, where all its fields are edited, found by its identifier. */
-	function recordPage(kind: 'pieces' | 'suppliers', record: { id: number }) {
+	/** The page of an item from the API, where all its fields are edited, found by its identifier. */
+	function recordPage(kind: Exclude<Kind, ExampleKind>, record: { id: number }) {
 		return resolve('/components/[kind]/[index]', { kind, index: String(record.id) });
 	}
 
-	function openRecord(kind: 'pieces' | 'suppliers', record: { id: number }) {
+	function openRecord(kind: Exclude<Kind, ExampleKind>, record: { id: number }) {
 		void goto(recordPage(kind, record));
+	}
+
+	/** The material's best price per unit, such as « 1,25 €/m », or a dash without offers. */
+	function bestPriceText(material: Material) {
+		if (material.best_price === null) return '—';
+
+		return `${exactly(preciseEuro, material.best_price)}${units[material.unit].per()}`;
 	}
 
 	/** The profiles of the piece's current version. */
@@ -193,11 +212,12 @@
 			.catch(() => {});
 	}
 
-	// Lists the pieces and suppliers again in the background once a save ends, by this page or one left since.
+	// Lists the items from the API again in the background once a save ends, by this page or one left since.
 	$effect(() => {
 		void savesEnded();
 		untrack(() => {
 			void reload(pieces);
+			void reload(materials);
 			void reload(suppliers);
 		});
 	});
@@ -226,8 +246,11 @@
 
 	function startCreating(kind: Kind) {
 		if (kind === 'pieces') draft = { reference: '', description: '', file: null };
-		else draft = kind === 'suppliers' ? supplierForm({ name: '' }) : blank(kind);
+		else if (kind === 'materials')
+			draft = materialForm({ name: '', unit: 'piece', kind: 'component' });
+		else draft = kind === 'suppliers' ? supplierForm({ name: '' }) : blankFilament();
 		draftInvalid = false;
+		draftCategory = null;
 		creating = { kind, copy: false };
 	}
 
@@ -236,6 +259,13 @@
 		draft = { ...supplierForm(supplier), name: m.copy_of({ name: supplier.name }) };
 		draftInvalid = false;
 		creating = { kind: 'suppliers', copy: true };
+	}
+
+	/** Prefills the dialog with the material's fields; the copy keeps its category. */
+	function startDuplicatingMaterial(material: Material) {
+		draft = { ...materialForm(material), name: m.copy_of({ name: material.name }) };
+		draftCategory = material.category_id ?? null;
+		creating = { kind: 'materials', copy: true };
 	}
 
 	/** Prefills the dialog with the piece's reference and current description; the copy starts without a file. */
@@ -247,12 +277,10 @@
 	}
 
 	/** Prefills the dialog with the item's fields, so the copy can be adjusted or cancelled before it exists. */
-	function startDuplicating(kind: ExampleKind, item: Item) {
-		const copy = structuredClone<Item>($state.snapshot(item));
+	function startDuplicating(kind: ExampleKind, item: Filament) {
+		const copy = structuredClone<Filament>($state.snapshot(item));
 
-		if ('color' in copy) copy.color = m.copy_of({ name: copy.color });
-		else copy.name = m.copy_of({ name: copy.name });
-
+		copy.color = m.copy_of({ name: copy.color });
 		draft = copy;
 		creating = { kind, copy: true };
 	}
@@ -268,6 +296,17 @@
 
 			creating = null;
 			openRecord('suppliers', created);
+
+			return;
+		}
+
+		if (kind === 'materials') {
+			const category = draftCategory === null ? null : { id: draftCategory };
+			const body = { ...materialBody(item as MaterialForm), category };
+			const created = await ApiError.unwrap(api.POST('/api/materials', { body })).catch(failed);
+
+			creating = null;
+			openRecord('materials', created);
 
 			return;
 		}
@@ -297,7 +336,7 @@
 
 			const list = lists[kind];
 
-			list.push(item as Item);
+			list.push(item as Filament);
 			open(kind, list[list.length - 1]);
 			creating = null;
 		}, 500);
@@ -328,6 +367,15 @@
 		await ApiError.unwrap(request).catch(failed);
 		pieces.deleted(piece.id);
 		await reload(pieces);
+	}
+
+	/** Deletes the material for good, with its offers, then lists what remains. */
+	async function deleteMaterial(material: Material) {
+		const request = api.DELETE('/api/materials/{id}', { params: { path: { id: material.id } } });
+
+		await ApiError.unwrap(request).catch(failed);
+		materials.deleted(material.id);
+		await reload(materials);
 	}
 
 	/** Deletes the supplier for good, then lists what remains. */
@@ -455,12 +503,6 @@
 							<SortableHead view={views.materials} column="name" label={m.material_name()} />
 							<SortableHead
 								view={views.materials}
-								column="category"
-								label={m.material_category()}
-								class="w-48"
-							/>
-							<SortableHead
-								view={views.materials}
 								column="price"
 								label={m.material_best_price()}
 								class="w-40"
@@ -477,34 +519,33 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each views.materials.rows as material (material)}
+						{#each views.materials.rows as material (material.id)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) => isRowClick(event) && open('materials', material)}
+								onclick={(event: MouseEvent) =>
+									isRowClick(event) && openRecord('materials', material)}
 							>
 								<Table.Cell>
-									<RowLink href={pageOf('materials', material)}>{material.name}</RowLink>
+									<RowLink href={recordPage('materials', material)}>{material.name}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{material.category}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{preciseEuro.format(material.unitPrice)}{units[material.unit].per()}
+									{bestPriceText(material)}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{material.offers.length}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{material.offer_count}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										warning={material.category
-											? undefined
-											: { label: m.to_complete(), onclick: () => open('materials', material) }}
-										onduplicate={() => startDuplicating('materials', material)}
+										onduplicate={() => startDuplicatingMaterial(material)}
 										ondelete={() =>
 											askDeletion({
 												title: m.delete_title({ name: material.name }),
 												description: m.material_delete_description(),
-												remove: without(materials, material)
+												remove: () => deleteMaterial(material)
 											})}
 									/>
 								</Table.Cell>
 							</Table.Row>
+						{:else}
+							<EmptyRow columns={4} icon={PackageIcon} label={m.material_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -624,7 +665,7 @@
 		</Tabs.Content>
 	</Tabs.Root>
 
-	{#if tab.current !== 'suppliers'}
+	{#if tab.current === 'pieces' || tab.current === 'filaments'}
 		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	{/if}
 </main>
@@ -647,7 +688,7 @@
 					onfile={(file: File) => ((draft as PieceDraft).file = file)}
 				/>
 			{:else if creating?.kind === 'materials'}
-				<MaterialFields bind:material={draft as Material} onchange={() => {}} />
+				<MaterialFields bind:material={draft as MaterialForm} onchange={() => {}} />
 			{:else if creating?.kind === 'filaments'}
 				<FilamentFields bind:filament={draft as Filament} />
 			{:else if creating?.kind === 'suppliers'}
