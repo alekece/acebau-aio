@@ -62,7 +62,7 @@ pub struct ProductVariant {
     /// The version it is a variant of; it never changes.
     pub product_version_id: ProductVersionId,
     /// Its values, one per option of its version, in the order of the options. An option has none once its value
-    /// is deleted or no longer used, or when the option was given values after the variant.
+    /// is deleted from its attribute, or when the option was given values after the variant.
     pub values: Vec<ProductVariantValue>,
     /// Its SKU, unique within its version: made at creation from the codes of its product and its values, and kept
     /// when they change.
@@ -172,11 +172,19 @@ pub enum MadeSku {
     None,
 }
 
-/// Which variants of product versions to find: every one, or only those of a version.
+/// Which variants of product versions to find: every one, or only those of a version, taking a value of an option,
+/// taking a value, or several of these.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct ProductVariantFilter {
     /// Only the variants of the version with this identifier.
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub product_version: Option<ProductVersionId>,
+    /// Only the variants taking a value of the option with this identifier.
+    pub option: Option<ProductVersionOptionId>,
+    /// Only the variants taking the value with this identifier.
+    pub value: Option<ReferentialEntryId>,
 }
 
 /// The codes a SKU is made of: those of a product's collection, category and name, and those of a variant's values
@@ -245,12 +253,17 @@ impl ProductVariant {
                 array_agg(entry_id ORDER BY option_id) AS value_ids \
                 FROM product_variant_values WHERE variant_id = product_variants.id) AS variant_values ON true \
              WHERE ($1::bigint IS NULL OR product_version_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             AND ($5::bigint IS NULL AND $6::bigint IS NULL OR EXISTS (SELECT FROM product_variant_values AS taken \
+                WHERE taken.variant_id = product_variants.id AND ($5::bigint IS NULL OR taken.option_id = $5) \
+                AND ($6::bigint IS NULL OR taken.entry_id = $6))) \
              ORDER BY product_version_id, sku, id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_version)
         .bind(ids)
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
+        .bind(filter.option)
+        .bind(filter.value)
     }
 
     /// `values` in the order of `options`, the options of a version. Fails with
@@ -815,6 +828,32 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .repository::<File>()
             .delete_unheld(photo_file_id.as_slice())
             .await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
+    }
+
+    /// Deletes for good the variants taking a value of the option `option_id` other than those of `kept`, with their
+    /// photos unless something else holds them, and returns the storage keys of the files it removes.
+    pub(super) async fn delete_unpicked(
+        mut self,
+        option_id: ProductVersionOptionId,
+        kept: &[ReferentialEntryId],
+    ) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let photo_file_ids: Vec<Option<FileId>> = sqlx::query_scalar(
+            "DELETE FROM product_variants WHERE id IN (SELECT variant_id FROM product_variant_values \
+             WHERE option_id = $1 AND NOT entry_id = ANY($2)) RETURNING photo_file_id",
+        )
+        .bind(option_id)
+        .bind(kept)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let photo_file_ids: Vec<FileId> = photo_file_ids.into_iter().flatten().collect();
+        let removed_file_keys = transaction.repository::<File>().delete_unheld(&photo_file_ids).await?;
 
         transaction.commit().await?;
 
