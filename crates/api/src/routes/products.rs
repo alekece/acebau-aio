@@ -3766,29 +3766,23 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{body}");
 
-        let cost = |best_price: &str, best_quality: &str, shown: &str| json!({ "best_price": best_price, "best_quality": best_quality, "shown": shown });
+        let cost =
+            |best_price: &str, best_quality: &str| json!({ "best_price": best_price, "best_quality": best_quality });
 
         // A piece: 100 g × 0.02 €/g × 1.05 + 2 h × 1.3 €/h = 4.7 €, or 80 g × 0.02 €/g × 1.05 + 3 h × 2.6 €/h = 9.48 €
         // at best quality; the cheaper machine in maintenance does not count. 30 min at 20 €/h of labour.
         assert_eq!(
             app.get(&cost_uri).await.1,
             json!({
-                "manufacturing_cost": cost("21.635", "31.195", "31.195"),
+                "manufacturing_cost": cost("21.635", "31.195"),
                 "labour_cost": "10",
                 "recipe_lines": [
-                    { "recipe_line_id": line_ids[0], "cost": cost("9.4", "18.96", "18.96") },
-                    { "recipe_line_id": line_ids[1], "cost": cost("1.935", "1.935", "1.935") },
-                    { "recipe_line_id": line_ids[2], "cost": cost("0.3", "0.3", "0.3") },
+                    { "recipe_line_id": line_ids[0], "cost": cost("9.4", "18.96") },
+                    { "recipe_line_id": line_ids[1], "cost": cost("1.935", "1.935") },
+                    { "recipe_line_id": line_ids[2], "cost": cost("0.3", "0.3") },
                 ],
             })
         );
-
-        let (status, body) = app
-            .json("PATCH", "/api/settings", &json!({ "shown_cost": "best_price" }))
-            .await;
-
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(app.get(&cost_uri).await.1["manufacturing_cost"]["shown"], "21.635");
 
         let (status, body) = app.json("PATCH", &version_uri, &json!({ "environment_id": 0 })).await;
 

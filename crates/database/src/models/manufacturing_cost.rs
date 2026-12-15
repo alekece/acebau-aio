@@ -17,7 +17,7 @@ use crate::{
         Environment, Filament, FilamentId, Machine, MachineFilter, MachineModelId, MachineState, Material, MaterialId,
         PrintProfile, PrintProfileFilter, PrintedPieceVersionId, ProductId, ProductVariant, ProductVariantId,
         ProductVersion, ProductVersionId, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId, Settings,
-        ShownCost, UnitPrice,
+        UnitPrice,
     },
     types::{NonNegative, Rating},
 };
@@ -26,13 +26,11 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct ManufacturingCost {
+pub struct ManufacturingCost<P = Price> {
     /// Each printed piece on the profile and machine that print it for least.
-    pub best_price: Price,
+    pub best_price: P,
     /// Each printed piece on its best rated profiles, on the one and the machine that print it for least.
-    pub best_quality: Price,
-    /// The one of the two the settings show.
-    pub shown: Price,
+    pub best_quality: P,
 }
 
 /// What a line of a variant's recipe costs.
@@ -62,13 +60,6 @@ pub struct VariantCost {
     pub recipe_lines: Vec<RecipeLineCost>,
 }
 
-/// A cost in the middle of a calculation, at best price and at best quality.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ExactCost {
-    best_price: Exact<Price>,
-    best_quality: Exact<Price>,
-}
-
 /// An available machine, as a profile picks it: its machine model, its nozzle diameter and its exact hourly cost.
 #[derive(Debug)]
 struct AvailableMachine {
@@ -93,33 +84,28 @@ struct CostBasis {
     labour_cost: Option<Exact<Price>>,
 }
 
-impl ExactCost {
+impl<P: Clone> ManufacturingCost<P> {
     /// `cost` both at best price and at best quality, for what does not depend on a profile.
-    fn same(cost: Exact<Price>) -> Self {
+    fn same(cost: P) -> Self {
         Self {
             best_price: cost.clone(),
             best_quality: cost,
         }
     }
+}
 
-    /// The cost carried to ten decimal places when a decimal cannot hold it, with the one `shown` picks. Fails only
-    /// when it is too large for a decimal.
-    fn carried(self, shown: ShownCost) -> Result<ManufacturingCost, InexactError> {
-        let best_price = self.best_price.carried()?;
-        let best_quality = self.best_quality.carried()?;
-
+impl ManufacturingCost<Exact<Price>> {
+    /// The cost carried to ten decimal places when a decimal cannot hold it. Fails only when it is too large for a
+    /// decimal.
+    fn carried(self) -> Result<ManufacturingCost, InexactError> {
         Ok(ManufacturingCost {
-            best_price,
-            best_quality,
-            shown: match shown {
-                ShownCost::BestPrice => best_price,
-                ShownCost::BestQuality => best_quality,
-            },
+            best_price: self.best_price.carried()?,
+            best_quality: self.best_quality.carried()?,
         })
     }
 }
 
-impl Add for ExactCost {
+impl<P: Add<Output = P>> Add for ManufacturingCost<P> {
     type Output = Self;
 
     fn add(self, other: Self) -> Self {
@@ -133,7 +119,7 @@ impl Add for ExactCost {
 impl CostBasis {
     /// What `element` costs; none while its material or filament has no offer, or no available machine has a profile
     /// for its piece.
-    fn element_cost(&self, element: &RecipeElement) -> Option<ExactCost> {
+    fn element_cost(&self, element: &RecipeElement) -> Option<ManufacturingCost<Exact<Price>>> {
         match *element {
             RecipeElement::Material { material_id, quantity } => {
                 let price = self.material_prices.get(&material_id)?;
@@ -142,7 +128,7 @@ impl CostBasis {
                     .scaled(quantity.value())
                     .checked_divided_by(price.quantity_per_lot.value())
                     .ok()
-                    .map(ExactCost::same)
+                    .map(ManufacturingCost::same)
             }
             RecipeElement::PrintedPiece {
                 printed_piece_version_id,
@@ -188,7 +174,7 @@ impl CostBasis {
 
                 let count = Decimal::from(*count);
 
-                Some(ExactCost {
+                Some(ManufacturingCost {
                     best_price: best_price.clone().scaled(count),
                     best_quality: best_quality.clone().scaled(count),
                 })
@@ -196,9 +182,9 @@ impl CostBasis {
         }
     }
 
-    /// What a variant made of `lines` costs, its labour included, each cost picking the one `shown` says.
-    fn variant_cost(&self, lines: &[Record<RecipeLine>], shown: ShownCost) -> VariantCost {
-        let line_costs: Vec<(RecipeLineId, Option<ExactCost>)> = lines
+    /// What a variant made of `lines` costs, its labour included.
+    fn variant_cost(&self, lines: &[Record<RecipeLine>]) -> VariantCost {
+        let line_costs: Vec<(RecipeLineId, Option<ManufacturingCost<Exact<Price>>>)> = lines
             .iter()
             .map(|line| (line.id, self.element_cost(&line.element)))
             .collect();
@@ -206,10 +192,10 @@ impl CostBasis {
         let manufacturing_cost = line_costs
             .iter()
             .map(|(_, cost)| cost.clone())
-            .chain([self.labour_cost.clone().map(ExactCost::same)])
+            .chain([self.labour_cost.clone().map(ManufacturingCost::same)])
             .collect::<Option<Vec<_>>>()
             .and_then(|costs| costs.into_iter().reduce(Add::add))
-            .and_then(|cost| cost.carried(shown).ok());
+            .and_then(|cost| cost.carried().ok());
 
         VariantCost {
             manufacturing_cost,
@@ -218,7 +204,7 @@ impl CostBasis {
                 .into_iter()
                 .map(|(recipe_line_id, cost)| RecipeLineCost {
                     recipe_line_id,
-                    cost: cost.and_then(|cost| cost.carried(shown).ok()),
+                    cost: cost.and_then(|cost| cost.carried().ok()),
                 })
                 .collect(),
         }
@@ -303,7 +289,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 Some(AvailableMachine {
                     machine_model_id: machine.entity.machine_model_id,
                     nozzle_diameter: *machine.entity.nozzle_diameter,
-                    hourly_cost: machine.exact_hourly_cost(settings.overhead_rate).ok()?,
+                    hourly_cost: machine.hourly_cost(settings.overhead_rate).ok()?,
                 })
             })
             .collect();
@@ -326,7 +312,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             labour_cost,
         };
 
-        Ok(basis.variant_cost(&lines, settings.shown_cost))
+        Ok(basis.variant_cost(&lines))
     }
 }
 
@@ -403,11 +389,10 @@ mod tests {
         }
     }
 
-    fn cost(best_price: Decimal, best_quality: Decimal, shown: Decimal) -> Option<ManufacturingCost> {
+    fn cost(best_price: Decimal, best_quality: Decimal) -> Option<ManufacturingCost> {
         Some(ManufacturingCost {
             best_price: Price::new(best_price),
             best_quality: Price::new(best_quality),
-            shown: Price::new(shown),
         })
     }
 
@@ -442,14 +427,14 @@ mod tests {
         // + 3 h × 1 €/h = 4.68 €, or 5.28 € on the dearer machine.
         assert_eq!(
             basis.element_cost(&pieces(1)),
-            Some(ExactCost {
+            Some(ManufacturingCost {
                 best_price: Exact::from(Price::new(dec!(4.1))),
                 best_quality: Exact::from(Price::new(dec!(4.68))),
             })
         );
         assert_eq!(
             basis.element_cost(&pieces(2)),
-            Some(ExactCost {
+            Some(ManufacturingCost {
                 best_price: Exact::from(Price::new(dec!(8.2))),
                 best_quality: Exact::from(Price::new(dec!(9.36))),
             })
@@ -457,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn a_variant_adds_its_lines_and_its_labour_and_shows_the_cost_the_settings_pick() {
+    fn a_variant_adds_its_lines_and_its_labour() {
         let lines = [
             line(1, pieces(2)),
             line(2, material(CABLE, dec!(1.5))),
@@ -465,33 +450,26 @@ mod tests {
         ];
 
         assert_eq!(
-            basis().variant_cost(&lines, ShownCost::BestQuality),
+            basis().variant_cost(&lines),
             VariantCost {
                 // 8.2 + 1.935 + 0.3 + 10 and 9.36 + 1.935 + 0.3 + 10.
-                manufacturing_cost: cost(dec!(20.435), dec!(21.595), dec!(21.595)),
+                manufacturing_cost: cost(dec!(20.435), dec!(21.595)),
                 labour_cost: Some(Price::new(10)),
                 recipe_lines: vec![
                     RecipeLineCost {
                         recipe_line_id: RecipeLineId(1),
-                        cost: cost(dec!(8.2), dec!(9.36), dec!(9.36)),
+                        cost: cost(dec!(8.2), dec!(9.36)),
                     },
                     RecipeLineCost {
                         recipe_line_id: RecipeLineId(2),
-                        cost: cost(dec!(1.935), dec!(1.935), dec!(1.935)),
+                        cost: cost(dec!(1.935), dec!(1.935)),
                     },
                     RecipeLineCost {
                         recipe_line_id: RecipeLineId(3),
-                        cost: cost(dec!(0.3), dec!(0.3), dec!(0.3)),
+                        cost: cost(dec!(0.3), dec!(0.3)),
                     },
                 ],
             }
-        );
-        assert_eq!(
-            basis()
-                .variant_cost(&lines, ShownCost::BestPrice)
-                .manufacturing_cost
-                .map(|cost| cost.shown),
-            Some(Price::new(dec!(20.435)))
         );
     }
 
@@ -503,14 +481,14 @@ mod tests {
         basis.labour_cost = Some(Exact::from(Price::new(0)));
 
         let lines = [line(1, material(CABLE, dec!(1))), line(2, material(CABLE, dec!(1)))];
-        let variant_cost = basis.variant_cost(&lines, ShownCost::BestPrice);
+        let variant_cost = basis.variant_cost(&lines);
 
         assert_eq!(
-            variant_cost.recipe_lines[0].cost.map(|cost| cost.shown),
+            variant_cost.recipe_lines[0].cost.map(|cost| cost.best_price),
             Some(Price::new(dec!(3.3333333333)))
         );
         assert_eq!(
-            variant_cost.manufacturing_cost.map(|cost| cost.shown),
+            variant_cost.manufacturing_cost.map(|cost| cost.best_price),
             Some(Price::new(dec!(6.6666666667)))
         );
     }
@@ -531,7 +509,7 @@ mod tests {
         unstaffed.labour_cost = None;
 
         for (basis, unknown_line) in [(unpriced, Some(1)), (unprintable, Some(0)), (unstaffed, None)] {
-            let variant_cost = basis.variant_cost(&lines, ShownCost::BestQuality);
+            let variant_cost = basis.variant_cost(&lines);
 
             assert_eq!(variant_cost.manufacturing_cost, None);
 

@@ -1435,8 +1435,6 @@ export interface components {
 			best_price: components['schemas']['Price'];
 			/** @description Each printed piece on its best rated profiles, on the one and the machine that print it for least. */
 			best_quality: components['schemas']['Price'];
-			/** @description The one of the two the settings show. */
-			shown: components['schemas']['Price'];
 		};
 		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
 		Material: {
