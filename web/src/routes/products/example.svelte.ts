@@ -379,34 +379,6 @@ export function productName(product: Product) {
 	return [product.category, product.collection, product.name].filter(Boolean).join(' ');
 }
 
-/** Capitals without accents, words joined by dashes, as codes and SKUs are written. */
-function capitals(text: string) {
-	return text
-		.normalize('NFD')
-		.replace(/\p{Diacritic}/gu, '')
-		.toUpperCase()
-		.replace(/[^A-Z0-9.]+/g, '-')
-		.replace(/^-|-$/g, '');
-}
-
-/** A code not yet taken in the list: the suggested one, with a number after it when needed. */
-export function uniqueCode(list: Coded[], base: string) {
-	let code = base;
-
-	for (let number = 2; list.some((item) => item.code === code); number += 1)
-		code = `${base}${number}`;
-
-	return code;
-}
-
-/** The code first suggested for an option value: two letters of each word, so Bleu ciel is BLCI. */
-export function suggestedValueCode(value: string) {
-	return capitals(value)
-		.split('-')
-		.map((word) => word.slice(0, 2))
-		.join('');
-}
-
 /** A SKU from the pattern: the codes of the collection, category, name and option values, without empty parts. */
 export function skuOf(product: Product, version: ProductVersion, options: Record<string, string>) {
 	const codeIn = (list: Coded[], name: string) =>
