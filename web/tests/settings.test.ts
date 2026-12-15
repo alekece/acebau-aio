@@ -355,7 +355,10 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 		{},
 		[],
 		[],
-		[],
+		['Douille E14', 'Domino 4 entrées', 'Carton 30×20×20'].map((name) => ({
+			name,
+			unit: 'piece' as const
+		})),
 		[{ category: 'Lampe', collection: 'Nuvo', prices: ['80'], variants: [[]] }]
 	);
 
@@ -367,7 +370,7 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 	await expect(page.getByRole('cell', { name: 'Céphée' })).toBeHidden();
 
 	await page.goto('/products/1/versions/1/variants/1');
-	for (const material of ['Douille E14', 'Domino Wago 4 entrées', 'Carton simple 30×20×20']) {
+	for (const material of ['Douille E14', 'Domino 4 entrées', 'Carton 30×20×20']) {
 		await page.getByRole('button', { name: 'Nouvel élément' }).click();
 		await page.locator('#line-new-element').click();
 		await page.getByRole('option', { name: material }).click();
