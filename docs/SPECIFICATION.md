@@ -178,9 +178,9 @@ as the interface describes.
   has one, and its own profiles. The piece's page shows the current version first: choosing another version makes it
   current at once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for
   instance a small printing defect; a real change is a new version.
-- **New version** adds the version numbered after the piece's highest and makes it current. It starts blank, or
-  « Copier à partir de » copies a chosen version but for its number: its description, file and profiles. A copied
-  file is not uploaded again, and replacing it leaves the version it came from unchanged.
+- **New version** adds the version numbered after the last number the piece gave and makes it current. It starts
+  blank, or « Copier à partir de » copies a chosen version but for its number: its description, file and profiles. A
+  copied file is not uploaded again, and replacing it leaves the version it came from unchanged.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
@@ -189,6 +189,8 @@ as the interface describes.
 - Deleting a version, after a confirmation, deletes its file and profiles; when it was current, the highest remaining
   version becomes current, and deleting the last version deletes the piece. Deleting a piece deletes its versions,
   their files and their profiles.
+- A version number is never given again nor shifted: once v3 is deleted, the next version is still v4. The version
+  picker lists every number up to the last one given, the deleted ones greyed out and not selectable.
 
 ### Materials
 
@@ -247,9 +249,16 @@ its own page under it.
   have become alike.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the labour time of its variants, the description, the files, the assembled 3D model, the options
-  and the variants. The chosen version is the one on sale, whose variants are listed and costed. A new version
-  becomes the one on sale and can start from the price, labour time, description and files of the version on sale
+  and the variants. The product shows its current version, whose variants are listed and costed; choosing another
+  version makes it current at once. **New version** adds the version numbered after the last number the product
+  gave and makes it current; it can start from the price, labour time, description and files of the current version
   until then, and from its options and variants.
+- Deleting a version, after a confirmation listing its variants, deletes them, archived ones included, with their
+  recipes and the version's files; when it was current, the highest remaining version becomes current. Deleting the
+  only version deletes the product, which the confirmation says. Past sales never block a deletion: a sale keeps its
+  own copy of the name, SKU and price.
+- Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
+  the version picker.
 - Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Then the version with its assembled

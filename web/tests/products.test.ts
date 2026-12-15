@@ -326,3 +326,206 @@ test('creates no product when its first version is refused', async ({ page }) =>
 	await expect(dialog).toBeVisible();
 	await expect.poll(() => api.products.length).toBe(0);
 });
+
+/** Picks the values in the value picker `id`, creating those it does not offer yet. */
+async function pickValues(page: Page, id: string, values: string[]) {
+	await page.locator(id).click();
+	for (const value of values) {
+		await page.getByPlaceholder('Rechercher…').last().fill(value);
+		await page
+			.getByRole('option', { name: new RegExp(`^(${value}|Créer « ${value} »)$`) })
+			.first()
+			.click();
+	}
+	await page.keyboard.press('Escape');
+}
+
+/** Adds an option of the attribute `attribute`, created when it does not exist yet, with the values. */
+async function addOption(page: Page, attribute: string, values: string[]) {
+	await page.getByRole('button', { name: 'Nouvelle option' }).click();
+	await choose(page, '#option-new-source', attribute);
+	await expect(page.locator('#option-new-name')).toHaveValue(attribute);
+	await pickValues(page, '#option-new-values', values);
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	await expect(page.locator('#option-new-name')).toHaveCount(0);
+}
+
+function withAttributes(products: ProductSeed[]) {
+	return new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[{ name: 'Couleur', shape: 'colour', entries: [{ name: 'Café', shade: '#6f4e37' }] }],
+		[],
+		[],
+		products
+	);
+}
+
+test('picks options from shared attributes, creating attributes and values on the way', async ({
+	page
+}) => {
+	const api = withAttributes([
+		{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] },
+		{ category: 'Applique', collection: 'Nuvo', prices: ['90'] }
+	]);
+
+	await open(page, api, '/products/1');
+	await addOption(page, 'Taille', ['M', 'L']);
+	await addOption(page, 'Couleur', ['Café', 'Blé', 'Lin']);
+
+	const [lamp, sconce] = api.products;
+
+	await expect
+		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
+		.toEqual([
+			{ name: null, attribute: 'Taille', values: ['M', 'L'] },
+			{ name: null, attribute: 'Couleur', values: ['Café', 'Blé', 'Lin'] }
+		]);
+	expect(api.referentials.find((item) => item.name === 'Taille')?.shape).toBe('code');
+
+	// An option takes its attribute's name until renamed, and gets it back once its name is cleared.
+	await page.locator('#option-1-name').fill('Couleur du socle');
+	await page.locator('#option-1-name').press('Tab');
+	await expect
+		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!)[1].name)
+		.toBe('Couleur du socle');
+	await page.locator('#option-1-name').fill('');
+	await page.locator('#option-1-name').press('Tab');
+	await expect(page.locator('#option-1-name')).toHaveValue('Couleur');
+	await expect.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!)[1].name).toBeNull();
+
+	await page.reload();
+	await expect(page.locator('#option-0-name')).toHaveValue('Taille');
+	await expect(page.locator('#option-0-values')).toHaveText('M · L');
+	await expect(page.locator('#option-1-values')).toHaveText('Café · Blé · Lin');
+
+	await page.goto('/products/2');
+	await expect(page.getByRole('heading', { name: 'Applique Nuvo' })).toBeVisible();
+	await addOption(page, 'Couleur', ['Café']);
+
+	// Both products offer the same Café, with its code and shade.
+	await expect
+		.poll(() => api.optionsOf(sconce, api.currentVersionOf(sconce)!))
+		.toEqual([{ name: null, attribute: 'Couleur', values: ['Café'] }]);
+
+	const colours = api.referentials.find((item) => item.name === 'Couleur')!;
+	const cafe = colours.entries.filter((entry) => entry.name === 'Café');
+
+	expect(cafe).toMatchObject([{ code: 'CA', shade: '#6f4e37' }]);
+	expect(lamp.options[1].value_ids).toContain(cafe[0].id);
+	expect(sconce.options[0].value_ids).toEqual([cafe[0].id]);
+});
+
+test('unpicks a value and removes an option', async ({ page }) => {
+	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+
+	await open(page, api, '/products/1');
+	await addOption(page, 'Couleur', ['Café', 'Blé']);
+	await addOption(page, 'Taille', ['M']);
+
+	const lamp = api.products[0];
+
+	await pickValues(page, '#option-0-values', ['Café']);
+	await expect(page.locator('#option-0-values')).toHaveText('Blé');
+	await expect
+		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!)[0].values)
+		.toEqual(['Blé']);
+
+	await page
+		.getByRole('row')
+		.filter({ has: page.locator('#option-1-name') })
+		.getByRole('button', { name: 'Retirer' })
+		.click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect(page.locator('#option-1-name')).toHaveCount(0);
+	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([
+		{ name: null, attribute: 'Couleur', values: ['Blé'] }
+	]);
+});
+
+test('an option confirmed while the model uploads stays once the upload ends', async ({ page }) => {
+	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+	let release = () => {};
+	const uploaded = new Promise<void>((resolve) => (release = resolve));
+
+	await open(page, api, '/products/1');
+	await page.route('**/api/files', async (route) => {
+		await uploaded;
+		await route.fallback();
+	});
+	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('nuvo.3mf', SAMPLE));
+	await addOption(page, 'Couleur', ['Café']);
+	release();
+
+	await expect(page.getByText('nuvo.3mf')).toBeVisible();
+
+	const lamp = api.products[0];
+
+	await expect
+		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
+		.toEqual([{ name: null, attribute: 'Couleur', values: ['Café'] }]);
+	await expect(page.locator('#option-0-values')).toHaveText('Café');
+});
+
+test('an option whose attribute was deleted is to complete until another is chosen', async ({
+	page
+}) => {
+	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+
+	await open(page, api, '/products/1');
+	await addOption(page, 'Teinte', ['Sable']);
+
+	const teinte = api.referentials.find((item) => item.name === 'Teinte')!;
+
+	await page.evaluate((id) => fetch(`/api/referentials/${id}`, { method: 'DELETE' }), teinte.id);
+	await page.reload();
+
+	const row = page.getByRole('row').filter({ has: page.locator('#option-0-name') });
+
+	await expect(row.getByText('À compléter')).toBeVisible();
+	await expect(page.locator('#option-0-name')).toHaveValue('Teinte');
+
+	await choose(page, '#option-0-source', 'Couleur');
+	await pickValues(page, '#option-0-values', ['Café']);
+	await expect(row.getByText('À compléter')).toHaveCount(0);
+
+	const lamp = api.products[0];
+
+	await expect
+		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
+		.toEqual([{ name: 'Teinte', attribute: 'Couleur', values: ['Café'] }]);
+});
+
+test('a new version starts from the options of the previous one, or without them', async ({
+	page
+}) => {
+	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+
+	await open(page, api, '/products/1');
+	await addOption(page, 'Couleur', ['Café']);
+
+	await addVersion(page);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	await expect(page.locator('#option-0-values')).toHaveText('Café');
+
+	const lamp = api.products[0];
+
+	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([
+		{ name: null, attribute: 'Couleur', values: ['Café'] }
+	]);
+
+	await page.getByRole('button', { name: 'Nouvelle version' }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Nouvelle version' });
+
+	await dialog.getByLabel('Reprendre les options et variantes de la version précédente').click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
+	await expect(
+		page.getByText("Aucune option : le produit n'a qu'une seule variante possible")
+	).toBeVisible();
+	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([]);
+});

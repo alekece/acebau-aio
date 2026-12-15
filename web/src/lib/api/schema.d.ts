@@ -471,9 +471,9 @@ export interface paths {
 		get: operations['list_printed_piece_versions'];
 		put?: never;
 		/**
-		 * Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
-		 *     it current. A copied file is a copy sharing its content, which either can replace without changing the other, and
-		 *     a copy starts with copies of the print profiles unless asked not to.
+		 * Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,
+		 *     and makes it current. A copied file is a copy sharing its content, which either can replace without changing the
+		 *     other, and a copy starts with copies of the print profiles unless asked not to.
 		 */
 		post: operations['add_printed_piece_version'];
 		delete?: never;
@@ -585,8 +585,8 @@ export interface paths {
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
 		 *     collection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a
-		 *     product given its first name gets one. `current_version_id` chooses, among the product's versions, the one on
-		 *     sale. An empty JSON object changes nothing and answers the product as it is.
+		 *     product given its first name gets one. `current_version_id` chooses, among the product's versions, its current
+		 *     one. An empty JSON object changes nothing and answers the product as it is.
 		 */
 		patch: operations['update_product'];
 		trace?: never;
@@ -602,12 +602,12 @@ export interface paths {
 		get: operations['list_product_versions'];
 		put?: never;
 		/**
-		 * Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
-		 *     on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
+		 * Adds a version to a product, numbered one more than the last number the product gave, which becomes its current
+		 *     version. A field the body leaves out takes the value of the current version until then, or for the first version,
 		 *     no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
-		 *     of the version on sale, sharing their content, which either version can replace without changing the other. With
-		 *     `copy_options`, it starts with copies of the options of the version on sale, with their values. With
-		 *     `copy_variants`, it starts with copies of the variants of the version on sale, which keep their SKUs, along with
+		 *     of the current version, sharing their content, which either version can replace without changing the other. With
+		 *     `copy_options`, it starts with copies of the options of the current version, with their values. With
+		 *     `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs, along with
 		 *     copies of its options whose values they take, and their photos as copies sharing their content.
 		 */
 		post: operations['create_product_version'];
@@ -628,7 +628,12 @@ export interface paths {
 		get: operations['get_product_version'];
 		put?: never;
 		post?: never;
-		delete?: never;
+		/**
+		 * Deletes a version of a product for good, with its variants, and its files, 3D model and variants' photos unless
+		 *     something else holds them. When it was current, the product's highest remaining version becomes current; when it
+		 *     was the last, the product is deleted.
+		 */
+		delete: operations['delete_product_version'];
 		options?: never;
 		head?: never;
 		/**
@@ -730,8 +735,9 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,
-		 *     such as for a confirmation before removing the option or unpicking the value.
+		 * Lists the variants of a product version, the active ones then the archived ones, each by SKU, only those taking a
+		 *     value of an option or a value when asked, such as for a confirmation before removing the option or unpicking the
+		 *     value.
 		 */
 		get: operations['list_product_variants'];
 		put?: never;
@@ -766,9 +772,9 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
-		 *     price or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps
-		 *     its SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing
-		 *     and answers the variant as it is.
+		 *     price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
+		 *     archives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds
+		 *     it. An empty JSON object changes nothing and answers the variant as it is.
 		 */
 		patch: operations['update_product_variant'];
 		trace?: never;
@@ -1453,19 +1459,19 @@ export interface components {
 			width?: components['schemas']['Positive_Length'] | null;
 		};
 		/**
-		 * @description A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value
-		 *     of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
+		 * @description A version to add to a product, which becomes its current version. A field left out takes the value of the current
+		 *     version until then, or for the product's first version, no description and a reseller divider of 2.2.
 		 */
 		NewProductVersion: {
 			/**
-			 * @description Whether it starts with the files and the assembled 3D model of the version on sale, as copies sharing their
+			 * @description Whether it starts with the files and the assembled 3D model of the current version, as copies sharing their
 			 *     content that either version can replace without changing the other; `false` by default.
 			 */
 			copy_files?: boolean;
-			/** @description Whether it starts with copies of the options of the version on sale, with their values; `false` by default. */
+			/** @description Whether it starts with copies of the options of the current version, with their values; `false` by default. */
 			copy_options?: boolean;
 			/**
-			 * @description Whether it starts with copies of the variants of the version on sale, keeping their SKUs, along with copies of
+			 * @description Whether it starts with copies of the variants of the current version, keeping their SKUs, along with copies of
 			 *     its options whose values they take; `false` by default.
 			 */
 			copy_variants?: boolean;
@@ -1718,6 +1724,11 @@ export interface components {
 			/** @description The version shown and printed, one of the piece's own. */
 			current_version: components['schemas']['PrintedPieceVersionRecord'];
 			id: components['schemas']['PrintedPieceId'];
+			/**
+			 * Format: int32
+			 * @description The number given to the piece's latest version; a deleted version's number is never given again.
+			 */
+			last_version_number: number;
 			/** @description How many print profiles its current version has. */
 			profile_count: number;
 			/** @description Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`. */
@@ -1745,7 +1756,8 @@ export interface components {
 			file_id?: components['schemas']['FileId'] | null;
 			/**
 			 * Format: int32
-			 * @description 1 for the piece's first version, then one more than its highest.
+			 * @description 1 for the piece's first version, then one more than the last number the piece gave; never given again once
+			 *     the version is deleted.
 			 */
 			number: number;
 			/** @description The piece it is a version of. */
@@ -1764,7 +1776,7 @@ export interface components {
 			category?: components['schemas']['ReferentialEntryRef'];
 			/** @description Its collection, as [`NewProduct::collection`] gives it. */
 			collection?: components['schemas']['ReferentialEntryRef'];
-			/** @description One of the product's versions, which becomes the one on sale. */
+			/** @description One of the product's versions, which becomes current. */
 			current_version_id?: components['schemas']['ProductVersionId'];
 			name?: components['schemas']['NonBlank'] | null;
 		};
@@ -1773,6 +1785,12 @@ export interface components {
 			code?: components['schemas']['Code'] | null;
 			collection_id?: components['schemas']['ReferentialEntryId'] | null;
 			current_version_id?: components['schemas']['ProductVersionId'] | null;
+			/**
+			 * Format: int32
+			 * @description The number given to the product's latest version, none until it has one; a deleted version's number is never
+			 *     given again.
+			 */
+			last_version_number?: number | null;
 			name?: components['schemas']['NonBlank'] | null;
 		} & {
 			id: components['schemas']['ProductId'];
@@ -1806,6 +1824,8 @@ export interface components {
 		 *     variant its version's price or clears a packed dimension. Its SKU is kept.
 		 */
 		ProductVariantPatch: {
+			/** @description `true` archives the variant, `false` restores it. */
+			archived?: boolean;
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
@@ -1816,6 +1836,8 @@ export interface components {
 			width?: components['schemas']['Positive_Length'] | null;
 		};
 		ProductVariantRecord: {
+			/** @description Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored. */
+			archived: boolean;
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
@@ -1900,7 +1922,10 @@ export interface components {
 			description?: components['schemas']['NonBlank'] | null;
 			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			model_file_id?: components['schemas']['FileId'] | null;
-			/** @description Its number among the product's versions, from 1; it never changes. */
+			/**
+			 * @description Its number among the product's versions: 1 for the first, then one more than the last number the product
+			 *     gave; it never changes and is never given again once the version is deleted.
+			 */
 			number: components['schemas']['Positive_i32'];
 			/** @description Its price excluding VAT. */
 			price: components['schemas']['NonNegative_Price'];
@@ -5059,6 +5084,47 @@ export interface operations {
 			};
 		};
 	};
+	delete_product_version: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The version and its variants are deleted, and the product too when it was its last version */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	update_product_version: {
 		parameters: {
 			query?: never;
@@ -5543,7 +5609,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version's variants by SKU, those the query keeps */
+			/** @description The version's variants, active then archived, by SKU, those the query keeps */
 			200: {
 				headers: {
 					[name: string]: unknown;

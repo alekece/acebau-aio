@@ -15,7 +15,7 @@ use crate::{
         Collections, File, FileId, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId,
         ReferentialEntryRef,
     },
-    types::{Abbreviation, Code, NonBlank},
+    types::{Abbreviation, Code, NonBlank, Positive},
 };
 
 /// The identifier of a product.
@@ -42,8 +42,12 @@ pub struct Product {
     pub name: Option<NonBlank>,
     /// The code SKUs use for the name, unique among products; present exactly when the name is.
     pub code: Option<Code>,
-    /// The version on sale, one of the product's own; none until the product has a version.
+    /// Its current version, one of its own; none until the product has a version.
     pub current_version_id: Option<ProductVersionId>,
+    /// The number given to the product's latest version, none until it has one; a deleted version's number is never
+    /// given again.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<i32>, minimum = 1))]
+    pub last_version_number: Option<Positive<i32>>,
 }
 
 /// A product to create.
@@ -91,7 +95,7 @@ pub struct ProductPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub name: Option<Option<NonBlank>>,
-    /// One of the product's versions, which becomes the one on sale.
+    /// One of the product's versions, which becomes current.
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -119,7 +123,7 @@ impl Product {
     ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT products.id, products.category_id, products.collection_id, products.name, products.code, \
-             products.current_version_id \
+             products.current_version_id, products.last_version_number \
              FROM products \
              LEFT JOIN referential_entries AS category ON category.id = products.category_id \
              LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
@@ -217,6 +221,7 @@ impl<C: Connection> Repository<Product> for C {
             name: new.name.clone(),
             code,
             current_version_id: None,
+            last_version_number: None,
         }
         .validate()?;
 
@@ -273,6 +278,7 @@ impl<C: Connection> Repository<Product> for C {
             name,
             code,
             current_version_id: patch.current_version_id.or(stored.current_version_id),
+            last_version_number: stored.last_version_number,
         }
         .validate()?;
 
@@ -380,6 +386,7 @@ mod tests {
                         name: Some(name(label)),
                         code: Some(Code::new(code).unwrap()),
                         current_version_id: None,
+                        last_version_number: None,
                     },
                 )
             }),

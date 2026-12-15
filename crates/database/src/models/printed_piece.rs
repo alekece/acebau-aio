@@ -11,7 +11,7 @@ use crate::{
     Repository, SqlCompat,
     handle::AsRepository,
     models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
-    types::NonBlank,
+    types::{NonBlank, Positive},
 };
 
 /// The identifier of a printed piece.
@@ -30,6 +30,9 @@ pub struct PrintedPiece {
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
     pub current_version_id: PrintedPieceVersionId,
+    /// The number given to the piece's latest version; a deleted version's number is never given again.
+    #[cfg_attr(feature = "utoipa", schema(value_type = i32, minimum = 1))]
+    pub last_version_number: Positive<i32>,
 }
 
 /// A printed piece to create, with its version 1, which is current.
@@ -212,8 +215,8 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         let mut transaction = self.begin().await?;
 
         let record: Record<PrintedPiece> = sqlx::query_as(
-            "INSERT INTO printed_pieces (reference, current_version_id) \
-             VALUES ($1, nextval(pg_get_serial_sequence('printed_piece_versions', 'id'))) RETURNING *",
+            "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
+             VALUES ($1, nextval(pg_get_serial_sequence('printed_piece_versions', 'id')), 1) RETURNING *",
         )
         .bind(&new.reference)
         .fetch_one(transaction.executor())

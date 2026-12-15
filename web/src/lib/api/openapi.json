@@ -2759,7 +2759,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes\nit current. A copied file is a copy sharing its content, which either can replace without changing the other, and\na copy starts with copies of the print profiles unless asked not to.",
+        "summary": "Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,\nand makes it current. A copied file is a copy sharing its content, which either can replace without changing the\nother, and a copy starts with copies of the print profiles unless asked not to.",
         "operationId": "add_printed_piece_version",
         "parameters": [
           {
@@ -3493,7 +3493,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a\ncollection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a\nproduct given its first name gets one. `current_version_id` chooses, among the product's versions, the one on\nsale. An empty JSON object changes nothing and answers the product as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a\ncollection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a\nproduct given its first name gets one. `current_version_id` chooses, among the product's versions, its current\none. An empty JSON object changes nothing and answers the product as it is.",
         "operationId": "update_product",
         "parameters": [
           {
@@ -3628,7 +3628,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one\non sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the version on sale, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the version on sale, with their values. With\n`copy_variants`, it starts with copies of the variants of the version on sale, which keep their SKUs, along with\ncopies of its options whose values they take, and their photos as copies sharing their content.",
+        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the current version, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the current version, with their values. With\n`copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs, along with\ncopies of its options whose values they take, and their photos as copies sharing their content.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -3732,6 +3732,58 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Deletes a version of a product for good, with its variants, and its files, 3D model and variants' photos unless\nsomething else holds them. When it was current, the product's highest remaining version becomes current; when it\nwas the last, the product is deleted.",
+        "operationId": "delete_product_version",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The version and its variants are deleted, and the product too when it was its last version"
           },
           "404": {
             "description": "No version of this product has this identifier",
@@ -4438,7 +4490,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,\nsuch as for a confirmation before removing the option or unpicking the value.",
+        "summary": "Lists the variants of a product version, the active ones then the archived ones, each by SKU, only those taking a\nvalue of an option or a value when asked, such as for a confirmation before removing the option or unpicking the\nvalue.",
         "operationId": "list_product_variants",
         "parameters": [
           {
@@ -4480,7 +4532,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The version's variants by SKU, those the query keeps",
+            "description": "The version's variants, active then archived, by SKU, those the query keeps",
             "content": {
               "application/json": {
                 "schema": {
@@ -4748,7 +4800,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's\nprice or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps\nits SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing\nand answers the variant as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's\nprice or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`\narchives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds\nit. An empty JSON object changes nothing and answers the variant as it is.",
         "operationId": "update_product_variant",
         "parameters": [
           {
@@ -7771,19 +7823,19 @@
       },
       "NewProductVersion": {
         "type": "object",
-        "description": "A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value\nof the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.",
+        "description": "A version to add to a product, which becomes its current version. A field left out takes the value of the current\nversion until then, or for the product's first version, no description and a reseller divider of 2.2.",
         "properties": {
           "copy_files": {
             "type": "boolean",
-            "description": "Whether it starts with the files and the assembled 3D model of the version on sale, as copies sharing their\ncontent that either version can replace without changing the other; `false` by default."
+            "description": "Whether it starts with the files and the assembled 3D model of the current version, as copies sharing their\ncontent that either version can replace without changing the other; `false` by default."
           },
           "copy_options": {
             "type": "boolean",
-            "description": "Whether it starts with copies of the options of the version on sale, with their values; `false` by default."
+            "description": "Whether it starts with copies of the options of the current version, with their values; `false` by default."
           },
           "copy_variants": {
             "type": "boolean",
-            "description": "Whether it starts with copies of the variants of the version on sale, keeping their SKUs, along with copies of\nits options whose values they take; `false` by default."
+            "description": "Whether it starts with copies of the variants of the current version, keeping their SKUs, along with copies of\nits options whose values they take; `false` by default."
           },
           "description": {
             "oneOf": [
@@ -8356,6 +8408,7 @@
           "id",
           "reference",
           "current_version",
+          "last_version_number",
           "profile_count",
           "best_profile"
         ],
@@ -8377,6 +8430,12 @@
           },
           "id": {
             "$ref": "#/components/schemas/PrintedPieceId"
+          },
+          "last_version_number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number given to the piece's latest version; a deleted version's number is never given again.",
+            "minimum": 1
           },
           "profile_count": {
             "type": "integer",
@@ -8480,7 +8539,7 @@
               "number": {
                 "type": "integer",
                 "format": "int32",
-                "description": "1 for the piece's first version, then one more than its highest.",
+                "description": "1 for the piece's first version, then one more than the last number the piece gave; never given again once\nthe version is deleted.",
                 "minimum": 1
               },
               "printed_piece_id": {
@@ -8521,7 +8580,7 @@
           },
           "current_version_id": {
             "$ref": "#/components/schemas/ProductVersionId",
-            "description": "One of the product's versions, which becomes the one on sale."
+            "description": "One of the product's versions, which becomes current."
           },
           "name": {
             "oneOf": [
@@ -8579,12 +8638,21 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/ProductVersionId",
-                    "description": "The version on sale, one of the product's own; none until the product has a version."
+                    "description": "Its current version, one of its own; none until the product has a version."
                   },
                   {
                     "type": "null"
                   }
                 ]
+              },
+              "last_version_number": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "The number given to the product's latest version, none until it has one; a deleted version's number is never\ngiven again.",
+                "minimum": 1
               },
               "name": {
                 "oneOf": [
@@ -8670,6 +8738,10 @@
         "type": "object",
         "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the\nvariant its version's price or clears a packed dimension. Its SKU is kept.",
         "properties": {
+          "archived": {
+            "type": "boolean",
+            "description": "`true` archives the variant, `false` restores it."
+          },
           "height": {
             "oneOf": [
               {
@@ -8747,9 +8819,14 @@
             "required": [
               "product_version_id",
               "values",
-              "sku"
+              "sku",
+              "archived"
             ],
             "properties": {
+              "archived": {
+                "type": "boolean",
+                "description": "Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored."
+              },
               "height": {
                 "oneOf": [
                   {
@@ -9052,7 +9129,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A version of a product, with the price it sells at. The one on sale is the product's current version.",
+            "description": "A version of a product, with the price it sells at.",
             "required": [
               "product_id",
               "number",
@@ -9094,7 +9171,7 @@
               },
               "number": {
                 "$ref": "#/components/schemas/Positive_i32",
-                "description": "Its number among the product's versions, from 1; it never changes."
+                "description": "Its number among the product's versions: 1 for the first, then one more than the last number the product\ngave; it never changes and is never given again once the version is deleted."
               },
               "price": {
                 "$ref": "#/components/schemas/NonNegative_Price",
