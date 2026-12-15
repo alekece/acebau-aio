@@ -158,9 +158,9 @@ pub async fn list_filament_colours(database: State<Database>) -> Result<Json<Vec
 /// Reads a filament.
 #[utoipa::path(
     get,
-    path = "/api/filaments/{id}",
+    path = "/api/filaments/{filament_id}",
     tag = "filaments",
-    params(("id" = FilamentId, Path, description = "The filament's identifier")),
+    params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
     responses(
         (status = OK, description = "The filament", body = FilamentResponse),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
@@ -169,9 +169,12 @@ pub async fn list_filament_colours(database: State<Database>) -> Result<Json<Vec
 )]
 pub async fn get_filament(
     State(mut database): State<Database>,
-    Path(id): Path<FilamentId>,
+    Path(filament_id): Path<FilamentId>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
-    let filament = database.repository::<Expanded<Filament>>().fetch_by_id(id).await?;
+    let filament = database
+        .repository::<Expanded<Filament>>()
+        .fetch_by_id(filament_id)
+        .await?;
 
     Ok(Json(filament.into()))
 }
@@ -180,9 +183,9 @@ pub async fn get_filament(
 /// changes nothing and answers the filament as it is.
 #[utoipa::path(
     patch,
-    path = "/api/filaments/{id}",
+    path = "/api/filaments/{filament_id}",
     tag = "filaments",
-    params(("id" = FilamentId, Path, description = "The filament's identifier")),
+    params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
     request_body = FilamentPatch,
     responses(
         (status = OK, description = "The filament as saved", body = FilamentResponse),
@@ -194,10 +197,13 @@ pub async fn get_filament(
 )]
 pub async fn update_filament(
     State(mut database): State<Database>,
-    Path(id): Path<FilamentId>,
+    Path(filament_id): Path<FilamentId>,
     Json(patch): Json<FilamentPatch>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
-    let filament = database.repository::<Filament>().update_then_expand(id, patch).await?;
+    let filament = database
+        .repository::<Filament>()
+        .update_then_expand(filament_id, patch)
+        .await?;
 
     Ok(Json(filament.into()))
 }
@@ -205,25 +211,28 @@ pub async fn update_filament(
 /// Deletes a filament for good.
 #[utoipa::path(
     delete,
-    path = "/api/filaments/{id}",
+    path = "/api/filaments/{filament_id}",
     tag = "filaments",
-    params(("id" = FilamentId, Path, description = "The filament's identifier")),
+    params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
     responses(
         (status = NO_CONTENT, description = "The filament is deleted with its offers and their price history"),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_filament(database: State<Database>, id: Path<FilamentId>) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Filament>(database, id).await
+pub async fn delete_filament(
+    database: State<Database>,
+    filament_id: Path<FilamentId>,
+) -> Result<StatusCode, ErrorResponse> {
+    crud::delete::<Filament>(database, filament_id).await
 }
 
 /// Lists the offers of a filament, from the oldest, each with its price history.
 #[utoipa::path(
     get,
-    path = "/api/filaments/{id}/offers",
+    path = "/api/filaments/{filament_id}/offers",
     tag = "filaments",
-    params(("id" = FilamentId, Path, description = "The filament's identifier")),
+    params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
     responses(
         (status = OK, description = "The filament's offers, from the oldest", body = Vec<FilamentOfferResponse>),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
@@ -232,18 +241,18 @@ pub async fn delete_filament(database: State<Database>, id: Path<FilamentId>) ->
 )]
 pub async fn list_filament_offers(
     State(mut database): State<Database>,
-    Path(id): Path<FilamentId>,
+    Path(filament_id): Path<FilamentId>,
 ) -> Result<Json<Vec<FilamentOfferResponse>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    transaction.repository::<Filament>().ensure_exists(id).await?;
+    transaction.repository::<Filament>().ensure_exists(filament_id).await?;
 
     let offers = OfferFilter {
-        filament_id: Some(id),
+        filament_id: Some(filament_id),
         ..OfferFilter::default()
     };
     let prices = OfferPriceFilter {
-        filament_id: Some(id),
+        filament_id: Some(filament_id),
         ..OfferPriceFilter::default()
     };
 
@@ -263,9 +272,9 @@ pub async fn list_filament_offers(
 /// Adds an offer of spools of 1 kg to a filament, starting its price history.
 #[utoipa::path(
     post,
-    path = "/api/filaments/{id}/offers",
+    path = "/api/filaments/{filament_id}/offers",
     tag = "filaments",
-    params(("id" = FilamentId, Path, description = "The filament's identifier")),
+    params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
     request_body = NewFilamentOffer,
     responses(
         (status = CREATED, description = "The added offer", body = FilamentOfferResponse),
@@ -276,14 +285,14 @@ pub async fn list_filament_offers(
 )]
 pub async fn add_filament_offer(
     State(mut database): State<Database>,
-    Path(id): Path<FilamentId>,
+    Path(filament_id): Path<FilamentId>,
     Json(new): Json<NewFilamentOffer>,
 ) -> Result<(StatusCode, Json<FilamentOfferResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    transaction.repository::<Filament>().ensure_exists(id).await?;
+    transaction.repository::<Filament>().ensure_exists(filament_id).await?;
 
-    let offer = new.offer(id)?.validate()?;
+    let offer = new.offer(filament_id)?.validate()?;
     let offer = transaction.repository::<Offer>().insert(&offer).await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
@@ -297,10 +306,10 @@ pub async fn add_filament_offer(
 /// answers the offer as it is.
 #[utoipa::path(
     patch,
-    path = "/api/filaments/{id}/offers/{offer_id}",
+    path = "/api/filaments/{filament_id}/offers/{offer_id}",
     tag = "filaments",
     params(
-        ("id" = FilamentId, Path, description = "The filament's identifier"),
+        ("filament_id" = FilamentId, Path, description = "The filament's identifier"),
         ("offer_id" = OfferId, Path, description = "The offer's identifier"),
     ),
     request_body = OfferPatch,
@@ -313,14 +322,14 @@ pub async fn add_filament_offer(
 )]
 pub async fn update_filament_offer(
     State(mut database): State<Database>,
-    Path((id, offer_id)): Path<(FilamentId, OfferId)>,
+    Path((filament_id, offer_id)): Path<(FilamentId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<FilamentOfferResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     let offer = transaction
         .repository::<Offer>()
-        .update_of(OfferItem::Filament(id), offer_id, patch)
+        .update_of(OfferItem::Filament(filament_id), offer_id, patch)
         .await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
@@ -332,10 +341,10 @@ pub async fn update_filament_offer(
 /// Deletes an offer of a filament and its price history for good.
 #[utoipa::path(
     delete,
-    path = "/api/filaments/{id}/offers/{offer_id}",
+    path = "/api/filaments/{filament_id}/offers/{offer_id}",
     tag = "filaments",
     params(
-        ("id" = FilamentId, Path, description = "The filament's identifier"),
+        ("filament_id" = FilamentId, Path, description = "The filament's identifier"),
         ("offer_id" = OfferId, Path, description = "The offer's identifier"),
     ),
     responses(
@@ -346,11 +355,11 @@ pub async fn update_filament_offer(
 )]
 pub async fn delete_filament_offer(
     State(mut database): State<Database>,
-    Path((id, offer_id)): Path<(FilamentId, OfferId)>,
+    Path((filament_id, offer_id)): Path<(FilamentId, OfferId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .delete_of(OfferItem::Filament(id), offer_id)
+        .delete_of(OfferItem::Filament(filament_id), offer_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)

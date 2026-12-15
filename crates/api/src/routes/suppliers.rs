@@ -80,9 +80,9 @@ pub async fn create_supplier(
 /// Reads a supplier.
 #[utoipa::path(
     get,
-    path = "/api/suppliers/{id}",
+    path = "/api/suppliers/{supplier_id}",
     tag = "suppliers",
-    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    params(("supplier_id" = SupplierId, Path, description = "The supplier's identifier")),
     responses(
         (status = OK, description = "The supplier", body = SupplierRecord),
         (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
@@ -91,18 +91,18 @@ pub async fn create_supplier(
 )]
 pub async fn get_supplier(
     database: State<Database>,
-    id: Path<SupplierId>,
+    supplier_id: Path<SupplierId>,
 ) -> Result<Json<SupplierRecord>, ErrorResponse> {
-    crud::get::<Supplier>(database, id).await
+    crud::get::<Supplier>(database, supplier_id).await
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object
 /// changes nothing and answers the supplier as it is.
 #[utoipa::path(
     patch,
-    path = "/api/suppliers/{id}",
+    path = "/api/suppliers/{supplier_id}",
     tag = "suppliers",
-    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    params(("supplier_id" = SupplierId, Path, description = "The supplier's identifier")),
     request_body = SupplierPatch,
     responses(
         (status = OK, description = "The supplier as saved", body = SupplierRecord),
@@ -114,34 +114,37 @@ pub async fn get_supplier(
 )]
 pub async fn update_supplier(
     database: State<Database>,
-    id: Path<SupplierId>,
+    supplier_id: Path<SupplierId>,
     patch: Json<SupplierPatch>,
 ) -> Result<Json<SupplierRecord>, ErrorResponse> {
-    crud::update::<Supplier>(database, id, patch).await
+    crud::update::<Supplier>(database, supplier_id, patch).await
 }
 
 /// Deletes a supplier for good.
 #[utoipa::path(
     delete,
-    path = "/api/suppliers/{id}",
+    path = "/api/suppliers/{supplier_id}",
     tag = "suppliers",
-    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    params(("supplier_id" = SupplierId, Path, description = "The supplier's identifier")),
     responses(
         (status = NO_CONTENT, description = "The supplier is deleted"),
         (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_supplier(database: State<Database>, id: Path<SupplierId>) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Supplier>(database, id).await
+pub async fn delete_supplier(
+    database: State<Database>,
+    supplier_id: Path<SupplierId>,
+) -> Result<StatusCode, ErrorResponse> {
+    crud::delete::<Supplier>(database, supplier_id).await
 }
 
 /// Lists the offers of a supplier, materials and filaments together, by item name.
 #[utoipa::path(
     get,
-    path = "/api/suppliers/{id}/offers",
+    path = "/api/suppliers/{supplier_id}/offers",
     tag = "suppliers",
-    params(("id" = SupplierId, Path, description = "The supplier's identifier")),
+    params(("supplier_id" = SupplierId, Path, description = "The supplier's identifier")),
     responses(
         (status = OK, description = "The supplier's offers, by item name", body = Vec<SupplierOfferResponse>),
         (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
@@ -150,13 +153,15 @@ pub async fn delete_supplier(database: State<Database>, id: Path<SupplierId>) ->
 )]
 pub async fn list_supplier_offers(
     State(mut database): State<Database>,
-    Path(id): Path<SupplierId>,
+    Path(supplier_id): Path<SupplierId>,
 ) -> Result<Json<Vec<SupplierOfferResponse>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    transaction.repository::<Supplier>().ensure_exists(id).await?;
+    transaction.repository::<Supplier>().ensure_exists(supplier_id).await?;
 
-    let filter = SupplierOfferFilter { supplier_id: Some(id) };
+    let filter = SupplierOfferFilter {
+        supplier_id: Some(supplier_id),
+    };
     let offers = transaction.view::<SupplierOffer>().find(filter).await?;
 
     transaction.commit().await?;

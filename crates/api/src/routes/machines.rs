@@ -92,9 +92,9 @@ pub async fn create_machine(
 /// Reads a machine.
 #[utoipa::path(
     get,
-    path = "/api/machines/{id}",
+    path = "/api/machines/{machine_id}",
     tag = "machines",
-    params(("id" = MachineId, Path, description = "The machine's identifier")),
+    params(("machine_id" = MachineId, Path, description = "The machine's identifier")),
     responses(
         (status = OK, description = "The machine", body = MachineResponse),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
@@ -103,9 +103,12 @@ pub async fn create_machine(
 )]
 pub async fn get_machine(
     State(mut database): State<Database>,
-    Path(id): Path<MachineId>,
+    Path(machine_id): Path<MachineId>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
-    let machine = database.repository::<Expanded<Machine>>().fetch_by_id(id).await?;
+    let machine = database
+        .repository::<Expanded<Machine>>()
+        .fetch_by_id(machine_id)
+        .await?;
     let settings = database.singleton::<Settings>().fetch().await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
@@ -115,9 +118,9 @@ pub async fn get_machine(
 /// machine as it is.
 #[utoipa::path(
     patch,
-    path = "/api/machines/{id}",
+    path = "/api/machines/{machine_id}",
     tag = "machines",
-    params(("id" = MachineId, Path, description = "The machine's identifier")),
+    params(("machine_id" = MachineId, Path, description = "The machine's identifier")),
     request_body = MachinePatch,
     responses(
         (status = OK, description = "The machine as saved", body = MachineResponse),
@@ -129,11 +132,14 @@ pub async fn get_machine(
 )]
 pub async fn update_machine(
     State(mut database): State<Database>,
-    Path(id): Path<MachineId>,
+    Path(machine_id): Path<MachineId>,
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
     let settings = database.singleton::<Settings>().fetch().await?;
-    let machine = database.repository::<Machine>().update_then_expand(id, patch).await?;
+    let machine = database
+        .repository::<Machine>()
+        .update_then_expand(machine_id, patch)
+        .await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
 }
@@ -141,17 +147,20 @@ pub async fn update_machine(
 /// Deletes a machine for good.
 #[utoipa::path(
     delete,
-    path = "/api/machines/{id}",
+    path = "/api/machines/{machine_id}",
     tag = "machines",
-    params(("id" = MachineId, Path, description = "The machine's identifier")),
+    params(("machine_id" = MachineId, Path, description = "The machine's identifier")),
     responses(
         (status = NO_CONTENT, description = "The machine is deleted"),
         (status = NOT_FOUND, description = "No machine has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_machine(database: State<Database>, id: Path<MachineId>) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Machine>(database, id).await
+pub async fn delete_machine(
+    database: State<Database>,
+    machine_id: Path<MachineId>,
+) -> Result<StatusCode, ErrorResponse> {
+    crud::delete::<Machine>(database, machine_id).await
 }
 
 #[cfg(test)]

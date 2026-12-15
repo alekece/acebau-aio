@@ -22,7 +22,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/environments/{id}': {
+	'/api/environments/{environment_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -96,7 +96,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/filaments/{id}': {
+	'/api/filaments/{filament_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -118,7 +118,7 @@ export interface paths {
 		patch: operations['update_filament'];
 		trace?: never;
 	};
-	'/api/filaments/{id}/offers': {
+	'/api/filaments/{filament_id}/offers': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -136,7 +136,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/filaments/{id}/offers/{offer_id}': {
+	'/api/filaments/{filament_id}/offers/{offer_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -175,7 +175,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/files/{id}': {
+	'/api/files/{file_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -192,7 +192,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/files/{id}/content': {
+	'/api/files/{file_id}/content': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -245,7 +245,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/machine-models/{id}': {
+	'/api/machine-models/{machine_model_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -267,7 +267,7 @@ export interface paths {
 		patch: operations['update_machine_model'];
 		trace?: never;
 	};
-	'/api/machine-models/{id}/print-profiles': {
+	'/api/machine-models/{machine_model_id}/print-profiles': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -305,7 +305,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/machines/{id}': {
+	'/api/machines/{machine_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -348,7 +348,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/materials/{id}': {
+	'/api/materials/{material_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -371,7 +371,7 @@ export interface paths {
 		patch: operations['update_material'];
 		trace?: never;
 	};
-	'/api/materials/{id}/offers': {
+	'/api/materials/{material_id}/offers': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -389,7 +389,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/materials/{id}/offers/{offer_id}': {
+	'/api/materials/{material_id}/offers/{offer_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -435,7 +435,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/printed-pieces/{id}': {
+	'/api/printed-pieces/{printed_piece_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -460,7 +460,7 @@ export interface paths {
 		patch: operations['update_printed_piece'];
 		trace?: never;
 	};
-	'/api/printed-pieces/{id}/versions': {
+	'/api/printed-pieces/{printed_piece_id}/versions': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -482,7 +482,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/printed-pieces/{id}/versions/{version_id}': {
+	'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -506,7 +506,7 @@ export interface paths {
 		patch: operations['update_printed_piece_version'];
 		trace?: never;
 	};
-	'/api/printed-pieces/{id}/versions/{version_id}/profiles': {
+	'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -524,7 +524,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}': {
+	'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles/{print_profile_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -567,7 +567,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}': {
+	'/api/products/{product_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -591,7 +591,7 @@ export interface paths {
 		patch: operations['update_product'];
 		trace?: never;
 	};
-	'/api/products/{id}/versions': {
+	'/api/products/{product_id}/versions': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -617,7 +617,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}': {
+	'/api/products/{product_id}/versions/{product_version_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -639,7 +639,7 @@ export interface paths {
 		patch: operations['update_product_version'];
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/files': {
+	'/api/products/{product_id}/versions/{product_version_id}/files': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -660,7 +660,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/files/{file_id}': {
+	'/api/products/{product_id}/versions/{product_version_id}/files/{file_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -678,7 +678,7 @@ export interface paths {
 		patch: operations['update_product_version_file'];
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/options': {
+	'/api/products/{product_id}/versions/{product_version_id}/options': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -696,7 +696,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/options/{option_id}': {
+	'/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -722,7 +722,7 @@ export interface paths {
 		patch: operations['update_product_version_option'];
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants': {
+	'/api/products/{product_id}/versions/{product_version_id}/variants': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -748,7 +748,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}': {
+	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -772,7 +772,7 @@ export interface paths {
 		patch: operations['update_product_variant'];
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies': {
+	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/copies': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -793,7 +793,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku': {
+	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -836,7 +836,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/referentials/{id}': {
+	'/api/referentials/{referential_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -858,7 +858,7 @@ export interface paths {
 		patch: operations['update_referential'];
 		trace?: never;
 	};
-	'/api/referentials/{id}/entries': {
+	'/api/referentials/{referential_id}/entries': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -876,7 +876,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/referentials/{id}/entries/{entry_id}': {
+	'/api/referentials/{referential_id}/entries/{referential_entry_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -898,7 +898,7 @@ export interface paths {
 		patch: operations['update_entry'];
 		trace?: never;
 	};
-	'/api/referentials/{id}/entries/{entry_id}/uses': {
+	'/api/referentials/{referential_id}/entries/{referential_entry_id}/uses': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -915,7 +915,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/referentials/{id}/uses': {
+	'/api/referentials/{referential_id}/uses': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -974,7 +974,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/suppliers/{id}': {
+	'/api/suppliers/{supplier_id}': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -996,7 +996,7 @@ export interface paths {
 		patch: operations['update_supplier'];
 		trace?: never;
 	};
-	'/api/suppliers/{id}/offers': {
+	'/api/suppliers/{supplier_id}/offers': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -2228,7 +2228,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The environment's identifier */
-				id: components['schemas']['EnvironmentId'];
+				environment_id: components['schemas']['EnvironmentId'];
 			};
 			cookie?: never;
 		};
@@ -2269,7 +2269,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The environment's identifier */
-				id: components['schemas']['EnvironmentId'];
+				environment_id: components['schemas']['EnvironmentId'];
 			};
 			cookie?: never;
 		};
@@ -2308,7 +2308,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The environment's identifier */
-				id: components['schemas']['EnvironmentId'];
+				environment_id: components['schemas']['EnvironmentId'];
 			};
 			cookie?: never;
 		};
@@ -2523,7 +2523,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The filament's identifier */
-				id: components['schemas']['FilamentId'];
+				filament_id: components['schemas']['FilamentId'];
 			};
 			cookie?: never;
 		};
@@ -2564,7 +2564,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The filament's identifier */
-				id: components['schemas']['FilamentId'];
+				filament_id: components['schemas']['FilamentId'];
 			};
 			cookie?: never;
 		};
@@ -2603,7 +2603,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The filament's identifier */
-				id: components['schemas']['FilamentId'];
+				filament_id: components['schemas']['FilamentId'];
 			};
 			cookie?: never;
 		};
@@ -2666,7 +2666,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The filament's identifier */
-				id: components['schemas']['FilamentId'];
+				filament_id: components['schemas']['FilamentId'];
 			};
 			cookie?: never;
 		};
@@ -2707,7 +2707,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The filament's identifier */
-				id: components['schemas']['FilamentId'];
+				filament_id: components['schemas']['FilamentId'];
 			};
 			cookie?: never;
 		};
@@ -2761,7 +2761,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The filament's identifier */
-				id: components['schemas']['FilamentId'];
+				filament_id: components['schemas']['FilamentId'];
 				/** @description The offer's identifier */
 				offer_id: components['schemas']['OfferId'];
 			};
@@ -2802,7 +2802,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The filament's identifier */
-				id: components['schemas']['FilamentId'];
+				filament_id: components['schemas']['FilamentId'];
 				/** @description The offer's identifier */
 				offer_id: components['schemas']['OfferId'];
 			};
@@ -2909,7 +2909,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The file's identifier */
-				id: components['schemas']['FileId'];
+				file_id: components['schemas']['FileId'];
 			};
 			cookie?: never;
 		};
@@ -2950,7 +2950,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The file's identifier */
-				id: components['schemas']['FileId'];
+				file_id: components['schemas']['FileId'];
 			};
 			cookie?: never;
 		};
@@ -2991,7 +2991,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The file's identifier */
-				id: components['schemas']['FileId'];
+				file_id: components['schemas']['FileId'];
 			};
 			cookie?: never;
 		};
@@ -3175,7 +3175,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The model's identifier */
-				id: components['schemas']['MachineModelId'];
+				machine_model_id: components['schemas']['MachineModelId'];
 			};
 			cookie?: never;
 		};
@@ -3216,7 +3216,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The model's identifier */
-				id: components['schemas']['MachineModelId'];
+				machine_model_id: components['schemas']['MachineModelId'];
 			};
 			cookie?: never;
 		};
@@ -3255,7 +3255,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The model's identifier */
-				id: components['schemas']['MachineModelId'];
+				machine_model_id: components['schemas']['MachineModelId'];
 			};
 			cookie?: never;
 		};
@@ -3318,7 +3318,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The model's identifier */
-				id: components['schemas']['MachineModelId'];
+				machine_model_id: components['schemas']['MachineModelId'];
 			};
 			cookie?: never;
 		};
@@ -3453,7 +3453,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The machine's identifier */
-				id: components['schemas']['MachineId'];
+				machine_id: components['schemas']['MachineId'];
 			};
 			cookie?: never;
 		};
@@ -3494,7 +3494,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The machine's identifier */
-				id: components['schemas']['MachineId'];
+				machine_id: components['schemas']['MachineId'];
 			};
 			cookie?: never;
 		};
@@ -3533,7 +3533,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The machine's identifier */
-				id: components['schemas']['MachineId'];
+				machine_id: components['schemas']['MachineId'];
 			};
 			cookie?: never;
 		};
@@ -3690,7 +3690,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The material's identifier */
-				id: components['schemas']['MaterialId'];
+				material_id: components['schemas']['MaterialId'];
 			};
 			cookie?: never;
 		};
@@ -3731,7 +3731,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The material's identifier */
-				id: components['schemas']['MaterialId'];
+				material_id: components['schemas']['MaterialId'];
 			};
 			cookie?: never;
 		};
@@ -3770,7 +3770,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The material's identifier */
-				id: components['schemas']['MaterialId'];
+				material_id: components['schemas']['MaterialId'];
 			};
 			cookie?: never;
 		};
@@ -3833,7 +3833,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The material's identifier */
-				id: components['schemas']['MaterialId'];
+				material_id: components['schemas']['MaterialId'];
 			};
 			cookie?: never;
 		};
@@ -3874,7 +3874,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The material's identifier */
-				id: components['schemas']['MaterialId'];
+				material_id: components['schemas']['MaterialId'];
 			};
 			cookie?: never;
 		};
@@ -3928,7 +3928,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The material's identifier */
-				id: components['schemas']['MaterialId'];
+				material_id: components['schemas']['MaterialId'];
 				/** @description The offer's identifier */
 				offer_id: components['schemas']['OfferId'];
 			};
@@ -3969,7 +3969,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The material's identifier */
-				id: components['schemas']['MaterialId'];
+				material_id: components['schemas']['MaterialId'];
 				/** @description The offer's identifier */
 				offer_id: components['schemas']['OfferId'];
 			};
@@ -4119,7 +4119,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 			};
 			cookie?: never;
 		};
@@ -4160,7 +4160,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 			};
 			cookie?: never;
 		};
@@ -4199,7 +4199,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 			};
 			cookie?: never;
 		};
@@ -4262,7 +4262,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 			};
 			cookie?: never;
 		};
@@ -4303,7 +4303,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 			};
 			cookie?: never;
 		};
@@ -4357,9 +4357,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['PrintedPieceVersionId'];
+				printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
 			};
 			cookie?: never;
 		};
@@ -4398,9 +4398,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['PrintedPieceVersionId'];
+				printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
 			};
 			cookie?: never;
 		};
@@ -4454,9 +4454,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['PrintedPieceVersionId'];
+				printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
 			};
 			cookie?: never;
 		};
@@ -4497,9 +4497,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['PrintedPieceVersionId'];
+				printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
 			};
 			cookie?: never;
 		};
@@ -4562,11 +4562,11 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['PrintedPieceVersionId'];
+				printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
 				/** @description The print profile's identifier */
-				profile_id: components['schemas']['PrintProfileId'];
+				print_profile_id: components['schemas']['PrintProfileId'];
 			};
 			cookie?: never;
 		};
@@ -4605,11 +4605,11 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
-				id: components['schemas']['PrintedPieceId'];
+				printed_piece_id: components['schemas']['PrintedPieceId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['PrintedPieceVersionId'];
+				printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
 				/** @description The print profile's identifier */
-				profile_id: components['schemas']['PrintProfileId'];
+				print_profile_id: components['schemas']['PrintProfileId'];
 			};
 			cookie?: never;
 		};
@@ -4766,7 +4766,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 			};
 			cookie?: never;
 		};
@@ -4807,7 +4807,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 			};
 			cookie?: never;
 		};
@@ -4846,7 +4846,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 			};
 			cookie?: never;
 		};
@@ -4909,7 +4909,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 			};
 			cookie?: never;
 		};
@@ -4950,7 +4950,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 			};
 			cookie?: never;
 		};
@@ -5004,9 +5004,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5047,9 +5047,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5103,9 +5103,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5146,9 +5146,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5211,9 +5211,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The identifier of the version's file */
 				file_id: components['schemas']['FileId'];
 			};
@@ -5254,9 +5254,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The identifier of the version's file */
 				file_id: components['schemas']['FileId'];
 			};
@@ -5312,9 +5312,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5355,9 +5355,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5411,11 +5411,11 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The option's identifier */
-				option_id: components['schemas']['ProductVersionOptionId'];
+				product_version_option_id: components['schemas']['ProductVersionOptionId'];
 			};
 			cookie?: never;
 		};
@@ -5454,11 +5454,11 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The option's identifier */
-				option_id: components['schemas']['ProductVersionOptionId'];
+				product_version_option_id: components['schemas']['ProductVersionOptionId'];
 			};
 			cookie?: never;
 		};
@@ -5517,9 +5517,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5569,9 +5569,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 			};
 			cookie?: never;
 		};
@@ -5634,9 +5634,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
 				product_variant_id: components['schemas']['ProductVariantId'];
 			};
@@ -5679,9 +5679,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
 				product_variant_id: components['schemas']['ProductVariantId'];
 			};
@@ -5722,9 +5722,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
 				product_variant_id: components['schemas']['ProductVariantId'];
 			};
@@ -5789,9 +5789,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The identifier of the variant to copy */
 				product_variant_id: components['schemas']['ProductVariantId'];
 			};
@@ -5856,9 +5856,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
 				product_variant_id: components['schemas']['ProductVariantId'];
 			};
@@ -5901,9 +5901,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The product's identifier */
-				id: components['schemas']['ProductId'];
+				product_id: components['schemas']['ProductId'];
 				/** @description The version's identifier */
-				version_id: components['schemas']['ProductVersionId'];
+				product_version_id: components['schemas']['ProductVersionId'];
 				/** @description The variant's identifier */
 				product_variant_id: components['schemas']['ProductVariantId'];
 			};
@@ -6044,7 +6044,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 			};
 			cookie?: never;
 		};
@@ -6085,7 +6085,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 			};
 			cookie?: never;
 		};
@@ -6133,7 +6133,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 			};
 			cookie?: never;
 		};
@@ -6196,7 +6196,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 			};
 			cookie?: never;
 		};
@@ -6237,7 +6237,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 			};
 			cookie?: never;
 		};
@@ -6300,9 +6300,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['ReferentialEntryId'];
+				referential_entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
@@ -6343,9 +6343,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['ReferentialEntryId'];
+				referential_entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
@@ -6384,9 +6384,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['ReferentialEntryId'];
+				referential_entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
@@ -6449,9 +6449,9 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 				/** @description The entry's identifier */
-				entry_id: components['schemas']['ReferentialEntryId'];
+				referential_entry_id: components['schemas']['ReferentialEntryId'];
 			};
 			cookie?: never;
 		};
@@ -6492,7 +6492,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
-				id: components['schemas']['ReferentialId'];
+				referential_id: components['schemas']['ReferentialId'];
 			};
 			cookie?: never;
 		};
@@ -6698,7 +6698,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The supplier's identifier */
-				id: components['schemas']['SupplierId'];
+				supplier_id: components['schemas']['SupplierId'];
 			};
 			cookie?: never;
 		};
@@ -6739,7 +6739,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The supplier's identifier */
-				id: components['schemas']['SupplierId'];
+				supplier_id: components['schemas']['SupplierId'];
 			};
 			cookie?: never;
 		};
@@ -6778,7 +6778,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The supplier's identifier */
-				id: components['schemas']['SupplierId'];
+				supplier_id: components['schemas']['SupplierId'];
 			};
 			cookie?: never;
 		};
@@ -6841,7 +6841,7 @@ export interface operations {
 			header?: never;
 			path: {
 				/** @description The supplier's identifier */
-				id: components['schemas']['SupplierId'];
+				supplier_id: components['schemas']['SupplierId'];
 			};
 			cookie?: never;
 		};

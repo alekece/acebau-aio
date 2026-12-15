@@ -53,9 +53,9 @@ pub async fn create_environment(
 /// Reads an environment.
 #[utoipa::path(
     get,
-    path = "/api/environments/{id}",
+    path = "/api/environments/{environment_id}",
     tag = "environments",
-    params(("id" = EnvironmentId, Path, description = "The environment's identifier")),
+    params(("environment_id" = EnvironmentId, Path, description = "The environment's identifier")),
     responses(
         (status = OK, description = "The environment", body = EnvironmentRecord),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
@@ -64,18 +64,18 @@ pub async fn create_environment(
 )]
 pub async fn get_environment(
     database: State<Database>,
-    id: Path<EnvironmentId>,
+    environment_id: Path<EnvironmentId>,
 ) -> Result<Json<EnvironmentRecord>, ErrorResponse> {
-    crud::get::<Environment>(database, id).await
+    crud::get::<Environment>(database, environment_id).await
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
 /// environment as it is.
 #[utoipa::path(
     patch,
-    path = "/api/environments/{id}",
+    path = "/api/environments/{environment_id}",
     tag = "environments",
-    params(("id" = EnvironmentId, Path, description = "The environment's identifier")),
+    params(("environment_id" = EnvironmentId, Path, description = "The environment's identifier")),
     request_body = EnvironmentPatch,
     responses(
         (status = OK, description = "The environment as saved", body = EnvironmentRecord),
@@ -87,18 +87,18 @@ pub async fn get_environment(
 )]
 pub async fn update_environment(
     database: State<Database>,
-    id: Path<EnvironmentId>,
+    environment_id: Path<EnvironmentId>,
     patch: Json<EnvironmentPatch>,
 ) -> Result<Json<EnvironmentRecord>, ErrorResponse> {
-    crud::update::<Environment>(database, id, patch).await
+    crud::update::<Environment>(database, environment_id, patch).await
 }
 
 /// Deletes an environment for good.
 #[utoipa::path(
     delete,
-    path = "/api/environments/{id}",
+    path = "/api/environments/{environment_id}",
     tag = "environments",
-    params(("id" = EnvironmentId, Path, description = "The environment's identifier")),
+    params(("environment_id" = EnvironmentId, Path, description = "The environment's identifier")),
     responses(
         (status = NO_CONTENT, description = "The environment is deleted"),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
@@ -107,9 +107,9 @@ pub async fn update_environment(
 )]
 pub async fn delete_environment(
     database: State<Database>,
-    id: Path<EnvironmentId>,
+    environment_id: Path<EnvironmentId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Environment>(database, id).await
+    crud::delete::<Environment>(database, environment_id).await
 }
 
 #[cfg(test)]

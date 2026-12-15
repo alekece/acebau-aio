@@ -130,9 +130,9 @@ pub async fn upload_file(
 /// Reads a file's name, size and date added.
 #[utoipa::path(
     get,
-    path = "/api/files/{id}",
+    path = "/api/files/{file_id}",
     tag = "files",
-    params(("id" = FileId, Path, description = "The file's identifier")),
+    params(("file_id" = FileId, Path, description = "The file's identifier")),
     responses(
         (status = OK, description = "The file", body = FileRecord),
         (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
@@ -141,17 +141,17 @@ pub async fn upload_file(
 )]
 pub async fn get_file(
     State(mut files): State<Files>,
-    Path(id): Path<FileId>,
+    Path(file_id): Path<FileId>,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
-    Ok(Json(files.get(id).await?))
+    Ok(Json(files.get(file_id).await?))
 }
 
 /// Downloads a file's content, named as the file.
 #[utoipa::path(
     get,
-    path = "/api/files/{id}/content",
+    path = "/api/files/{file_id}/content",
     tag = "files",
-    params(("id" = FileId, Path, description = "The file's identifier")),
+    params(("file_id" = FileId, Path, description = "The file's identifier")),
     responses(
         (status = OK, description = "The file's content, as an attachment with its name", content_type = "application/octet-stream", body = FileContent),
         (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
@@ -160,9 +160,9 @@ pub async fn get_file(
 )]
 pub async fn download_file(
     State(mut files): State<Files>,
-    Path(id): Path<FileId>,
+    Path(file_id): Path<FileId>,
 ) -> Result<FileContent, ErrorResponse> {
-    let (file, content) = files.read(id).await?;
+    let (file, content) = files.read(file_id).await?;
 
     Ok(FileContent {
         name: file.data.name,
@@ -173,9 +173,9 @@ pub async fn download_file(
 /// Replaces a file's content and name with the file sent; every other file stays as it is.
 #[utoipa::path(
     put,
-    path = "/api/files/{id}/content",
+    path = "/api/files/{file_id}/content",
     tag = "files",
-    params(("id" = FileId, Path, description = "The file's identifier")),
+    params(("file_id" = FileId, Path, description = "The file's identifier")),
     request_body(content = FileForm, content_type = "multipart/form-data"),
     responses(
         (status = OK, description = "The file as replaced", body = FileRecord),
@@ -187,12 +187,12 @@ pub async fn download_file(
 )]
 pub async fn replace_file(
     State(mut files): State<Files>,
-    Path(id): Path<FileId>,
+    Path(file_id): Path<FileId>,
     form: Multipart,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
     let file = files.receive(form).await?;
 
-    Ok(Json(files.replace(id, file).await?))
+    Ok(Json(files.replace(file_id, file).await?))
 }
 
 #[cfg(test)]

@@ -53,9 +53,9 @@ pub async fn create_machine_model(
 /// Reads a model.
 #[utoipa::path(
     get,
-    path = "/api/machine-models/{id}",
+    path = "/api/machine-models/{machine_model_id}",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
         (status = OK, description = "The model", body = ModelRecord),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
@@ -64,18 +64,18 @@ pub async fn create_machine_model(
 )]
 pub async fn get_machine_model(
     database: State<Database>,
-    id: Path<MachineModelId>,
+    machine_model_id: Path<MachineModelId>,
 ) -> Result<Json<ModelRecord>, ErrorResponse> {
-    crud::get::<MachineModel>(database, id).await
+    crud::get::<MachineModel>(database, machine_model_id).await
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
 /// model as it is.
 #[utoipa::path(
     patch,
-    path = "/api/machine-models/{id}",
+    path = "/api/machine-models/{machine_model_id}",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     request_body = MachineModelPatch,
     responses(
         (status = OK, description = "The model as saved", body = ModelRecord),
@@ -87,18 +87,18 @@ pub async fn get_machine_model(
 )]
 pub async fn update_machine_model(
     database: State<Database>,
-    id: Path<MachineModelId>,
+    machine_model_id: Path<MachineModelId>,
     patch: Json<MachineModelPatch>,
 ) -> Result<Json<ModelRecord>, ErrorResponse> {
-    crud::update::<MachineModel>(database, id, patch).await
+    crud::update::<MachineModel>(database, machine_model_id, patch).await
 }
 
 /// Deletes a model for good.
 #[utoipa::path(
     delete,
-    path = "/api/machine-models/{id}",
+    path = "/api/machine-models/{machine_model_id}",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
         (status = NO_CONTENT, description = "The model is deleted"),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
@@ -107,18 +107,18 @@ pub async fn update_machine_model(
 )]
 pub async fn delete_machine_model(
     database: State<Database>,
-    id: Path<MachineModelId>,
+    machine_model_id: Path<MachineModelId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<MachineModel>(database, id).await
+    crud::delete::<MachineModel>(database, machine_model_id).await
 }
 
 /// Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model
 /// deletes.
 #[utoipa::path(
     get,
-    path = "/api/machine-models/{id}/print-profiles",
+    path = "/api/machine-models/{machine_model_id}/print-profiles",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
         (status = OK, description = "The model's print profiles, by printed piece reference then version number", body = Vec<MachineModelPrintProfile>),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
@@ -127,13 +127,19 @@ pub async fn delete_machine_model(
 )]
 pub async fn list_machine_model_print_profiles(
     State(mut database): State<Database>,
-    Path(id): Path<MachineModelId>,
+    Path(machine_model_id): Path<MachineModelId>,
 ) -> Result<Json<Vec<MachineModelPrintProfile>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    transaction.repository::<MachineModel>().ensure_exists(id).await?;
+    transaction
+        .repository::<MachineModel>()
+        .ensure_exists(machine_model_id)
+        .await?;
 
-    let profiles = transaction.repository::<PrintProfile>().of_machine_model(id).await?;
+    let profiles = transaction
+        .repository::<PrintProfile>()
+        .of_machine_model(machine_model_id)
+        .await?;
 
     transaction.commit().await?;
 

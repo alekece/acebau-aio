@@ -44,7 +44,9 @@ export function listMaterials() {
 
 /** The offers of the material `id`, from the oldest. */
 export function listMaterialOffers(id: number) {
-	return ApiError.unwrap(api.GET('/api/materials/{id}/offers', { params: { path: { id } } }));
+	return ApiError.unwrap(
+		api.GET('/api/materials/{material_id}/offers', { params: { path: { material_id: id } } })
+	);
 }
 
 /** The units a quantity of a material counted in `unit` can be entered in, each worth its factor of `unit`. */

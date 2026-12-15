@@ -262,10 +262,10 @@
 
 	/** The product `id` with its versions, and the 3D model and files of its version on sale. */
 	async function readProduct(id: number): Promise<ShownProduct> {
-		const params = { params: { path: { id } } };
+		const params = { params: { path: { product_id: id } } };
 		const [record, versions] = await Promise.all([
-			ApiError.unwrap(api.GET('/api/products/{id}', params)),
-			ApiError.unwrap(api.GET('/api/products/{id}/versions', params))
+			ApiError.unwrap(api.GET('/api/products/{product_id}', params)),
+			ApiError.unwrap(api.GET('/api/products/{product_id}/versions', params))
 		]);
 		const current = versions.find((item) => item.id === record.current_version_id) ?? null;
 		const [model, files] = current
@@ -386,7 +386,7 @@
 			const body =
 				field === 'name' ? { name: optional(current.name) } : { [field]: { name: current[field] } };
 			const record = await ApiError.unwrap(
-				api.PATCH('/api/products/{id}', { params: { path: { id } }, body })
+				api.PATCH('/api/products/{product_id}', { params: { path: { product_id: id } }, body })
 			);
 
 			if (shown?.id === id) shown.record = record;
@@ -399,8 +399,8 @@
 				description: { description: optional(current.description) }
 			};
 			const updated = await ApiError.unwrap(
-				api.PATCH('/api/products/{id}/versions/{version_id}', {
-					params: { path: { id, version_id: version } },
+				api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+					params: { path: { product_id: id, product_version_id: version } },
 					body: values[field]
 				})
 			);
@@ -443,8 +443,8 @@
 
 		change(async (id) => {
 			await ApiError.unwrap(
-				api.PATCH('/api/products/{id}', {
-					params: { path: { id } },
+				api.PATCH('/api/products/{product_id}', {
+					params: { path: { product_id: id } },
 					body: { current_version_id: chosen.id }
 				})
 			);
@@ -469,8 +469,8 @@
 
 		await change(async (id) => {
 			const added = await ApiError.unwrap(
-				api.POST('/api/products/{id}/versions', {
-					params: { path: { id } },
+				api.POST('/api/products/{product_id}/versions', {
+					params: { path: { product_id: id } },
 					body: details ? { copy_files: true } : { price, description: null }
 				})
 			);

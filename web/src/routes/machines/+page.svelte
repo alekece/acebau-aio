@@ -311,7 +311,9 @@
 	/** Deletes the machine for good, then lists what remains. */
 	function deleteMachine(machine: Machine) {
 		return async () => {
-			const request = api.DELETE('/api/machines/{id}', { params: { path: { id: machine.id } } });
+			const request = api.DELETE('/api/machines/{machine_id}', {
+				params: { path: { machine_id: machine.id } }
+			});
 
 			await ApiError.unwrap(request).catch(failed);
 			machines.deleted(machine.id);
@@ -321,7 +323,9 @@
 
 	/** Deletes the model for good, which deletes its machines, then lists what remains. */
 	async function deleteModel(model: Model) {
-		const request = api.DELETE('/api/machine-models/{id}', { params: { path: { id: model.id } } });
+		const request = api.DELETE('/api/machine-models/{machine_model_id}', {
+			params: { path: { machine_model_id: model.id } }
+		});
 
 		await ApiError.unwrap(request);
 		models.deleted(model.id);
@@ -330,8 +334,8 @@
 
 	/** Deletes the environment for good, which deletes its machines, then lists what remains. */
 	async function deleteEnvironment(environment: Environment) {
-		const request = api.DELETE('/api/environments/{id}', {
-			params: { path: { id: environment.id } }
+		const request = api.DELETE('/api/environments/{environment_id}', {
+			params: { path: { environment_id: environment.id } }
 		});
 
 		await ApiError.unwrap(request);
@@ -365,8 +369,8 @@
 
 	/** The print profiles of a model, named by piece and version. */
 	async function printProfileNames(model: Model) {
-		const request = api.GET('/api/machine-models/{id}/print-profiles', {
-			params: { path: { id: model.id } }
+		const request = api.GET('/api/machine-models/{machine_model_id}/print-profiles', {
+			params: { path: { machine_model_id: model.id } }
 		});
 
 		return (await ApiError.unwrap(request)).map((profile) =>
