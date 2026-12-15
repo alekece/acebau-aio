@@ -208,14 +208,14 @@ pub async fn update_filament(
     Ok(Json(filament.into()))
 }
 
-/// Deletes a filament for good.
+/// Deletes a filament for good, with its offers and the recipe lines using it.
 #[utoipa::path(
     delete,
     path = "/api/filaments/{filament_id}",
     tag = "filaments",
     params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The filament is deleted with its offers and their price history"),
+        (status = NO_CONTENT, description = "The filament is deleted with its offers, their price history and the recipe lines using it"),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

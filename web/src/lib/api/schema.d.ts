@@ -107,7 +107,7 @@ export interface paths {
 		get: operations['get_filament'];
 		put?: never;
 		post?: never;
-		/** Deletes a filament for good. */
+		/** Deletes a filament for good, with its offers and the recipe lines using it. */
 		delete: operations['delete_filament'];
 		options?: never;
 		head?: never;
@@ -359,7 +359,7 @@ export interface paths {
 		get: operations['get_material'];
 		put?: never;
 		post?: never;
-		/** Deletes a material for good, with its offers. */
+		/** Deletes a material for good, with its offers and the recipe lines using it. */
 		delete: operations['delete_material'];
 		options?: never;
 		head?: never;
@@ -447,8 +447,8 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a printed piece for good, with its versions, their print profiles and their files, unless another
-		 *     piece's version holds one.
+		 * Deletes a printed piece for good, with its versions, their print profiles, the recipe lines using them, and their
+		 *     files unless another piece's version holds one.
 		 */
 		delete: operations['delete_printed_piece'];
 		options?: never;
@@ -493,8 +493,9 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a version for good, with its print profiles and its file unless another version holds it. When it was
-		 *     current, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.
+		 * Deletes a version for good, with its print profiles, the recipe lines using it, and its file unless another
+		 *     version holds it. When it was current, the piece's highest remaining version becomes current; when it was the last,
+		 *     the piece is deleted.
 		 */
 		delete: operations['delete_printed_piece_version'];
 		options?: never;
@@ -578,7 +579,7 @@ export interface paths {
 		get: operations['get_product'];
 		put?: never;
 		post?: never;
-		/** Deletes a product for good, with its versions and their variants, files, 3D models and photos. */
+		/** Deletes a product for good, with its versions and their variants, recipes, files, 3D models and photos. */
 		delete: operations['delete_product'];
 		options?: never;
 		head?: never;
@@ -607,8 +608,8 @@ export interface paths {
 		 *     no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
 		 *     of the current version, sharing their content, which either version can replace without changing the other. With
 		 *     `copy_options`, it starts with copies of the options of the current version, with their values. With
-		 *     `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs, along with
-		 *     copies of its options whose values they take, and their photos as copies sharing their content.
+		 *     `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their
+		 *     recipes, along with copies of its options whose values they take, and their photos as copies sharing their content.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -629,9 +630,9 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a version of a product for good, with its variants, and its files, 3D model and variants' photos unless
-		 *     something else holds them. When it was current, the product's highest remaining version becomes current; when it
-		 *     was the last, the product is deleted.
+		 * Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'
+		 *     photos unless something else holds them. When it was current, the product's highest remaining version becomes
+		 *     current; when it was the last, the product is deleted.
 		 */
 		delete: operations['delete_product_version'];
 		options?: never;
@@ -744,7 +745,8 @@ export interface paths {
 		 * Adds a variant to a product version: one value of each option of the version that uses values, among those the
 		 *     option uses. It gets the SKU of the pattern `{collection}-{category}-{name}-{options}`, each part replaced by the
 		 *     code of the product's collection, category and name and `{options}` by the codes of its values in the order of the
-		 *     options, joined by dashes; an empty part is left out with its separator.
+		 *     options, joined by dashes; an empty part is left out with its separator. With `copy_recipe_from`, its recipe starts
+		 *     as copies of that variant's lines.
 		 */
 		post: operations['add_product_variant'];
 		delete?: never;
@@ -764,7 +766,7 @@ export interface paths {
 		get: operations['get_product_variant'];
 		put?: never;
 		post?: never;
-		/** Deletes a variant of a product version for good, with its photo unless something else holds it. */
+		/** Deletes a variant of a product version for good, with its recipe, and its photo unless something else holds it. */
 		delete: operations['delete_product_variant'];
 		options?: never;
 		head?: never;
@@ -789,13 +791,61 @@ export interface paths {
 		/**
 		 * Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
 		 *     new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
-		 *     copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.
+		 *     copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
+		 *     its recipe lines unless `copy_recipe` is `false`.
 		 */
 		post: operations['copy_product_variant'];
 		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the lines of a variant's recipe: its printed pieces, then its other materials, then its packaging, the
+		 *     materials of the packaging kind, each group in the order its lines were added.
+		 */
+		get: operations['list_recipe_lines'];
+		put?: never;
+		/**
+		 * Adds a line to a variant's recipe: a printed piece, used in one of its versions, its current one when left out,
+		 *     printed in a filament, with how many of it the variant takes, or a material with its quantity in the material's
+		 *     unit.
+		 */
+		post: operations['add_recipe_line'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes a line of a variant's recipe for good. */
+		delete: operations['delete_recipe_line'];
+		options?: never;
+		head?: never;
+		/**
+		 * Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
+		 *     piece, or the quantity of a material. Its piece or material is kept. An empty JSON object changes nothing and
+		 *     answers the line as it is.
+		 */
+		patch: operations['update_recipe_line'];
 		trace?: never;
 	};
 	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku': {
@@ -1446,6 +1496,7 @@ export interface components {
 		};
 		/** @description A variant to add to a product version, which gets the SKU its values make. */
 		NewProductVariant: {
+			copy_recipe_from?: components['schemas']['ProductVariantId'] | null;
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
@@ -1493,6 +1544,27 @@ export interface components {
 			/** @description The values it uses, entries of its attribute, each once. */
 			value_ids?: components['schemas']['ReferentialEntryId'][];
 		};
+		/** @description A line to add to a variant's recipe, which the route adding it names. */
+		NewRecipeLine:
+			| {
+					/**
+					 * Format: int32
+					 * @description How many of the piece the variant takes.
+					 */
+					count: number;
+					filament_id: components['schemas']['FilamentId'];
+					/** @enum {string} */
+					kind: 'printed_piece';
+					printed_piece_id: components['schemas']['PrintedPieceId'];
+					printed_piece_version_id?: components['schemas']['PrintedPieceVersionId'] | null;
+			  }
+			| {
+					/** @enum {string} */
+					kind: 'material';
+					material_id: components['schemas']['MaterialId'];
+					/** @description How much of the material the variant takes, in the material's unit. */
+					quantity: components['schemas']['Positive_Scalar'];
+			  };
 		/** @description A referential the user creates, without entries. */
 		NewReferential: {
 			/** @description Unique among referentials. */
@@ -1808,6 +1880,8 @@ export interface components {
 			copy_characteristics?: boolean;
 			/** @description Whether it takes its source's price; `true` by default. */
 			copy_price?: boolean;
+			/** @description Whether it takes copies of its source's recipe lines; `true` by default. */
+			copy_recipe?: boolean;
 			/** @description Its values, as [`NewProductVariant::values`] gives them. */
 			values: components['schemas']['ProductVariantValue'][];
 		};
@@ -1933,6 +2007,53 @@ export interface components {
 		 * @description A quality rating from 1 to 5 stars.
 		 */
 		Rating: number;
+		/** @description What a recipe line uses, and how much of it. */
+		RecipeElement:
+			| {
+					/**
+					 * Format: int32
+					 * @description How many of the piece the variant takes.
+					 */
+					count: number;
+					filament_id: components['schemas']['FilamentId'];
+					/** @enum {string} */
+					kind: 'printed_piece';
+					printed_piece_id: components['schemas']['PrintedPieceId'];
+					/** @description One of the piece's versions; a copy of the line keeps it. */
+					printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
+			  }
+			| {
+					/** @enum {string} */
+					kind: 'material';
+					material_id: components['schemas']['MaterialId'];
+					/** @description How much of the material the variant takes, in the material's unit. */
+					quantity: components['schemas']['Positive_Scalar'];
+			  };
+		/**
+		 * Format: int64
+		 * @description The identifier of a line of a variant's recipe.
+		 */
+		RecipeLineId: number;
+		/**
+		 * @description The fields of a recipe line to change; a field left out keeps its value. The version, the filament and the count
+		 *     change a line of a printed piece, the quantity a line of a material.
+		 */
+		RecipeLinePatch: {
+			/** Format: int32 */
+			count?: number;
+			filament_id?: components['schemas']['FilamentId'];
+			/** @description One of the piece's versions. */
+			printed_piece_version_id?: components['schemas']['PrintedPieceVersionId'];
+			quantity?: components['schemas']['Positive_Scalar'];
+		};
+		RecipeLineRecord: (components['schemas']['RecipeElement'] & {
+			/** @description Whether it counts as packaging: it uses a material of the packaging kind. */
+			packaging: boolean;
+			/** @description The variant whose recipe it is in; it never changes. */
+			product_variant_id: components['schemas']['ProductVariantId'];
+		}) & {
+			id: components['schemas']['RecipeLineId'];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of an entry, which no entry of another referential shares.
@@ -2597,7 +2718,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The filament is deleted with its offers and their price history */
+			/** @description The filament is deleted with its offers, their price history and the recipe lines using it */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -3825,7 +3946,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`) */
+			/** @description Another material has this name (`name_taken`), or the unit changes while the material has offers or recipe lines (`unit_in_use`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -4392,7 +4513,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version and its print profiles are deleted */
+			/** @description The version, its print profiles and the recipe lines using it are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -4840,7 +4961,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The product, its versions and their variants, files, 3D models and photos are deleted */
+			/** @description The product, its versions and their variants, recipes, files, 3D models and photos are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -5676,7 +5797,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo or the variant to copy the recipe from does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -5757,7 +5878,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The variant and its photo are deleted */
+			/** @description The variant, its recipe and its photo are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -5899,6 +6020,214 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_recipe_lines: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant's recipe lines, by group */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecipeLineRecord'][];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	add_recipe_line: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewRecipeLine'];
+			};
+		};
+		responses: {
+			/** @description The added recipe line */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecipeLineRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, or the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_recipe_line: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+				/** @description The recipe line's identifier */
+				recipe_line_id: components['schemas']['RecipeLineId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The recipe line is deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No version of this product has this identifier, the version has no such variant, or the variant no such recipe line */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_recipe_line: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+				/** @description The recipe line's identifier */
+				recipe_line_id: components['schemas']['RecipeLineId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecipeLinePatch'];
+			};
+		};
+		responses: {
+			/** @description The recipe line as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecipeLineRecord'];
+				};
+			};
+			/** @description No version of this product has this identifier, the version has no such variant, or the variant no such recipe line */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value breaks a rule or belongs to the other kind of element, or the filament does not exist or the version is not one of the piece's (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

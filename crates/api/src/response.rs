@@ -187,7 +187,9 @@ impl From<DatabaseError> for ErrorResponse {
                 return Self::sku_taken();
             }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
-            DatabaseError::ForeignKeyViolation { constraint } if constraint == "offers_material_unit_fkey" => {
+            DatabaseError::ForeignKeyViolation { constraint }
+                if constraint == "offers_material_unit_fkey" || constraint == "recipe_lines_material_unit_fkey" =>
+            {
                 return Self::unit_in_use();
             }
             DatabaseError::ForeignKeyViolation { .. } => return Self::unknown_reference(),

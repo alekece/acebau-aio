@@ -268,7 +268,8 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(record)
     }
 
-    /// Deletes the piece for good, with its versions, their print profiles and the files no other version holds.
+    /// Deletes the piece for good, with its versions, their print profiles, the recipe lines using them and the files
+    /// no other version holds.
     async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {
         self.repository::<PrintedPiece>()
             .delete_with_removed_file_keys(id)
