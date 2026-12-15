@@ -224,12 +224,12 @@ impl SkuCodes {
     /// The SKU `pattern` makes from these codes, the options being the codes of the values joined by dashes; none
     /// when it is blank.
     fn sku(&self, pattern: &SkuPattern) -> Option<NonBlank> {
-        let code = |code: &Option<Code>| code.as_ref().map(Code::to_string).unwrap_or_default();
+        let code_text = |code: &Option<Code>| code.as_ref().map(Code::to_string).unwrap_or_default();
 
         let sku = pattern.fill(|part| match part {
-            SkuPart::Collection => code(&self.collection),
-            SkuPart::Category => code(&self.category),
-            SkuPart::Name => code(&self.name),
+            SkuPart::Collection => code_text(&self.collection),
+            SkuPart::Category => code_text(&self.category),
+            SkuPart::Name => code_text(&self.name),
             SkuPart::Options => self.values.iter().map(Code::to_string).collect::<Vec<_>>().join("-"),
         });
 
@@ -429,7 +429,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     /// `sku`, followed by the smallest number from 2 that no other variant of the version `product_version_id` has
     /// with it when one already has it.
     async fn number_sku(mut self, product_version_id: ProductVersionId, sku: NonBlank) -> Result<NonBlank, Error> {
-        let taken: HashSet<NonBlank> =
+        let taken_skus: HashSet<NonBlank> =
             sqlx::query_scalar("SELECT sku FROM product_variants WHERE product_version_id = $1")
                 .bind(product_version_id)
                 .fetch_all(self.executor())
@@ -437,16 +437,16 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 .into_iter()
                 .collect();
 
-        if !taken.contains(&sku) {
+        if !taken_skus.contains(&sku) {
             return Ok(sku);
         }
 
-        let numbered = (2u64..)
+        let numbered_sku = (2u64..)
             .filter_map(|number| NonBlank::new(&format!("{sku}-{number}")).ok())
-            .find(|numbered| !taken.contains(numbered))
+            .find(|candidate| !taken_skus.contains(candidate))
             .unwrap_or(sku);
 
-        Ok(numbered)
+        Ok(numbered_sku)
     }
 
     /// The SKU `pattern` makes from the values of `variant` now; none when an option of its version lacks its value or
@@ -639,7 +639,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             None => transaction.singleton::<Settings>().fetch().await?.sku_pattern,
         };
 
-        let made = match transaction
+        let made_sku = match transaction
             .repository::<ProductVariant>()
             .made_sku(&variant, &pattern)
             .await?
@@ -647,7 +647,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             None => MadeSku::None,
             Some(sku) if sku == variant.sku => MadeSku::Current,
             Some(sku) => {
-                let taken: bool = sqlx::query_scalar(
+                let sku_is_taken: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM product_variants WHERE product_version_id = $1 AND sku = $2)",
                 )
                 .bind(product_version_id)
@@ -655,7 +655,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 .fetch_one(transaction.executor())
                 .await?;
 
-                if taken {
+                if sku_is_taken {
                     MadeSku::Taken { sku }
                 } else {
                     MadeSku::Free { sku }
@@ -665,7 +665,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok(made)
+        Ok(made_sku)
     }
 
     /// Gives the variant `id` of the version `product_version_id` of the product `product_id` the SKU its values make
