@@ -1,11 +1,12 @@
 -- Printed pieces, each known by a unique reference such as ONDRA-SOCLE-M, and their versions, numbered from 1, each
 -- with its own description and, when it has one, its 3MF file. A piece's current version is one of its own; the check
--- waits for the end of the transaction, so a piece and its first version are created together. Deleting a piece
--- deletes its versions.
+-- waits for the end of the transaction, so a piece and its first version are created together. A piece keeps the last
+-- number it gave a version, so a deleted version's number is never given again. Deleting a piece deletes its versions.
 CREATE TABLE printed_pieces (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     reference text NOT NULL UNIQUE,
-    current_version_id bigint NOT NULL
+    current_version_id bigint NOT NULL,
+    last_version_number integer NOT NULL CHECK (last_version_number > 0)
 );
 
 CREATE TABLE printed_piece_versions (

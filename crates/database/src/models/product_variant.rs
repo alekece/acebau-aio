@@ -79,6 +79,8 @@ pub struct ProductVariant {
     pub height: Option<Positive<Length>>,
     /// Its weight once packed.
     pub weight: Option<Positive<Mass>>,
+    /// Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored.
+    pub archived: bool,
 }
 
 /// A variant to add to a product version, which gets the SKU its values make.
@@ -151,6 +153,13 @@ pub struct ProductVariantPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub weight: Option<Option<Positive<Mass>>>,
+    /// `true` archives the variant, `false` restores it.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub archived: Option<bool>,
 }
 
 /// The SKU a variant's values make now, compared with the SKU it keeps.
@@ -236,8 +245,8 @@ impl Entity for ProductVariant {
 }
 
 impl ProductVariant {
-    /// The variants among `ids`, or every variant without them, that `filter` keeps, ordered by version then SKU,
-    /// from `offset`, at most `limit`.
+    /// The variants among `ids`, or every variant without them, that `filter` keeps, ordered by version, then the
+    /// active ones before the archived ones, then SKU, from `offset`, at most `limit`.
     fn query<'q>(
         filter: ProductVariantFilter,
         ids: Option<&'q [ProductVariantId]>,
@@ -256,7 +265,7 @@ impl ProductVariant {
              AND ($5::bigint IS NULL AND $6::bigint IS NULL OR EXISTS (SELECT FROM product_variant_values AS taken \
                 WHERE taken.variant_id = product_variants.id AND ($5::bigint IS NULL OR taken.option_id = $5) \
                 AND ($6::bigint IS NULL OR taken.entry_id = $6))) \
-             ORDER BY product_version_id, sku, id LIMIT $3 OFFSET $4",
+             ORDER BY product_version_id, archived, sku, id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_version)
         .bind(ids)
@@ -313,6 +322,7 @@ impl FromRow<'_, PgRow> for ProductVariant {
             width: row.try_get("width")?,
             height: row.try_get("height")?,
             weight: row.try_get("weight")?,
+            archived: row.try_get("archived")?,
         })
     }
 }
@@ -438,8 +448,8 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     async fn store(mut self, variant: &ProductVariant) -> Result<ProductVariantId, Error> {
         let id = sqlx::query_scalar(
             "INSERT INTO product_variants \
-             (product_version_id, sku, photo_file_id, price, length, width, height, weight) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+             (product_version_id, sku, photo_file_id, price, length, width, height, weight, archived) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
         )
         .bind(variant.product_version_id)
         .bind(&variant.sku)
@@ -449,6 +459,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .bind(variant.width)
         .bind(variant.height)
         .bind(variant.weight)
+        .bind(variant.archived)
         .fetch_one(self.executor())
         .await?;
 
@@ -762,11 +773,12 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             width: patch.width.unwrap_or(stored.width),
             height: patch.height.unwrap_or(stored.height),
             weight: patch.weight.unwrap_or(stored.weight),
+            archived: patch.archived.unwrap_or(stored.archived),
         };
 
         sqlx::query(
             "UPDATE product_variants SET photo_file_id = $2, price = $3, length = $4, width = $5, height = $6, \
-             weight = $7 WHERE id = $1",
+             weight = $7, archived = $8 WHERE id = $1",
         )
         .bind(id)
         .bind(variant.photo_file_id)
@@ -775,6 +787,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .bind(variant.width)
         .bind(variant.height)
         .bind(variant.weight)
+        .bind(variant.archived)
         .execute(transaction.executor())
         .await?;
 
@@ -939,6 +952,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             width: new.width,
             height: new.height,
             weight: new.weight,
+            archived: false,
         };
 
         let id = transaction.repository::<ProductVariant>().store(&variant).await?;
@@ -1142,6 +1156,7 @@ mod tests {
                     width: None,
                     height: None,
                     weight: None,
+                    archived: false,
                 },
             )
         });

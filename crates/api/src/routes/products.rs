@@ -84,8 +84,8 @@ pub async fn get_product(
 
 /// Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
 /// collection given by a name its referential lacks joins it with the change. A renamed product keeps its code, and a
-/// product given its first name gets one. `current_version_id` chooses, among the product's versions, the one on
-/// sale. An empty JSON object changes nothing and answers the product as it is.
+/// product given its first name gets one. `current_version_id` chooses, among the product's versions, its current
+/// one. An empty JSON object changes nothing and answers the product as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}",
@@ -165,12 +165,12 @@ pub async fn list_product_versions(
     Ok(Json(versions))
 }
 
-/// Adds a version to a product, numbered after its highest one, which becomes the product's current version, the one
-/// on sale. A field the body leaves out takes the value of the version on sale until then, or for the first version,
+/// Adds a version to a product, numbered one more than the last number the product gave, which becomes its current
+/// version. A field the body leaves out takes the value of the current version until then, or for the first version,
 /// no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
-/// of the version on sale, sharing their content, which either version can replace without changing the other. With
-/// `copy_options`, it starts with copies of the options of the version on sale, with their values. With
-/// `copy_variants`, it starts with copies of the variants of the version on sale, which keep their SKUs, along with
+/// of the current version, sharing their content, which either version can replace without changing the other. With
+/// `copy_options`, it starts with copies of the options of the current version, with their values. With
+/// `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs, along with
 /// copies of its options whose values they take, and their photos as copies sharing their content.
 #[utoipa::path(
     post,
@@ -258,6 +258,38 @@ pub async fn update_product_version(
     files.discard_unkept(&removed_file_keys).await;
 
     Ok(Json(record))
+}
+
+/// Deletes a version of a product for good, with its variants, and its files, 3D model and variants' photos unless
+/// something else holds them. When it was current, the product's highest remaining version becomes current; when it
+/// was the last, the product is deleted.
+#[utoipa::path(
+    delete,
+    path = "/api/products/{product_id}/versions/{product_version_id}",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The version and its variants are deleted, and the product too when it was its last version"),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_product_version(
+    State(mut database): State<Database>,
+    State(files): State<Files>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
+) -> Result<StatusCode, ErrorResponse> {
+    let removed_file_keys = database
+        .repository::<ProductVersion>()
+        .delete_of(product_id, product_version_id)
+        .await?;
+
+    files.discard_unkept(&removed_file_keys).await;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the files of a product version, by name.
@@ -551,8 +583,9 @@ pub async fn delete_product_version_option(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,
-/// such as for a confirmation before removing the option or unpicking the value.
+/// Lists the variants of a product version, the active ones then the archived ones, each by SKU, only those taking a
+/// value of an option or a value when asked, such as for a confirmation before removing the option or unpicking the
+/// value.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants",
@@ -563,7 +596,7 @@ pub async fn delete_product_version_option(
         ProductVariantFilter,
     ),
     responses(
-        (status = OK, description = "The version's variants by SKU, those the query keeps", body = Vec<ProductVariantRecord>),
+        (status = OK, description = "The version's variants, active then archived, by SKU, those the query keeps", body = Vec<ProductVariantRecord>),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -701,9 +734,9 @@ pub async fn get_product_variant(
 }
 
 /// Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
-/// price or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps
-/// its SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing
-/// and answers the variant as it is.
+/// price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
+/// archives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds
+/// it. An empty JSON object changes nothing and answers the variant as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
@@ -1083,7 +1116,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_new_version_starts_from_the_one_on_sale_and_goes_on_sale_until_another_is_chosen(pool: PgPool) {
+    async fn a_new_version_starts_from_the_current_one_and_becomes_current(pool: PgPool) {
         let app = TestApp::new(pool);
         let ondra = create(
             &app,
@@ -1094,8 +1127,8 @@ mod tests {
         let versions_uri = format!("{product_uri}/versions");
 
         assert_eq!(
-            ondra["current_version_id"],
-            Value::Null,
+            (&ondra["current_version_id"], &ondra["last_version_number"]),
+            (&Value::Null, &Value::Null),
             "a product starts without a version"
         );
 
@@ -1124,7 +1157,8 @@ mod tests {
 
         let (_, product) = app.get(&product_uri).await;
 
-        assert_eq!(product["current_version_id"], v1["id"], "a first version is on sale");
+        assert_eq!(product["current_version_id"], v1["id"], "a first version is current");
+        assert_eq!(product["last_version_number"], 1);
 
         let (status, v2) = app
             .json("POST", &versions_uri, &json!({ "reseller_divider": "2.5" }))
@@ -1134,12 +1168,12 @@ mod tests {
         assert_eq!(
             (&v2["number"], &v2["price"], &v2["description"], &v2["labour_time"]),
             (&json!(2), &json!("157.50"), &json!("Abat-jour en lin"), &json!("600")),
-            "a new version starts from the one on sale"
+            "a new version starts from the current one"
         );
 
         let (_, product) = app.get(&product_uri).await;
 
-        assert_eq!(product["current_version_id"], v2["id"], "a new version goes on sale");
+        assert_eq!(product["current_version_id"], v2["id"], "a new version becomes current");
 
         let (status, v3) = app
             .json(
@@ -1167,7 +1201,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{chosen}");
         assert_eq!(
             chosen["current_version_id"], v1["id"],
-            "choosing a version puts it on sale"
+            "any version can be chosen as current"
         );
 
         let (status, list) = app.get(&versions_uri).await;
@@ -1214,7 +1248,7 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
         assert_eq!(
             error["code"], "unknown_reference",
-            "the version on sale is one of the product's own"
+            "the current version is one of the product's own"
         );
 
         for uri in [
@@ -1331,7 +1365,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_new_version_keeps_copies_of_the_files_and_the_model_of_the_one_on_sale(pool: PgPool) {
+    async fn a_new_version_keeps_copies_of_the_files_and_the_model_of_the_current_one(pool: PgPool) {
         let app = TestApp::new(pool);
         let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
         let (_, v1) = app.get(&v1_uri).await;
@@ -1787,7 +1821,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_new_version_can_start_from_the_options_of_the_one_on_sale(pool: PgPool) {
+    async fn a_new_version_can_start_from_the_options_of_the_current_one(pool: PgPool) {
         let app = TestApp::new(pool);
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
         let (versions_uri, v1) = with_version(
@@ -2445,6 +2479,119 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn archived_variants_keep_their_sku_and_values_and_come_last(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Sable", "Brume", "Ardoise"]).await;
+        let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+        let (versions_uri, v1) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Nordis" } }),
+        )
+        .await;
+        let colour = add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
+        let [sable, brume, ardoise] = [&colours[0], &colours[1], &colours[2]];
+        let (sable_variant, _) = add_variant(&app, &v1, json!({ "values": [value(&colour, sable)] })).await;
+        let (brume_variant, brume_uri) =
+            add_variant(&app, &v1, json!({ "values": [value(&colour, brume)], "price": "180" })).await;
+        let skus = |variants: &Value| -> Vec<Value> {
+            variants
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|variant| variant["sku"].clone())
+                .collect()
+        };
+
+        assert_eq!(brume_variant["archived"], false, "a variant starts active");
+        assert_eq!(brume_variant["price"], "180");
+
+        let (status, archived) = app.json("PATCH", &brume_uri, &json!({ "archived": true })).await;
+
+        assert_eq!(status, StatusCode::OK, "{archived}");
+        assert_eq!(
+            (
+                &archived["archived"],
+                &archived["sku"],
+                &archived["values"],
+                &archived["price"]
+            ),
+            (
+                &json!(true),
+                &brume_variant["sku"],
+                &brume_variant["values"],
+                &brume_variant["price"]
+            ),
+            "an archived variant keeps its SKU, values and price"
+        );
+        assert_eq!(
+            skus(&app.get(&format!("{v1}/variants")).await.1),
+            [sable_variant["sku"].clone(), brume_variant["sku"].clone()],
+            "archived variants come after the active ones"
+        );
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{v1}/variants"),
+                &json!({ "values": [value(&colour, brume)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "variant_taken",
+            "another variant cannot take an archived variant's values"
+        );
+
+        let (status, _) = app
+            .json("PATCH", &brume_uri, &json!({ "values": [value(&colour, ardoise)] }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{v1}/variants"),
+                &json!({ "values": [value(&colour, brume)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "sku_taken",
+            "another variant cannot take an archived variant's SKU"
+        );
+
+        let (status, v2) = app.json("POST", &versions_uri, &json!({ "copy_variants": true })).await;
+        let (_, copied) = app.get(&format!("{versions_uri}/{}/variants", v2["id"])).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+        assert_eq!(
+            (skus(&copied), &copied[1]["archived"]),
+            (
+                vec![sable_variant["sku"].clone(), brume_variant["sku"].clone()],
+                &json!(true)
+            ),
+            "a new version copies the archived variants too, archived"
+        );
+
+        let (status, restored) = app.json("PATCH", &brume_uri, &json!({ "archived": false })).await;
+
+        assert_eq!(status, StatusCode::OK, "{restored}");
+        assert_eq!(
+            (&restored["archived"], &restored["sku"], &restored["price"]),
+            (&json!(false), &brume_variant["sku"], &brume_variant["price"]),
+            "a restored variant keeps its SKU and price"
+        );
+        assert_eq!(
+            skus(&app.get(&format!("{v1}/variants")).await.1),
+            [brume_variant["sku"].clone(), sable_variant["sku"].clone()],
+            "a restored variant is listed by SKU among the active ones again"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_a_product_deletes_its_variants_and_their_photos(pool: PgPool) {
         let app = TestApp::new(pool);
         let product = create(
@@ -2475,5 +2622,155 @@ mod tests {
             "deleting a product deletes its variants' photos"
         );
         assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+    }
+
+    /// Creates a product of the collection Velia named `name`, with versions at the prices `prices`: its URI and its
+    /// versions.
+    async fn velia_with_versions(app: &TestApp, name: &str, prices: &[&str]) -> (String, Vec<Value>) {
+        let product = create(
+            app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Velia" }, "name": name }),
+        )
+        .await;
+        let product_uri = format!("/api/products/{}", product["id"]);
+        let mut versions = Vec::new();
+
+        for price in prices {
+            let (status, version) = app
+                .json("POST", &format!("{product_uri}/versions"), &json!({ "price": price }))
+                .await;
+
+            assert_eq!(status, StatusCode::CREATED, "{version}");
+            versions.push(version);
+        }
+
+        (product_uri, versions)
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_versions_moves_the_current_one_and_never_gives_their_numbers_again(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (product_uri, versions) = velia_with_versions(&app, "Arden", &["100", "110", "120"]).await;
+        let [v1, v2, v3] = [&versions[0], &versions[1], &versions[2]];
+
+        let (status, _) = app.delete(&format!("{product_uri}/versions/{}", v3["id"])).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let (_, product) = app.get(&product_uri).await;
+
+        assert_eq!(
+            product["current_version_id"], v2["id"],
+            "the highest remaining version becomes current"
+        );
+        assert_eq!(
+            product["last_version_number"], 3,
+            "the product keeps the last number given"
+        );
+
+        let (status, v4) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v4}");
+        assert_eq!(
+            (&v4["number"], &v4["price"]),
+            (&json!(4), &json!("110")),
+            "a deleted number is never given again"
+        );
+
+        let (status, _) = app.delete(&format!("{product_uri}/versions/{}", v1["id"])).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&product_uri).await.1["current_version_id"],
+            v4["id"],
+            "deleting another version keeps the current one"
+        );
+
+        let (status, list) = app.get(&format!("{product_uri}/versions")).await;
+        let numbers: Vec<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|version| version["number"].clone())
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(numbers, [json!(2), json!(4)]);
+
+        let (other_uri, _) = velia_with_versions(&app, "Brisa", &["90"]).await;
+        let (status, error) = app.delete(&format!("{other_uri}/versions/{}", v2["id"])).await;
+
+        assert_eq!(
+            (status, &error["code"]),
+            (StatusCode::NOT_FOUND, &json!("not_found")),
+            "a version is deleted only under its product"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_the_only_version_deletes_the_product_with_its_variants_and_files(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (product_uri, versions) = velia_with_versions(&app, "Arden", &["100"]).await;
+        let version_uri = format!("{product_uri}/versions/{}", versions[0]["id"]);
+        let model = upload(&app, "Velia Arden.3mf", MODEL).await;
+        let notice = upload(&app, "Velia Arden.pdf", b"%PDF notice").await;
+        let photo = upload(&app, "Velia Arden.png", b"PNG").await;
+
+        let (status, _) = app
+            .json("PATCH", &version_uri, &json!({ "model_file_id": model }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _) = app
+            .json(
+                "POST",
+                &format!("{version_uri}/files"),
+                &json!({ "file_id": notice, "file_type": { "name": "Notice" } }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (_, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [], "photo_file_id": photo })).await;
+
+        let (status, body) = app.delete(&version_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+        for gone in [
+            product_uri.clone(),
+            version_uri,
+            variant_uri,
+            format!("/api/files/{model}"),
+            format!("/api/files/{notice}"),
+            format!("/api/files/{photo}"),
+        ] {
+            assert_eq!(app.get(&gone).await.0, StatusCode::NOT_FOUND, "{gone}");
+        }
+
+        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn versions_added_at_once_take_their_own_numbers(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (product_uri, _) = velia_with_versions(&app, "Arden", &[]).await;
+        let versions_uri = format!("{product_uri}/versions");
+        let body = json!({ "price": "100" });
+        let ((first_status, first), (second_status, second)) = tokio::join!(
+            app.json("POST", &versions_uri, &body),
+            app.json("POST", &versions_uri, &body)
+        );
+        let mut numbers = [first["number"].as_i64(), second["number"].as_i64()];
+
+        numbers.sort();
+
+        assert_eq!(
+            (first_status, second_status),
+            (StatusCode::CREATED, StatusCode::CREATED)
+        );
+        assert_eq!(numbers, [Some(1), Some(2)]);
+        assert_eq!(app.get(&product_uri).await.1["last_version_number"], 2);
     }
 }
