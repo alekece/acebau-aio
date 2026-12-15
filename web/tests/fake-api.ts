@@ -121,12 +121,12 @@ export type StoredPiece = {
 };
 
 /**
- * A product to start with: the names of its category and collection, an absent one standing for a deleted entry, its
- * own name, and the price of each of its versions, from the first; the last one is current.
+ * A product to start with: the names of its category and collection, its own name, and the price of each of its
+ * versions, from the first; the last one is current.
  */
 export type ProductSeed = {
-	category?: string;
-	collection?: string;
+	category: string;
+	collection: string;
 	name?: string;
 	prices?: string[];
 };
@@ -349,13 +349,11 @@ export class FakeApi {
 		}
 		for (const { category, collection, name, prices = [] } of products) {
 			const product = this.#createProduct({
-				category: { name: category ?? '-' },
-				collection: { name: collection ?? '-' },
+				category: { name: category },
+				collection: { name: collection },
 				name
 			});
 
-			if (category === undefined) product.category_id = null;
-			if (collection === undefined) product.collection_id = null;
 			for (const price of prices) this.#addProductVersion(product, { price });
 		}
 	}

@@ -5735,7 +5735,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Deletes a referential created by the user and its entries for good.",
+        "summary": "Deletes a referential created by the user for good, with its entries, the options using it as their attribute and\nthe variants taking one of its values, with their photos unless something else holds them; listing its uses tells\nwhich beforehand.",
         "operationId": "delete_referential",
         "parameters": [
           {
@@ -5750,7 +5750,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The referential and its entries are deleted"
+            "description": "The referential, its entries, the options using it and the variants taking one of its values are deleted"
           },
           "404": {
             "description": "No referential has this identifier",
@@ -6064,7 +6064,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Deletes an entry of a referential for good; the items using it keep the field it filled, emptied.",
+        "summary": "Deletes an entry of a referential for good. The items using a term of a vocabulary take the replacement instead,\nall at once; the variants taking the value of an attribute are deleted, with their photos unless something else\nholds them. Listing the entry's uses tells which beforehand.",
         "operationId": "delete_entry",
         "parameters": [
           {
@@ -6084,14 +6084,43 @@
             "schema": {
               "$ref": "#/components/schemas/ReferentialEntryId"
             }
+          },
+          {
+            "name": "replacement_id",
+            "in": "query",
+            "description": "Another entry of the same built-in referential, which every item using the deleted entry takes instead.\nRequired when items use an entry of a built-in referential; refused for the value of an attribute.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "The entry is deleted"
+            "description": "The entry is deleted, its uses moved to the replacement or deleted"
           },
           "404": {
             "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Items use the term and no replacement is given (`entry_in_use`), or the replacement would give two products the same category, collection and name, or two filaments the same brand, kind and colour (`name_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or a replacement is given for the value of an attribute",
             "content": {
               "application/json": {
                 "schema": {
@@ -6271,7 +6300,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Lists the items using a referential the user created as an attribute, the options of product versions, such as\nfor a confirmation before deleting it.",
+        "summary": "Lists the items using a referential the user created as an attribute, the options of product versions and the\nvariants taking one of its values, such as for a confirmation before deleting it.",
         "operationId": "list_referential_uses",
         "parameters": [
           {
@@ -6286,7 +6315,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The items using the referential, by name",
+            "description": "The items using the referential, by kind then name",
             "content": {
               "application/json": {
                 "schema": {
@@ -6994,6 +7023,13 @@
           },
           {
             "type": "string",
+            "description": "Items use the referential entry, which a replacement must take the place of before it is deleted.",
+            "enum": [
+              "entry_in_use"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The piece version already has a print profile for this machine model and nozzle diameter.",
             "enum": [
               "profile_taken"
@@ -7077,7 +7113,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReferentialEntryId",
-                "description": "An entry of the filament kinds, such as PLA Matte; deleting the entry empties it."
+                "description": "An entry of the filament kinds, such as PLA Matte."
               },
               {
                 "type": "null"
@@ -7749,7 +7785,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReferentialEntryId",
-                "description": "An entry of the material categories; deleting the entry empties it."
+                "description": "An entry of the material categories."
               },
               {
                 "type": "null"
@@ -9103,17 +9139,14 @@
           {
             "type": "object",
             "description": "A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».\nUnique among products: its category, its collection and its name, of which only one product per category and\ncollection may lack it.",
+            "required": [
+              "category_id",
+              "collection_id"
+            ],
             "properties": {
               "category_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the product categories, such as Lampe; deleting the entry empties it."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "An entry of the product categories, such as Lampe."
               },
               "code": {
                 "oneOf": [
@@ -9127,15 +9160,8 @@
                 ]
               },
               "collection_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the collections, such as Ondra; deleting the entry empties it."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "An entry of the collections, such as Ondra."
               },
               "current_version_id": {
                 "oneOf": [
@@ -9391,7 +9417,7 @@
                 "items": {
                   "$ref": "#/components/schemas/ProductVariantValue"
                 },
-                "description": "Its values, one per option of its version, in the order of the options. An option has none once its value\nis deleted from its attribute, or when the option was given values after the variant."
+                "description": "Its values, one per option of its version, in the order of the options. An option has none when it was given\nvalues after the variant; deleting a value deletes the variants taking it."
               },
               "weight": {
                 "oneOf": [
@@ -9470,7 +9496,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the file types, such as Notice; deleting the entry empties it."
+                    "description": "An entry of the file types, such as Notice."
                   },
                   {
                     "type": "null"
@@ -9538,6 +9564,7 @@
             "description": "An option of a product version: an attribute, such as Couleur, under its name or a name of its own, such as\n« Couleur du socle », with the values it uses.",
             "required": [
               "product_version_id",
+              "referential_id",
               "value_ids"
             ],
             "properties": {
@@ -9545,7 +9572,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonBlank",
-                    "description": "Its own name; without it, the option takes its attribute's name, renamed with it. Deleting the attribute gives\nthe option the attribute's name as its own."
+                    "description": "Its own name; without it, the option takes its attribute's name, renamed with it."
                   },
                   {
                     "type": "null"
@@ -9557,15 +9584,8 @@
                 "description": "The version it is an option of; it never changes."
               },
               "referential_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialId",
-                    "description": "Its attribute, a referential the user created; none once the attribute is deleted, until another is chosen."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReferentialId",
+                "description": "Its attribute, a referential the user created; deleting the attribute deletes the option."
               },
               "value_ids": {
                 "type": "array",

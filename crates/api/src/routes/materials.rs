@@ -454,19 +454,28 @@ mod tests {
             [(json!("Électricité"), json!(2)), (json!("Textile"), json!(1))]
         );
 
-        let (status, _) = app.delete(&electrique_uri).await;
+        let textile = moved["category_id"].clone();
+        let (status, error) = app.delete(&electrique_uri).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "a used category needs a replacement");
+        assert_eq!(error["code"], "entry_in_use");
+
+        let (status, _) = app.delete(&format!("{electrique_uri}?replacement_id={textile}")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
 
         let (_, socket) = app.get(&format!("/api/materials/{}", socket["id"])).await;
 
-        assert_eq!(socket["category_id"], Value::Null, "deleting a category empties it");
+        assert_eq!(
+            socket["category_id"], textile,
+            "deleting a category moves its materials to the replacement"
+        );
 
         let (status, cleared) = app.json("PATCH", &cable_uri, &json!({ "category": null })).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(cleared["category_id"], Value::Null);
-        assert_eq!(material_categories(&app).await, [(json!("Textile"), json!(0))]);
+        assert_eq!(material_categories(&app).await, [(json!("Textile"), json!(2))]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

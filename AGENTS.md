@@ -29,7 +29,7 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
 - Numbers are exact: money and quantities never use floating point, and are rounded only for display.
 - Never lose data implicitly: no destructive migration, startup step or command without explicit intent.
 - A deletion shows its impact: it cascades only to what cannot exist without the deleted item, and its confirmation
-  lists those items. Items that only refer to it, such as through a list value, stay and lose the reference.
+  lists those items. Items that only refer to a classifying term stay and move to the replacement the user picks.
 - Weigh each edge case by its likelihood and what it breaks. Handle the nominal path and the errors it can meet;
   for unlikely situations, such as edits from two tabs at once, guard only what could corrupt stored data and
   accept a display that catches up later.

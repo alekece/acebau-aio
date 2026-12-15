@@ -364,7 +364,17 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 test('keeps the products settings in the API and shows the SKU the pattern makes', async ({
 	page
 }) => {
-	const api = new FakeApi([], [], [], [], {}, [], [], [], [{ name: 'Lampe', prices: ['80'] }]);
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[],
+		[],
+		[{ category: 'Lampe', collection: 'Nuvo', prices: ['80'] }]
+	);
 
 	api.variants.push({
 		id: 1,

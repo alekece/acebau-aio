@@ -11,6 +11,7 @@ const messages: Record<ErrorCode, () => string> = {
 	name_taken: m.error_name_taken,
 	code_taken: m.error_code_taken,
 	unit_in_use: m.error_unit_in_use,
+	entry_in_use: m.error_entry_in_use,
 	profile_taken: m.error_profile_taken,
 	variant_taken: m.error_variant_taken,
 	sku_taken: m.error_sku_taken,
