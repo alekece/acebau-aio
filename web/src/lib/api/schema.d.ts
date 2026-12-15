@@ -737,9 +737,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds a variant to a product version: one value of each option of the version that uses values, among those the
-		 *     option uses. It gets the SKU of the pattern `{collection}-{category}-{name}-{options}`, each part replaced by the
-		 *     code of the product's collection, category and name and `{options}` by the codes of its values in the order of the
-		 *     options, joined by dashes; an empty part is left out with its separator.
+		 *     option uses. It gets the SKU of the settings' pattern, each part replaced by the code of the product's collection,
+		 *     category and name and `{options}` by the codes of its values in the order of the options, joined by dashes; an
+		 *     empty part is left out with its separator. When another variant of the version already has that SKU, it is
+		 *     followed by the smallest number from 2 that keeps it unique, such as `-2`.
 		 */
 		post: operations['add_product_variant'];
 		delete?: never;
@@ -801,14 +802,15 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Tells the SKU a variant's values make now, from the codes of its product and its values: the SKU it has, another
-		 *     one no other variant of the version has, which regenerating gives it, another one a variant of the version has, or
-		 *     none when an option of the version lacks its value.
+		 * Tells the SKU a variant's values make now, from the settings' pattern, or the `pattern` given to preview another
+		 *     one, and the codes of its product and its values: the SKU it has, another one no other variant of the version has,
+		 *     which regenerating with the settings' pattern gives it, another one a variant of the version has, or none when an
+		 *     option of the version lacks its value.
 		 */
 		get: operations['get_product_variant_sku'];
 		/**
-		 * Regenerates a variant's SKU: gives it the SKU its values make now, when no other variant of the version has it. A
-		 *     variant already having it stays as it is.
+		 * Regenerates a variant's SKU: gives it the SKU the settings' pattern makes from its values now, when no other variant
+		 *     of the version has it. A variant already having it stays as it is.
 		 */
 		put: operations['regenerate_product_variant_sku'];
 		post?: never;
@@ -1821,8 +1823,8 @@ export interface components {
 			/** @description The version it is a variant of; it never changes. */
 			product_version_id: components['schemas']['ProductVersionId'];
 			/**
-			 * @description Its SKU, unique within its version: made at creation from the codes of its product and its values, and kept
-			 *     when they change.
+			 * @description Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its
+			 *     product and its values, and kept when they change.
 			 */
 			sku: components['schemas']['NonBlank'];
 			/**
@@ -2047,6 +2049,8 @@ export interface components {
 			reseller_target_margin: components['schemas']['Percentage'];
 			/** @description Which of a variant's manufacturing costs is shown and gives its margins; the median by default. */
 			shown_cost: components['schemas']['ShownCost'];
+			/** @description The pattern new variants' SKUs are made from; `{collection}-{category}-{name}-{options}` by default. */
+			sku_pattern: components['schemas']['SkuPattern'];
 			/** @description How many rows a page of a table inside a page shows, above 0; 10 by default. */
 			table_rows_per_page: components['schemas']['Positive_i32'];
 		};
@@ -2062,6 +2066,7 @@ export interface components {
 			power_unit?: components['schemas']['PreferredPowerUnit'];
 			reseller_target_margin?: components['schemas']['Percentage'];
 			shown_cost?: components['schemas']['ShownCost'];
+			sku_pattern?: components['schemas']['SkuPattern'];
 			table_rows_per_page?: components['schemas']['Positive_i32'];
 		};
 		/**
@@ -2076,6 +2081,12 @@ export interface components {
 		 * @enum {string}
 		 */
 		ShownCost: 'lowest' | 'median' | 'average' | 'highest';
+		/**
+		 * @description The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, in
+		 *     which each part in braces names a [`SkuPart`]. Building or deserializing one trims its surrounding whitespace; one
+		 *     read from the database keeps the stored text exactly.
+		 */
+		SkuPattern: string;
 		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
 		Supplier: {
 			email?: components['schemas']['Email'] | null;
@@ -5606,7 +5617,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`) */
+			/** @description Another variant of the version takes these values (`variant_taken`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -5828,7 +5839,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`) */
+			/** @description Another variant of the version takes these values (`variant_taken`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -5859,7 +5870,10 @@ export interface operations {
 	};
 	get_product_variant_sku: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description The pattern to make the SKU from instead of the settings' one. */
+				pattern?: components['schemas']['SkuPattern'];
+			};
 			header?: never;
 			path: {
 				/** @description The product's identifier */
@@ -5884,6 +5898,15 @@ export interface operations {
 			};
 			/** @description No version of this product has this identifier, or the version has no such variant */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The pattern is blank or names an unknown part in braces */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
