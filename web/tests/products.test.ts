@@ -401,10 +401,14 @@ async function pickValues(page: Page, id: string, values: string[]) {
 	await page.locator(id).click();
 	for (const value of values) {
 		await page.getByPlaceholder('Rechercher…').last().fill(value);
-		await page
+
+		const option = page
 			.getByRole('option', { name: new RegExp(`^(${value}|Créer « ${value} »)$`) })
-			.first()
-			.click();
+			.first();
+
+		// Click once the search has filtered the list down to it, not while the list is still shifting.
+		await expect(page.getByRole('option')).toHaveCount(1);
+		await option.click();
 	}
 	await page.keyboard.press('Escape');
 }
