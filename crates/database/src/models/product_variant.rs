@@ -188,6 +188,27 @@ pub enum MadeSku {
     None,
 }
 
+/// A preview of the SKU that adding a variant with some values to a version would give, from the settings' pattern;
+/// nothing is stored. `ValuesTaken` means adding would fail, because another variant of the version has these values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize),
+    serde(tag = "status", rename_all = "snake_case")
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum SkuPreview {
+    /// They make this SKU, which no variant of the version has: adding the variant gives it.
+    Free { sku: NonBlank },
+    /// They make a SKU another variant of the version has: adding the variant gives this one, the SKU they make
+    /// followed by the smallest number from 2 that keeps it unique.
+    Numbered { sku: NonBlank },
+    /// They make this SKU, but another variant of the version takes these values: adding the variant fails.
+    ValuesTaken { sku: NonBlank },
+    /// They make none: an option of the version lacks its value, or the pattern makes a blank SKU.
+    None,
+}
+
 /// Which pattern makes the SKU a variant's values make: the settings' one, or another one to preview it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
@@ -380,16 +401,11 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .await?;
 
         let ordered = ProductVariant::order_values(values, &options)?;
-        let given: HashSet<_> = ordered.iter().collect();
 
-        let variants = self
+        if self
             .repository::<ProductVariant>()
-            .find(ProductVariantFilter::from_product_version(product_version_id))
-            .await?;
-
-        if variants
-            .iter()
-            .any(|variant| Some(variant.id) != variant_id && variant.values.iter().collect::<HashSet<_>>() == given)
+            .values_taken(product_version_id, variant_id, &ordered)
+            .await?
         {
             return Err(Error::UniqueViolation {
                 constraint: "product_variants_values_key".to_owned(),
@@ -397,6 +413,25 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         }
 
         Ok(ordered)
+    }
+
+    /// Whether a variant of the version `product_version_id` other than `variant_id` takes the values `values`.
+    async fn values_taken(
+        mut self,
+        product_version_id: ProductVersionId,
+        variant_id: Option<ProductVariantId>,
+        values: &[ProductVariantValue],
+    ) -> Result<bool, Error> {
+        let given: HashSet<_> = values.iter().collect();
+
+        let variants = self
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_product_version(product_version_id))
+            .await?;
+
+        Ok(variants
+            .iter()
+            .any(|variant| Some(variant.id) != variant_id && variant.values.iter().collect::<HashSet<_>>() == given))
     }
 
     /// The SKU `pattern` makes from the values `values`, in the order of the options, for a variant of the version
@@ -687,6 +722,74 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         transaction.commit().await?;
 
         Ok(made_sku)
+    }
+
+    /// The SKU the values `values` make from the settings' pattern for a variant to add to the version
+    /// `product_version_id` of the product `product_id`, and the SKU adding it gives; nothing is stored. Fails with
+    /// [`Error::NotFound`] when the product has no such version, and with [`ProductVariantError::InvalidValues`] when
+    /// a value is not among those its option uses or two values are of the same option.
+    pub async fn preview_sku(
+        mut self,
+        product_id: ProductId,
+        product_version_id: ProductVersionId,
+        values: &[ProductVariantValue],
+    ) -> Result<SkuPreview, Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction
+            .repository::<ProductVersion>()
+            .fetch_of(product_id, product_version_id)
+            .await?;
+
+        let options = transaction
+            .repository::<ProductVersionOption>()
+            .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+            .await?;
+
+        let (given, missing): (Vec<_>, Vec<_>) = options
+            .into_iter()
+            .filter(|option| !option.value_ids.is_empty())
+            .partition(|option| values.iter().any(|value| value.option_id == option.id));
+
+        let values = ProductVariant::order_values(values, &given)?;
+        let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
+
+        let sku = if missing.is_empty() {
+            transaction
+                .repository::<ProductVariant>()
+                .make_sku(product_version_id, &values, &pattern)
+                .await?
+        } else {
+            None
+        };
+
+        let sku_preview = match sku {
+            None => SkuPreview::None,
+            Some(sku) => {
+                if transaction
+                    .repository::<ProductVariant>()
+                    .values_taken(product_version_id, None, &values)
+                    .await?
+                {
+                    SkuPreview::ValuesTaken { sku }
+                } else {
+                    let numbered_sku = transaction
+                        .repository::<ProductVariant>()
+                        .number_sku(product_version_id, sku.clone())
+                        .await?;
+
+                    if numbered_sku == sku {
+                        SkuPreview::Free { sku }
+                    } else {
+                        SkuPreview::Numbered { sku: numbered_sku }
+                    }
+                }
+            }
+        };
+
+        transaction.commit().await?;
+
+        Ok(sku_preview)
     }
 
     /// Gives the variant `id` of the version `product_version_id` of the product `product_id` the SKU its values make

@@ -65,8 +65,6 @@ export type Filament = {
 /** A supplier the example offers come from. */
 export type Supplier = { name: string; site: string };
 
-export const models = ['Bambu Lab P1S', 'Creality K2 Plus', 'Prusa MK3S+'];
-
 function profile(
 	model: string,
 	nozzle: string,
@@ -327,37 +325,13 @@ export function filamentName(filament: Filament) {
 }
 
 /** The profiles of a version of the piece, its current one unless another is asked. */
-export function profilesOf(piece: Piece, number = piece.current) {
+function profilesOf(piece: Piece, number = piece.current) {
 	return piece.versions.find((version) => version.number === number)?.profiles ?? [];
 }
 
 /** Stands in for the API's choice of a piece's best profile: the finest quality, then the fastest. */
 export function bestProfile(piece: Piece, number = piece.current): Profile | undefined {
-	return bestOf(profilesOf(piece, number));
-}
-
-/** Stands in for the API's choice of the best of these profiles: the finest quality, then the fastest. */
-export function bestOf(profiles: Profile[]): Profile | undefined {
-	return profiles.toSorted(
+	return profilesOf(piece, number).toSorted(
 		(left, right) => right.quality - left.quality || Number(left.minutes) - Number(right.minutes)
 	)[0];
-}
-
-/** The profiles of each version of the printed pieces from the API, by version identifier, until the API serves them. */
-const printed = $state<Record<number, Profile[]>>({});
-
-/** The profiles of the printed piece version `version`. */
-export function printedProfiles(version: number): Profile[] {
-	return printed[version] ?? [];
-}
-
-export function setPrintedProfiles(version: number, profiles: Profile[]) {
-	printed[version] = profiles;
-}
-
-export function duration(minutes: number) {
-	const hours = Math.floor(minutes / 60);
-	const rest = String(minutes % 60).padStart(2, '0');
-
-	return hours ? `${hours} h ${rest}` : `${minutes} min`;
 }

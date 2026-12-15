@@ -4666,6 +4666,91 @@
         }
       }
     },
+    "/api/products/{product_id}/versions/{product_version_id}/variants/sku": {
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Tells the SKU values make for a variant to add to a product version, as adding it would: the SKU it would get,\nnumbered when another variant of the version has the SKU the values make, the SKU they make when another variant\ntakes these values, or none when an option of the version lacks its value. Nothing is stored.",
+        "operationId": "preview_product_variant_sku",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The values of the variant to add, at most one of each option of the version that uses values",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductVariantValue"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The SKU the values make, and whether adding the variant would give it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, a value is not among those its option uses, or two values are of the same option",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}": {
       "get": {
         "tags": [
@@ -10152,6 +10237,83 @@
       "SkuPattern": {
         "type": "string",
         "description": "The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, holds\nno NUL character, and in which each part in braces names a [`SkuPart`]. Building or deserializing one trims its\nsurrounding whitespace; one read from the database keeps the stored text exactly."
+      },
+      "SkuPreview": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "They make this SKU, which no variant of the version has: adding the variant gives it.",
+            "required": [
+              "sku",
+              "status"
+            ],
+            "properties": {
+              "sku": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "free"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "They make a SKU another variant of the version has: adding the variant gives this one, the SKU they make\nfollowed by the smallest number from 2 that keeps it unique.",
+            "required": [
+              "sku",
+              "status"
+            ],
+            "properties": {
+              "sku": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "numbered"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "They make this SKU, but another variant of the version takes these values: adding the variant fails.",
+            "required": [
+              "sku",
+              "status"
+            ],
+            "properties": {
+              "sku": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "values_taken"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "They make none: an option of the version lacks its value, or the pattern makes a blank SKU.",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A preview of the SKU that adding a variant with some values to a version would give, from the settings' pattern;\nnothing is stored. `ValuesTaken` means adding would fail, because another variant of the version has these values."
       },
       "Supplier": {
         "type": "object",

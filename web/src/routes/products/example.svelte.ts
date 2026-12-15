@@ -11,7 +11,8 @@ import {
 	pieces,
 	units
 } from '../components/example.svelte.js';
-import { settings, type SkuPart } from '../settings/example.svelte.js';
+import { settings } from '../settings/example.svelte.js';
+import type { SkuPart } from '../settings/settings.js';
 
 /** The labour rate, in €/h, of the environment the example variants are made in. */
 const EXAMPLE_LABOUR_RATE = 20;
