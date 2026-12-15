@@ -347,7 +347,17 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 		purchase_date: null,
 		printed_time: '0'
 	}));
-	const api = new FakeApi([environment], [model], machines);
+	const api = new FakeApi(
+		[environment],
+		[model],
+		machines,
+		[],
+		{},
+		[],
+		[],
+		[],
+		[{ category: 'Lampe', collection: 'Nuvo', prices: ['80'], variants: [[]] }]
+	);
 
 	api.settings.table_rows_per_page = 2;
 	await api.install(page);
@@ -356,9 +366,16 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 	await expect(page.getByRole('cell', { name: 'Borée' })).toBeVisible();
 	await expect(page.getByRole('cell', { name: 'Céphée' })).toBeHidden();
 
-	await page.goto('/products/lampe-ondra/OND-LAM-M-CA');
-	// Every line of the recipe, three pieces, three materials and a packaging, on one page.
-	await expect(page.locator('[id^="line-"][id$="-element"]')).toHaveCount(7);
+	await page.goto('/products/1/versions/1/variants/1');
+	for (const material of ['Douille E14', 'Domino Wago 4 entrées', 'Carton simple 30×20×20']) {
+		await page.getByRole('button', { name: 'Nouvel élément' }).click();
+		await page.locator('#line-new-element').click();
+		await page.getByRole('option', { name: material }).click();
+		await page.locator('#line-new-quantity').fill('1');
+		await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	}
+	// Every line of the recipe on one page.
+	await expect(page.locator('[id^="line-"][id$="-element"]')).toHaveCount(3);
 });
 
 test('keeps the products settings in the API and shows the SKU the pattern makes', async ({
@@ -370,24 +387,30 @@ test('keeps the products settings in the API and shows the SKU the pattern makes
 		[],
 		[],
 		{},
+		[
+			{ name: 'Taille', shape: 'code', entries: [{ name: 'M' }] },
+			{ name: 'Couleur', shape: 'colour', entries: [{ name: 'Café', shade: '#6f4e37' }] }
+		],
 		[],
 		[],
-		[],
-		[{ category: 'Lampe', collection: 'Nuvo', prices: ['80'] }]
+		[
+			{
+				category: 'Lampe',
+				collection: 'Nuvo',
+				name: 'Lupa',
+				prices: ['80'],
+				options: [
+					{ attribute: 'Taille', values: ['M'] },
+					{ attribute: 'Couleur', values: ['Café'] }
+				],
+				variants: [['M', 'Café']]
+			}
+		]
 	);
-
-	api.variants.push({
-		id: 1,
-		productId: 1,
-		versionId: 1,
-		sku: 'ACE-LAM-LP-M-CA',
-		archived: false,
-		codes: { collection: 'ACE', category: 'LAM', name: 'LP', options: 'M-CA' }
-	});
 
 	await api.install(page);
 	await page.goto('/settings?tab=products');
-	await expect(page.locator('#sku-example')).toHaveText('ACE-LAM-LP-M-CA');
+	await expect(page.locator('#sku-example')).toHaveText('NUV-LAM-LUP-M-CA');
 
 	await page.locator('#sku-pattern').fill('AC/{category}/{options}');
 	await expect(page.locator('#sku-example')).toHaveText('AC/LAM/M-CA');

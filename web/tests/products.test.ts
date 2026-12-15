@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './coverage.js';
 import { FakeApi, type ProductSeed } from './fake-api.js';
@@ -287,16 +287,15 @@ test('deletes versions down to the product, the picker greying out the deleted n
 		.getByRole('dialog', { name: 'Nouvelle variante' })
 		.getByRole('button', { name: 'Créer' })
 		.click();
-	await expect(page).toHaveURL(/\/products\/1\/.+/);
-
-	const sku = decodeURIComponent(new URL(page.url()).pathname.split('/').pop()!);
+	await expect(page).toHaveURL(/\/products\/1\/versions\/3\/variants\/1$/);
+	await expect(page.getByRole('heading', { name: 'BRU-LAM-TIL' })).toBeVisible();
 
 	await page.goBack();
 	await expect(picker).toHaveText('v3');
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
 	await expect(confirmation).toContainText('Supprimer Lampe Brume Tilda v3 ?');
-	await expect(confirmation).toContainText(sku);
+	await expect(confirmation).toContainText('BRU-LAM-TIL');
 	await expect(confirmation).toContainText('avec ses fichiers, ses options, ses variantes');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v2');
@@ -595,4 +594,272 @@ test('a new version starts from the options of the previous one, or without them
 		page.getByText("Aucune option : le produit n'a qu'une seule variante possible")
 	).toBeVisible();
 	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([]);
+});
+
+/** A lamp whose current version offers two sizes and three colours, with the variants given by their values. */
+function withLamp(variants: string[][] = []) {
+	return new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[
+			{ name: 'Taille', shape: 'code', entries: [{ name: 'M' }, { name: 'L' }] },
+			{
+				name: 'Couleur',
+				shape: 'colour',
+				entries: [
+					{ name: 'Café', shade: '#6f4e37' },
+					{ name: 'Blé', shade: '#dec48c' },
+					{ name: 'Lin', shade: '#eee4d0' }
+				]
+			}
+		],
+		[],
+		[],
+		[
+			{
+				category: 'Lampe',
+				collection: 'Nuvo',
+				prices: ['120', '157.5'],
+				options: [
+					{ attribute: 'Taille', values: ['M', 'L'] },
+					{ attribute: 'Couleur', values: ['Café', 'Blé', 'Lin'] }
+				],
+				variants
+			}
+		]
+	);
+}
+
+/** Picks `value` for the option `option` among the fields of `scope`. */
+async function pickValue(page: Page, scope: Locator, option: string, value: string) {
+	await scope.getByRole('combobox', { name: option }).click();
+	await page.getByRole('option', { name: value, exact: true }).click();
+}
+
+function variantRow(page: Page, sku: string) {
+	return page.getByRole('row').filter({ has: page.getByRole('link', { name: sku, exact: true }) });
+}
+
+test('adds a variant and a copy, keeping their SKUs while their values change', async ({
+	page
+}) => {
+	const api = withLamp();
+	const dialog = page.getByRole('dialog', { name: 'Nouvelle variante' });
+	const sku = dialog.locator('#variant-sku');
+
+	await open(page, api, '/products/1');
+	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
+	await expect(sku).toHaveText('NUV-LAM-M-CA');
+	await pickValue(page, dialog, 'Taille', 'L');
+	await expect(sku).toHaveText('NUV-LAM-L-CA');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/1$/);
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
+	await expect(page.getByRole('navigation', { name: "Fil d'Ariane" })).toHaveText(
+		/^Produits\s*Lampe Nuvo\s*NUV-LAM-L-CA$/
+	);
+
+	// The fields save when left, and a click on the photo changes it.
+	await page.locator('#variant-price').fill('189');
+	await page.locator('#variant-weight').fill('1100');
+	await page.locator('#variant-weight').blur();
+	await page
+		.locator('input[type=file]')
+		.setInputFiles({ name: 'lampe.png', mimeType: 'image/png', buffer: Buffer.from('png') });
+	await expect(page.getByRole('img', { name: 'NUV-LAM-L-CA' })).toBeVisible();
+	await expect
+		.poll(() => api.variants[0])
+		.toMatchObject({ price: '189', weight: '1100', photo_file_id: expect.any(Number) });
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await expect(variantRow(page, 'NUV-LAM-L-CA')).toContainText('L · Café');
+	await expect(variantRow(page, 'NUV-LAM-L-CA')).toContainText('189,00 €');
+	await variantRow(page, 'NUV-LAM-L-CA').getByRole('button', { name: 'Dupliquer' }).click();
+
+	const copy = page.getByRole('dialog', { name: 'Dupliquer' });
+
+	// A copy with its source's values cannot be created.
+	await expect(copy.locator('#variant-sku')).toHaveText('NUV-LAM-L-CA');
+	await expect(copy.getByText('Une autre variante a déjà ces options.')).toBeVisible();
+	await expect(copy.getByRole('button', { name: 'Créer' })).toBeDisabled();
+	await pickValue(page, copy, 'Couleur', 'Blé');
+	await expect(copy.locator('#variant-sku')).toHaveText('NUV-LAM-L-BL');
+	await expect(
+		copy.getByLabel('Reprendre sa photo, ses caractéristiques et son prix')
+	).toBeChecked();
+	await copy.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-BL' })).toBeVisible();
+	expect(api.variants[1]).toMatchObject({ price: '189', weight: '1100' });
+	expect(api.variants[1].photo_file_id).not.toBe(api.variants[0].photo_file_id);
+
+	// L Café becomes L Lin: its SKU stays, and the one its values make is free.
+	await page.goto('/products/1/versions/2/variants/1');
+	await pickValue(page, page.locator('main'), 'Couleur', 'Lin');
+	await expect(page.getByRole('button', { name: 'Régénérer le SKU' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
+
+	// L Blé becomes L Café, whose SKU L Lin still has.
+	await page.goto('/products/1/versions/2/variants/2');
+	await pickValue(page, page.locator('main'), 'Couleur', 'Café');
+	const cafe = api.referentials.find((item) => item.name === 'Couleur')!.entries[0];
+
+	await expect.poll(() => api.variants[1].values[1].value_id).toBe(cafe.id);
+	await page.reload();
+	await expect(page.getByRole('combobox', { name: 'Couleur' })).toHaveText('Café');
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-BL' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Régénérer le SKU' })).toHaveCount(0);
+
+	await page.goto('/products/1/versions/2/variants/1');
+	await page.getByRole('button', { name: 'Régénérer le SKU' }).click();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-LI' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Régénérer le SKU' })).toHaveCount(0);
+	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-L-LI', 'NUV-LAM-L-BL']);
+});
+
+test('a copy can leave out its photo, characteristics and price', async ({ page }) => {
+	const api = withLamp([['M', 'Café']]);
+
+	api.variants[0].price = '140';
+	api.variants[0].weight = '750';
+	await open(page, api, '/products/1');
+	await variantRow(page, 'NUV-LAM-M-CA').getByRole('button', { name: 'Dupliquer' }).click();
+
+	const copy = page.getByRole('dialog', { name: 'Dupliquer' });
+
+	await pickValue(page, copy, 'Taille', 'L');
+	await copy.getByLabel('Reprendre sa photo, ses caractéristiques et son prix').click();
+	await copy.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
+	await expect(page.locator('#variant-price')).toHaveValue('');
+	expect(api.variants[1]).toMatchObject({ price: null, weight: null });
+});
+
+test('lists, searches, sorts and deletes the variants of the current version', async ({ page }) => {
+	const api = withLamp([
+		['M', 'Café'],
+		['M', 'Blé'],
+		['L', 'Lin']
+	]);
+
+	await open(page, api, '/products/1');
+	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText([
+		'NUV-LAM-L-LI',
+		'NUV-LAM-M-BL',
+		'NUV-LAM-M-CA'
+	]);
+
+	await page.getByPlaceholder('Rechercher…').fill('blé');
+	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText(['NUV-LAM-M-BL']);
+	await page.getByPlaceholder('Rechercher…').fill('');
+	await page.getByRole('button', { name: 'SKU' }).click();
+	await page.getByRole('button', { name: 'SKU' }).click();
+	await expect(page.getByRole('link', { name: /^NUV-LAM-/ }).first()).toHaveText('NUV-LAM-M-CA');
+
+	await variantRow(page, 'NUV-LAM-M-BL').getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Supprimer NUV-LAM-M-BL ?');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(variantRow(page, 'NUV-LAM-M-BL')).toHaveCount(0);
+	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-M-CA', 'NUV-LAM-L-LI']);
+
+	await variantRow(page, 'NUV-LAM-L-LI').getByRole('cell').nth(2).click();
+	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/3$/);
+});
+
+test('unpicking a value or removing an option lists the variants deleted with it', async ({
+	page
+}) => {
+	const api = withLamp([
+		['M', 'Café'],
+		['L', 'Café'],
+		['M', 'Blé']
+	]);
+	const confirmation = page.getByRole('alertdialog');
+
+	await open(page, api, '/products/1');
+	await page.locator('#option-1-values').click();
+	await page.getByRole('option', { name: 'Café', exact: true }).click();
+	await expect(confirmation).toContainText('Supprimer Café ?');
+	await expect(confirmation).toContainText('NUV-LAM-L-CA');
+	await expect(confirmation).toContainText('NUV-LAM-M-CA');
+	await expect(confirmation).not.toContainText('NUV-LAM-M-BL');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText(['NUV-LAM-M-BL']);
+	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-M-BL']);
+
+	await page.getByRole('heading', { name: 'Lampe Nuvo' }).click();
+	await expect(page.getByRole('listbox')).toBeHidden();
+
+	// A value no variant takes goes without asking.
+	await pickValues(page, '#option-1-values', ['Lin']);
+	await expect(page.locator('#option-1-values')).toHaveText('Blé');
+
+	await page
+		.getByRole('row')
+		.filter({ has: page.locator('#option-0-name') })
+		.getByRole('button', { name: 'Retirer' })
+		.click();
+	await expect(confirmation).toContainText('NUV-LAM-M-BL');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(page.getByText('Aucune variante')).toBeVisible();
+	expect(api.variants).toEqual([]);
+});
+
+test('a new version starts from the variants of the previous one, which keep their SKUs', async ({
+	page
+}) => {
+	const api = withLamp([
+		['M', 'Café'],
+		['L', 'Lin']
+	]);
+
+	await open(page, api, '/products/1');
+	await addVersion(page);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
+	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText([
+		'NUV-LAM-L-LI',
+		'NUV-LAM-M-CA'
+	]);
+	await expect(variantRow(page, 'NUV-LAM-M-CA')).toContainText('M · Café');
+
+	const lamp = api.products[0];
+
+	expect(
+		api.variants.filter((variant) => variant.product_version_id === lamp.current_version_id)
+	).toHaveLength(2);
+});
+
+test('the Products list counts the variants and unfolds them, each opening its page', async ({
+	page
+}) => {
+	const api = withLamp([
+		['M', 'Café'],
+		['L', 'Lin']
+	]);
+
+	api.variants[1].price = '189';
+	await open(page, api);
+
+	const lamp = rows(page).first();
+
+	await expect(lamp).toContainText('Lampe Nuvo');
+	await expect(lamp.getByRole('cell').nth(5)).toHaveText('2');
+	await expect(lamp).toContainText('≥ 157,50 €');
+	await lamp.getByRole('button', { name: 'Afficher les variantes de Lampe Nuvo' }).click();
+	await expect(rows(page)).toHaveCount(3);
+	await expect(rows(page).nth(1)).toContainText('NUV-LAM-L-LI');
+	await expect(rows(page).nth(1)).toContainText('L · Lin');
+	await expect(rows(page).nth(1)).toContainText('189,00 €');
+	await expect(rows(page).nth(2)).toContainText('NUV-LAM-M-CA');
+
+	await rows(page).nth(1).getByRole('cell').nth(1).click();
+	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/2$/);
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-LI' })).toBeVisible();
 });

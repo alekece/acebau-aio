@@ -3,18 +3,17 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { untrack } from 'svelte';
 
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { ApiError } from '#lib/api/errors.js';
 	import { euros } from '#lib/format.js';
-	import { Autosave } from '#lib/autosave.svelte.js';
+	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import Figure from '#lib/components/Figure.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
@@ -31,9 +30,9 @@
 	import { SHOWN_COST } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { display } from '#lib/display.svelte.js';
+	import { api } from '#lib/api/client.js';
 
 	import {
 		filamentName,
@@ -41,31 +40,54 @@
 		materials,
 		pieces,
 		units
-	} from '../../../components/example.svelte.js';
+	} from '../../../../../../components/example.svelte.js';
+	import { uploadFile } from '../../../../../../components/pieces.js';
 	import {
-		costBreakdown,
-		currentVersion,
-		distinctSku,
 		currentVersionOf,
 		estimatedCost,
-		manufacturingOf,
-		marginsOf,
-		productName,
-		products,
-		standIns,
-		resellerPrice,
-		skuOf,
 		type RecipeLine
-	} from '../../example.svelte.js';
-	import VariantFields from '../../VariantFields.svelte';
+	} from '../../../../../example.svelte.js';
+	import {
+		changeVariant,
+		entryName,
+		listAttributes,
+		listOptions,
+		listVocabularies,
+		optional,
+		photoOf,
+		productName,
+		readMadeSku,
+		readVariant,
+		regenerateSku,
+		variantForm,
+		variantOptions,
+		type MadeSku,
+		type ProductVariant,
+		type ProductVariantPatch,
+		type VariantForm,
+		type VariantOption
+	} from '../../../../../products.js';
+	import VariantFields from '../../../../../VariantFields.svelte';
 
 	type Kind = RecipeLine['kind'];
 
+	/** A variant as its page shows it, with the name of its product and the options of its version. */
+	type ShownVariant = {
+		productName: string;
+		options: VariantOption[];
+		variant: ProductVariant;
+	};
+
+	/** The fields of the form, by the identifier of their input. */
+	const FIELDS = {
+		'variant-price': 'price',
+		'variant-length': 'length',
+		'variant-width': 'width',
+		'variant-height': 'height',
+		'variant-weight': 'weight'
+	} as const satisfies Record<string, keyof VariantForm>;
+
 	const euro = euros();
-	const percent = new Intl.NumberFormat(getLocale(), {
-		style: 'percent',
-		maximumFractionDigits: 1
-	});
 
 	const sections: { kind: Kind; title: () => string }[] = [
 		{ kind: 'piece', title: m.components_tab_pieces },
@@ -80,123 +102,149 @@
 		packaging: materials.filter((item) => isPackaging(item.category)).map((item) => item.name)
 	});
 
-	// Each change is sent as soon as it is made; the example stands in for the API.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	// Each change is sent as soon as it is made.
+	const autosave = new Autosave(() => Promise.resolve());
 
-	// A variant of a product from the API lives in its stand-in until the API serves variants; an example product is
-	// found by its slug.
-	const product = $derived(
-		standIns[Number(page.params.id)] ?? products.find((item) => item.slug === page.params.id)
-	);
-	const version = $derived(product && currentVersion(product));
-	// Found once per address, so the variant stays on the page while its SKU is being retyped.
-	let index = $state(-1);
-	const variant = $derived(version && index >= 0 ? version.variants[index] : undefined);
+	const address = $derived({
+		id: Number(page.params.id),
+		version: Number(page.params.version),
+		variant: Number(page.params.variant)
+	});
+	let shown = $state<ShownVariant>();
+	let loadError = $state<unknown>();
+	let loads = 0;
+	let form = $state<VariantForm>({ price: '', length: '', width: '', height: '', weight: '' });
+	// The fields as last saved, so a save sends only what changed since.
+	let saved: VariantForm | undefined;
+	// The SKU the variant's values make now, which regenerating gives it when it is free.
+	let madeSku = $state<MadeSku>();
 
-	// The price figures show the saved price, not the one being typed.
-	let savedPrice = $state('');
-
-	const breakdown = $derived(variant && costBreakdown(variant));
-	const margins = $derived(
-		version && variant && marginsOf(version, { ...variant, price: savedPrice })
-	);
-
-	// What the API calculates from the recipe; nothing here is typed.
-	const figures = $derived(
-		version && variant && breakdown && margins
-			? [
-					{
-						label: m.product_price(),
-						value: euro.format(Number(savedPrice || version.price)),
-						detail: [
-							{
-								label: m.product_reseller_price(),
-								value: euro.format(resellerPrice(version, { ...variant, price: savedPrice }))
-							}
-						]
-					},
-					{
-						label: m.variant_manufacturing(),
-						value: euro.format(manufacturingOf(variant)[SHOWN_COST]),
-						detail: [
-							{ label: m.cost_printing(), value: euro.format(breakdown.printing) },
-							{ label: m.cost_materials(), value: euro.format(breakdown.materials) },
-							{ label: m.recipe_packaging(), value: euro.format(breakdown.packaging) },
-							{ label: m.cost_labour(), value: euro.format(breakdown.labour) }
-						]
-					},
-					{ label: m.variant_margin_direct(), value: percent.format(margins.direct) },
-					{ label: m.variant_margin_reseller(), value: percent.format(margins.reseller) }
-				]
-			: []
-	);
-
-	// The title shows the saved SKU.
-	let title = $state('');
+	// Edited on this page only, until recipes are saved.
+	let recipe = $state<RecipeLine[]>([]);
 	let newLine = $state<RecipeLine | null>(null);
 	let deletion = $state<{ title: string; remove: () => void }>();
 	let deleting = $state(false);
-
-	$effect.pre(() => {
-		const sku = page.params.sku;
-
-		untrack(() => {
-			index = version?.variants.findIndex((item) => item.sku === sku) ?? -1;
-			title = variant?.sku ?? '';
-			savedPrice = variant?.price ?? '';
-		});
-	});
-
-	function save() {
-		if (!product || !version || !variant) return;
-
-		title = variant.sku;
-		savedPrice = variant.price;
-		void autosave.save();
-
-		// The address follows the SKU, so a regenerated one can still be reloaded and shared.
-		if (variant.sku !== page.params.sku) {
-			void goto(resolve('/products/[id]/[sku]', { id: product.slug, sku: variant.sku }), {
-				replace: true,
-				reset: false
-			});
-		}
-	}
-
-	// The SKU stays as created; when the options no longer match it, it can be made again on purpose.
-	const expectedSku = $derived(
-		product && version && variant
-			? distinctSku(
-					skuOf(product, version, variant.options),
-					version.variants.filter((item) => item !== variant).map((item) => item.sku)
-				)
-			: ''
-	);
-	const skuTaken = $derived(
-		Boolean(version?.variants.some((item) => item !== variant && item.sku === expectedSku))
-	);
-
-	function regenerateSku() {
-		if (!variant || skuTaken) return;
-
-		variant.sku = expectedSku;
-		save();
-	}
-
 	let photoInput = $state<HTMLInputElement | null>(null);
 
-	/** Shows the chosen picture at once; the API stores it and makes the small copy the lists show. */
-	function choosePhoto(file: File) {
-		if (!variant) return;
+	// A new page starts from what the API saved.
+	$effect.pre(() => {
+		const shownAddress = address;
 
-		const reader = new FileReader();
-		const target = variant;
+		untrack(() => open(shownAddress));
+	});
 
-		reader.onload = () => {
-			if (typeof reader.result === 'string') target.photo = reader.result;
-			save();
+	function resource({ id, version, variant }: typeof address) {
+		return `/api/products/${id}/versions/${version}/variants/${variant}`;
+	}
+
+	/** The variant at `address`, with the name of its product and the options of its version. */
+	async function readShown({ id, version, variant }: typeof address): Promise<ShownVariant> {
+		const [product, vocabularies, attributes, options, record] = await Promise.all([
+			ApiError.unwrap(
+				api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
+			),
+			listVocabularies(),
+			listAttributes(),
+			listOptions(id, version),
+			readVariant(id, version, variant)
+		]);
+
+		return {
+			productName: productName({
+				category: entryName(vocabularies.categories, product.category_id),
+				collection: entryName(vocabularies.collections, product.collection_id),
+				name: product.name ?? ''
+			}),
+			options: variantOptions(options, attributes),
+			variant: record
 		};
-		reader.readAsDataURL(file);
+	}
+
+	/** Shows the variant at `address` once no save of it is in flight, by this page or one left since. */
+	function open(shownAddress: typeof address) {
+		const load = ++loads;
+
+		shown = undefined;
+		madeSku = undefined;
+		loadError = undefined;
+		recipe = [];
+		settled(resource(shownAddress))
+			.then(() => fresh(() => readShown(shownAddress)))
+			.then(
+				(read) => {
+					if (load !== loads) return;
+
+					form = variantForm(read.variant);
+					saved = $state.snapshot(form);
+					shown = read;
+					void showMadeSku(shownAddress);
+				},
+				(error: unknown) => {
+					if (load === loads) loadError = error;
+				}
+			);
+	}
+
+	/** Shows the SKU the variant's values make now. */
+	async function showMadeSku(shownAddress: typeof address) {
+		const made = await readMadeSku(shownAddress.id, shownAddress.version, shownAddress.variant);
+
+		if (resource(shownAddress) === resource(address)) madeSku = made;
+	}
+
+	/** Sends `body` to the variant shown after its earlier saves, then shows it as saved; rejects as the save does. */
+	function change(body: () => ProductVariantPatch | Promise<ProductVariantPatch>) {
+		const target = address;
+
+		return autosave.save(async () => {
+			const updated = await changeVariant(target.id, target.version, target.variant, await body());
+
+			if (shown && resource(target) === resource(address)) {
+				shown.variant = updated;
+				saved = variantForm(updated);
+			}
+		}, resource(target));
+	}
+
+	/** Saves the field as it is when it is left. */
+	function saveField(field: keyof VariantForm) {
+		const value = form[field];
+
+		if (!saved || value === saved[field]) return;
+
+		void change(() => ({ [field]: optional(value) }));
+	}
+
+	function fieldLeft(event: Event) {
+		const target = event.target as Element;
+
+		if (target.id in FIELDS) saveField(FIELDS[target.id as keyof typeof FIELDS]);
+	}
+
+	/** Saves the values picked; the variant keeps its SKU, which regenerating can make from them. */
+	function saveValues() {
+		const values = $state.snapshot(shown?.variant.values) ?? [];
+		const target = address;
+
+		void change(() => ({ values })).then(() => showMadeSku(target));
+	}
+
+	/** Gives the variant the SKU its values make now. */
+	function regenerate() {
+		const target = address;
+
+		void autosave
+			.save(async () => {
+				const updated = await regenerateSku(target.id, target.version, target.variant);
+
+				if (shown && resource(target) === resource(address)) shown.variant = updated;
+			}, resource(target))
+			.then(() => showMadeSku(target));
+	}
+
+	/** Stores the chosen picture as the variant's photo. */
+	function choosePhoto(file: File) {
+		void change(async () => ({ photo_file_id: (await uploadFile(file)).id }));
 	}
 
 	// One heading per filament, its colours under it, so the type is seen at once and the colour picked in a click.
@@ -226,7 +274,7 @@
 		...choices.packaging
 	]);
 	const ordered = $derived(
-		sections.flatMap(({ kind }) => variant?.recipe.filter((line) => line.kind === kind) ?? [])
+		sections.flatMap(({ kind }) => recipe.filter((line) => line.kind === kind))
 	);
 
 	const costOf = (line: RecipeLine) => estimatedCost(line)?.[SHOWN_COST];
@@ -287,8 +335,7 @@
 			return;
 		}
 
-		variant?.recipe.splice(variant.recipe.indexOf(line), 1, changed);
-		save();
+		recipe.splice(recipe.indexOf(line), 1, changed);
 	}
 
 	// A new line stays apart until it is confirmed; it takes its kind from the element chosen.
@@ -303,33 +350,29 @@
 	}
 
 	function confirmLine() {
-		if (!variant || !newLine) return;
+		if (!newLine) return;
 
-		variant.recipe.push(newLine);
+		recipe.push(newLine);
 		newLine = null;
-		save();
 	}
 
 	function askDeletion(line: RecipeLine) {
-		const recipe = variant?.recipe;
-
 		deletion = {
 			title: m.delete_title({ name: line.kind === 'piece' ? line.reference : line.name }),
-			remove: () => recipe?.splice(recipe.indexOf(line), 1)
+			remove: () => recipe.splice(recipe.indexOf(line), 1)
 		};
 		deleting = true;
 	}
 
-	async function remove() {
-		const target = deletion;
+	function remove() {
+		deletion?.remove();
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		target?.remove();
+		return Promise.resolve();
 	}
 </script>
 
 <svelte:head>
-	<title>{title} · {m.app_name()}</title>
+	<title>{shown?.variant.sku ?? ''} · {m.app_name()}</title>
 </svelte:head>
 
 <header class="flex h-12 items-center gap-2 border-b px-4">
@@ -339,24 +382,29 @@
 			<Breadcrumb.Item>
 				<Breadcrumb.Link href={resolve('/products')}>{m.products_title()}</Breadcrumb.Link>
 			</Breadcrumb.Item>
-			{#if product}
+			{#if shown}
 				<Breadcrumb.Separator />
 				<Breadcrumb.Item>
-					<Breadcrumb.Link href={resolve('/products/[id]', { id: product.slug })}>
-						{productName(product)}
+					<Breadcrumb.Link href={resolve('/products/[id]', { id: String(address.id) })}>
+						{shown.productName}
 					</Breadcrumb.Link>
 				</Breadcrumb.Item>
+				<Breadcrumb.Separator />
+				<Breadcrumb.Item>
+					<Breadcrumb.Page class="font-mono">{shown.variant.sku}</Breadcrumb.Page>
+				</Breadcrumb.Item>
 			{/if}
-			<Breadcrumb.Separator />
-			<Breadcrumb.Item>
-				<Breadcrumb.Page class="font-mono">{title}</Breadcrumb.Page>
-			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
 	<SaveStatus {autosave} />
 </header>
 
-{#if product && version && variant}
+{#if loadError}
+	<main class="p-6">
+		<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
+	</main>
+{:else if shown}
+	{@const variant = shown.variant}
 	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-3">
@@ -368,7 +416,7 @@
 					title={m.variant_photo_choose()}
 					onclick={() => photoInput?.click()}
 				>
-					<Thumbnail src={variant.photo} alt={variant.sku} class="size-12" />
+					<Thumbnail src={photoOf(variant)} alt={variant.sku} class="size-12" />
 				</Button>
 				<FilePicker
 					bind:input={photoInput}
@@ -376,30 +424,25 @@
 					label={m.variant_photo_choose()}
 					onfile={choosePhoto}
 				/>
-				<h1 class="font-mono text-xl font-semibold tracking-tight">{title}</h1>
-				<!-- Shown only when the options no longer match the SKU and the new one is free. -->
-				{#if expectedSku !== variant.sku && !skuTaken}
-					<Button variant="outline" class="ml-auto" onclick={regenerateSku}>
+				<h1 class="font-mono text-xl font-semibold tracking-tight">{variant.sku}</h1>
+				<!-- Shown only when the values no longer make the SKU and the one they make is free. -->
+				{#if madeSku?.status === 'free'}
+					<Button variant="outline" class="ml-auto" onclick={regenerate}>
 						<RefreshCwIcon />{m.variant_sku_regenerate()}
 					</Button>
 				{/if}
 			</div>
 			{#if autosave.status === 'failed'}
-				<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+				<p class="text-sm text-destructive">
+					{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
+				</p>
 			{/if}
 		</div>
 
-		<section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-			{#each figures as figure (figure.label)}
-				<Figure {...figure} />
-			{/each}
-		</section>
-
-		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
+		<!-- A field saves when it is left or, for a choice, when it is picked. -->
 		<form
 			class="flex flex-col gap-8"
-			onchange={(event) =>
-				(event.target as Element).closest('[data-pending], [type=search]') ? undefined : save()}
+			onchange={fieldLeft}
 			onsubmit={(event) => event.preventDefault()}
 		>
 			<!-- Cards share the line on a large screen and stack on a small one. -->
@@ -407,21 +450,21 @@
 				<Section title={m.section_information()} padded>
 					<Field.Group>
 						<VariantFields
-							bind:variant={version.variants[index]}
-							{version}
-							full
+							bind:values={shown.variant.values}
+							bind:form
+							options={shown.options}
 							part="main"
-							onchange={save}
+							onchange={saveValues}
 						/>
 					</Field.Group>
 				</Section>
 				<Section title={m.section_characteristics()} padded>
 					<VariantFields
-						bind:variant={version.variants[index]}
-						{version}
-						full
+						bind:values={shown.variant.values}
+						bind:form
+						options={shown.options}
 						part="characteristics"
-						onchange={save}
+						onchange={saveValues}
 					/>
 				</Section>
 			</div>
@@ -498,10 +541,7 @@
 						id={`${id}-version`}
 						versions={versionsOf(line.reference)}
 						current={line.version}
-						onchange={(number: number) => {
-							line.version = number;
-							if (!pending) save();
-						}}
+						onchange={(number: number) => (line.version = number)}
 					/>
 				{/if}
 			</div>
@@ -511,10 +551,7 @@
 				<Select.Root
 					type="single"
 					value={line.filament}
-					onValueChange={(value: string) => {
-						line.filament = value;
-						if (!pending) save();
-					}}
+					onValueChange={(value: string) => (line.filament = value)}
 				>
 					<Select.Trigger id={`${id}-filament`} class="w-full" aria-label={m.piece_filament()}>
 						{#if line.filament}
