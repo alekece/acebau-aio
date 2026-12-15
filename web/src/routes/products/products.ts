@@ -1,20 +1,29 @@
+import { resolve } from '$app/paths';
 import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 
-import { readFile, uploadFile, type StoredFile } from '../components/pieces.js';
+import { fileContent, readFile, uploadFile, type StoredFile } from '../components/pieces.js';
 import { listEntries, listReferentials, type Entry } from '../settings/referentials.js';
 
 export type ProductRecord = components['schemas']['ProductRecord'];
 export type ProductVersion = components['schemas']['ProductVersionRecord'];
 export type ProductVersionFile = components['schemas']['ProductVersionFileRecord'];
 export type ProductVersionOption = components['schemas']['ProductVersionOptionRecord'];
+export type ProductVariant = components['schemas']['ProductVariantRecord'];
+export type ProductVariantValue = components['schemas']['ProductVariantValue'];
+export type ProductVariantPatch = components['schemas']['ProductVariantPatch'];
+export type SkuPreview = components['schemas']['SkuPreview'];
+export type MadeSku = components['schemas']['MadeSku'];
 type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
 type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
 
-/** A product with its current version, none until it has a version. */
-export type ListedProduct = ProductRecord & { current_version: ProductVersion | null };
+/** A product with its current version, none until it has a version, and that version's variants. */
+export type ListedProduct = ProductRecord & {
+	current_version: ProductVersion | null;
+	variants: ProductVariant[];
+};
 
 /** An entry of a vocabulary, such as the collection Ondra. */
 export type VocabularyEntry = { id: number; name: string };
@@ -35,20 +44,31 @@ export type ProductForm = {
 /** An attribute, such as Couleur, with its values in their order. */
 export type Attribute = { id: number; name: string; values: Entry[] };
 
+/**
+ * A variant's price and its packed dimensions and weight, as its form edits them in €, µm and g; an empty text stands
+ * for none, the price then being its version's.
+ */
+export type VariantForm = Record<'price' | 'length' | 'width' | 'height' | 'weight', string>;
+
+/** An option of a version as a variant picks its value: its name and the values it uses, in their order. */
+export type VariantOption = { id: number; name: string; values: Entry[] };
+
 /** A file of a version with its type, none once that type was deleted. */
 export type VersionFile = StoredFile & { typeId: number | null };
 
-/** Every product, ordered by category, collection then name, each with its current version. */
+/** Every product, ordered by category, collection then name, each with its current version and its variants. */
 export async function listProducts(): Promise<ListedProduct[]> {
 	const { records } = await ApiError.unwrap(api.GET('/api/products'));
 
 	return Promise.all(
-		records.map(async (product) => ({
-			...product,
-			current_version: product.current_version_id
-				? await readVersion(product.id, product.current_version_id)
-				: null
-		}))
+		records.map(async (product) => {
+			const version = product.current_version_id;
+			const [current_version, variants] = version
+				? await Promise.all([readVersion(product.id, version), listVariants(product.id, version)])
+				: [null, []];
+
+			return { ...product, current_version, variants };
+		})
 	);
 }
 
@@ -280,6 +300,179 @@ export function deleteOption(id: number, version: number, option: number) {
 					path: { product_id: id, product_version_id: version, product_version_option_id: option }
 				}
 			}
+		)
+	);
+}
+
+/** The options of a version that a variant takes a value of, those using values, with their attribute's values. */
+export function variantOptions(
+	records: ProductVersionOption[],
+	attributes: Attribute[]
+): VariantOption[] {
+	return records.flatMap((record) => {
+		const attribute = attributes.find((item) => item.id === record.referential_id);
+		const values = attribute?.values.filter((value) => record.value_ids.includes(value.id)) ?? [];
+
+		return values.length
+			? [{ id: record.id, name: record.name ?? attribute?.name ?? '', values }]
+			: [];
+	});
+}
+
+/** The form of the variant. */
+export function variantForm(variant: ProductVariant): VariantForm {
+	return {
+		price: variant.price ?? '',
+		length: variant.length ?? '',
+		width: variant.width ?? '',
+		height: variant.height ?? '',
+		weight: variant.weight ?? ''
+	};
+}
+
+/** Where the variant's photo downloads from; empty without one. */
+export function photoOf(variant: Pick<ProductVariant, 'photo_file_id'>) {
+	return variant.photo_file_id ? fileContent(variant.photo_file_id) : '';
+}
+
+/** The names of the variant's values, in the order of its version's options. */
+export function valueNames(variant: Pick<ProductVariant, 'values'>, attributes: Attribute[]) {
+	const values = attributes.flatMap((attribute) => attribute.values);
+
+	return variant.values.flatMap(
+		({ value_id }) => values.find((value) => value.id === value_id)?.name ?? []
+	);
+}
+
+/** The page of a variant of the product `id`. */
+export function variantPage(
+	id: number,
+	variant: Pick<ProductVariant, 'id' | 'product_version_id'>
+) {
+	return resolve('/products/[id]/versions/[version]/variants/[variant]', {
+		id: String(id),
+		version: String(variant.product_version_id),
+		variant: String(variant.id)
+	});
+}
+
+/** The variants of the version `version` of the product `id`, only those taking the option or value given. */
+export function listVariants(
+	id: number,
+	version: number,
+	query?: { option: number; value?: number }
+) {
+	return ApiError.unwrap(
+		api.GET('/api/products/{product_id}/versions/{product_version_id}/variants', {
+			params: { path: { product_id: id, product_version_id: version }, query }
+		})
+	);
+}
+
+/** The SKU adding a variant with these values to the version `version` of the product `id` would give it. */
+export function previewVariantSku(id: number, version: number, values: ProductVariantValue[]) {
+	return ApiError.unwrap(
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants/sku', {
+			params: { path: { product_id: id, product_version_id: version } },
+			body: values
+		})
+	);
+}
+
+/** Adds a variant with these values to the version `version` of the product `id`. */
+export function addVariant(id: number, version: number, values: ProductVariantValue[]) {
+	return ApiError.unwrap(
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
+			params: { path: { product_id: id, product_version_id: version } },
+			body: { values }
+		})
+	);
+}
+
+/**
+ * Adds to the version `version` of the product `id` a copy of its variant `variant` with these values, taking its
+ * photo, characteristics and price when `copyCharacteristics` is set.
+ */
+export function copyVariant(
+	id: number,
+	version: number,
+	variant: number,
+	values: ProductVariantValue[],
+	copyCharacteristics: boolean
+) {
+	return ApiError.unwrap(
+		api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/copies',
+			{
+				...variantPath(id, version, variant),
+				body: {
+					values,
+					copy_characteristics: copyCharacteristics,
+					copy_price: copyCharacteristics
+				}
+			}
+		)
+	);
+}
+
+/** The path of the variant `variant` of the version `version` of the product `id`. */
+function variantPath(id: number, version: number, variant: number) {
+	return {
+		params: { path: { product_id: id, product_version_id: version, product_variant_id: variant } }
+	};
+}
+
+/** The variant `variant` of the version `version` of the product `id`. */
+export function readVariant(id: number, version: number, variant: number) {
+	return ApiError.unwrap(
+		api.GET(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			variantPath(id, version, variant)
+		)
+	);
+}
+
+/** Changes the variant `variant` of the version `version` of the product `id`; it keeps its SKU. */
+export function changeVariant(
+	id: number,
+	version: number,
+	variant: number,
+	body: ProductVariantPatch
+) {
+	return ApiError.unwrap(
+		api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{ ...variantPath(id, version, variant), body }
+		)
+	);
+}
+
+/** Deletes the variant `variant` of the version `version` of the product `id` for good. */
+export function deleteVariant(id: number, version: number, variant: number) {
+	return ApiError.unwrap(
+		api.DELETE(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			variantPath(id, version, variant)
+		)
+	);
+}
+
+/** The SKU the values of the variant `variant` of the version `version` of the product `id` make now. */
+export function readMadeSku(id: number, version: number, variant: number) {
+	return ApiError.unwrap(
+		api.GET(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku',
+			variantPath(id, version, variant)
+		)
+	);
+}
+
+/** Gives the variant `variant` of the version `version` of the product `id` the SKU its values make now. */
+export function regenerateSku(id: number, version: number, variant: number) {
+	return ApiError.unwrap(
+		api.PUT(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku',
+			variantPath(id, version, variant)
 		)
 	);
 }
