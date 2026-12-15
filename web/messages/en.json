@@ -285,6 +285,7 @@
 	"error_profile_taken": "This version already has a profile for this machine model and nozzle diameter.",
 	"error_variant_taken": "This version already has a variant with these options.",
 	"error_sku_taken": "Another variant of this version already has this SKU.",
+	"error_recipe_line_kind_mismatch": "This change is for the other kind of recipe line: a printed piece or a material.",
 	"error_unknown_reference": "Something you chose no longer exists; reload the page and try again.",
 	"error_not_found": "This item no longer exists.",
 	"error_method_not_allowed": "The app no longer matches the API; reload the page.",

@@ -952,8 +952,8 @@ pub async fn add_recipe_line(
 }
 
 /// Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
-/// piece, or the quantity of a material. Its piece or material is kept. An empty JSON object changes nothing and
-/// answers the line as it is.
+/// piece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body
+/// with no other field changes nothing and answers the line as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}",
@@ -968,7 +968,7 @@ pub async fn add_recipe_line(
     responses(
         (status = OK, description = "The recipe line as saved", body = RecipeLineRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule or belongs to the other kind of element, or the filament does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -3099,7 +3099,7 @@ mod tests {
             .json(
                 "PATCH",
                 &base_uri,
-                &json!({ "printed_piece_version_id": elements.versions[0]["id"], "count": 2 }),
+                &json!({ "kind": "printed_piece", "printed_piece_version_id": elements.versions[0]["id"], "count": 2 }),
             )
             .await;
 
@@ -3111,9 +3111,16 @@ mod tests {
         );
 
         for (patch, code) in [
+            (
+                json!({ "kind": "material", "quantity": "2" }),
+                "recipe_line_kind_mismatch",
+            ),
             (json!({ "quantity": "2" }), "invalid_input"),
-            (json!({ "count": 0 }), "invalid_input"),
-            (json!({ "filament_id": 999 }), "unknown_reference"),
+            (json!({ "kind": "printed_piece", "count": 0 }), "invalid_input"),
+            (
+                json!({ "kind": "printed_piece", "filament_id": 999 }),
+                "unknown_reference",
+            ),
         ] {
             let (status, error) = app.json("PATCH", &base_uri, &patch).await;
 

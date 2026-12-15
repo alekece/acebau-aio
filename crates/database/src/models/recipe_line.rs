@@ -26,8 +26,8 @@ use crate::{
 /// Why a change to a recipe line breaks a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum RecipeLineError {
-    /// The change sets a field of the other kind of element: a piece's on a material's line, or the reverse.
-    #[error("the change sets a field the line's element lacks")]
+    /// The change is of the other kind of element: a piece's on a material's line, or the reverse.
+    #[error("the change is of the other kind of element than the line's")]
     OtherElement,
 }
 
@@ -106,37 +106,46 @@ pub enum NewRecipeLine {
     },
 }
 
-/// The fields of a recipe line to change; a field left out keeps its value. The version, the filament and the count
-/// change a line of a printed piece, the quantity a line of a material.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
+/// The fields of a recipe line to change, of the kind of element the line has; a field left out keeps its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(Deserialize),
+    serde(tag = "kind", rename_all = "snake_case")
+)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct RecipeLinePatch {
-    /// One of the piece's versions.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub printed_piece_version_id: Option<PrintedPieceVersionId>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub filament_id: Option<FilamentId>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false, value_type = Option<i32>, minimum = 1))]
-    pub count: Option<Positive<i32>>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false, value_type = Option<Positive<Scalar>>))]
-    pub quantity: Option<Positive<Scalar>>,
+pub enum RecipeLinePatch {
+    /// The version, the filament and the count of a line of a printed piece.
+    PrintedPiece {
+        /// One of the piece's versions.
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+        )]
+        #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+        printed_piece_version_id: Option<PrintedPieceVersionId>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+        )]
+        #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+        filament_id: Option<FilamentId>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+        )]
+        #[cfg_attr(feature = "utoipa", schema(nullable = false, value_type = Option<i32>, minimum = 1))]
+        count: Option<Positive<i32>>,
+    },
+    /// The quantity of a line of a material.
+    Material {
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+        )]
+        #[cfg_attr(feature = "utoipa", schema(nullable = false, value_type = Option<Positive<Scalar>>))]
+        quantity: Option<Positive<Scalar>>,
+    },
 }
 
 /// Which recipe lines to find: every one, or only those of a variant.
@@ -157,27 +166,32 @@ struct RecipeElementColumns {
 }
 
 impl RecipeElement {
-    /// This element changed as `patch` says. Fails with [`RecipeLineError::OtherElement`] when `patch` sets a field of
-    /// the other kind of element.
+    /// This element changed as `patch` says. Fails with [`RecipeLineError::OtherElement`] when `patch` is of the other
+    /// kind of element.
     fn apply(self, patch: RecipeLinePatch) -> Result<Self, RecipeLineError> {
-        match self {
-            Self::PrintedPiece {
+        match (self, patch) {
+            (
+                Self::PrintedPiece {
+                    printed_piece_id,
+                    printed_piece_version_id,
+                    filament_id,
+                    count,
+                },
+                RecipeLinePatch::PrintedPiece {
+                    printed_piece_version_id: new_printed_piece_version_id,
+                    filament_id: new_filament_id,
+                    count: new_count,
+                },
+            ) => Ok(Self::PrintedPiece {
                 printed_piece_id,
-                printed_piece_version_id,
-                filament_id,
-                count,
-            } if patch.quantity.is_none() => Ok(Self::PrintedPiece {
-                printed_piece_id,
-                printed_piece_version_id: patch.printed_piece_version_id.unwrap_or(printed_piece_version_id),
-                filament_id: patch.filament_id.unwrap_or(filament_id),
-                count: patch.count.unwrap_or(count),
+                printed_piece_version_id: new_printed_piece_version_id.unwrap_or(printed_piece_version_id),
+                filament_id: new_filament_id.unwrap_or(filament_id),
+                count: new_count.unwrap_or(count),
             }),
-            Self::Material { material_id, quantity }
-                if patch.printed_piece_version_id.is_none() && patch.filament_id.is_none() && patch.count.is_none() =>
-            {
+            (Self::Material { material_id, quantity }, RecipeLinePatch::Material { quantity: new_quantity }) => {
                 Ok(Self::Material {
                     material_id,
-                    quantity: patch.quantity.unwrap_or(quantity),
+                    quantity: new_quantity.unwrap_or(quantity),
                 })
             }
             _ => Err(RecipeLineError::OtherElement),
@@ -471,8 +485,8 @@ impl<C: Connection> Repository<RecipeLine> for C {
         Ok(record)
     }
 
-    /// Changes the line as [`Repository::update`] does. Fails with [`Error::InvalidValue`] when the change sets a field
-    /// of the other kind of element, and with [`Error::ForeignKeyViolation`] when the filament does not exist or the
+    /// Changes the line as [`Repository::update`] does. Fails with [`Error::InvalidValue`] when the change is of the other
+    /// kind of element than the line's, and with [`Error::ForeignKeyViolation`] when the filament does not exist or the
     /// version is not one of the piece's.
     async fn update(&mut self, id: RecipeLineId, patch: RecipeLinePatch) -> Result<Record<RecipeLine>, Error> {
         let mut transaction = self.begin().await?;
@@ -562,9 +576,10 @@ mod tests {
         };
 
         assert_eq!(
-            piece.apply(RecipeLinePatch {
+            piece.apply(RecipeLinePatch::PrintedPiece {
+                printed_piece_version_id: None,
+                filament_id: None,
                 count: Some(count(2)),
-                ..Default::default()
             }),
             Ok(RecipeElement::PrintedPiece {
                 printed_piece_id: PrintedPieceId(1),
@@ -574,9 +589,8 @@ mod tests {
             })
         );
         assert_eq!(
-            material.apply(RecipeLinePatch {
+            material.apply(RecipeLinePatch::Material {
                 quantity: Some(quantity(dec!(2))),
-                ..Default::default()
             }),
             Ok(RecipeElement::Material {
                 material_id: MaterialId(4),
@@ -584,16 +598,16 @@ mod tests {
             })
         );
         assert_eq!(
-            piece.apply(RecipeLinePatch {
+            piece.apply(RecipeLinePatch::Material {
                 quantity: Some(quantity(dec!(2))),
-                ..Default::default()
             }),
             Err(RecipeLineError::OtherElement)
         );
         assert_eq!(
-            material.apply(RecipeLinePatch {
+            material.apply(RecipeLinePatch::PrintedPiece {
+                printed_piece_version_id: None,
                 filament_id: Some(FilamentId(3)),
-                ..Default::default()
+                count: None,
             }),
             Err(RecipeLineError::OtherElement)
         );
@@ -722,9 +736,10 @@ mod tests {
             &mut database,
             rows,
             Clone::clone,
-            || RecipeLinePatch {
+            || RecipeLinePatch::PrintedPiece {
+                printed_piece_version_id: None,
+                filament_id: None,
                 count: Some(count(2)),
-                ..Default::default()
             },
             |row| {
                 if let RecipeElement::PrintedPiece { count: stored, .. } = &mut row.element {

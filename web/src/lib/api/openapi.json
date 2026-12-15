@@ -5231,7 +5231,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed\npiece, or the quantity of a material. Its piece or material is kept. An empty JSON object changes nothing and\nanswers the line as it is.",
+        "summary": "Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed\npiece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body\nwith no other field changes nothing and answers the line as it is.",
         "operationId": "update_recipe_line",
         "parameters": [
           {
@@ -5303,7 +5303,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule or belongs to the other kind of element, or the filament does not exist or the version is not one of the piece's (`unknown_reference`)",
+            "description": "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6907,6 +6907,13 @@
             "description": "Another variant of the product version already has this SKU.",
             "enum": [
               "sku_taken"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The change is of the other kind of element than the recipe line's: a printed piece's on a material's line, or\nthe reverse.\n",
+            "enum": [
+              "recipe_line_kind_mismatch"
             ]
           },
           {
@@ -9672,25 +9679,54 @@
         "description": "The identifier of a line of a variant's recipe."
       },
       "RecipeLinePatch": {
-        "type": "object",
-        "description": "The fields of a recipe line to change; a field left out keeps its value. The version, the filament and the count\nchange a line of a printed piece, the quantity a line of a material.",
-        "properties": {
-          "count": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 1
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The version, the filament and the count of a line of a printed piece.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 1
+              },
+              "filament_id": {
+                "$ref": "#/components/schemas/FilamentId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "printed_piece"
+                ]
+              },
+              "printed_piece_version_id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId",
+                "description": "One of the piece's versions."
+              }
+            }
           },
-          "filament_id": {
-            "$ref": "#/components/schemas/FilamentId"
-          },
-          "printed_piece_version_id": {
-            "$ref": "#/components/schemas/PrintedPieceVersionId",
-            "description": "One of the piece's versions."
-          },
-          "quantity": {
-            "$ref": "#/components/schemas/Positive_Scalar"
+          {
+            "type": "object",
+            "description": "The quantity of a line of a material.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "material"
+                ]
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/Positive_Scalar"
+              }
+            }
           }
-        }
+        ],
+        "description": "The fields of a recipe line to change, of the kind of element the line has; a field left out keeps its value."
       },
       "RecipeLineRecord": {
         "allOf": [

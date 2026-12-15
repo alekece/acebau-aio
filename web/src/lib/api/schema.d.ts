@@ -843,8 +843,8 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
-		 *     piece, or the quantity of a material. Its piece or material is kept. An empty JSON object changes nothing and
-		 *     answers the line as it is.
+		 *     piece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body
+		 *     with no other field changes nothing and answers the line as it is.
 		 */
 		patch: operations['update_recipe_line'];
 		trace?: never;
@@ -1154,6 +1154,7 @@ export interface components {
 			| 'profile_taken'
 			| 'variant_taken'
 			| 'sku_taken'
+			| 'recipe_line_kind_mismatch'
 			| 'file_too_large'
 			| 'cross_origin_request';
 		/** @description A failed request, as the client receives it. */
@@ -2039,18 +2040,22 @@ export interface components {
 		 * @description The identifier of a line of a variant's recipe.
 		 */
 		RecipeLineId: number;
-		/**
-		 * @description The fields of a recipe line to change; a field left out keeps its value. The version, the filament and the count
-		 *     change a line of a printed piece, the quantity a line of a material.
-		 */
-		RecipeLinePatch: {
-			/** Format: int32 */
-			count?: number;
-			filament_id?: components['schemas']['FilamentId'];
-			/** @description One of the piece's versions. */
-			printed_piece_version_id?: components['schemas']['PrintedPieceVersionId'];
-			quantity?: components['schemas']['Positive_Scalar'];
-		};
+		/** @description The fields of a recipe line to change, of the kind of element the line has; a field left out keeps its value. */
+		RecipeLinePatch:
+			| {
+					/** Format: int32 */
+					count?: number;
+					filament_id?: components['schemas']['FilamentId'];
+					/** @enum {string} */
+					kind: 'printed_piece';
+					/** @description One of the piece's versions. */
+					printed_piece_version_id?: components['schemas']['PrintedPieceVersionId'];
+			  }
+			| {
+					/** @enum {string} */
+					kind: 'material';
+					quantity?: components['schemas']['Positive_Scalar'];
+			  };
 		RecipeLineRecord: (components['schemas']['RecipeElement'] & {
 			/** @description Whether it counts as packaging: it uses a material of the packaging kind. */
 			packaging: boolean;
@@ -6232,7 +6237,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule or belongs to the other kind of element, or the filament does not exist or the version is not one of the piece's (`unknown_reference`) */
+			/** @description The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
