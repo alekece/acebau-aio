@@ -11,7 +11,6 @@ use crate::{
     models::{
         CostSplit, ProductId, ProductVariant, ProductVariantFilter, ProductVariantId, ProductVersion, ProductVersionId,
         RecipeLine, RecipeLineFilter, Settings,
-        manufacturing_cost::{CostBasis, ExactCostSplit},
     },
     types::Percentage,
 };
@@ -123,7 +122,7 @@ impl VariantFigures {
     fn new(
         variant: &Record<ProductVariant>,
         version: &ProductVersion,
-        cost: Option<ExactCostSplit>,
+        cost: Option<CostSplit<Exact<Price>>>,
         settings: &Settings,
     ) -> Self {
         let price = *variant.price.unwrap_or(version.price);
@@ -132,7 +131,7 @@ impl VariantFigures {
             .checked_divided_by(*version.reseller_divider)
             .expect("a reseller divider is at least 1");
 
-        let total = cost.as_ref().map(ExactCostSplit::total);
+        let total = cost.as_ref().map(|cost| cost.total.clone());
         let margin = |price: Exact<Price>, target| Margin::new(price, total.clone()?, target);
 
         Self {
@@ -170,7 +169,10 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .repository::<RecipeLine>()
             .find(RecipeLineFilter::from_product_variant(id))
             .await?;
-        let basis = CostBasis::load(&mut **self, &version, &settings, &lines).await?;
+        let basis = self
+            .repository::<ProductVersion>()
+            .cost_basis(&version, &settings, &lines)
+            .await?;
 
         Ok(VariantFigures::new(
             &variant,
@@ -196,7 +198,10 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             .repository::<RecipeLine>()
             .find(RecipeLineFilter::from_product_version(id))
             .await?;
-        let basis = CostBasis::load(&mut **self, &version, &settings, &lines).await?;
+        let basis = self
+            .repository::<ProductVersion>()
+            .cost_basis(&version, &settings, &lines)
+            .await?;
 
         let figures: Vec<VariantFigures> = variants
             .iter()
