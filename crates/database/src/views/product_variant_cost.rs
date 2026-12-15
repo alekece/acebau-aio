@@ -11,12 +11,13 @@ use acebau_unit::{Decimal, Exact, InexactError, Length, Mass, Price, PricePerTim
 use serde::Serialize;
 
 use crate::{
-    Connection, Error, Expanded, IsolationLevel, Record, View,
+    Connection, Error, Expanded, Handle, IsolationLevel, Record, View,
+    handle::AsView,
     models::{
         Environment, Filament, FilamentId, Machine, MachineFilter, MachineModelId, MachineState, Material, MaterialId,
         PrintProfile, PrintProfileFilter, PrintedPieceVersionId, ProductVariant, ProductVariantFilter,
         ProductVariantId, ProductVersion, ProductVersionId, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
-        Settings, UnitPrice,
+        Settings, ShownCost, UnitPrice,
     },
     types::{NonNegative, Rating},
 };
@@ -69,6 +70,22 @@ pub struct ProductVariantCostFilter {
     pub product_version: Option<ProductVersionId>,
 }
 
+/// A variant's manufacturing cost, the one the settings show, split by what it pays for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct CostSplit<P = Price> {
+    /// The whole cost, the sum of the four parts.
+    pub total: P,
+    /// Its printed pieces, their filament and machine time included.
+    pub printing: P,
+    /// Its materials other than packaging.
+    pub materials: P,
+    /// Its materials of the packaging kind.
+    pub packaging: P,
+    pub labour: P,
+}
+
 /// An available machine, as a profile picks it: its machine model, its nozzle diameter and its exact hourly cost.
 #[derive(Debug)]
 struct AvailableMachine {
@@ -79,7 +96,9 @@ struct AvailableMachine {
 
 /// What the costs of variants' recipe lines and labour are calculated from.
 #[derive(Debug)]
-struct CostBasis {
+pub(crate) struct CostBasis {
+    /// The recipe lines of each variant that has some, in the recipe's order.
+    recipes: HashMap<ProductVariantId, Vec<Record<RecipeLine>>>,
     /// The share a filament's mass is increased by for the filament lost while printing.
     loss_rate: NonNegative<Scalar>,
     machines: Vec<AvailableMachine>,
@@ -111,12 +130,23 @@ impl ProductVariantCostFilter {
     }
 }
 
-impl<P: Clone> ManufacturingCost<P> {
+impl<P> ManufacturingCost<P> {
     /// `cost` both at best price and at best quality, for what does not depend on a profile.
-    fn same(cost: P) -> Self {
+    fn same(cost: P) -> Self
+    where
+        P: Clone,
+    {
         Self {
             best_price: cost.clone(),
             best_quality: cost,
+        }
+    }
+
+    /// The one of the two `shown_cost` picks.
+    fn shown(self, shown_cost: ShownCost) -> P {
+        match shown_cost {
+            ShownCost::BestPrice => self.best_price,
+            ShownCost::BestQuality => self.best_quality,
         }
     }
 }
@@ -128,6 +158,20 @@ impl ManufacturingCost<Exact<Price>> {
         Ok(ManufacturingCost {
             best_price: self.best_price.carried()?,
             best_quality: self.best_quality.carried()?,
+        })
+    }
+}
+
+impl CostSplit<Exact<Price>> {
+    /// The split carried to ten decimal places when a decimal cannot hold a part or the total. Fails only when one is
+    /// too large for a decimal.
+    pub(crate) fn carried(self) -> Result<CostSplit, InexactError> {
+        Ok(CostSplit {
+            total: self.total.carried()?,
+            printing: self.printing.carried()?,
+            materials: self.materials.carried()?,
+            packaging: self.packaging.carried()?,
+            labour: self.labour.carried()?,
         })
     }
 }
@@ -144,6 +188,11 @@ impl<P: Add<Output = P>> Add for ManufacturingCost<P> {
 }
 
 impl CostBasis {
+    /// The recipe lines of `variant`, in the recipe's order.
+    fn recipe(&self, variant: &Record<ProductVariant>) -> &[Record<RecipeLine>] {
+        self.recipes.get(&variant.id).map_or(&[], Vec::as_slice)
+    }
+
     /// What `element` costs; none while its material or filament has no offer, or no available machine has a profile
     /// for its piece.
     fn element_cost(&self, element: &RecipeElement) -> Option<ManufacturingCost<Exact<Price>>> {
@@ -209,11 +258,46 @@ impl CostBasis {
         }
     }
 
-    /// What `variant`, made of `lines`, costs, its labour included.
-    fn variant_cost(&self, variant: &Record<ProductVariant>, lines: &[Record<RecipeLine>]) -> ProductVariantCost {
+    /// The cost `shown_cost` picks of `variant`, split between its printed pieces, its other materials, its packaging
+    /// and its labour; none until each line of its recipe and its labour have a cost.
+    pub(crate) fn cost_split(
+        &self,
+        variant: &Record<ProductVariant>,
+        shown_cost: ShownCost,
+    ) -> Option<CostSplit<Exact<Price>>> {
+        let zero = || Exact::from(Price::default());
+        let labour = self.labour_costs_by_version.get(&variant.product_version_id)?.clone();
+
+        let mut split = CostSplit {
+            total: labour.clone(),
+            printing: zero(),
+            materials: zero(),
+            packaging: zero(),
+            labour,
+        };
+
+        for line in self.recipe(variant) {
+            let cost = self.element_cost(&line.element)?.shown(shown_cost);
+
+            let part = match line.element {
+                RecipeElement::PrintedPiece { .. } => &mut split.printing,
+                RecipeElement::Material { .. } if line.packaging => &mut split.packaging,
+                RecipeElement::Material { .. } => &mut split.materials,
+            };
+
+            *part = part.clone() + cost.clone();
+            split.total = split.total.clone() + cost;
+        }
+
+        Some(split)
+    }
+
+    /// What `variant` costs, its labour included.
+    fn variant_cost(&self, variant: &Record<ProductVariant>) -> ProductVariantCost {
         let labour_cost = self.labour_costs_by_version.get(&variant.product_version_id);
 
-        let line_costs: Vec<(RecipeLineId, Option<ManufacturingCost<Exact<Price>>>)> = lines
+        let line_costs: Vec<(RecipeLineId, Option<ManufacturingCost<Exact<Price>>>)> = self
+            .recipe(variant)
             .iter()
             .map(|line| (line.id, self.element_cost(&line.element)))
             .collect();
@@ -250,12 +334,31 @@ impl<C: Connection> View<ProductVariantCost> for C {
     /// [`Error::IsolationLevel`] inside a transaction weaker than repeatable read.
     async fn find(&mut self, filter: ProductVariantCostFilter) -> Result<Vec<ProductVariantCost>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let settings = transaction.singleton::<Settings>().fetch().await?;
 
+        let (variants, basis) = transaction
+            .view::<ProductVariantCost>()
+            .costed_variants(filter, &settings)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(variants.iter().map(|variant| basis.variant_cost(variant)).collect())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
+    /// The variants `filter` keeps, in their order, and what their costs are calculated from with `settings`. Read
+    /// them in one repeatable-read transaction so they agree.
+    pub(crate) async fn costed_variants(
+        mut self,
+        filter: ProductVariantCostFilter,
+        settings: &Settings,
+    ) -> Result<(Vec<Record<ProductVariant>>, CostBasis), Error> {
         let variants = match filter.product_variant {
-            Some(id) => transaction.repository::<ProductVariant>().fetch_many(&[id]).await?,
+            Some(id) => self.repository::<ProductVariant>().fetch_many(&[id]).await?,
             None => {
-                transaction
-                    .repository::<ProductVariant>()
+                self.repository::<ProductVariant>()
                     .find(ProductVariantFilter {
                         product_version: filter.product_version,
                         ..ProductVariantFilter::default()
@@ -270,12 +373,8 @@ impl<C: Connection> View<ProductVariantCost> for C {
             .collect();
 
         let version_ids: Vec<ProductVersionId> = variants.iter().map(|variant| variant.product_version_id).collect();
-        let versions = transaction
-            .repository::<ProductVersion>()
-            .fetch_many(&version_ids)
-            .await?;
-        let settings = transaction.singleton::<Settings>().fetch().await?;
-        let lines = transaction
+        let versions = self.repository::<ProductVersion>().fetch_many(&version_ids).await?;
+        let lines = self
             .repository::<RecipeLine>()
             .find(RecipeLineFilter {
                 product_variant: filter.product_variant,
@@ -297,7 +396,7 @@ impl<C: Connection> View<ProductVariantCost> for C {
                     filament_ids.push(filament_id);
 
                     if let Entry::Vacant(entry) = profiles.entry(printed_piece_version_id) {
-                        let version_profiles = transaction
+                        let version_profiles = self
                             .repository::<PrintProfile>()
                             .find(PrintProfileFilter::from_printed_piece_version(printed_piece_version_id))
                             .await?;
@@ -309,7 +408,7 @@ impl<C: Connection> View<ProductVariantCost> for C {
             }
         }
 
-        let filament_prices = transaction
+        let filament_prices = self
             .repository::<Expanded<Filament>>()
             .fetch_many(&filament_ids)
             .await?
@@ -317,7 +416,7 @@ impl<C: Connection> View<ProductVariantCost> for C {
             .filter_map(|filament| Some((filament.id, filament.metadata.best_price()?)))
             .collect();
 
-        let material_prices = transaction
+        let material_prices = self
             .repository::<Expanded<Material>>()
             .fetch_many(&material_ids)
             .await?
@@ -325,7 +424,7 @@ impl<C: Connection> View<ProductVariantCost> for C {
             .filter_map(|material| Some((material.id, material.metadata.best_price()?)))
             .collect();
 
-        let machines = transaction
+        let machines = self
             .repository::<Expanded<Machine>>()
             .find(MachineFilter::default())
             .await?
@@ -342,7 +441,7 @@ impl<C: Connection> View<ProductVariantCost> for C {
 
         let environment_ids: Vec<_> = versions.iter().filter_map(|version| version.environment_id).collect();
 
-        let labour_rates_by_environment: HashMap<_, _> = transaction
+        let labour_rates_by_environment: HashMap<_, _> = self
             .repository::<Environment>()
             .fetch_many(&environment_ids)
             .await?
@@ -362,9 +461,14 @@ impl<C: Connection> View<ProductVariantCost> for C {
             })
             .collect();
 
-        transaction.commit().await?;
+        let mut recipes: HashMap<ProductVariantId, Vec<Record<RecipeLine>>> = HashMap::new();
+
+        for line in lines {
+            recipes.entry(line.product_variant_id).or_default().push(line);
+        }
 
         let basis = CostBasis {
+            recipes,
             loss_rate: settings.loss_rate,
             machines,
             profiles,
@@ -373,16 +477,7 @@ impl<C: Connection> View<ProductVariantCost> for C {
             labour_costs_by_version,
         };
 
-        let mut recipes: HashMap<ProductVariantId, Vec<Record<RecipeLine>>> = HashMap::new();
-
-        for line in lines {
-            recipes.entry(line.product_variant_id).or_default().push(line);
-        }
-
-        Ok(variants
-            .iter()
-            .map(|variant| basis.variant_cost(variant, recipes.get(&variant.id).map_or(&[], Vec::as_slice)))
-            .collect())
+        Ok((variants, basis))
     }
 }
 
@@ -491,9 +586,10 @@ mod tests {
 
     /// A filament at 20 € a spool, a cable at 12.90 € for 10 m and boxes at 3 € for 10, a loss rate of 5 %, 30 minutes
     /// of labour at 20 € an hour, a piece printing as 100 g in 2 h rated 3 stars on the model 1, and as 80 g in 3 h
-    /// rated 5 stars on the model 2, and four machines.
-    fn basis() -> CostBasis {
+    /// rated 5 stars on the model 2, and four machines, for the variant made of `lines`.
+    fn basis(lines: &[Record<RecipeLine>]) -> CostBasis {
         CostBasis {
+            recipes: HashMap::from([(VARIANT, lines.to_vec())]),
             loss_rate: NonNegative::new(Scalar::new(dec!(0.05))).unwrap(),
             machines: vec![
                 machine(1, 400, dec!(1)),
@@ -514,7 +610,7 @@ mod tests {
 
     #[test]
     fn a_piece_costs_its_filament_with_its_loss_and_its_printing_time_on_each_machine_able_to_print_it() {
-        let basis = basis();
+        let basis = basis(&[]);
 
         // On the model 1: 100 g × 0.02 €/g × 1.05 + 2 h × 1 €/h = 4.1 €. On the model 2: 80 g × 0.02 €/g × 1.05
         // + 3 h × 1 €/h = 4.68 €, or 5.28 € on the dearer machine.
@@ -543,7 +639,7 @@ mod tests {
         ];
 
         assert_eq!(
-            basis().variant_cost(&variant(), &lines),
+            basis(&lines).variant_cost(&variant()),
             ProductVariantCost {
                 product_variant_id: VARIANT,
                 // 8.2 + 1.935 + 0.3 + 10 and 9.36 + 1.935 + 0.3 + 10.
@@ -569,15 +665,15 @@ mod tests {
 
     #[test]
     fn costs_are_carried_only_once_added_up() {
-        let mut basis = basis();
+        let lines = [line(1, material(CABLE, dec!(1))), line(2, material(CABLE, dec!(1)))];
+        let mut basis = basis(&lines);
 
         basis.material_prices.insert(CABLE, unit_price(dec!(10), dec!(3)));
         basis
             .labour_costs_by_version
             .insert(VERSION, Exact::from(Price::new(0)));
 
-        let lines = [line(1, material(CABLE, dec!(1))), line(2, material(CABLE, dec!(1)))];
-        let variant_cost = basis.variant_cost(&variant(), &lines);
+        let variant_cost = basis.variant_cost(&variant());
 
         assert_eq!(
             variant_cost.recipe_lines[0].cost.map(|cost| cost.best_price),
@@ -593,25 +689,61 @@ mod tests {
     fn a_variant_has_no_cost_until_each_line_and_its_labour_have_one() {
         let lines = [line(1, pieces(1)), line(2, material(CABLE, dec!(1.5)))];
 
-        let mut unpriced = basis();
+        let mut unpriced = basis(&lines);
         unpriced.material_prices.clear();
 
-        let mut unprintable = basis();
+        let mut unprintable = basis(&lines);
         unprintable
             .machines
             .retain(|machine| machine.nozzle_diameter != Length::from_micrometres(400));
 
-        let mut unstaffed = basis();
+        let mut unstaffed = basis(&lines);
         unstaffed.labour_costs_by_version.clear();
 
         for (basis, unknown_line) in [(unpriced, Some(1)), (unprintable, Some(0)), (unstaffed, None)] {
-            let variant_cost = basis.variant_cost(&variant(), &lines);
+            let variant_cost = basis.variant_cost(&variant());
 
             assert_eq!(variant_cost.manufacturing_cost, None);
+            assert_eq!(basis.cost_split(&variant(), ShownCost::BestQuality), None);
 
             for (index, line) in variant_cost.recipe_lines.iter().enumerate() {
                 assert_eq!(line.cost.is_none(), Some(index) == unknown_line, "{basis:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_split_gives_each_line_to_its_part_at_the_cost_shown_and_adds_up_to_it() {
+        let mut packaging = line(3, material(BOX, dec!(1)));
+        packaging.data.packaging = true;
+
+        let lines = [line(1, pieces(2)), line(2, material(CABLE, dec!(1.5))), packaging];
+        let basis = basis(&lines);
+        let split = |shown_cost| basis.cost_split(&variant(), shown_cost).unwrap().carried().unwrap();
+
+        assert_eq!(
+            split(ShownCost::BestQuality),
+            CostSplit {
+                total: Price::new(dec!(21.595)),
+                printing: Price::new(dec!(9.36)),
+                materials: Price::new(dec!(1.935)),
+                packaging: Price::new(dec!(0.3)),
+                labour: Price::new(10),
+            }
+        );
+        assert_eq!(
+            (split(ShownCost::BestPrice).printing, split(ShownCost::BestPrice).total),
+            (Price::new(dec!(8.2)), Price::new(dec!(20.435)))
+        );
+
+        for shown_cost in [ShownCost::BestPrice, ShownCost::BestQuality] {
+            assert_eq!(
+                Some(split(shown_cost).total),
+                basis
+                    .variant_cost(&variant())
+                    .manufacturing_cost
+                    .map(|cost| cost.shown(shown_cost))
+            );
         }
     }
 

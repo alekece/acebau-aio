@@ -645,6 +645,27 @@ export interface paths {
 		patch: operations['update_product_version'];
 		trace?: never;
 	};
+	'/api/products/{product_id}/versions/{product_version_id}/figures': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
+		 *     figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
+		 *     that have it.
+		 */
+		get: operations['get_product_version_figures'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/products/{product_id}/versions/{product_version_id}/files': {
 		parameters: {
 			query?: never;
@@ -841,6 +862,28 @@ export interface paths {
 		 *     exact, carried to ten decimal places only once added up.
 		 */
 		get: operations['get_product_variant_cost'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
+		 *     manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
+		 *     direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
+		 *     target margin. A variant has no cost nor margins until each line of its recipe and its labour have a cost.
+		 */
+		get: operations['get_product_variant_figures'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1140,6 +1183,18 @@ export interface components {
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Code: string;
+		/** @description A variant's manufacturing cost, the one the settings show, split by what it pays for. */
+		CostSplit: {
+			labour: components['schemas']['Price'];
+			/** @description Its materials other than packaging. */
+			materials: components['schemas']['Price'];
+			/** @description Its materials of the packaging kind. */
+			packaging: components['schemas']['Price'];
+			/** @description Its printed pieces, their filament and machine time included. */
+			printing: components['schemas']['Price'];
+			/** @description The whole cost, the sum of the four parts. */
+			total: components['schemas']['Price'];
+		};
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in B.
@@ -1444,6 +1499,13 @@ export interface components {
 			best_price: components['schemas']['Price'];
 			/** @description Each printed piece on its best rated profiles, on the one and the machine that print it for least. */
 			best_quality: components['schemas']['Price'];
+		};
+		/** @description The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price. */
+		Margin: {
+			/** @description The share, up to 1, negative when the price does not cover the cost. */
+			rate: components['schemas']['Scalar'];
+			/** @description Whether it is under the settings' target margin for its sales channel. */
+			under_target: boolean;
 		};
 		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
 		Material: {
@@ -1963,6 +2025,17 @@ export interface components {
 			/** @description What each line of its recipe costs, in the recipe's order. */
 			recipe_lines: components['schemas']['RecipeLineCost'][];
 		};
+		/** @description What a variant sells for and the margins it leaves, excluding VAT. */
+		ProductVariantFigures: {
+			direct_margin: components['schemas']['Margin'] | null;
+			manufacturing_cost: components['schemas']['CostSplit'] | null;
+			/** @description Its price, its version's when it has none of its own. */
+			price: components['schemas']['Price'];
+			product_variant_id: components['schemas']['ProductVariantId'];
+			reseller_margin: components['schemas']['Margin'] | null;
+			/** @description Its price over its version's reseller divider. */
+			reseller_price: components['schemas']['Price'];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a variant of a product version.
@@ -2013,6 +2086,20 @@ export interface components {
 			option_id: components['schemas']['ProductVersionOptionId'];
 			/** @description One of the values the option uses, an entry of its attribute; renaming the entry renames it. */
 			value_id: components['schemas']['ReferentialEntryId'];
+		};
+		/**
+		 * @description What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
+		 *     their span. A span leaves out the archived variants, and the variants without the figure.
+		 */
+		ProductVersionFigures: {
+			direct_margin: components['schemas']['Span_Margin'] | null;
+			manufacturing_cost: components['schemas']['Span_Price'] | null;
+			price: components['schemas']['Span_Price'] | null;
+			product_version_id: components['schemas']['ProductVersionId'];
+			reseller_margin: components['schemas']['Span_Margin'] | null;
+			reseller_price: components['schemas']['Span_Price'] | null;
+			/** @description The figures of each variant, the active ones then the archived ones, each by SKU. */
+			variants: components['schemas']['ProductVariantFigures'][];
 		};
 		/** @description The fields of a product version's file to change; a field left out keeps its value. */
 		ProductVersionFilePatch: {
@@ -2343,6 +2430,38 @@ export interface components {
 					/** @enum {string} */
 					status: 'none';
 			  };
+		/** @description The lowest and the highest of several values. */
+		Span_Margin: {
+			/** @description The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price. */
+			highest: {
+				/** @description The share, up to 1, negative when the price does not cover the cost. */
+				rate: components['schemas']['Scalar'];
+				/** @description Whether it is under the settings' target margin for its sales channel. */
+				under_target: boolean;
+			};
+			/** @description The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price. */
+			lowest: {
+				/** @description The share, up to 1, negative when the price does not cover the cost. */
+				rate: components['schemas']['Scalar'];
+				/** @description Whether it is under the settings' target margin for its sales channel. */
+				under_target: boolean;
+			};
+		};
+		/** @description The lowest and the highest of several values. */
+		Span_Price: {
+			/**
+			 * Format: decimal
+			 * @description An exact decimal number, in €.
+			 * @example 0.5
+			 */
+			highest: string;
+			/**
+			 * Format: decimal
+			 * @description An exact decimal number, in €.
+			 * @example 0.5
+			 */
+			lowest: string;
+		};
 		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
 		Supplier: {
 			email?: components['schemas']['Email'] | null;
@@ -5412,6 +5531,49 @@ export interface operations {
 			};
 		};
 	};
+	get_product_version_figures: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What the version's variants sell for and the margins they leave */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionFigures'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_product_version_files: {
 		parameters: {
 			query?: never;
@@ -6245,6 +6407,51 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ProductVariantCost'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_product_variant_figures: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What the variant sells for and the margins it leaves */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantFigures'];
 				};
 			};
 			/** @description No version of this product has this identifier, or the version has no such variant */

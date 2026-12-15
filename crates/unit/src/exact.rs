@@ -1,4 +1,8 @@
-use std::{cmp::Ordering, marker::PhantomData, ops::Add};
+use std::{
+    cmp::Ordering,
+    marker::PhantomData,
+    ops::{Add, Sub},
+};
 
 use num_rational::BigRational;
 use num_traits::Zero;
@@ -115,6 +119,14 @@ impl<Q> Add for Exact<Q> {
     }
 }
 
+impl<Q> Sub for Exact<Q> {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self::from_rational(self.value - other.value)
+    }
+}
+
 impl<Q> PartialEq for Exact<Q> {
     fn eq(&self, other: &Self) -> bool {
         self.value == other.value
@@ -173,9 +185,15 @@ mod tests {
 
         assert_eq!(third.clone().carried().unwrap(), PricePerTime::new(dec!(3.3333333333)));
         assert_eq!(
-            (third.clone() + third.clone() + third).carried().unwrap(),
+            (third.clone() + third.clone() + third.clone()).carried().unwrap(),
             PricePerTime::new(10),
             "no intermediate rounding"
+        );
+        assert_eq!(
+            (Exact::from(PricePerTime::new(10)) - third.clone() - third)
+                .carried()
+                .unwrap(),
+            PricePerTime::new(dec!(3.3333333333))
         );
         assert_eq!(
             Exact::from(Price::new(2))
