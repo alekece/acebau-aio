@@ -99,6 +99,7 @@ impl Default for Routes {
                     products::update_product_version,
                     products::delete_product_version
                 ))
+                .routes(routes!(products::get_product_version_figures))
                 .routes(routes!(
                     products::list_product_version_files,
                     products::add_product_version_file
@@ -125,6 +126,7 @@ impl Default for Routes {
                 .routes(routes!(products::copy_product_variant))
                 .routes(routes!(products::regenerate_product_variant_sku))
                 .routes(routes!(products::get_product_variant_cost))
+                .routes(routes!(products::get_product_variant_figures))
                 .routes(routes!(products::list_recipe_lines, products::add_recipe_line))
                 .routes(routes!(products::update_recipe_line, products::delete_recipe_line))
                 .routes(routes!(
