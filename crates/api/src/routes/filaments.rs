@@ -472,15 +472,23 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_filament_kind_lists_its_filaments_and_its_deletion_empties_their_kind(pool: PgPool) {
+    async fn deleting_a_filament_kind_moves_its_filaments_to_its_replacement(pool: PgPool) {
         let app = TestApp::new(pool);
         let petg = filament_kind(&app, "PETG").await;
+        let pla = filament_kind(&app, "PLA").await;
+        let tpu = filament_kind(&app, "TPU").await;
         let created = create(
             &app,
             json!({ "brand": "Elegoo", "kind": { "id": petg }, "colour": "Café", "shade": "#6f4e37" }),
         )
         .await;
+        create(
+            &app,
+            json!({ "brand": "Elegoo", "kind": { "id": pla }, "colour": "Café", "shade": "#6f4e37" }),
+        )
+        .await;
         let kind_uri = format!("{}/entries/{petg}", app.referential("filament_kind").await);
+        let filament_uri = format!("/api/filaments/{}", created["id"]);
         let (status, uses) = app.get(&format!("{kind_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -489,11 +497,25 @@ mod tests {
             json!([{ "item": "filament", "item_id": created["id"], "name": "Elegoo Café" }])
         );
 
-        assert_eq!(app.delete(&kind_uri).await.0, StatusCode::NO_CONTENT);
+        for (replacement, status, code) in [
+            (String::new(), StatusCode::CONFLICT, "entry_in_use"),
+            (format!("?replacement_id={pla}"), StatusCode::CONFLICT, "name_taken"),
+        ] {
+            let (actual, error) = app.delete(&format!("{kind_uri}{replacement}")).await;
 
-        let (_, read) = app.get(&format!("/api/filaments/{}", created["id"])).await;
+            assert_eq!((actual, error["code"].as_str()), (status, Some(code)), "{replacement}");
+            assert_eq!(
+                app.get(&filament_uri).await.1["kind_id"],
+                petg,
+                "a failed deletion changes nothing"
+            );
+        }
 
-        assert_eq!(read["kind_id"], Value::Null);
+        let (status, _) = app.delete(&format!("{kind_uri}?replacement_id={tpu}")).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&filament_uri).await.1["kind_id"], tpu);
+        assert_eq!(app.get(&kind_uri).await.0, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

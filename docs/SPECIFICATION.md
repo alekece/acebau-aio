@@ -48,9 +48,8 @@ Every screen follows the same rules, so what is learnt on one works on the other
   with « (copie) »; nothing exists until it is confirmed.
 - **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and lists what
   goes with it. It is permanent.
-- **To complete.** Deleting a value that other items use, such as a collection or an attribute value, keeps those
-  items: their field is emptied and they show a warning among their row's actions until it is filled in again.
-  The confirmation lists them.
+- **Replacing.** Deleting a term of a vocabulary that other items use, such as a collection, asks for another term
+  of the same vocabulary, which all those items take instead at once; the confirmation lists them.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
   as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
   hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a
@@ -249,9 +248,8 @@ its own page under it.
 - A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
   of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
-  unique together: a category and a collection hold one product without a name. A product whose category or
-  collection was deleted is to complete, and is no longer compared, so that deleting never fails because two products
-  have become alike.
+  unique together: a category and a collection hold one product without a name. Deleting a category or a collection
+  fails, changing nothing, when its replacement would make two products alike.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the labour time of its variants and the environment they are made in, the description, the
   files, the assembled 3D model, the options and the variants. The product shows its current version, whose
@@ -277,8 +275,9 @@ its own page under it.
 
 - Options come from **attributes**, defined once for every product: an attribute, such as Couleur, and its values,
   each with a short code for SKUs, such as Café `CA`. The settings manage the attributes; a product can add an
-  attribute or a value on the way, with a code suggested from its name. Deleting an attribute deletes its values;
-  its confirmation lists the options using it.
+  attribute or a value on the way, with a code suggested from its name. Deleting a value deletes the variants taking
+  it; deleting an attribute deletes its values, the options using it and their variants. The confirmation lists
+  them.
 - A product takes an attribute as an option, under a name of its own, and picks the values it uses: a lamp in two
   colours has the options « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value
   used by variants deletes them, after a confirmation listing them.
@@ -340,8 +339,9 @@ Products, Machines and Display.
   also has its colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and
   type.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
-  included. Any of them can be deleted: what uses a term or a value stays, to complete, as the interface describes.
-  Deleting an attribute deletes its values; once products exist, its confirmation lists the options using it.
+  included. Any of them can be deleted. What uses a term takes the replacement picked for it, as the interface
+  describes; an unused term needs none. Deleting a value or an attribute deletes what the Options section says, and
+  the confirmation lists it.
 
 ### Products
 
@@ -368,7 +368,9 @@ Products, Machines and Display.
 - The API stores every setting and applies it for the web app and the MCP server alike; the theme and the language
   belong to the browser.
 - Changing the SKU pattern or a code never changes an existing SKU.
-- Deleting a term, an attribute or an attribute value never deletes what used it.
+- Deleting a term never deletes what used it: everything moves to the replacement in one go, or nothing changes when
+  the replacement would make two products or two filaments alike. Deleting an attribute or an attribute value deletes
+  only the options and variants its confirmation lists.
 
 ## Not planned yet
 

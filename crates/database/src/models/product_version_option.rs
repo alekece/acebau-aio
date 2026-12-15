@@ -20,9 +20,6 @@ use crate::{
 /// Why an option of a product version breaks a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ProductVersionOptionError {
-    /// An option without an attribute has no name to take from it.
-    #[error("an option without an attribute needs a name of its own")]
-    MissingName,
     /// An option's attribute is a referential the user created, not a built-in one.
     #[error("an option's attribute is a referential the user created")]
     BuiltinAttribute,
@@ -46,10 +43,9 @@ pub struct ProductVersionOptionId(pub i64);
 pub struct ProductVersionOption {
     /// The version it is an option of; it never changes.
     pub product_version_id: ProductVersionId,
-    /// Its attribute, a referential the user created; none once the attribute is deleted, until another is chosen.
-    pub referential_id: Option<ReferentialId>,
-    /// Its own name; without it, the option takes its attribute's name, renamed with it. Deleting the attribute gives
-    /// the option the attribute's name as its own.
+    /// Its attribute, a referential the user created; deleting the attribute deletes the option.
+    pub referential_id: ReferentialId,
+    /// Its own name; without it, the option takes its attribute's name, renamed with it.
     pub name: Option<NonBlank>,
     /// The values it uses, entries of its attribute, in the attribute's order; deleting a value removes it.
     #[cfg_attr(feature = "utoipa", schema(value_type = Vec<ReferentialEntryId>))]
@@ -126,8 +122,8 @@ impl Entity for ProductVersionOption {
 }
 
 impl ProductVersionOption {
-    /// The options among `ids`, or every option without them, that `filter` keeps, ordered by version, those without
-    /// an attribute first, then from the first added, from `offset`, at most `limit`.
+    /// The options among `ids`, or every option without them, that `filter` keeps, ordered by version, then from the
+    /// first added, from `offset`, at most `limit`.
     fn query<'q>(
         filter: ProductVersionOptionFilter,
         ids: Option<&'q [ProductVersionOptionId]>,
@@ -142,7 +138,7 @@ impl ProductVersionOption {
                 WHERE option_values.option_id = product_version_options.id), '{}') AS value_ids \
              FROM product_version_options \
              WHERE ($1::bigint IS NULL OR product_version_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
-             ORDER BY product_version_id, referential_id IS NOT NULL, id LIMIT $3 OFFSET $4",
+             ORDER BY product_version_id, id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_version)
         .bind(ids)
@@ -153,29 +149,19 @@ impl ProductVersionOption {
 
 impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
     /// Checks the rules of `option` against the stored attributes, keeping its attribute until the transaction ends.
-    /// Fails with [`ProductVersionOptionError::MissingName`] when it has neither an attribute nor a name, with
-    /// [`ProductVersionOptionError::InvalidValues`] when it repeats a value, has values without an attribute or has a
-    /// value of another referential, with [`ProductVersionOptionError::BuiltinAttribute`] for a built-in referential,
-    /// and with [`Error::ForeignKeyViolation`] for an attribute that does not exist.
+    /// Fails with [`ProductVersionOptionError::InvalidValues`] when it repeats a value or has a value of another
+    /// referential, with [`ProductVersionOptionError::BuiltinAttribute`] for a built-in referential, and with
+    /// [`Error::ForeignKeyViolation`] for an attribute that does not exist.
     async fn validate(mut self, option: &ProductVersionOption) -> Result<(), Error> {
-        if option.referential_id.is_none() && option.name.is_none() {
-            return Err(ProductVersionOptionError::MissingName.into());
-        }
-
         let distinct: HashSet<_> = option.value_ids.iter().collect();
 
-        if distinct.len() != option.value_ids.len() || (option.referential_id.is_none() && !option.value_ids.is_empty())
-        {
+        if distinct.len() != option.value_ids.len() {
             return Err(ProductVersionOptionError::InvalidValues.into());
         }
 
-        let Some(referential_id) = option.referential_id else {
-            return Ok(());
-        };
-
         let is_custom: Option<bool> =
             sqlx::query_scalar("SELECT builtin IS NULL FROM referentials WHERE id = $1 FOR SHARE")
-                .bind(referential_id)
+                .bind(option.referential_id)
                 .fetch_optional(self.executor())
                 .await?;
 
@@ -191,7 +177,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
 
         let own_values: i64 =
             sqlx::query_scalar("SELECT count(*) FROM referential_entries WHERE referential_id = $1 AND id = ANY($2)")
-                .bind(referential_id)
+                .bind(option.referential_id)
                 .bind(&option.value_ids)
                 .fetch_one(self.executor())
                 .await?;
@@ -254,18 +240,6 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
         transaction.commit().await?;
 
         Ok(copies)
-    }
-
-    /// Gives the options of the attribute `referential_id`, about to be deleted, its name `name` when they have none of
-    /// their own, so they keep it.
-    pub(super) async fn keep_names_of(mut self, referential_id: ReferentialId, name: &NonBlank) -> Result<(), Error> {
-        sqlx::query("UPDATE product_version_options SET name = $2 WHERE referential_id = $1 AND name IS NULL")
-            .bind(referential_id)
-            .bind(name)
-            .execute(self.executor())
-            .await?;
-
-        Ok(())
     }
 
     /// The product and the version the option `id` belongs to. Fails with [`Error::NotFound`] when it does not exist.
@@ -331,7 +305,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
 
         let attribute_changed = patch
             .referential_id
-            .is_some_and(|referential_id| Some(referential_id) != stored.referential_id);
+            .is_some_and(|referential_id| referential_id != stored.referential_id);
 
         let value_ids = match patch.value_ids {
             Some(value_ids) => value_ids,
@@ -341,7 +315,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
 
         let option = ProductVersionOption {
             product_version_id: stored.product_version_id,
-            referential_id: patch.referential_id.or(stored.referential_id),
+            referential_id: patch.referential_id.unwrap_or(stored.referential_id),
             name: patch.name.unwrap_or(stored.name),
             value_ids,
         };
@@ -471,7 +445,7 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
 
         let option = ProductVersionOption {
             product_version_id: *product_version_id,
-            referential_id: Some(new.referential_id),
+            referential_id: new.referential_id,
             name: new.name.clone(),
             value_ids: new.value_ids.clone(),
         };
@@ -504,8 +478,7 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
     }
 
     /// Changes the option as [`Repository::update`] does, deleting the variants taking a value it stops using, with
-    /// their photos unless something else holds them. Fails as [`Repository::insert`] does, and with
-    /// [`Error::InvalidValue`] when it would have neither an attribute nor a name.
+    /// their photos unless something else holds them. Fails as [`Repository::insert`] does.
     async fn update(
         &mut self,
         id: ProductVersionOptionId,
@@ -647,7 +620,7 @@ mod tests {
                 ),
                 ProductVersionOption {
                     product_version_id: version.id,
-                    referential_id: Some(couleur.id),
+                    referential_id: couleur.id,
                     name: Some(name(label)),
                     value_ids: Vec::new(),
                 },

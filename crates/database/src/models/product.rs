@@ -32,12 +32,12 @@ pub struct ProductId(pub i64);
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Product {
-    /// An entry of the product categories, such as Lampe; deleting the entry empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
-    pub category_id: Option<ReferentialEntryId<ProductCategories>>,
-    /// An entry of the collections, such as Ondra; deleting the entry empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
-    pub collection_id: Option<ReferentialEntryId<Collections>>,
+    /// An entry of the product categories, such as Lampe.
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryId))]
+    pub category_id: ReferentialEntryId<ProductCategories>,
+    /// An entry of the collections, such as Ondra.
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryId))]
+    pub collection_id: ReferentialEntryId<Collections>,
     /// What tells the product apart from the others of its category and collection, such as Mira.
     pub name: Option<NonBlank>,
     /// The code SKUs use for the name, unique among products; present exactly when the name is.
@@ -125,8 +125,8 @@ impl Product {
             "SELECT products.id, products.category_id, products.collection_id, products.name, products.code, \
              products.current_version_id, products.last_version_number \
              FROM products \
-             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
-             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
+             JOIN referential_entries AS category ON category.id = products.category_id \
+             JOIN referential_entries AS collection ON collection.id = products.collection_id \
              WHERE ($1::bigint[] IS NULL OR products.id = ANY($1)) \
              ORDER BY category.name, collection.name, products.name NULLS FIRST, products.id \
              LIMIT $2 OFFSET $3",
@@ -216,8 +216,8 @@ impl<C: Connection> Repository<Product> for C {
         };
 
         let product = Product {
-            category_id: Some(category_id),
-            collection_id: Some(collection_id),
+            category_id,
+            collection_id,
             name: new.name.clone(),
             code,
             current_version_id: None,
@@ -257,11 +257,11 @@ impl<C: Connection> Repository<Product> for C {
         let stored = transaction.repository::<Product>().lock(id).await?;
 
         let category_id = match &patch.category {
-            Some(category) => Some(transaction.repository::<ReferentialEntry>().resolve(category).await?),
+            Some(category) => transaction.repository::<ReferentialEntry>().resolve(category).await?,
             None => stored.category_id,
         };
         let collection_id = match &patch.collection {
-            Some(collection) => Some(transaction.repository::<ReferentialEntry>().resolve(collection).await?),
+            Some(collection) => transaction.repository::<ReferentialEntry>().resolve(collection).await?,
             None => stored.collection_id,
         };
 
@@ -381,8 +381,8 @@ mod tests {
                 (
                     product(label),
                     Product {
-                        category_id: Some(category_id),
-                        collection_id: Some(collection_id),
+                        category_id,
+                        collection_id,
                         name: Some(name(label)),
                         code: Some(Code::new(code).unwrap()),
                         current_version_id: None,

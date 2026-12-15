@@ -75,9 +75,9 @@ pub use crate::models::{
         ReferentialPatch, ReferentialShape,
     },
     referential_entry::{
-        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryError, ReferentialEntryFilter,
-        ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch, ReferentialEntryRef,
-        ReferentialEntryShape, ReferentialEntryUse,
+        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryDeletionQuery, ReferentialEntryError,
+        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch,
+        ReferentialEntryRef, ReferentialEntryShape, ReferentialEntryUse,
     },
     settings::{
         PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,

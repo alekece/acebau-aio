@@ -29,33 +29,35 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { floor } from '#lib/cost.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import { marginsOf, standIns, type ProductVersion, type Variant } from './example.svelte.js';
 	import ProductFields from './ProductFields.svelte';
 	import {
 		createProduct,
 		deleteProduct,
 		entryName,
+		listAttributes,
 		listProducts,
 		listVocabularies,
+		photoOf,
 		productForm,
 		productName,
+		valueNames,
+		variantPage,
+		type Attribute,
 		type ListedProduct,
 		type ProductForm,
+		type ProductVariant,
 		type Vocabularies
 	} from './products.js';
 
 	const euro = euros();
-	const percent = new Intl.NumberFormat(getLocale(), {
-		style: 'percent',
-		maximumFractionDigits: 1
-	});
 
 	const products = new ApiList(listProducts);
 	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
+	// The attributes, which name the variants' values.
+	let attributes = $state<Attribute[]>([]);
 
 	const categoryOf = (product: ListedProduct) =>
 		entryName(vocabularies.categories, product.category_id);
@@ -68,50 +70,24 @@
 			name: product.name ?? ''
 		});
 
-	/** The current version as its stand-in holds it, with the variants the API does not serve yet. */
-	function versionOf(product: ListedProduct): ProductVersion | undefined {
-		const number = product.current_version?.number;
-
-		return standIns[product.id]?.versions.find((version) => version.number === number);
-	}
-
-	function variantsOf(product: ListedProduct) {
-		return versionOf(product)?.variants ?? [];
-	}
-
-	// Figures the API calculates; a product shows the range of its variants'.
-	const priceOf = (product: ListedProduct, variant: Variant) =>
-		Number(variant.price || product.current_version?.price);
-	const figures = {
-		price: (product: ListedProduct) =>
-			variantsOf(product).length
-				? variantsOf(product).map((variant) => priceOf(product, variant))
-				: product.current_version
-					? [Number(product.current_version.price)]
-					: [],
-		direct: (product: ListedProduct) => {
-			const version = versionOf(product);
-
-			return version ? version.variants.map((variant) => marginsOf(version, variant).direct) : [];
-		},
-		reseller: (product: ListedProduct) => {
-			const version = versionOf(product);
-
-			return version ? version.variants.map((variant) => marginsOf(version, variant).reseller) : [];
-		}
-	};
-	// Shown on wide screens only, where the table has room for them.
-	const wide = 'hidden xl:table-cell';
+	/** The variant's price, its version's when it has none of its own. */
+	const priceOf = (product: ListedProduct, variant: ProductVariant) =>
+		Number(variant.price ?? product.current_version?.price);
+	// A product shows the prices of its variants, or its version's without variants.
+	const pricesOf = (product: ListedProduct) =>
+		product.variants.length
+			? product.variants.map((variant) => priceOf(product, variant))
+			: product.current_version
+				? [Number(product.current_version.price)]
+				: [];
 
 	const view = new TableView(() => products.items, {
 		name: (product) => nameOf(product),
 		version: (product) => product.current_version?.number ?? 0,
 		collection: (product) => collectionOf(product),
 		category: (product) => categoryOf(product),
-		variants: (product) => variantsOf(product).length,
-		price: (product) => Math.min(...figures.price(product)),
-		direct: (product) => Math.min(...figures.direct(product)),
-		reseller: (product) => Math.min(...figures.reseller(product))
+		variants: (product) => product.variants.length,
+		price: (product) => Math.min(...pricesOf(product))
 	});
 
 	// Products whose variants show under them.
@@ -162,8 +138,11 @@
 		void savesEnded();
 		untrack(() => {
 			void reload(products);
-			listVocabularies().then(
-				(listed) => (vocabularies = listed),
+			Promise.all([listVocabularies(), listAttributes()]).then(
+				([listed, attributesListed]) => {
+					vocabularies = listed;
+					attributes = attributesListed;
+				},
 				(error: unknown) => toast.error(ApiError.message(error))
 			);
 		});
@@ -171,8 +150,6 @@
 
 	const productPage = (product: { id: number }) =>
 		resolve('/products/[id]', { id: String(product.id) });
-	const variantPage = (product: ListedProduct, variant: Variant) =>
-		resolve('/products/[id]/[sku]', { id: String(product.id), sku: variant.sku });
 
 	function openProduct(product: { id: number }) {
 		void goto(productPage(product));
@@ -246,27 +223,12 @@
 					<SortableHead {view} column="category" label={m.product_category()} />
 					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
 					<SortableHead {view} column="price" label={m.product_price()} class="w-40" end />
-					<SortableHead
-						{view}
-						column="direct"
-						label={m.variant_margin_direct()}
-						class="w-36 {wide}"
-						end
-					/>
-					<SortableHead
-						{view}
-						column="reseller"
-						label={m.variant_margin_reseller()}
-						class="w-36 {wide}"
-						end
-					/>
 					<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
 				{#each view.rows as product (product.id)}
-					{@const version = versionOf(product)}
-					{@const variants = version?.variants ?? []}
+					{@const variants = product.variants}
 					{@const open = expanded.has(product.id)}
 					<Table.Row
 						class="cursor-pointer"
@@ -295,13 +257,7 @@
 						<Table.Cell>{categoryOf(product)}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">
-							{floor(figures.price(product), euro)}
-						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums {wide}">
-							{floor(figures.direct(product), percent)}
-						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums {wide}">
-							{floor(figures.reseller(product), percent)}
+							{floor(pricesOf(product), euro)}
 						</Table.Cell>
 						<Table.Cell>
 							<RowMenu
@@ -316,22 +272,22 @@
 							/>
 						</Table.Cell>
 					</Table.Row>
-					{#if open && version}
-						{#each variants as variant (variant)}
+					{#if open}
+						{#each variants as variant (variant.id)}
+							{@const page = variantPage(product.id, variant)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) =>
-									isRowClick(event) && goto(variantPage(product, variant))}
+								onclick={(event: MouseEvent) => isRowClick(event) && goto(page)}
 							>
 								<Table.Cell></Table.Cell>
 								<Table.Cell colspan={4}>
 									<span class="flex items-center gap-3">
-										<Thumbnail src={variant.photo} alt={variant.sku} class="size-7" />
+										<Thumbnail src={photoOf(variant)} alt={variant.sku} class="size-7" />
 										<span class="font-mono text-xs">
-											<RowLink href={variantPage(product, variant)}>{variant.sku}</RowLink>
+											<RowLink href={page}>{variant.sku}</RowLink>
 										</span>
 										<span class="text-muted-foreground">
-											{Object.values(variant.options).join(' · ')}
+											{valueNames(variant, attributes).join(' · ')}
 										</span>
 									</span>
 								</Table.Cell>
@@ -339,25 +295,17 @@
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(priceOf(product, variant))}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums {wide}">
-									{percent.format(marginsOf(version, variant).direct)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums {wide}">
-									{percent.format(marginsOf(version, variant).reseller)}
-								</Table.Cell>
 								<Table.Cell></Table.Cell>
 							</Table.Row>
 						{/each}
 					{/if}
 				{:else}
-					<EmptyRow columns={10} icon={PackageIcon} label={m.product_none()} />
+					<EmptyRow columns={8} icon={PackageIcon} label={m.product_none()} />
 				{/each}
 			</Table.Body>
 		</Table.Root>
 		<TablePagination {view} />
 	</div>
-
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>

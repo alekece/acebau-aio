@@ -14,7 +14,7 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
     handle::AsRepository,
-    models::{BuiltinReferential, ProductVersionOption, ReferentialEntryUse},
+    models::{BuiltinReferential, ProductVariant, ReferentialEntryId, ReferentialEntryUse},
     types::{Abbreviation, NonBlank},
 };
 
@@ -206,17 +206,49 @@ impl<C: Connection> Handle<'_, C, Referential, AsRepository> {
             .ok_or(Error::NotFound)
     }
 
-    /// The items using the referential `id` as an attribute, the options of product versions, by name; none for an
-    /// unknown referential.
+    /// The items using the referential `id` as an attribute, by kind then name: the options of product versions and
+    /// the variants taking one of its values; none for an unknown referential.
     pub async fn uses(mut self, id: ReferentialId) -> Result<Vec<ReferentialEntryUse>, Error> {
         let uses = sqlx::query_as(
-            "SELECT item, item_id, name FROM product_version_option_uses WHERE referential_id = $1 ORDER BY name",
+            "SELECT item, item_id, name FROM product_version_option_uses WHERE referential_id = $1 \
+             UNION ALL SELECT DISTINCT item, item_id, name FROM product_variant_uses WHERE referential_id = $1 \
+             ORDER BY item, name",
         )
         .bind(id)
         .fetch_all(self.executor())
         .await?;
 
         Ok(uses)
+    }
+
+    /// Deletes the referential `id` as [`Repository::delete`] does and returns the storage keys of the files it
+    /// removes. After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(mut self, id: ReferentialId) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
+
+        if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().lock(id).await?.kind {
+            return Err(ReferentialError::Builtin.into());
+        }
+
+        let value_ids: Vec<ReferentialEntryId> =
+            sqlx::query_scalar("SELECT id FROM referential_entries WHERE referential_id = $1")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
+
+        let removed_file_keys = transaction
+            .repository::<ProductVariant>()
+            .delete_taking(&value_ids)
+            .await?;
+
+        sqlx::query("DELETE FROM referentials WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
     }
 }
 
@@ -347,27 +379,13 @@ impl<C: Connection> Repository<Referential> for C {
         })
     }
 
-    /// Deletes a referential the user created and its entries for good. The options using it as their attribute stay,
-    /// without an attribute or values, under their name. Fails with [`Error::NotFound`] when it does not exist, and
-    /// [`Error::InvalidValue`] when it is built in.
+    /// Deletes a referential the user created for good, with its entries, the options using it as their attribute
+    /// and the variants taking one of its values, with their photos unless something else holds them. Fails with
+    /// [`Error::NotFound`] when it does not exist, and [`Error::InvalidValue`] when it is built in.
     async fn delete(&mut self, id: ReferentialId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let ReferentialKind::Custom(name) = transaction.repository::<Referential>().lock(id).await?.kind else {
-            return Err(ReferentialError::Builtin.into());
-        };
-
-        transaction
-            .repository::<ProductVersionOption>()
-            .keep_names_of(id, &name)
+        self.repository::<Referential>()
+            .delete_with_removed_file_keys(id)
             .await?;
-
-        sqlx::query("DELETE FROM referentials WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
 
         Ok(())
     }

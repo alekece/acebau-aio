@@ -24,7 +24,7 @@ use crate::{
 pub struct ProductVersionFile {
     /// The version it belongs to; it never changes.
     pub product_version_id: ProductVersionId,
-    /// An entry of the file types, such as Notice; deleting the entry empties it.
+    /// An entry of the file types, such as Notice.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
     pub file_type_id: Option<ReferentialEntryId<FileTypes>>,
 }

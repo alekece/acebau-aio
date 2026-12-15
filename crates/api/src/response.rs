@@ -4,7 +4,10 @@
 //! translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
-use acebau_database::{Error as DatabaseError, models::RecipeLineError};
+use acebau_database::{
+    Error as DatabaseError,
+    models::{RecipeLineError, ReferentialEntryError},
+};
 use acebau_storage::Error as StorageError;
 use axum::{
     extract::{
@@ -44,6 +47,8 @@ pub enum ErrorCode {
     CodeTaken,
     /// The record's unit cannot change while quantities elsewhere are counted in it.
     UnitInUse,
+    /// Items use the referential entry, which a replacement must take the place of before it is deleted.
+    EntryInUse,
     /// The piece version already has a print profile for this machine model and nozzle diameter.
     ProfileTaken,
     /// Another variant of the product version already takes these option values.
@@ -155,6 +160,10 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::UnitInUse)
     }
 
+    pub fn entry_in_use() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::EntryInUse)
+    }
+
     pub fn recipe_line_kind_mismatch() -> Self {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::RecipeLineKindMismatch)
     }
@@ -203,7 +212,11 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
                 return Self::recipe_line_kind_mismatch();
             }
-            DatabaseError::InvalidValue(_) => return Self::invalid_input(),
+            DatabaseError::InvalidValue(source) => match source.downcast_ref::<ReferentialEntryError>() {
+                Some(ReferentialEntryError::InUse) => return Self::entry_in_use(),
+                Some(ReferentialEntryError::UnknownReplacement) => return Self::unknown_reference(),
+                _ => return Self::invalid_input(),
+            },
             _ => {}
         }
 
