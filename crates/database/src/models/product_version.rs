@@ -582,6 +582,7 @@ mod tests {
         Database,
         models::{NewProductVariant, NewProductVersionFile, ProductVariant, ReferentialEntryRef},
         testing::{assert_repository_contract, file, name, product},
+        types::Sku,
     };
 
     #[test]
@@ -652,6 +653,7 @@ mod tests {
                     height: None,
                     weight: None,
                     copy_recipe_from: None,
+                    sku: Some(Sku::new("DESK").unwrap()),
                 },
             ))
             .await

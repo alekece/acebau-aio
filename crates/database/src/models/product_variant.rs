@@ -1,10 +1,7 @@
 //! The variants of product versions, each a combination of the version's options with its SKU, and their PostgreSQL
 //! storage.
 
-use std::{
-    collections::{HashMap, HashSet},
-    num::NonZeroUsize,
-};
+use std::{collections::HashMap, num::NonZeroUsize};
 
 use acebau_unit::{Length, Mass, Price};
 #[cfg(feature = "serde")]
@@ -20,10 +17,10 @@ use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
     models::{
-        File, FileId, Product, ProductId, ProductVersion, ProductVersionId, ProductVersionOption,
-        ProductVersionOptionFilter, ProductVersionOptionId, RecipeLine, ReferentialEntry, ReferentialEntryId, Settings,
+        File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
+        ProductVersionOptionId, RecipeLine, ReferentialEntryId,
     },
-    types::{NonNegative, Positive, Sku, SkuBuilder, SkuPattern},
+    types::{NonNegative, Positive, Sku, SkuPattern},
 };
 
 /// Why a variant of a product version breaks a rule.
@@ -108,6 +105,9 @@ pub struct NewProductVariant {
     /// A variant whose recipe it starts from, as copies of its lines; without it, its recipe starts empty.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_recipe_from: Option<ProductVariantId>,
+    /// Its SKU, which only the server sets.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub sku: Option<Sku>,
 }
 
 /// A copy of a variant to add to its version, with values of its own, which gets the SKU they make.
@@ -127,6 +127,9 @@ pub struct ProductVariantCopy {
     /// Whether it takes copies of its source's recipe lines; `true` by default.
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_recipe: bool,
+    /// Its SKU, which only the server sets.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub sku: Option<Sku>,
 }
 
 /// The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
@@ -555,7 +558,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     }
 
     /// Adds to the version `product_version_id` of the product `product_id` a copy of its variant `id`, as `copy`
-    /// describes, with the SKU its values make. Fails with [`Error::NotFound`] when the product has no such version or
+    /// describes, with the SKU it gives. Fails with [`Error::NotFound`] when the product has no such version or
     /// the version no such variant, and otherwise as [`Repository::insert`] does.
     pub async fn copy_of(
         mut self,
@@ -585,6 +588,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 height: source.height,
                 weight: source.weight,
                 copy_recipe_from: copy.copy_recipe.then_some(id),
+                sku: copy.sku,
             }
         } else {
             NewProductVariant {
@@ -596,6 +600,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 height: None,
                 weight: None,
                 copy_recipe_from: copy.copy_recipe.then_some(id),
+                sku: copy.sku,
             }
         };
 
@@ -820,11 +825,10 @@ impl<C: Connection> ReadOnlyRepository<ProductVariant> for C {
 }
 
 impl<C: Connection> Repository<ProductVariant> for C {
-    /// Adds a variant to the version, with the SKU the settings' pattern makes from its values, followed by the
-    /// smallest number from 2 that keeps it unique within the version when another variant already has it. Fails with
-    /// [`Error::NotFound`] when the version does not exist, with [`Error::InvalidValue`] when its values are not one of
-    /// each option of the version that uses values, among those it uses, or make no SKU, with
-    /// [`Error::UniqueViolation`] when another variant of the version takes its values, and with
+    /// Adds a variant to the version, with the SKU it gives. Fails with [`Error::NotFound`] when the version does not
+    /// exist, with [`Error::InvalidValue`] when its values are not one of each option of the version that uses values,
+    /// among those it uses, or it gives no SKU, with [`Error::UniqueViolation`] when another variant of the version
+    /// takes its values or has its SKU, and with
     /// [`Error::ForeignKeyViolation`] when its photo or the variant whose recipe it starts from does not exist.
     async fn insert(
         &mut self,
@@ -842,54 +846,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .check_values(*product_version_id, None, &new.values)
             .await?;
 
-        let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
-
-        let version = transaction
-            .repository::<ProductVersion>()
-            .fetch_by_id(*product_version_id)
-            .await?;
-
-        let product = transaction
-            .repository::<Product>()
-            .fetch_by_id(version.product_id)
-            .await?;
-
-        let collection = transaction
-            .repository::<ReferentialEntry>()
-            .fetch_by_id(ReferentialEntryId::new(*product.collection_id))
-            .await?;
-
-        let category = transaction
-            .repository::<ReferentialEntry>()
-            .fetch_by_id(ReferentialEntryId::new(*product.category_id))
-            .await?;
-
-        let mut value_codes = Vec::new();
-
-        for value in &values {
-            let entry = transaction
-                .repository::<ReferentialEntry>()
-                .fetch_by_id(value.value_id)
-                .await?;
-
-            value_codes.extend(entry.shape.code().cloned());
-        }
-
-        let variants = transaction
-            .repository::<ProductVariant>()
-            .find(ProductVariantFilter::from_product_version(*product_version_id))
-            .await?;
-
-        let taken: HashSet<Sku> = variants.into_iter().map(|variant| variant.data.sku).collect();
-
-        let sku = SkuBuilder::new(&pattern)
-            .collection(collection.shape.code().cloned())
-            .category(category.shape.code().cloned())
-            .name(product.code.clone())
-            .values(value_codes)
-            .numbered(&taken)
-            .build()
-            .ok_or(ProductVariantError::NoSku)?;
+        let sku = new.sku.clone().ok_or(ProductVariantError::NoSku)?;
 
         let variant = ProductVariant {
             product_version_id: *product_version_id,
@@ -1069,6 +1026,7 @@ mod tests {
                 option_id: option.id,
                 value_id,
             }];
+            let sku = Sku::new(&format!("OND-LAM-DES-{code}")).unwrap();
 
             (
                 (
@@ -1082,12 +1040,13 @@ mod tests {
                         height: None,
                         weight: None,
                         copy_recipe_from: None,
+                        sku: Some(sku.clone()),
                     },
                 ),
                 ProductVariant {
                     product_version_id: version.id,
                     values,
-                    sku: Sku::new(&format!("OND-LAM-DES-{code}")).unwrap(),
+                    sku,
                     photo_file_id: None,
                     price: None,
                     length: None,

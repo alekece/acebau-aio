@@ -709,6 +709,58 @@ pub async fn add_product_variant(
         .fetch_of(product_id, product_version_id)
         .await?;
 
+    let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = ProductVariant::order_values(&new.values, &options)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
+
+    let product = transaction.repository::<Product>().fetch_by_id(product_id).await?;
+
+    let collection = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.collection_id))
+        .await?;
+
+    let category = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.category_id))
+        .await?;
+
+    let mut value_codes = Vec::new();
+
+    for value in &values {
+        let entry = transaction
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(value.value_id)
+            .await?;
+
+        value_codes.extend(entry.shape.code().cloned());
+    }
+
+    let variants = transaction
+        .repository::<ProductVariant>()
+        .find(ProductVariantFilter::from_product_version(product_version_id))
+        .await?;
+
+    let taken: HashSet<Sku> = variants.into_iter().map(|variant| variant.data.sku).collect();
+
+    let sku = SkuBuilder::new(&pattern)
+        .collection(collection.shape.code().cloned())
+        .category(category.shape.code().cloned())
+        .name(product.code.clone())
+        .values(value_codes)
+        .numbered(&taken)
+        .build()
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let new = NewProductVariant { sku: Some(sku), ..new };
+
     let record = transaction
         .repository::<ProductVariant>()
         .insert(&(product_version_id, new))
@@ -844,10 +896,71 @@ pub async fn copy_product_variant(
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
-    let record = database
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVariant>()
+        .fetch_of(product_id, product_version_id, product_variant_id)
+        .await?;
+
+    let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = ProductVariant::order_values(&copy.values, &options)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
+
+    let product = transaction.repository::<Product>().fetch_by_id(product_id).await?;
+
+    let collection = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.collection_id))
+        .await?;
+
+    let category = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.category_id))
+        .await?;
+
+    let mut value_codes = Vec::new();
+
+    for value in &values {
+        let entry = transaction
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(value.value_id)
+            .await?;
+
+        value_codes.extend(entry.shape.code().cloned());
+    }
+
+    let variants = transaction
+        .repository::<ProductVariant>()
+        .find(ProductVariantFilter::from_product_version(product_version_id))
+        .await?;
+
+    let taken: HashSet<Sku> = variants.into_iter().map(|variant| variant.data.sku).collect();
+
+    let sku = SkuBuilder::new(&pattern)
+        .collection(collection.shape.code().cloned())
+        .category(category.shape.code().cloned())
+        .name(product.code.clone())
+        .values(value_codes)
+        .numbered(&taken)
+        .build()
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let copy = ProductVariantCopy { sku: Some(sku), ..copy };
+
+    let record = transaction
         .repository::<ProductVariant>()
         .copy_of(product_id, product_version_id, product_variant_id, copy)
         .await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
