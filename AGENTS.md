@@ -41,6 +41,8 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
   each error with when it happens. It stays true while the implementation changes, so it leaves out how the item
   works, what the code already says, where it is used and why it was written; the issue and the review belong in
   the PR.
+- The maintainer's latest decision, an issue or the code win over a design document that disagrees with them: flag
+  the stale document instead of following it, and fix a stale sentence by removing it rather than rewriting it.
 
 ## Pull requests
 

@@ -49,8 +49,7 @@ MCP server exposing the same operations as the REST API.
 - `POST` creates a record and `PATCH` changes only the fields its body holds.
 - Plain create, read, update and delete routes share generic handlers. Each resource keeps its own OpenAPI
   contract, and its own handlers, holding no logic, when it needs operations of its own.
-- Route handlers stay thin: they convert input and output and delegate to domain operations, which the MCP server
-  will reuse.
+- Route handlers stay thin: they convert input and output and delegate to domain operations.
 - Every failed request under `/api` answers with the same error body: a stable `code` that the web app
   translates, and in debug builds a `context` of details for developers. Error causes are logged, never sent to
   the client.
