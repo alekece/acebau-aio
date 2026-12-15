@@ -32,19 +32,11 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import {
-		bestOf,
-		duration,
-		models,
-		printedProfiles,
-		setPrintedProfiles,
-		type Kind,
-		type Profile
-	} from './example.svelte.js';
+	import { type Model } from '../machines/machines.js';
+	import { type Kind } from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
 	import {
 		filamentBody,
@@ -71,12 +63,18 @@
 	import { listSupplierOffers } from './offers.js';
 	import PieceFields from './PieceFields.svelte';
 	import {
+		addProfile as postProfile,
 		attachFile,
+		durationText,
 		listPieces,
+		massText,
+		newProfileForm,
 		pieceDescription,
 		pieceForm,
+		profileReady,
 		type PieceDraft,
-		type PrintedPiece
+		type PrintedPiece,
+		type ProfileForm
 	} from './pieces.js';
 	import ProfileFields from './ProfileFields.svelte';
 	import SupplierFields from './SupplierFields.svelte';
@@ -88,8 +86,6 @@
 		type Supplier,
 		type SupplierForm
 	} from './suppliers.js';
-
-	const gram = new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'gram' });
 
 	const addLabels: Record<Kind, () => string> = {
 		pieces: m.piece_add,
@@ -119,15 +115,10 @@
 		remove: () => unknown;
 	} | null>(null);
 	let deleting = $state(false);
+	// The piece whose first profile the dialog adds, with the profile's fields and the models it can be for.
 	let profiled = $state<PrintedPiece | null>(null);
-	let profile = $state<Profile>({
-		model: '',
-		nozzle: '',
-		minutes: '',
-		grams: '',
-		perPlate: '1',
-		quality: 3
-	});
+	let profile = $state<ProfileForm>(newProfileForm());
+	let profileModels = $state<Model[]>([]);
 
 	const pieces = new ApiList(listPieces);
 	const materials = new ApiList(listMaterials);
@@ -140,9 +131,16 @@
 		pieces: new TableView(() => pieces.items, {
 			reference: (piece) => piece.reference,
 			version: (piece) => piece.current_version.number,
-			profiles: (piece) => profilesOf(piece).length,
-			time: (piece) => Number(bestOf(profilesOf(piece))?.minutes ?? Infinity),
-			filament: (piece) => Number(bestOf(profilesOf(piece))?.grams ?? Infinity)
+			profiles: (piece) => piece.profile_count,
+			// A piece without profiles has no best one and sorts after every profiled one.
+			time: {
+				key: (piece) => new Big(piece.best_profile?.printing_time ?? Number.MAX_SAFE_INTEGER),
+				text: bestTimeText
+			},
+			filament: {
+				key: (piece) => new Big(piece.best_profile?.filament_mass ?? Number.MAX_SAFE_INTEGER),
+				text: bestMassText
+			}
 		}),
 		materials: new TableView(() => materials.items, {
 			name: (material) => material.name,
@@ -214,9 +212,14 @@
 			);
 	}
 
-	/** The profiles of the piece's current version. */
-	function profilesOf(piece: PrintedPiece) {
-		return printedProfiles(piece.current_version.id);
+	/** The printing time of the piece's best profile, such as « 1 h 24 », or a dash without profiles. */
+	function bestTimeText(piece: PrintedPiece) {
+		return piece.best_profile ? durationText(piece.best_profile.printing_time) : '—';
+	}
+
+	/** The filament mass of the piece's best profile, such as « 70 g », or a dash without profiles. */
+	function bestMassText(piece: PrintedPiece) {
+		return piece.best_profile ? massText(piece.best_profile.filament_mass) : '—';
 	}
 
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
@@ -249,23 +252,22 @@
 	/** Adds the first profile of a piece from the list, without opening the piece. */
 	function startProfile(piece: PrintedPiece) {
 		profiled = piece;
-		profile = {
-			model: models[0],
-			nozzle: '0.4',
-			minutes: '',
-			grams: '',
-			perPlate: '1',
-			quality: 3
-		};
+		profile = newProfileForm();
+		ApiError.unwrap(api.GET('/api/machine-models')).then(
+			(page) => (profileModels = page.records),
+			(error: unknown) => toast.error(ApiError.message(error))
+		);
 	}
 
+	/** Adds the profile to the piece's current version, then lists the pieces with it. */
 	async function addProfile() {
-		const piece = profiled;
-		const added = $state.snapshot(profile);
+		if (!profiled) return;
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		if (piece) setPrintedProfiles(piece.current_version.id, [...profilesOf(piece), added]);
-		setTimeout(() => (profiled = null), 500);
+		const { id, current_version } = profiled;
+
+		await postProfile(id, current_version.id, $state.snapshot(profile)).catch(failed);
+		profiled = null;
+		await reload(pieces);
 	}
 
 	function startCreating(kind: Kind) {
@@ -508,18 +510,12 @@
 								<Table.Cell>
 									<Badge variant="secondary">v{piece.current_version.number}</Badge>
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{profilesOf(piece).length}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{@const best = bestOf(profilesOf(piece))}
-									{best ? duration(Number(best.minutes)) : '—'}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{@const best = bestOf(profilesOf(piece))}
-									{best ? gram.format(Number(best.grams)) : '—'}
-								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{piece.profile_count}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{bestTimeText(piece)}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{bestMassText(piece)}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										warning={profilesOf(piece).length
+										warning={piece.profile_count
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),
@@ -726,10 +722,6 @@
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>
-
-	{#if tab.current === 'pieces'}
-		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
-	{/if}
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
@@ -780,14 +772,16 @@
 			<Dialog.Title>{m.profile_add()}</Dialog.Title>
 			<Dialog.Description>{profiled?.reference}</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group><ProfileFields bind:profile /></Field.Group>
+		<Field.Group><ProfileFields bind:profile models={profileModels} /></Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addProfile}>{m.create()}</ActionButton>
+			<ActionButton action={addProfile} disabled={!profileReady(profile)}>
+				{m.create()}
+			</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

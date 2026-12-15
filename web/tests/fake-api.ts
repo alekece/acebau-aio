@@ -32,6 +32,9 @@ type PrintedPiecePatch = components['schemas']['PrintedPiecePatch'];
 type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
 type NewPrintedPieceVersion = components['schemas']['NewPrintedPieceVersion'];
 type PrintedPieceVersionPatch = components['schemas']['PrintedPieceVersionPatch'];
+type PrintProfile = components['schemas']['PrintProfileRecord'];
+type NewPrintProfile = components['schemas']['NewPrintProfile'];
+type PrintProfilePatch = components['schemas']['PrintProfilePatch'];
 type Product = components['schemas']['ProductRecord'];
 type NewProduct = components['schemas']['NewProduct'];
 type ProductPatch = components['schemas']['ProductPatch'];
@@ -287,18 +290,16 @@ export class FakeApi {
 	readonly pieces: StoredPiece[] = [];
 	readonly products: StoredProduct[] = [];
 	readonly variants: StoredVariant[] = [];
-	/** The print profiles of the models, named by piece and version as the API lists them. */
-	readonly printProfiles: Array<{
-		id: number;
-		machine_model_id: number;
-		printed_piece_reference: string;
-		version_number: number;
-	}> = [];
+	/** The print profiles of the piece versions, from the oldest. */
+	readonly printProfiles: PrintProfile[] = [];
+	/** Every request body sent to create or change a print profile, in order. */
+	readonly savedProfiles: Array<NewPrintProfile | PrintProfilePatch> = [];
 	/** The offers of the materials and filaments, from the oldest, with the unit price the API calculates. */
 	readonly offers: Offer[] = [];
 	/** Every request body sent to create or change an offer, in order. */
 	readonly savedOffers: Array<NewOffer | OfferPatch> = [];
 	#nextOfferId = 1;
+	#nextProfileId = 1;
 	#nextFileId = 1;
 	#nextPieceId = 1;
 	#nextVersionId = 1;
@@ -453,11 +454,28 @@ export class FakeApi {
 		if (modelProfiles) {
 			const id = Number(modelProfiles[1]);
 
-			return this.#models.items.some((model) => model.id === id)
-				? route.fulfill({
-						json: this.printProfiles.filter((profile) => profile.machine_model_id === id)
-					})
-				: FakeApi.#error(route, 404, 'not_found');
+			if (!this.#models.items.some((model) => model.id === id)) {
+				return FakeApi.#error(route, 404, 'not_found');
+			}
+
+			const json = this.printProfiles
+				.filter((profile) => profile.machine_model_id === id)
+				.map((profile) => {
+					const piece = this.pieces.find((item) =>
+						item.versions.some((version) => version.id === profile.printed_piece_version_id)
+					)!;
+					const version = piece.versions.find(
+						(item) => item.id === profile.printed_piece_version_id
+					)!;
+
+					return {
+						id: profile.id,
+						printed_piece_reference: piece.reference,
+						version_number: version.number
+					};
+				});
+
+			return route.fulfill({ json });
 		}
 
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
@@ -720,14 +738,22 @@ export class FakeApi {
 	#answerForPieces(route: Route, path: string) {
 		const request = route.request();
 		const method = request.method();
-		const shown = (piece: StoredPiece): PrintedPiece => ({
-			id: piece.id,
-			reference: piece.reference,
-			current_version: this.currentOf(piece),
-			last_version_number: piece.last_version_number,
-			profile_count: 0,
-			best_profile: null
-		});
+		const shown = (piece: StoredPiece): PrintedPiece => {
+			const profiles = this.#profilesOf(piece.current_version_id);
+			// The best rated profile, then the fastest, as the API picks it.
+			const best = profiles.toSorted(
+				(a, b) => b.quality - a.quality || Number(a.printing_time) - Number(b.printing_time)
+			)[0];
+
+			return {
+				id: piece.id,
+				reference: piece.reference,
+				current_version: this.currentOf(piece),
+				last_version_number: piece.last_version_number,
+				profile_count: profiles.length,
+				best_profile: best ?? null
+			};
+		};
 
 		if (path === '/api/printed-pieces') {
 			if (method === 'GET') {
@@ -749,18 +775,25 @@ export class FakeApi {
 			return route.fulfill({ status: 201, json: shown(this.#createPiece(body)) });
 		}
 
-		const [, id, versions, versionId] =
-			/^\/api\/printed-pieces\/(\d+)(\/versions(?:\/(\d+))?)?$/.exec(path) ?? [];
+		const [, id, versions, versionId, profiles, profileId] =
+			/^\/api\/printed-pieces\/(\d+)(\/versions(?:\/(\d+)(\/profiles(?:\/(\d+))?)?)?)?$/.exec(
+				path
+			) ?? [];
 		const piece = this.pieces.find((item) => item.id === Number(id));
 
 		if (!piece) return FakeApi.#error(route, 404, 'not_found');
+
+		if (profiles) {
+			return this.#answerForProfiles(route, piece, Number(versionId), profileId);
+		}
 
 		if (versionId) return this.#answerForVersion(route, piece, Number(versionId));
 
 		if (versions && method === 'GET') return route.fulfill({ json: piece.versions });
 
 		if (versions && method === 'POST') {
-			const { copy_from } = request.postDataJSON() as NewPrintedPieceVersion;
+			const { copy_from, copy_print_profiles = true } =
+				request.postDataJSON() as NewPrintedPieceVersion;
 			const source = piece.versions.find((version) => version.id === copy_from);
 
 			if (copy_from != null && !source) return FakeApi.#error(route, 404, 'not_found');
@@ -771,6 +804,16 @@ export class FakeApi {
 				description: source?.description ?? null,
 				file_id: copy?.id ?? null
 			});
+
+			if (source && copy_print_profiles) {
+				for (const profile of this.#profilesOf(source.id)) {
+					this.printProfiles.push({
+						...profile,
+						id: this.#nextProfileId++,
+						printed_piece_version_id: added.id
+					});
+				}
+			}
 
 			return route.fulfill({ status: 201, json: added });
 		}
@@ -800,7 +843,7 @@ export class FakeApi {
 		}
 
 		if (method === 'DELETE') {
-			for (const version of piece.versions) this.#deleteFileOf(version);
+			for (const version of piece.versions) this.#deleteVersionData(version);
 			this.pieces.splice(this.pieces.indexOf(piece), 1);
 
 			return route.fulfill({ status: 204 });
@@ -833,7 +876,7 @@ export class FakeApi {
 		}
 
 		if (request.method() === 'DELETE') {
-			this.#deleteFileOf(version);
+			this.#deleteVersionData(version);
 			piece.versions.splice(piece.versions.indexOf(version), 1);
 
 			if (piece.versions.length === 0) this.pieces.splice(this.pieces.indexOf(piece), 1);
@@ -881,6 +924,95 @@ export class FakeApi {
 
 	#deleteFileOf(version: PrintedPieceVersion) {
 		if (version.file_id) this.files.delete(version.file_id);
+	}
+
+	/** Deletes the file and print profiles of the version, as deleting it does. */
+	#deleteVersionData(version: PrintedPieceVersion) {
+		this.#deleteFileOf(version);
+
+		const kept = this.printProfiles.filter(
+			(profile) => profile.printed_piece_version_id !== version.id
+		);
+
+		this.printProfiles.splice(0, this.printProfiles.length, ...kept);
+	}
+
+	/** The print profiles of the version `version`, by machine model and nozzle diameter. */
+	#profilesOf(version: number) {
+		return this.printProfiles
+			.filter((profile) => profile.printed_piece_version_id === version)
+			.toSorted(
+				(a, b) =>
+					a.machine_model_id - b.machine_model_id ||
+					Number(a.nozzle_diameter) - Number(b.nozzle_diameter)
+			);
+	}
+
+	/** The print profile routes of the version `id` of the piece: listing, adding, changing and deleting them. */
+	#answerForProfiles(route: Route, piece: StoredPiece, id: number, profileId?: string) {
+		const request = route.request();
+		const method = request.method();
+
+		if (!piece.versions.some((version) => version.id === id)) {
+			return FakeApi.#error(route, 404, 'not_found');
+		}
+
+		if (!profileId && method === 'GET') return route.fulfill({ json: this.#profilesOf(id) });
+
+		const existing = profileId
+			? this.printProfiles.find(
+					(profile) => profile.id === Number(profileId) && profile.printed_piece_version_id === id
+				)
+			: undefined;
+
+		if (profileId && !existing) return FakeApi.#error(route, 404, 'not_found');
+
+		if (method === 'DELETE' && existing) {
+			this.printProfiles.splice(this.printProfiles.indexOf(existing), 1);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		if (!['POST', 'PATCH'].includes(method))
+			return FakeApi.#error(route, 405, 'method_not_allowed');
+
+		const body = request.postDataJSON() as NewPrintProfile | PrintProfilePatch;
+		const profile = {
+			id: existing?.id ?? this.#nextProfileId,
+			printed_piece_version_id: id,
+			pieces_per_plate: 1,
+			...existing,
+			...body
+		} as PrintProfile;
+
+		if (!this.#models.items.some((model) => model.id === profile.machine_model_id)) {
+			return FakeApi.#error(route, 422, 'unknown_reference');
+		}
+
+		if (
+			this.printProfiles.some(
+				(other) =>
+					other.id !== profile.id &&
+					other.printed_piece_version_id === id &&
+					other.machine_model_id === profile.machine_model_id &&
+					Number(other.nozzle_diameter) === Number(profile.nozzle_diameter)
+			)
+		) {
+			return FakeApi.#error(route, 409, 'profile_taken');
+		}
+
+		this.savedProfiles.push(body);
+
+		if (existing) {
+			Object.assign(existing, profile);
+
+			return route.fulfill({ json: existing });
+		}
+
+		this.#nextProfileId++;
+		this.printProfiles.push(profile);
+
+		return route.fulfill({ status: 201, json: profile });
 	}
 
 	/** Why the API refuses a piece's reference, if it does: blank, or another piece's. */
@@ -1055,6 +1187,26 @@ export class FakeApi {
 					version.description = patch.description?.trim() || null;
 
 				return route.fulfill({ json: version });
+			}
+
+			if (method === 'DELETE') {
+				const kept = (item: { product_version_id: number }) =>
+					item.product_version_id !== version.id;
+
+				if (version.model_file_id) this.files.delete(version.model_file_id);
+				for (const file of product.files.filter((item) => !kept(item))) this.files.delete(file.id);
+				product.files = product.files.filter(kept);
+				product.options = product.options.filter(kept);
+				product.versions.splice(product.versions.indexOf(version), 1);
+
+				if (product.versions.length === 0) this.products.splice(this.products.indexOf(product), 1);
+				else if (product.current_version_id === version.id) {
+					product.current_version_id = product.versions.toSorted(
+						(a, b) => b.number - a.number
+					)[0].id;
+				}
+
+				return route.fulfill({ status: 204 });
 			}
 
 			return FakeApi.#error(route, 405, 'method_not_allowed');

@@ -364,7 +364,7 @@ export function syncStandIn(
 	};
 }
 
-/** The version on sale, whose variants are listed and costed. */
+/** The current version, whose variants are listed and costed. */
 export function currentVersion(product: Product) {
 	return (
 		product.versions.find((version) => version.number === product.current) ?? product.versions[0]

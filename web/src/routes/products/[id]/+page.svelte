@@ -5,6 +5,7 @@
 	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import { untrack } from 'svelte';
@@ -121,7 +122,7 @@
 	// Each change is sent as soon as it is made; the variants stay on this page until the API serves them.
 	const autosave = new Autosave(() => Promise.resolve());
 
-	/** A product as its page shows it: its versions, and the version on sale with its 3D model, files and options. */
+	/** A product as its page shows it: its versions, and the current version with its 3D model, files and options. */
 	type ShownProduct = {
 		id: number;
 		record: ProductRecord;
@@ -157,10 +158,10 @@
 	let loadError = $state<unknown>();
 	let loads = 0;
 	let attributes = $state<Attribute[]>([]);
-	// The options of the version on sale, which its variants follow by name.
+	// The options of the current version, which its variants follow by name.
 	let options = $state<OptionRow[]>([]);
 
-	// The stand-in holds the variants of the version on sale until the API serves them.
+	// The stand-in holds the variants of the current version until the API serves them.
 	const standIn = $derived(shown && standIns[shown.id]);
 	const version = $derived(standIn && currentVersion(standIn));
 
@@ -272,7 +273,7 @@
 		return `/api/products/${id}`;
 	}
 
-	/** The product `id` with its versions, and the 3D model, files and options of its version on sale. */
+	/** The product `id` with its versions, and the 3D model, files and options of its current version. */
 	async function readProduct(id: number): Promise<ShownProduct> {
 		const params = { params: { path: { product_id: id } } };
 		const [record, versions] = await Promise.all([
@@ -355,8 +356,8 @@
 	}
 
 	/**
-	 * Shows the product `id` again with its version on sale. The fields and options keep what is being edited, unless
-	 * another version went on sale: then its price, divider, description and options show.
+	 * Shows the product `id` again with its current version. The fields and options keep what is being edited, unless
+	 * another version became current: then its price, divider, description and options show.
 	 */
 	async function refresh(id: number) {
 		const read = await readProduct(id);
@@ -376,7 +377,7 @@
 		if (switched) showOptions(read.options);
 	}
 
-	/** Shows the options of the version on sale, which its variants follow. */
+	/** Shows the options of the current version, which its variants follow. */
 	function showOptions(records: ProductVersionOption[]) {
 		options = records.map((record) => {
 			const attribute = attributes.find((item) => item.id === record.referential_id);
@@ -410,7 +411,7 @@
 		void autosave.save();
 	}
 
-	/** Sends the field as it was when left: what names the product to it, the rest to its version on sale. */
+	/** Sends the field as it was when left: what names the product to it, the rest to its current version. */
 	async function saveField(
 		id: number,
 		version: number | undefined,
@@ -470,7 +471,7 @@
 		if (target.id in FIELDS) save(FIELDS[target.id as keyof typeof FIELDS]);
 	}
 
-	/** Puts the version `number` on sale, then shows it. */
+	/** Makes the version `number` current, then shows it. */
 	function chooseVersion(number: number) {
 		const chosen = shown?.versions.find((item) => item.number === number);
 
@@ -493,8 +494,8 @@
 	}
 
 	/**
-	 * Adds the product's next version, which goes on sale, starting from the price, description and files of the one on
-	 * sale until then when asked, and from its options and variants.
+	 * Adds the product's next version, which becomes current, starting from the price, description and files of the
+	 * current one when asked, and from its options and variants.
 	 */
 	async function addVersion() {
 		const previous = version && $state.snapshot(version);
@@ -522,6 +523,34 @@
 		setTimeout(() => (addingVersion = false), 500);
 	}
 
+	/** Asks to delete the version shown; the confirmation deletes that version even if another became current since. */
+	function askVersionDeletion() {
+		const current = shown?.current;
+
+		if (!shown || !current) return;
+
+		const last = shown.versions.length === 1;
+
+		askDeletion({
+			title: m.delete_title({ name: `${title} v${current.number}` }),
+			description: last ? m.product_version_delete_last() : m.product_version_delete_description(),
+			alsoDeleted: version?.variants.map((variant) => variant.sku),
+			remove: () => change((id) => deleteVersion(id, current.id, last)).catch(failed)
+		});
+	}
+
+	/** Deletes the version for good; deleting the product's last one deletes the product, so the list opens instead. */
+	async function deleteVersion(id: number, version: number, last: boolean) {
+		await ApiError.unwrap(
+			api.DELETE('/api/products/{product_id}/versions/{product_version_id}', {
+				params: { path: { product_id: id, product_version_id: version } }
+			})
+		);
+
+		if (last) await goto(resolve('/products'));
+		else await refresh(id);
+	}
+
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
 	function failed(error: unknown): never {
 		toast.error(ApiError.message(error));
@@ -536,7 +565,7 @@
 		void goto(variantPage(variant));
 	}
 
-	/** Runs `run` on the version on sale after the earlier saves, its status showing in the header; rejects as it does. */
+	/** Runs `run` on the current version after the earlier saves, its status showing in the header; rejects as it does. */
 	function changeVersion(run: (id: number, version: number) => Promise<unknown>) {
 		const current = shown?.current;
 
@@ -707,7 +736,7 @@
 		});
 	}
 
-	/** Takes the file as the 3D model of the version on sale, or in place of its model. */
+	/** Takes the file as the 3D model of the current version, or in place of its model. */
 	function setModel(file: File) {
 		const current = shown?.current;
 		const model = shown?.model;
@@ -797,7 +826,7 @@
 		addingFile = true;
 	}
 
-	/** Adds the chosen file to the version on sale with its type. */
+	/** Adds the chosen file to the current version with its type. */
 	async function addFile() {
 		const file = newFile;
 		const type = fileType;
@@ -813,7 +842,7 @@
 		setTimeout(() => (addingFile = false), 500);
 	}
 
-	/** Asks to remove the file from the version on sale; removing it deletes it for good. */
+	/** Asks to remove the file from the current version; removing it deletes it for good. */
 	function askFileRemoval(file: VersionFile) {
 		const current = shown?.current;
 
@@ -879,9 +908,17 @@
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
 				<VersionSelect
 					versions={shown.versions.map((item) => item.number)}
+					last={shown.record.last_version_number ?? current.number}
 					current={current.number}
 					onchange={chooseVersion}
 				/>
+				<IconButton
+					label={m.piece_version_delete()}
+					tone="destructive"
+					onclick={askVersionDeletion}
+				>
+					<Trash2Icon />
+				</IconButton>
 				<Button class="ml-auto" onclick={startVersion}>
 					<PlusIcon />{m.piece_version_add()}
 				</Button>
@@ -905,7 +942,7 @@
 			onchange={fieldLeft}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
+			<!-- All but the name, collection and category belongs to the chosen version, the current one. -->
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
 				<Section title={m.section_price()} padded class="xl:col-span-2">

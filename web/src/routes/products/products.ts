@@ -13,7 +13,7 @@ type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
 type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
 
-/** A product with its version on sale, none until it has a version. */
+/** A product with its current version, none until it has a version. */
 export type ListedProduct = ProductRecord & { current_version: ProductVersion | null };
 
 /** An entry of a vocabulary, such as the collection Ondra. */
@@ -38,7 +38,7 @@ export type Attribute = { id: number; name: string; values: Entry[] };
 /** A file of a version with its type, none once that type was deleted. */
 export type VersionFile = StoredFile & { typeId: number | null };
 
-/** Every product, ordered by category, collection then name, each with its version on sale. */
+/** Every product, ordered by category, collection then name, each with its current version. */
 export async function listProducts(): Promise<ListedProduct[]> {
 	const { records } = await ApiError.unwrap(api.GET('/api/products'));
 
