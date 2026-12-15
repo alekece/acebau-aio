@@ -5,10 +5,10 @@ use acebau_database::{
     models::{
         FileId, MadeSku, MadeSkuQuery, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
         NewProductVersionOption, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
-        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
-        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
+        ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch,
+        ProductVersionPatch, SkuPreview,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -666,6 +666,42 @@ pub async fn add_product_variant(
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Tells the SKU values make for a variant to add to a product version, as adding it would: the SKU it would get,
+/// numbered when another variant of the version has the SKU the values make, the SKU they make when another variant
+/// takes these values, or none when an option of the version lacks its value. Nothing is stored.
+#[utoipa::path(
+    post,
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/sku",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    request_body(content = Vec<ProductVariantValue>, description = "The values of the variant to add, at most one of each option of the version that uses values"),
+    responses(
+        (status = OK, description = "The SKU the values make, and whether adding the variant would give it", body = SkuPreview),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value is not among those its option uses, or two values are of the same option", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn preview_product_variant_sku(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
+    Json(values): Json<Vec<ProductVariantValue>>,
+) -> Result<Json<SkuPreview>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    let sku_preview = transaction
+        .repository::<ProductVariant>()
+        .preview_sku(product_id, product_version_id, &values)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(sku_preview))
 }
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
@@ -2124,6 +2160,88 @@ mod tests {
 
         assert_eq!(status, StatusCode::CONFLICT, "{error}");
         assert_eq!(error["code"], "sku_taken");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn values_tell_the_sku_a_new_variant_would_get_without_adding_it(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
+        let (_, version) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Nuvo" } }),
+        )
+        .await;
+        let size = add_option(
+            &app,
+            &version,
+            json!({ "referential_id": taille, "value_ids": [sizes[0]["id"], sizes[1]["id"]] }),
+        )
+        .await;
+        let colour = add_option(
+            &app,
+            &version,
+            json!({ "referential_id": couleur, "value_ids": [colours[0]["id"], colours[1]["id"]] }),
+        )
+        .await;
+        let sku_uri = format!("{version}/variants/sku");
+        let l_cafe = json!([value(&size, &sizes[1]), value(&colour, &colours[0])]);
+        let l_ble = json!([value(&size, &sizes[1]), value(&colour, &colours[1])]);
+
+        add_variant(&app, &version, json!({ "values": l_cafe })).await;
+
+        let (status, free) = app.json("POST", &sku_uri, &l_ble).await;
+
+        assert_eq!(status, StatusCode::OK, "{free}");
+        assert_eq!(free, json!({ "status": "free", "sku": "NUV-LAM-L-BL" }));
+        assert_eq!(
+            app.json("POST", &sku_uri, &l_cafe).await.1,
+            json!({ "status": "values_taken", "sku": "NUV-LAM-L-CA" })
+        );
+        assert_eq!(
+            app.json("POST", &sku_uri, &json!([value(&size, &sizes[1])])).await.1,
+            json!({ "status": "none" }),
+            "an option lacking its value makes no SKU"
+        );
+        assert_eq!(
+            app.json("POST", &sku_uri, &json!([value(&size, &colours[1])])).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a value its option does not use is refused"
+        );
+        assert_eq!(
+            app.get(&format!("{version}/variants"))
+                .await
+                .1
+                .as_array()
+                .unwrap()
+                .len(),
+            1,
+            "nothing is stored"
+        );
+
+        app.json(
+            "PATCH",
+            "/api/settings",
+            &json!({ "sku_pattern": "{collection}-{category}" }),
+        )
+        .await;
+
+        let m_cafe = json!([value(&size, &sizes[0]), value(&colour, &colours[0])]);
+        let (m_cafe, _) = add_variant(&app, &version, json!({ "values": m_cafe })).await;
+
+        assert_eq!(m_cafe["sku"], "NUV-LAM");
+
+        assert_eq!(
+            app.json("POST", &sku_uri, &l_ble).await.1,
+            json!({ "status": "numbered", "sku": "NUV-LAM-2" }),
+            "a SKU another variant has shows the number adding the variant gives"
+        );
+        assert_eq!(
+            app.json("POST", "/api/products/0/versions/0/variants/sku", &l_ble)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
