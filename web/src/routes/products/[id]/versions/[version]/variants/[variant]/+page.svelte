@@ -65,14 +65,14 @@
 		optional,
 		photoOf,
 		productName,
-		readMadeSku,
+		previewVariantSku,
 		readVariant,
 		recipeLineForm,
 		recipeLineReady,
 		regenerateSku,
 		variantForm,
 		variantOptions,
-		type MadeSku,
+		type SkuPreview,
 		type ProductVariant,
 		type ProductVariantPatch,
 		type RecipeLine,
@@ -143,7 +143,7 @@
 	// The fields as last saved, so a save sends only what changed since.
 	let saved: VariantForm | undefined;
 	// The SKU the variant's values make now, which regenerating gives it when it is free.
-	let madeSku = $state<MadeSku>();
+	let skuPreview = $state<SkuPreview>();
 
 	let newLine = $state<RecipeLineForm | null>(null);
 	/** The new line being saved, which a second confirmation must not send again. */
@@ -223,7 +223,7 @@
 		const load = ++loads;
 
 		shown = undefined;
-		madeSku = undefined;
+		skuPreview = undefined;
 		loadError = undefined;
 		newLine = null;
 		settled(resource(shownAddress))
@@ -235,7 +235,7 @@
 					form = variantForm(read.variant);
 					saved = $state.snapshot(form);
 					shown = read;
-					void showMadeSku(shownAddress);
+					void showSkuPreview(shownAddress);
 				},
 				(error: unknown) => {
 					if (load === loads) loadError = error;
@@ -243,11 +243,18 @@
 			);
 	}
 
-	/** Shows the SKU the variant's values make now. */
-	async function showMadeSku(shownAddress: typeof address) {
-		const made = await readMadeSku(shownAddress.id, shownAddress.version, shownAddress.variant);
+	/** Shows the SKU the variant's values make now, leaving the variant out of the checks. */
+	async function showSkuPreview(shownAddress: typeof address) {
+		const variant = shown?.variant;
 
-		if (resource(shownAddress) === resource(address)) madeSku = made;
+		if (!variant || resource(shownAddress) !== resource(address)) return;
+
+		const preview = await previewVariantSku(shownAddress.id, shownAddress.version, {
+			values: $state.snapshot(variant.values),
+			excluded_variant_id: variant.id
+		});
+
+		if (resource(shownAddress) === resource(address)) skuPreview = preview;
 	}
 
 	/** Sends `body` to the variant shown after its earlier saves, then shows it as saved; rejects as the save does. */
@@ -300,7 +307,7 @@
 		const values = $state.snapshot(shown?.variant.values) ?? [];
 		const target = address;
 
-		void change(() => ({ values })).then(() => showMadeSku(target));
+		void change(() => ({ values })).then(() => showSkuPreview(target));
 	}
 
 	/** Gives the variant the SKU its values make now. */
@@ -313,7 +320,7 @@
 
 				if (shown && resource(target) === resource(address)) shown.variant = updated;
 			}, resource(target))
-			.then(() => showMadeSku(target));
+			.then(() => showSkuPreview(target));
 	}
 
 	/** Stores the chosen picture as the variant's photo. */
@@ -594,7 +601,7 @@
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{variant.sku}</h1>
 				<!-- Shown only when the values no longer make the SKU and the one they make is free. -->
-				{#if madeSku?.status === 'free'}
+				{#if skuPreview?.status === 'free' && skuPreview.sku !== variant.sku}
 					<Button variant="outline" class="ml-auto" onclick={regenerate}>
 						<RefreshCwIcon />{m.variant_sku_regenerate()}
 					</Button>

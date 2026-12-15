@@ -396,8 +396,8 @@ mod tests {
     use crate::{
         Database,
         models::{NewProductVariant, NewProductVersion, PrintedPieceId, Product},
-        testing::{name, product},
-        types::Positive,
+        testing::product,
+        types::{Positive, Sku},
     };
 
     const VERSION: ProductVersionId = ProductVersionId(1);
@@ -443,7 +443,7 @@ mod tests {
             data: ProductVariant {
                 product_version_id: VERSION,
                 values: Vec::new(),
-                sku: name("LAM-NIM"),
+                sku: Sku::new("LAM-NIM").unwrap(),
                 photo_file_id: None,
                 price: None,
                 length: None,

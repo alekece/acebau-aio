@@ -53,8 +53,8 @@ pub use crate::models::{
     },
     product::{NewProduct, Product, ProductId, ProductPatch},
     product_variant::{
-        MadeSku, MadeSkuQuery, NewProductVariant, ProductVariant, ProductVariantCopy, ProductVariantError,
-        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview,
+        NewProductVariant, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
+        ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview, SkuPreviewRequest,
     },
     product_version::{
         NewProductVersion, ProductVersion, ProductVersionError, ProductVersionFilter, ProductVersionId,

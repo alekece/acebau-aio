@@ -123,10 +123,7 @@ impl Default for Routes {
                 ))
                 .routes(routes!(products::preview_product_variant_sku))
                 .routes(routes!(products::copy_product_variant))
-                .routes(routes!(
-                    products::get_product_variant_sku,
-                    products::regenerate_product_variant_sku
-                ))
+                .routes(routes!(products::regenerate_product_variant_sku))
                 .routes(routes!(products::get_product_variant_cost))
                 .routes(routes!(products::list_recipe_lines, products::add_recipe_line))
                 .routes(routes!(products::update_recipe_line, products::delete_recipe_line))
