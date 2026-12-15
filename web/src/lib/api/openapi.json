@@ -7974,8 +7974,7 @@
         "description": "What making something costs, excluding VAT, with each printed piece at best price and at best quality.",
         "required": [
           "best_price",
-          "best_quality",
-          "shown"
+          "best_quality"
         ],
         "properties": {
           "best_price": {
@@ -7985,10 +7984,6 @@
           "best_quality": {
             "$ref": "#/components/schemas/Price",
             "description": "Each printed piece on its best rated profiles, on the one and the machine that print it for least."
-          },
-          "shown": {
-            "$ref": "#/components/schemas/Price",
-            "description": "The one of the two the settings show."
           }
         }
       },

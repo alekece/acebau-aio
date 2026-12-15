@@ -1490,8 +1490,6 @@ export interface components {
 			best_price: components['schemas']['Price'];
 			/** @description Each printed piece on its best rated profiles, on the one and the machine that print it for least. */
 			best_quality: components['schemas']['Price'];
-			/** @description The one of the two the settings show. */
-			shown: components['schemas']['Price'];
 		};
 		/** @description The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price. */
 		Margin: {
