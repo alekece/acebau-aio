@@ -62,37 +62,42 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { fileContent, readFile, replaceFile, type StoredFile } from '../../components/pieces.js';
+	import { addEntry, addReferential } from '../../settings/referentials.js';
 	import {
 		blankVariant,
 		currentVersion,
 		manufacturingOf,
 		marginsOf,
 		variantIncomplete,
-		optionLibrary,
 		resellerPrice,
 		distinctSku,
 		skuOf,
 		standIns,
-		suggestedValueCode,
 		syncStandIn,
-		uniqueCode,
 		type ProductOption,
 		type Variant
 	} from '../example.svelte.js';
 	import ProductFields from '../ProductFields.svelte';
 	import {
+		addOption,
 		addVersionFile,
 		attachModel,
+		changeOption,
+		deleteOption,
 		entryName,
+		listAttributes,
+		listOptions,
 		listVersionFiles,
 		listVocabularies,
 		optional,
 		productForm,
 		productName,
 		removeVersionFile,
+		type Attribute,
 		type ProductForm,
 		type ProductRecord,
 		type ProductVersion,
+		type ProductVersionOption,
 		type VersionFile,
 		type Vocabularies
 	} from '../products.js';
@@ -113,10 +118,10 @@
 		'product-description': 'description'
 	} as const satisfies Record<string, keyof ProductForm>;
 
-	// Each change is sent as soon as it is made; the options and variants stay on this page until the API serves them.
+	// Each change is sent as soon as it is made; the variants stay on this page until the API serves them.
 	const autosave = new Autosave(() => Promise.resolve());
 
-	/** A product as its page shows it: its versions, and the version on sale with its 3D model and files. */
+	/** A product as its page shows it: its versions, and the version on sale with its 3D model, files and options. */
 	type ShownProduct = {
 		id: number;
 		record: ProductRecord;
@@ -124,7 +129,11 @@
 		current: ProductVersion | null;
 		model?: StoredFile;
 		files: VersionFile[];
+		options: ProductVersionOption[];
 	};
+
+	/** An option as its row edits it, its attribute and values by name, with its identifier once saved. */
+	type OptionRow = ProductOption & { id?: number };
 
 	const id = $derived(Number(page.params.id));
 	let shown = $state<ShownProduct>();
@@ -147,8 +156,11 @@
 	let saved: ProductForm | undefined;
 	let loadError = $state<unknown>();
 	let loads = 0;
+	let attributes = $state<Attribute[]>([]);
+	// The options of the version on sale, which its variants follow by name.
+	let options = $state<OptionRow[]>([]);
 
-	// The stand-in holds the options and variants of the version on sale until the API serves them.
+	// The stand-in holds the variants of the version on sale until the API serves them.
 	const standIn = $derived(shown && standIns[shown.id]);
 	const version = $derived(standIn && currentVersion(standIn));
 
@@ -216,7 +228,7 @@
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
-	let newOption = $state<ProductOption | null>(null);
+	let newOption = $state<OptionRow | null>(null);
 	let modelInput = $state<HTMLInputElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let replacing: VersionFile | null = null;
@@ -260,7 +272,7 @@
 		return `/api/products/${id}`;
 	}
 
-	/** The product `id` with its versions, and the 3D model and files of its version on sale. */
+	/** The product `id` with its versions, and the 3D model, files and options of its version on sale. */
 	async function readProduct(id: number): Promise<ShownProduct> {
 		const params = { params: { path: { product_id: id } } };
 		const [record, versions] = await Promise.all([
@@ -268,14 +280,15 @@
 			ApiError.unwrap(api.GET('/api/products/{product_id}/versions', params))
 		]);
 		const current = versions.find((item) => item.id === record.current_version_id) ?? null;
-		const [model, files] = current
+		const [model, files, options] = current
 			? await Promise.all([
 					current.model_file_id ? readFile(current.model_file_id) : undefined,
-					listVersionFiles(id, current.id)
+					listVersionFiles(id, current.id),
+					listOptions(id, current.id)
 				])
-			: [undefined, []];
+			: [undefined, [], []];
 
-		return { id, record, versions, current, model, files };
+		return { id, record, versions, current, model, files, options };
 	}
 
 	function showVocabularies(read: Vocabularies) {
@@ -294,12 +307,13 @@
 		shown = undefined;
 		loadError = undefined;
 		settled(resource(id))
-			.then(() => fresh(() => Promise.all([readProduct(id), listVocabularies()])))
+			.then(() => fresh(() => Promise.all([readProduct(id), listVocabularies(), listAttributes()])))
 			.then(
-				([product, read]) => {
+				([product, read, attributesRead]) => {
 					if (load !== loads) return;
 
 					showVocabularies(read);
+					attributes = attributesRead;
 					form = productForm(
 						product.record,
 						entryName(read.categories, product.record.category_id),
@@ -309,6 +323,7 @@
 					saved = $state.snapshot(form);
 					shown = product;
 					sync();
+					showOptions(product.options);
 				},
 				(error: unknown) => {
 					if (load === loads) loadError = error;
@@ -356,6 +371,26 @@
 		}
 		shown = read;
 		sync();
+		showOptions(read.options);
+	}
+
+	/** Shows the options of the version on sale, which its variants follow. */
+	function showOptions(records: ProductVersionOption[]) {
+		options = records.map((record) => {
+			const attribute = attributes.find((item) => item.id === record.referential_id);
+
+			return {
+				id: record.id,
+				source: attribute?.name ?? '',
+				name: record.name ?? attribute?.name ?? '',
+				values: record.value_ids.flatMap((id) => {
+					const value = attribute?.values.find((item) => item.id === id);
+
+					return value ? [value.name] : [];
+				})
+			};
+		});
+		if (version) version.options = options;
 	}
 
 	/** Runs `change` of the product shown after its earlier saves, its status showing in the header; rejects as it does. */
@@ -430,9 +465,7 @@
 
 		if (target.closest('[data-pending], [type=search], [type=file]')) return;
 
-		if (target.id in FIELDS) return save(FIELDS[target.id as keyof typeof FIELDS]);
-
-		touch();
+		if (target.id in FIELDS) save(FIELDS[target.id as keyof typeof FIELDS]);
 	}
 
 	/** Puts the version `number` on sale, then shows it. */
@@ -471,7 +504,10 @@
 			const added = await ApiError.unwrap(
 				api.POST('/api/products/{product_id}/versions', {
 					params: { path: { product_id: id } },
-					body: details ? { copy_files: true } : { price, description: null }
+					body: {
+						...(details ? { copy_files: true } : { price, description: null }),
+						copy_options: variants
+					}
 				})
 			);
 
@@ -479,10 +515,7 @@
 
 			const copy = standIns[id]?.versions.find((item) => item.number === added.number);
 
-			if (variants && previous && copy) {
-				copy.options = previous.options;
-				copy.variants = previous.variants;
-			}
+			if (variants && previous && copy) copy.variants = previous.variants;
 		}).catch(failed);
 		setTimeout(() => (addingVersion = false), 500);
 	}
@@ -501,16 +534,54 @@
 		void goto(variantPage(variant));
 	}
 
+	/** Runs `run` on the version on sale after the earlier saves, its status showing in the header; rejects as it does. */
+	function changeVersion(run: (id: number, version: number) => Promise<unknown>) {
+		const current = shown?.current;
+
+		if (!current) return Promise.resolve();
+
+		return change((id) => run(id, current.id));
+	}
+
+	function attributeNamed(name: string) {
+		return attributes.find((item) => item.name === name);
+	}
+
+	/** The attribute `name` when a save runs, after the earlier saves that may have created it. */
+	function savedAttribute(name: string) {
+		const attribute = attributeNamed(name);
+
+		if (!attribute) throw new ApiError('unknown_reference');
+
+		return attribute;
+	}
+
+	/** The identifiers of the option's values, as its attribute holds them when the save runs. */
+	function valueIds(option: ProductOption) {
+		const values = attributeNamed(option.source)?.values ?? [];
+
+		return option.values.flatMap((name) => values.find((value) => value.name === name)?.id ?? []);
+	}
+
 	// A new option stays apart until it is confirmed; the existing variants then get it empty, to fill in.
 	function confirmOption() {
 		if (!version || !newOption) return;
 
 		const option = newOption;
 
-		version.options.push(option);
+		options.push(option);
 		for (const variant of version.variants) variant.options[option.name] = '';
 		newOption = null;
-		touch();
+		changeVersion(async (id, current) => {
+			const attribute = savedAttribute(option.source);
+			const added = await addOption(id, current, {
+				referential_id: attribute.id,
+				name: option.name.trim() === attribute.name ? null : optional(option.name),
+				value_ids: valueIds(option)
+			});
+
+			option.id = added.id;
+		}).catch(() => {});
 	}
 
 	/** Renames the option in every variant too, keeping the options' order. */
@@ -528,33 +599,67 @@
 		}
 	}
 
-	function libraryValues(option: ProductOption) {
-		return optionLibrary.find((item) => item.name === option.source)?.values ?? [];
+	/** Saves the option's name as it is when left; a blank one, or its attribute's, follows its attribute's name. */
+	function saveName(option: OptionRow) {
+		const name = option.name.trim();
+
+		if (!name && option.source) renameOption(option, option.source);
+		changeVersion((id, current) =>
+			changeOption(id, current, option.id!, { name: name && name !== option.source ? name : null })
+		).catch(() => {});
 	}
 
-	/** Takes a library option for the new one, named after it until renamed. */
-	function chooseSource(option: ProductOption, source: string) {
-		if (option !== newOption) {
-			option.source = source;
-			touch();
-
-			return;
+	/** Takes an attribute for the new option, named after it until renamed, or for an option whose one was deleted. */
+	function chooseSource(option: OptionRow, source: string) {
+		if (option === newOption && (!option.name || option.name === option.source)) {
+			option.name = source;
 		}
-
-		if (!option.name || option.name === option.source) option.name = source;
 		option.source = source;
 		option.values = [];
+		if (option === newOption) return;
+
+		changeVersion((id, current) =>
+			changeOption(id, current, option.id!, { referential_id: savedAttribute(option.source).id })
+		).catch(() => {});
+	}
+
+	/** Creates an attribute, whose values get a code for SKUs. */
+	function createAttribute(name: string) {
+		change(async () => {
+			const added = await addReferential({ name, shape: 'code' });
+
+			attributes.push({ id: added.id, name, values: [] });
+		}).catch(() => {});
+	}
+
+	/** Creates a value of the attribute `source`, with a code the API suggests from its name. */
+	function createValue(source: string, name: string) {
+		change(async () => {
+			const attribute = savedAttribute(source);
+
+			attribute.values.push(await addEntry(attribute.id, { name }));
+		}).catch(() => {});
+	}
+
+	function saveValues(option: OptionRow) {
+		return changeVersion((id, current) =>
+			changeOption(id, current, option.id!, { value_ids: valueIds(option) })
+		);
 	}
 
 	/** Picks a value, or unpicks it once its variants are deleted, after asking. */
-	function toggleValue(option: ProductOption, value: string, picked: boolean, pending: boolean) {
-		const order = libraryValues(option).map((item) => item.name);
+	function toggleValue(option: OptionRow, value: string, picked: boolean, pending: boolean) {
+		const order = (attributeNamed(option.source)?.values ?? []).map((item) => item.name);
+		// A value being created comes last until its attribute holds it.
+		const rank = (name: string) => {
+			const index = order.indexOf(name);
+
+			return index < 0 ? order.length : index;
+		};
 
 		if (picked) {
-			option.values = [...option.values, value].toSorted(
-				(left, right) => order.indexOf(left) - order.indexOf(right)
-			);
-			if (!pending) touch();
+			option.values = [...option.values, value].toSorted((left, right) => rank(left) - rank(right));
+			if (!pending) saveValues(option).catch(() => {});
 
 			return;
 		}
@@ -563,7 +668,7 @@
 
 		if (pending || !using?.length) {
 			option.values = option.values.filter((item) => item !== value);
-			if (!pending) touch();
+			if (!pending) saveValues(option).catch(() => {});
 
 			return;
 		}
@@ -575,8 +680,28 @@
 			remove: () => {
 				option.values = option.values.filter((item) => item !== value);
 				if (version) version.variants = version.variants.filter((item) => !using.includes(item));
-				touch();
+
+				return saveValues(option).catch(failed);
 			}
+		});
+	}
+
+	/** Asks to delete the option, with the variants taking it. */
+	function askOptionRemoval(option: OptionRow) {
+		if (!version) return;
+
+		const shownVersion = version;
+
+		askDeletion({
+			title: m.delete_title({ name: option.name }),
+			description: m.option_delete_description(),
+			alsoDeleted: shownVersion.variants.map((variant) => variant.sku),
+			remove: () =>
+				changeVersion(async (id, current) => {
+					await deleteOption(id, current, option.id!);
+					options.splice(options.indexOf(option), 1);
+					shownVersion.variants.length = 0;
+				}).catch(failed)
 		});
 	}
 
@@ -852,7 +977,7 @@
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{#each version.options as option, row (option)}
+							{#each options as option, row (option)}
 								{@render optionRow(option, `option-${row}`, false)}
 							{:else}
 								{#if !newOption}
@@ -1031,20 +1156,23 @@
 	</span>
 {/snippet}
 
-<!-- An option takes its values from the library, where their SKU codes are set once for every product. -->
-{#snippet optionRow(option: ProductOption, id: string, pending: boolean)}
+<!-- An option takes its values from its attribute, where their SKU codes are set once for every product. -->
+{#snippet optionRow(option: OptionRow, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
-			<!-- A saved option keeps its library option, unless that one was deleted and another must be chosen. -->
+			<!-- A saved option keeps its attribute, unless that one was deleted and another must be chosen. -->
 			{#if pending || !option.source}
-				<CreatableCombobox
-					id={`${id}-source`}
-					label={m.option_source()}
-					bind:value={() => option.source, (value) => chooseSource(option, value)}
-					options={optionLibrary.map((item) => item.name)}
-					placeholder={m.recipe_choose()}
-					oncreate={(name: string) => optionLibrary.push({ name, kind: 'text', values: [] })}
-				/>
+				<div class="flex flex-col gap-1">
+					<CreatableCombobox
+						id={`${id}-source`}
+						label={m.option_source()}
+						bind:value={() => option.source, (value) => chooseSource(option, value)}
+						options={attributes.map((item) => item.name)}
+						placeholder={m.recipe_choose()}
+						oncreate={createAttribute}
+					/>
+					{#if !pending}{@render toComplete()}{/if}
+				</div>
 			{:else}
 				<span class="px-1">{option.source}</span>
 			{/if}
@@ -1054,6 +1182,7 @@
 				id={`${id}-name`}
 				aria-label={m.option_name()}
 				bind:value={() => option.name, (name) => renameOption(option, name)}
+				onchange={() => !pending && saveName(option)}
 			/>
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
@@ -1061,14 +1190,10 @@
 				id={`${id}-values`}
 				label={m.option_values()}
 				chosen={option.values}
-				options={libraryValues(option).map((item) => item.name)}
+				options={attributeNamed(option.source)?.values.map((item) => item.name) ?? []}
 				placeholder={m.recipe_choose()}
 				ontoggle={(value: string, picked: boolean) => toggleValue(option, value, picked, pending)}
-				oncreate={(name: string) =>
-					libraryValues(option).push({
-						name,
-						code: uniqueCode(libraryValues(option), suggestedValueCode(name))
-					})}
+				oncreate={(name: string) => createValue(option.source, name)}
 			/>
 		</Table.Cell>
 		<Table.Cell>
@@ -1077,18 +1202,7 @@
 				ready={Boolean(option.name.trim() && option.source && option.values.length)}
 				onconfirm={confirmOption}
 				oncancel={() => (newOption = null)}
-				onremove={() =>
-					version &&
-					askDeletion({
-						title: m.delete_title({ name: option.name }),
-						description: m.option_delete_description(),
-						alsoDeleted: version.variants.map((variant) => variant.sku),
-						remove: () => {
-							version.options.splice(version.options.indexOf(option), 1);
-							version.variants.length = 0;
-							touch();
-						}
-					})}
+				onremove={() => askOptionRemoval(option)}
 			/>
 		</Table.Cell>
 	</Table.Row>
