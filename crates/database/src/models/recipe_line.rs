@@ -148,11 +148,13 @@ pub enum RecipeLinePatch {
     },
 }
 
-/// Which recipe lines to find: every one, or only those of a variant.
+/// Which recipe lines to find: every one, or only those of a variant or of the variants of a product version.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RecipeLineFilter {
     /// Only the lines of the variant with this identifier.
     pub product_variant: Option<ProductVariantId>,
+    /// Only the lines of the variants of the version with this identifier.
+    pub product_version: Option<ProductVersionId>,
 }
 
 /// The columns a recipe line stores its element in, those of the other kind of element empty.
@@ -256,6 +258,15 @@ impl RecipeLineFilter {
     pub fn from_product_variant(product_variant_id: ProductVariantId) -> Self {
         Self {
             product_variant: Some(product_variant_id),
+            ..Self::default()
+        }
+    }
+
+    /// The lines of the variants of the version `product_version_id`.
+    pub fn from_product_version(product_version_id: ProductVersionId) -> Self {
+        Self {
+            product_version: Some(product_version_id),
+            ..Self::default()
         }
     }
 }
@@ -284,12 +295,15 @@ impl RecipeLine {
              LEFT JOIN materials ON materials.id = recipe_lines.material_id \
              WHERE ($1::bigint IS NULL OR product_variant_id = $1) \
              AND ($2::bigint[] IS NULL OR recipe_lines.id = ANY($2)) \
+             AND ($5::bigint IS NULL OR product_variant_id IN \
+             (SELECT id FROM product_variants WHERE product_version_id = $5)) \
              ORDER BY product_variant_id, materials.kind NULLS FIRST, recipe_lines.id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_variant)
         .bind(ids)
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
+        .bind(filter.product_version)
     }
 }
 

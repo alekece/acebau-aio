@@ -1,5 +1,5 @@
 //! The products the brand sells, their versions, the versions' files, options and variants, and the variants'
-//! recipes and what they cost to make.
+//! recipes, what they cost to make and the margins they leave.
 
 use acebau_database::{
     Connection, Database, IsolationLevel, Page, PageQuery, Record,
@@ -10,6 +10,7 @@ use acebau_database::{
         ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
         ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview, VariantCost,
+        VariantFigures, VersionFigures,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -292,6 +293,39 @@ pub async fn delete_product_version(
     files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
+/// figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
+/// that have it.
+#[utoipa::path(
+    get,
+    path = "/api/products/{product_id}/versions/{product_version_id}/figures",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "What the version's variants sell for and the margins they leave", body = VersionFigures),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_product_version_figures(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
+) -> Result<Json<VersionFigures>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    let version_figures = transaction
+        .repository::<ProductVersion>()
+        .figures(product_id, product_version_id)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(version_figures))
 }
 
 /// Lists the files of a product version, by name.
@@ -948,6 +982,41 @@ pub async fn get_product_variant_cost(
     transaction.commit().await?;
 
     Ok(Json(variant_cost))
+}
+
+/// Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
+/// manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
+/// direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
+/// target margin. A variant has no cost nor margins until each line of its recipe and its labour have a cost.
+#[utoipa::path(
+    get,
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    responses(
+        (status = OK, description = "What the variant sells for and the margins it leaves", body = VariantFigures),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_product_variant_figures(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+) -> Result<Json<VariantFigures>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    let variant_figures = transaction
+        .repository::<ProductVariant>()
+        .figures(product_id, product_version_id, product_variant_id)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(variant_figures))
 }
 
 /// Lists the lines of a variant's recipe: its printed pieces, then its other materials, then its packaging, the
@@ -3827,6 +3896,221 @@ mod tests {
         assert_eq!(app.get(&cost_uri).await.1["labour_cost"], Value::Null);
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/cost")).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn variants_give_their_reseller_price_split_cost_and_margins_and_versions_their_span(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let elements = recipe_elements(&app).await;
+        let created = |(status, value): (StatusCode, Value)| {
+            assert_eq!(status, StatusCode::CREATED, "{value}");
+
+            value
+        };
+
+        created(
+            app.json(
+                "POST",
+                "/api/environments",
+                &json!({ "name": "Workshop", "electricity_price": "0", "usage": "0.5", "labour_rate": "20" }),
+            )
+            .await,
+        );
+
+        let supplier = created(
+            app.json("POST", "/api/suppliers", &json!({ "name": "Makerstore" }))
+                .await,
+        );
+
+        for (material, lot_price) in [(&elements.cable, "12.90"), (&elements.box_, "3")] {
+            created(
+                app.json(
+                    "POST",
+                    &format!("/api/materials/{}/offers", material["id"]),
+                    &json!({ "supplier_id": supplier["id"], "lot_price": lot_price, "quantity_per_lot": "10" }),
+                )
+                .await,
+            );
+        }
+
+        let (_, colour, colours) = attribute(&app, "Colour", "colour", &["Moka", "Wheat", "Linen", "Sand"]).await;
+        let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+        let (_, version_uri) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
+        )
+        .await;
+        let option = add_option(
+            &app,
+            &version_uri,
+            json!({ "referential_id": colour, "value_ids": colour_ids }),
+        )
+        .await;
+        let figures_uri = format!("{version_uri}/figures");
+
+        let (status, empty) = app.get(&figures_uri).await;
+
+        assert_eq!(status, StatusCode::OK, "{empty}");
+        assert_eq!(
+            empty,
+            json!({
+                "variants": [],
+                "price": null,
+                "reseller_price": null,
+                "manufacturing_cost": null,
+                "direct_margin": null,
+                "reseller_margin": null,
+            })
+        );
+
+        let (status, body) = app.json("PATCH", &version_uri, &json!({ "labour_time": "1800" })).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let material = |material: &Value, quantity: &str| json!({ "kind": "material", "material_id": material["id"], "quantity": quantity });
+
+        // At the version's price of 120 €: 1.5 m of cable, a box and 30 min of labour at 20 €/h.
+        let (moka, moka_uri) =
+            add_variant(&app, &version_uri, json!({ "values": [value(&option, &colours[0])] })).await;
+
+        add_line(&app, &moka_uri, material(&elements.cable, "1.5")).await;
+        add_line(&app, &moka_uri, material(&elements.box_, "1")).await;
+
+        // At 150 €: 2 m of cable, a box and the labour.
+        let (wheat, wheat_uri) = add_variant(
+            &app,
+            &version_uri,
+            json!({ "values": [value(&option, &colours[1])], "price": "150" }),
+        )
+        .await;
+
+        add_line(&app, &wheat_uri, material(&elements.cable, "2")).await;
+        add_line(&app, &wheat_uri, material(&elements.box_, "1")).await;
+
+        // At 90 €, with a piece no machine can print yet.
+        let (linen, linen_uri) = add_variant(
+            &app,
+            &version_uri,
+            json!({ "values": [value(&option, &colours[2])], "price": "90" }),
+        )
+        .await;
+
+        add_line(
+            &app,
+            &linen_uri,
+            json!({ "kind": "printed_piece", "printed_piece_id": elements.piece["id"], "filament_id": elements.filament["id"], "count": 1 }),
+        )
+        .await;
+
+        // Archived, at 300 € with a box only.
+        let (sand, sand_uri) = add_variant(
+            &app,
+            &version_uri,
+            json!({ "values": [value(&option, &colours[3])], "price": "300" }),
+        )
+        .await;
+
+        add_line(&app, &sand_uri, material(&elements.box_, "1")).await;
+
+        let (status, body) = app.json("PATCH", &sand_uri, &json!({ "archived": true })).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let (status, body) = app
+            .json("PATCH", "/api/settings", &json!({ "reseller_target_margin": "0.8" }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let margin = |rate: &str, under_target: bool| json!({ "rate": rate, "under_target": under_target });
+        let span = |lowest: Value, highest: Value| json!({ "lowest": lowest, "highest": highest });
+
+        // 120 / 2.2; 1.935 + 0.3 + 10; (120 − 12.235) / 120 and (54.54… − 12.235) / 54.54…, under the 80 % target.
+        let moka_figures = json!({
+            "product_variant_id": moka["id"],
+            "price": "120",
+            "reseller_price": "54.5454545455",
+            "manufacturing_cost": {
+                "total": "12.235",
+                "printing": "0",
+                "materials": "1.935",
+                "packaging": "0.3",
+                "labour": "10",
+            },
+            "direct_margin": margin("0.8980416667", false),
+            "reseller_margin": margin("0.7756916667", true),
+        });
+        let wheat_figures = json!({
+            "product_variant_id": wheat["id"],
+            "price": "150",
+            "reseller_price": "68.1818181818",
+            "manufacturing_cost": {
+                "total": "12.88",
+                "printing": "0",
+                "materials": "2.58",
+                "packaging": "0.3",
+                "labour": "10",
+            },
+            "direct_margin": margin("0.9141333333", false),
+            "reseller_margin": margin("0.8110933333", false),
+        });
+        let linen_figures = json!({
+            "product_variant_id": linen["id"],
+            "price": "90",
+            "reseller_price": "40.9090909091",
+            "manufacturing_cost": null,
+            "direct_margin": null,
+            "reseller_margin": null,
+        });
+
+        assert_eq!(
+            app.get(&format!("{moka_uri}/figures")).await,
+            (StatusCode::OK, moka_figures.clone())
+        );
+
+        let (status, figures) = app.get(&figures_uri).await;
+
+        assert_eq!(status, StatusCode::OK, "{figures}");
+
+        let variants = figures["variants"].as_array().unwrap();
+
+        assert_eq!(
+            variants
+                .iter()
+                .map(|variant| &variant["product_variant_id"])
+                .collect::<Vec<_>>(),
+            [&linen["id"], &moka["id"], &wheat["id"], &sand["id"]],
+            "active then archived, each by SKU"
+        );
+        assert_eq!(variants[..3], [linen_figures, moka_figures, wheat_figures]);
+        assert_eq!(variants[3]["price"], "300", "an archived variant has its figures");
+        assert_eq!(
+            (
+                &figures["price"],
+                &figures["reseller_price"],
+                &figures["manufacturing_cost"],
+                &figures["direct_margin"],
+                &figures["reseller_margin"],
+            ),
+            (
+                &span(json!("90"), json!("150")),
+                &span(json!("40.9090909091"), json!("68.1818181818")),
+                &span(json!("12.235"), json!("12.88")),
+                &span(margin("0.8980416667", false), margin("0.9141333333", false)),
+                &span(margin("0.7756916667", true), margin("0.8110933333", false)),
+            ),
+            "spans leave out the archived variant, and the one without a cost"
+        );
+        assert_eq!(
+            app.get(&format!("{version_uri}/variants/0/figures")).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.get(&format!("{}/0/figures", version_uri.rsplit_once('/').unwrap().0))
+                .await
+                .0,
             StatusCode::NOT_FOUND
         );
     }

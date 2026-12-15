@@ -118,6 +118,8 @@ Each screen's design refines these rules.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
 - The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
   that price divided by a divider, 2.2 by default and set per version.
+- A variant's **margin** is its price less its manufacturing cost, the one the settings show, over its price: at its
+  price for direct sales, at its reseller price for resellers. A variant without a manufacturing cost has no margin.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
 - The loss rate and the overhead rate are global settings.
 
@@ -267,8 +269,9 @@ its own page under it.
   the version picker.
 - Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
-  price (the reseller price on hover), the manufacturing cost and both margins. Then the version with its assembled
-  3D model, the fields, the options, the variants and the files (a notice, a visual, a label…, each with a type).
+  price (the reseller price on hover), the manufacturing cost and both margins. Archived variants, and for a cost or
+  a margin the variants without one, are left out. Then the version with its assembled 3D model, the fields, the
+  options, the variants and the files (a notice, a visual, a label…, each with a type).
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.

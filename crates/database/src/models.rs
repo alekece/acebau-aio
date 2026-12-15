@@ -1,6 +1,6 @@
 //! The records the database stores: environments, machine models, machines, the referentials fields pick from and
 //! their entries, suppliers, materials, filaments, products with their versions, their files, their options and their
-//! variants with their recipes and what they cost to make, the shared settings, the metadata of files, and printed
+//! variants with their recipes, what they cost to make and the margins they leave, the shared settings, the metadata of files, and printed
 //! pieces with the versions of their model.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
@@ -8,6 +8,7 @@
 
 mod builtin_referential;
 mod environment;
+mod figures;
 mod filament;
 mod file;
 mod machine;
@@ -34,11 +35,12 @@ pub use crate::models::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
+    figures::{Margin, Span, VariantFigures, VersionFigures},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},
     file::{File, FileId, FilePatch},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
-    manufacturing_cost::{ManufacturingCost, RecipeLineCost, VariantCost},
+    manufacturing_cost::{CostSplit, ManufacturingCost, RecipeLineCost, VariantCost},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
     offer::{
         ItemOffers, NewFilamentOffer, NewOffer, Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch,

@@ -3887,6 +3887,67 @@
         }
       }
     },
+    "/api/products/{product_id}/versions/{product_version_id}/figures": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's\nfigures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants\nthat have it.",
+        "operationId": "get_product_version_figures",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the version's variants sell for and the margins they leave",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionFigures"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}/versions/{product_version_id}/files": {
       "get": {
         "tags": [
@@ -5123,6 +5184,76 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VariantCost"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the\nmanufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for\ndirect sales and resellers, each its price less the cost over its price, saying when it is under the settings'\ntarget margin. A variant has no cost nor margins until each line of its recipe and its labour have a cost.",
+        "operationId": "get_product_variant_figures",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the variant sells for and the margins it leaves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantFigures"
                 }
               }
             }
@@ -6841,6 +6972,38 @@
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
       },
+      "CostSplit": {
+        "type": "object",
+        "description": "A variant's manufacturing cost, the one the settings show, split by what it pays for.",
+        "required": [
+          "total",
+          "printing",
+          "materials",
+          "packaging",
+          "labour"
+        ],
+        "properties": {
+          "labour": {
+            "$ref": "#/components/schemas/Price"
+          },
+          "materials": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Its materials other than packaging."
+          },
+          "packaging": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Its materials of the packaging kind."
+          },
+          "printing": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Its printed pieces, their filament and machine time included."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Price",
+            "description": "The whole cost, the sum of the four parts."
+          }
+        }
+      },
       "DataSize": {
         "type": "string",
         "format": "decimal",
@@ -7826,6 +7989,24 @@
           "shown": {
             "$ref": "#/components/schemas/Price",
             "description": "The one of the two the settings show."
+          }
+        }
+      },
+      "Margin": {
+        "type": "object",
+        "description": "The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price.",
+        "required": [
+          "rate",
+          "under_target"
+        ],
+        "properties": {
+          "rate": {
+            "$ref": "#/components/schemas/Scalar",
+            "description": "The share, up to 1, negative when the price does not cover the cost."
+          },
+          "under_target": {
+            "type": "boolean",
+            "description": "Whether it is under the settings' target margin for its sales channel."
           }
         }
       },
@@ -10462,6 +10643,78 @@
         ],
         "description": "A preview of the SKU that adding a variant with some values to a version would give, from the settings' pattern;\nnothing is stored. `ValuesTaken` means adding would fail, because another variant of the version has these values."
       },
+      "Span_Margin": {
+        "type": "object",
+        "description": "The lowest and the highest of several values.",
+        "required": [
+          "lowest",
+          "highest"
+        ],
+        "properties": {
+          "highest": {
+            "type": "object",
+            "description": "The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price.",
+            "required": [
+              "rate",
+              "under_target"
+            ],
+            "properties": {
+              "rate": {
+                "$ref": "#/components/schemas/Scalar",
+                "description": "The share, up to 1, negative when the price does not cover the cost."
+              },
+              "under_target": {
+                "type": "boolean",
+                "description": "Whether it is under the settings' target margin for its sales channel."
+              }
+            }
+          },
+          "lowest": {
+            "type": "object",
+            "description": "The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price.",
+            "required": [
+              "rate",
+              "under_target"
+            ],
+            "properties": {
+              "rate": {
+                "$ref": "#/components/schemas/Scalar",
+                "description": "The share, up to 1, negative when the price does not cover the cost."
+              },
+              "under_target": {
+                "type": "boolean",
+                "description": "Whether it is under the settings' target margin for its sales channel."
+              }
+            }
+          }
+        }
+      },
+      "Span_Price": {
+        "type": "object",
+        "description": "The lowest and the highest of several values.",
+        "required": [
+          "lowest",
+          "highest"
+        ],
+        "properties": {
+          "highest": {
+            "type": "string",
+            "format": "decimal",
+            "description": "An exact decimal number, in €.",
+            "examples": [
+              "0.5"
+            ]
+          },
+          "lowest": {
+            "type": "string",
+            "format": "decimal",
+            "description": "An exact decimal number, in €.",
+            "examples": [
+              "0.5"
+            ]
+          }
+        }
+      },
       "Supplier": {
         "type": "object",
         "description": "A shop or brand materials and filaments are bought from, such as Leroy Merlin.",
@@ -10722,6 +10975,140 @@
               "$ref": "#/components/schemas/RecipeLineCost"
             },
             "description": "What each line of its recipe costs, in the recipe's order."
+          }
+        }
+      },
+      "VariantFigures": {
+        "type": "object",
+        "description": "What a variant sells for and the margins it leaves, excluding VAT.",
+        "required": [
+          "product_variant_id",
+          "price",
+          "reseller_price",
+          "manufacturing_cost",
+          "direct_margin",
+          "reseller_margin"
+        ],
+        "properties": {
+          "direct_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Margin",
+                "description": "The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturing_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CostSplit",
+                "description": "The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe and\nits labour have a cost, or when too large to be calculated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Its price, its version's when it has none of its own."
+          },
+          "product_variant_id": {
+            "$ref": "#/components/schemas/ProductVariantId"
+          },
+          "reseller_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Margin",
+                "description": "The margin of a sale to a reseller at its reseller price; none without a manufacturing cost or at a price of 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reseller_price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Its price over its version's reseller divider."
+          }
+        }
+      },
+      "VersionFigures": {
+        "type": "object",
+        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants, and the variants without the figure.",
+        "required": [
+          "variants",
+          "price",
+          "reseller_price",
+          "manufacturing_cost",
+          "direct_margin",
+          "reseller_margin"
+        ],
+        "properties": {
+          "direct_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Margin",
+                "description": "None without an active variant that has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturing_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Price",
+                "description": "The span of the manufacturing costs the settings show; none without an active variant that has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Price",
+                "description": "None without an active variant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reseller_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Margin",
+                "description": "None without an active variant that has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reseller_price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Price",
+                "description": "None without an active variant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariantFigures"
+            },
+            "description": "The figures of each variant, the active ones then the archived ones, each by SKU."
           }
         }
       },
