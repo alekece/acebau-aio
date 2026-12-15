@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './coverage.js';
-import { FakeApi, type MachineSeed } from './fake-api.js';
+import { FakeApi, type MachineSeed, type PieceSeed } from './fake-api.js';
 
 const LIST = '/machines?tab=machines';
 
@@ -36,12 +36,16 @@ function machine(nickname: string, fields: Partial<MachineSeed> = {}): MachineSe
 	};
 }
 
-/** A fake API with two environments, two models and `machines`. */
-function fakeApi(machines: MachineSeed[] = []) {
+/** A fake API with two environments, two models, `machines` and `pieces`. */
+function fakeApi(machines: MachineSeed[] = [], pieces: PieceSeed[] = []) {
 	return new FakeApi(
 		[environment, { ...environment, name: 'Atelier maison', fixed_costs: '0' }],
 		[model, { ...model, name: 'H2D', power_consumption: '200' }],
-		machines
+		machines,
+		[],
+		{},
+		[],
+		pieces
 	);
 }
 
@@ -267,11 +271,30 @@ test('deleting an environment lists the machines deleted with it', async ({ page
 });
 
 test('deleting a model lists the machines and print profiles deleted with it', async ({ page }) => {
-	const api = fakeApi([machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })]);
+	const api = fakeApi(
+		[machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })],
+		[
+			{
+				reference: 'ONDRA-SOCLE-M',
+				files: [
+					{ name: 'socle-v1.3mf', content: 'v1' },
+					{ name: 'socle-v2.3mf', content: 'v2' }
+				]
+			},
+			{ reference: 'AUTRE-PIECE' }
+		]
+	);
+	const profile = {
+		nozzle_diameter: '400',
+		printing_time: '5040',
+		filament_mass: '70',
+		pieces_per_plate: 1,
+		quality: 5
+	};
 
 	api.printProfiles.push(
-		{ id: 1, machine_model_id: 1, printed_piece_reference: 'ONDRA-SOCLE-M', version_number: 2 },
-		{ id: 2, machine_model_id: 2, printed_piece_reference: 'AUTRE-PIECE', version_number: 1 }
+		{ ...profile, id: 1, machine_model_id: 1, printed_piece_version_id: 2 },
+		{ ...profile, id: 2, machine_model_id: 2, printed_piece_version_id: 3 }
 	);
 
 	await open(page, api, '/machines?tab=models');

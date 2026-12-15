@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './coverage.js';
-import { FakeApi } from './fake-api.js';
+import { FakeApi, type PieceSeed } from './fake-api.js';
 
 const LIST = '/components?tab=pieces';
 const SAMPLE = readFileSync('static/samples/sample.3mf');
@@ -36,6 +36,51 @@ async function addVersion(page: Page, copied = 'Version vierge') {
 async function deleteVersion(page: Page) {
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+}
+
+/** A fake API with two machine models and `pieces`. */
+function profiledApi(pieces: PieceSeed[]) {
+	const model = { power_consumption: '110', average_lifetime: '78840000', maintenance_cost: null };
+
+	return new FakeApi(
+		[],
+		[
+			{ ...model, brand: 'Printix', name: 'P1' },
+			{ ...model, brand: 'Kubo', name: 'K2' }
+		],
+		[],
+		[],
+		{},
+		[],
+		pieces
+	);
+}
+
+/** The rows of the profiles table, the new one included. */
+function profileRows(page: Page) {
+	return page
+		.locator('#profiles')
+		.getByRole('row')
+		.filter({ has: page.getByRole('combobox') });
+}
+
+/** Adds a profile to the version shown, its nozzle 0.4 mm unless `nozzle` says otherwise. */
+async function addProfile(
+	page: Page,
+	profile: { model: string; nozzle?: string; time: string; grams: string; stars: number }
+) {
+	await page.getByRole('button', { name: 'Nouveau profil' }).click();
+
+	const row = profileRows(page).last();
+
+	await expect(row.getByRole('button', { name: 'Valider la ligne' })).toBeDisabled();
+	await row.getByRole('combobox', { name: 'Modèle' }).click();
+	await page.getByRole('option', { name: profile.model }).click();
+	if (profile.nozzle) await page.locator('#profile-new-nozzle').fill(profile.nozzle);
+	await page.locator('#profile-new-time').fill(profile.time);
+	await page.locator('#profile-new-grams').fill(profile.grams);
+	await row.getByLabel(`Qualité ${profile.stars} sur 5`).click();
+	await row.getByRole('button', { name: 'Valider la ligne' }).click();
 }
 
 function file(name: string, content: Buffer | string) {
@@ -303,30 +348,129 @@ test('keeps a description typed while a file uploads, then saves it', async ({ p
 	await expect.poll(() => current(api).description).toBe('Abat-jour translucide.');
 });
 
-test('copies a version with its profiles', async ({ page }) => {
-	const api = new FakeApi([], [], [], [], {}, [], [{ reference: 'ONDRA-SOCLE-M' }]);
+test('keeps a profile typed while a file uploads, then saves it', async ({ page }) => {
+	const api = profiledApi([{ reference: 'TEST-SOCLE-M' }]);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
 
 	await open(page, api, '/components/pieces/1');
-	await page.getByRole('button', { name: 'Nouveau profil' }).click();
-	await page.getByRole('combobox', { name: 'Modèle' }).click();
-	await page.getByRole('option', { name: 'Bambu Lab P1S' }).click();
-	await page.locator('#profile-new-nozzle').fill('0.4');
-	await page.locator('#profile-new-time').fill('92');
-	await page.locator('#profile-new-grams').fill('76');
-	await page.locator('#profile-new-plate').fill('1');
-	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	await addProfile(page, { model: 'Printix P1', time: '84', grams: '70', stars: 5 });
+	await expect.poll(() => api.printProfiles).toHaveLength(1);
+	// Holds the request giving the version its file until the profile is typed.
+	await page.route('**/api/printed-pieces/1/versions/1', async (route) => {
+		if ((route.request().postDataJSON() as { file_id?: number }).file_id) await held;
+		await route.fallback();
+	});
+
+	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('socle.3mf', 'v1'));
+	await page.locator('#profile-0-grams').fill('75');
+	release();
+	await expect(page.getByText('socle.3mf')).toBeVisible();
+	await expect(page.locator('#profile-0-grams')).toHaveValue('75');
+
+	await page.locator('#profile-0-grams').press('Tab');
+	await expect.poll(() => api.savedProfiles.at(-1)).toEqual({ filament_mass: '75' });
+});
+
+test('adds, edits and removes the profiles of a version, and copies them with it', async ({
+	page
+}) => {
+	const api = profiledApi([{ reference: 'TEST-SOCLE-M' }]);
+
+	await open(page, api, '/components/pieces/1');
+	await addProfile(page, { model: 'Printix P1', time: '84', grams: '70', stars: 5 });
+	await expect.poll(() => api.printProfiles).toHaveLength(1);
+	expect(api.printProfiles[0]).toMatchObject({
+		printed_piece_version_id: 1,
+		machine_model_id: 1,
+		nozzle_diameter: '400',
+		printing_time: '5040',
+		filament_mass: '70',
+		pieces_per_plate: 1,
+		quality: 5
+	});
+
+	await addProfile(page, { model: 'Kubo K2', nozzle: '0.6', time: '62', grams: '74', stars: 4 });
+	await expect.poll(() => api.printProfiles).toHaveLength(2);
+	expect(api.printProfiles[1]).toMatchObject({ nozzle_diameter: '600', printing_time: '3720' });
+
+	await page.locator('#profile-1-grams').fill('75');
+	await page.locator('#profile-1-grams').press('Tab');
+	await expect.poll(() => api.savedProfiles.at(-1)).toEqual({ filament_mass: '75' });
+
+	await addVersion(page, 'v1');
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	await expect(page.locator('#profile-0-time')).toHaveValue('84');
+	await expect(page.locator('#profile-1-grams')).toHaveValue('75');
+
+	await profileRows(page).nth(1).getByRole('button', { name: 'Retirer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Supprimer le profil Kubo K2 0,6 mm ?');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(profileRows(page)).toHaveCount(1);
+	expect(api.printProfiles.map((profile) => profile.printed_piece_version_id)).toEqual([1, 1, 2]);
 
 	await addVersion(page);
-	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
 	await expect(
 		page
 			.locator('#profiles')
 			.getByText('Aucun profil : aucune machine ne sait encore imprimer cette pièce')
 	).toBeVisible();
+});
 
-	await addVersion(page, 'v1');
-	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
-	await expect(page.locator('#profile-0-time')).toHaveValue('92');
+test('lists the profiles of each piece and adds the first one from its warning', async ({
+	page
+}) => {
+	const api = profiledApi([{ reference: 'TEST-SOCLE-M' }, { reference: 'TEST-TIGE' }]);
+	const profile = { nozzle_diameter: '400', pieces_per_plate: 1, printed_piece_version_id: 1 };
+
+	api.printProfiles.push(
+		{
+			...profile,
+			id: 1,
+			machine_model_id: 1,
+			printing_time: '5040',
+			filament_mass: '70',
+			quality: 5
+		},
+		{
+			...profile,
+			id: 2,
+			machine_model_id: 2,
+			printing_time: '3720',
+			filament_mass: '74',
+			quality: 4
+		}
+	);
+
+	await open(page, api);
+	await expect(rows(page).first().getByRole('cell')).toContainText(['v1', '2', '1 h 24', '70 g']);
+	await expect(rows(page).last().getByRole('cell')).toContainText(['v1', '0', '—', '—']);
+
+	await rows(page).last().getByRole('button', { name: "Aucun profil d'impression" }).click();
+
+	const dialog = page.getByRole('dialog');
+
+	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
+	await dialog.locator('#profile-model').click();
+	await page.getByRole('option', { name: 'Printix P1' }).click();
+	await dialog.locator('#profile-time').fill('45');
+	await dialog.locator('#profile-grams').fill('12');
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(dialog).toBeHidden();
+	await expect(rows(page).last().getByRole('cell')).toContainText(['v1', '1', '45 min', '12 g']);
+	expect(api.printProfiles[2]).toMatchObject({
+		printed_piece_version_id: 2,
+		machine_model_id: 1,
+		nozzle_diameter: '400',
+		printing_time: '2700',
+		filament_mass: '12',
+		quality: 3
+	});
 });
 
 test('saves the reference and the version description when left, and shows a refusal', async ({

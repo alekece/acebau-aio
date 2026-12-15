@@ -52,13 +52,8 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { display } from '#lib/display.svelte.js';
 
-	import {
-		models,
-		printedProfiles,
-		setPrintedProfiles,
-		type Kind,
-		type Profile
-	} from '../../example.svelte.js';
+	import { modelName, nozzleText, type Model } from '../../../machines/machines.js';
+	import { type Kind } from '../../example.svelte.js';
 	import FilamentFields from '../../FilamentFields.svelte';
 	import {
 		FILAMENT_FIELDS,
@@ -101,14 +96,25 @@
 	} from '../../offers.js';
 	import PieceFields from '../../PieceFields.svelte';
 	import {
+		addProfile as postProfile,
 		attachFile,
+		changeProfile,
+		deleteProfile,
 		fileContent,
+		listProfiles,
+		newProfileForm,
 		pieceDescription,
 		pieceForm,
+		PROFILE_FIELDS,
+		profileBody,
+		profileForm,
+		profileReady,
+		profileUnits,
 		readFile,
 		replaceFile,
 		type PieceForm,
 		type PrintedPieceVersion,
+		type ProfileForm,
 		type StoredFile
 	} from '../../pieces.js';
 	import SupplierFields from '../../SupplierFields.svelte';
@@ -122,6 +128,8 @@
 		type SupplierPatch
 	} from '../../suppliers.js';
 
+	/** A print profile of the version shown, from the API. */
+	type SavedProfile = ProfileForm & { id: number };
 	/** An offer's fields as its row edits them, an empty text standing for a field left blank. */
 	type OfferForm = { supplier: string; brand: string; price: string; perLot: string; link: string };
 	/** An offer as its table shows it; one from the API also has its identifier and the unit price it calculates. */
@@ -157,8 +165,8 @@
 		suppliers: m.components_tab_suppliers
 	};
 
-	// Each change is sent as soon as it is made; the example stands in for the API for what it does not serve yet.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	// What the header shows before an item's first save.
+	const autosave = new Autosave(() => Promise.resolve());
 	// The saves of each piece, material, filament and supplier, by its API address.
 	const resourceAutosaves = new SvelteMap<string, Autosave>();
 
@@ -176,6 +184,10 @@
 	let piece = $state<ShownPiece>();
 	// Each piece's fields as last saved, by identifier, so a save sends only what changed since.
 	const savedPieces = new SvelteMap<number, PieceForm>();
+	// The machine models a profile can be for.
+	let profileModels = $state<Model[]>([]);
+	// Each profile's fields as last saved, by identifier, so a save sends only what changed since.
+	const savedProfiles = new SvelteMap<number, ProfileForm>();
 	// The material comes from the API, found by its identifier in the address; its fields are edited in place.
 	let material = $state<MaterialForm & { id: number }>();
 	// The names of the material categories, once loaded.
@@ -242,7 +254,9 @@
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
-	let newProfile = $state<Profile | null>(null);
+	let newProfile = $state<ProfileForm | null>(null);
+	/** The new profile being saved, which a second confirmation must not send again. */
+	let savingProfile: ProfileForm | null = null;
 	let newOffer = $state<ShownOffer | null>(null);
 	/** The new offer being saved, which a second confirmation must not send again. */
 	let savingOffer: ShownOffer | null = null;
@@ -265,7 +279,7 @@
 		});
 	});
 
-	/** A piece as its page shows it: its fields, its versions, and its current version with its file. */
+	/** A piece as its page shows it: its fields, its versions, and its current version with its file and profiles. */
 	type ShownPiece = {
 		id: number;
 		form: PieceForm;
@@ -274,9 +288,10 @@
 		lastNumber: number;
 		current: PrintedPieceVersion;
 		file?: StoredFile;
+		profiles: SavedProfile[];
 	};
 
-	/** The piece `id` with its versions and the file of its current version. */
+	/** The piece `id` with its versions, and the file and profiles of its current version. */
 	async function readPiece(id: number): Promise<ShownPiece> {
 		const params = { params: { path: { printed_piece_id: id } } };
 		const [record, versions] = await Promise.all([
@@ -284,6 +299,10 @@
 			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}/versions', params))
 		]);
 		const current = record.current_version;
+		const [file, profiles] = await Promise.all([
+			current.file_id ? readFile(current.file_id) : undefined,
+			listProfiles(id, current.id)
+		]);
 
 		return {
 			id,
@@ -291,7 +310,8 @@
 			versions,
 			lastNumber: record.last_version_number,
 			current,
-			file: current.file_id ? await readFile(current.file_id) : undefined
+			file,
+			profiles: profiles.map((profile) => ({ ...profileForm(profile), id: profile.id }))
 		};
 	}
 
@@ -300,12 +320,16 @@
 		const load = ++loads;
 
 		settled(pieceResource(id))
-			.then(() => fresh(() => readPiece(id)))
+			.then(() =>
+				fresh(() => Promise.all([readPiece(id), ApiError.unwrap(api.GET('/api/machine-models'))]))
+			)
 			.then(
-				(loaded) => {
+				([loaded, models]) => {
 					if (load !== loads) return;
 
 					savedPieces.set(id, loaded.form);
+					rememberProfiles(loaded.profiles);
+					profileModels = models.records;
 					piece = loaded;
 					title = loaded.form.reference;
 				},
@@ -317,10 +341,10 @@
 
 	/**
 	 * Shows the versions of the piece `id` again with its current one. The fields keep what is being typed, unless
-	 * another version became current: then its description shows.
+	 * another version became current: then its description and profiles show.
 	 */
 	async function refreshPiece(id: number) {
-		const { versions, lastNumber, current, file, form } = await readPiece(id);
+		const { versions, lastNumber, current, file, form, profiles } = await readPiece(id);
 		const saved = savedPieces.get(id);
 
 		if (piece?.id !== id) return;
@@ -329,6 +353,8 @@
 
 		Object.assign(piece, { versions, lastNumber, current, file });
 		if (switched) {
+			rememberProfiles(profiles);
+			piece.profiles = profiles;
 			piece.form.description = form.description;
 			if (saved) savedPieces.set(id, { ...saved, description: form.description });
 		}
@@ -411,9 +437,8 @@
 				params: { path: { printed_piece_id: id } },
 				body: { copy_from: source?.id ?? null }
 			});
-			const added = await ApiError.unwrap(request);
 
-			if (source) setPrintedProfiles(added.id, $state.snapshot(printedProfiles(source.id)));
+			await ApiError.unwrap(request);
 			await refreshPiece(id);
 		});
 	}
@@ -830,23 +855,16 @@
 		if (kind === 'suppliers' && index === id && supplier?.id === id) title = updated.name;
 	}
 
-	/** Queues a save of the field as it is when it is left, so later edits never join it. */
-	function save(field?: (typeof SUPPLIER_FIELDS)[number]) {
-		if (kind === 'suppliers') {
-			if (!supplier || !field) return;
+	/** Queues a save of the supplier's field as it is when it is left, so later edits never join it. */
+	function saveSupplierField(field: (typeof SUPPLIER_FIELDS)[number]) {
+		if (!supplier) return;
 
-			const { id, ...current } = $state.snapshot(supplier);
+		const { id, ...current } = $state.snapshot(supplier);
 
-			void resourceAutosave(supplierResource(id)).save(
-				() => saveSupplier(id, current, field),
-				supplierResource(id)
-			);
-
-			return;
-		}
-
-		// A piece's profiles stay on this page until the API serves them.
-		void autosave.save();
+		void resourceAutosave(supplierResource(id)).save(
+			() => saveSupplier(id, current, field),
+			supplierResource(id)
+		);
 	}
 
 	function fieldLeft(event: Event) {
@@ -881,12 +899,16 @@
 
 		if (offered && offerRow) return saveOffer(itemOffers[Number(offerRow[1])]);
 
-		if (kind !== 'suppliers') return save();
+		const profileRow = /^profile-(\d+)-/.exec(target.id);
+
+		if (piece && profileRow) return saveProfile(piece.profiles[Number(profileRow[1])]);
+
+		if (kind !== 'suppliers') return;
 
 		const name = target.id.replace('supplier-site', 'supplier-website').replace('supplier-', '');
 
 		if (SUPPLIER_FIELDS.includes(name as (typeof SUPPLIER_FIELDS)[number])) {
-			save(name as (typeof SUPPLIER_FIELDS)[number]);
+			saveSupplierField(name as (typeof SUPPLIER_FIELDS)[number]);
 		}
 	}
 
@@ -919,21 +941,88 @@
 	}
 
 	function addProfile() {
-		newProfile = { model: '', nozzle: '', minutes: '', grams: '', perPlate: '', quality: 0 };
+		newProfile = newProfileForm();
 	}
 
-	function profileReady(profile: Profile) {
-		return Boolean(
-			profile.model && profile.nozzle && profile.minutes && profile.grams && profile.perPlate
-		);
+	/** Remembers the profiles as last saved, so a save sends only what changed since. */
+	function rememberProfiles(profiles: SavedProfile[]) {
+		for (const profile of profiles) savedProfiles.set(profile.id, { ...profile });
 	}
 
+	/**
+	 * Queues a save of what changed in the profile of the version shown, as it is when left; a required field left
+	 * blank is not sent.
+	 */
+	function saveProfile(profile: SavedProfile) {
+		if (!piece) return;
+
+		const version = piece.current.id;
+		const current = $state.snapshot(profile);
+
+		changePiece(async (id) => {
+			const saved = savedProfiles.get(current.id);
+
+			if (!saved) return;
+
+			const fields = PROFILE_FIELDS.filter(
+				(field) => current[field] !== saved[field] && current[field]
+			);
+
+			if (fields.length === 0) return;
+
+			await changeProfile(id, version, current.id, profileBody(current, fields));
+			savedProfiles.set(current.id, { ...saved, ...current });
+		});
+	}
+
+	/** Adds the new profile to the version shown, then shows it as saved. */
 	function confirmProfile() {
-		if (!piece || !newProfile) return;
+		if (!piece || !newProfile || savingProfile === newProfile) return;
 
-		setPrintedProfiles(piece.current.id, [...printedProfiles(piece.current.id), newProfile]);
-		newProfile = null;
-		save();
+		const profile = newProfile;
+		const version = piece.current.id;
+
+		savingProfile = profile;
+		queuePieceChange(piece.id, async (id) => {
+			const added = await postProfile(id, version, $state.snapshot(profile));
+			const shown = { ...profileForm(added), id: added.id };
+
+			savedProfiles.set(added.id, { ...shown });
+			if (piece?.id !== id || piece.current.id !== version) return;
+
+			piece.profiles.push(shown);
+			if (newProfile === profile) newProfile = null;
+		})
+			.catch(() => {})
+			.finally(() => (savingProfile = null));
+	}
+
+	/** Asks to remove the profile; the confirmation removes it from the version shown when asked. */
+	function askProfileDeletion(profile: SavedProfile) {
+		if (!piece) return;
+
+		const { id } = piece;
+		const version = piece.current.id;
+		const model = profileModels.find((item) => item.id === profile.machine_model_id);
+
+		askDeletion({
+			title: m.profile_delete_title({
+				model: model ? modelName(model) : '',
+				nozzle: nozzleText(profile)
+			}),
+			description: m.profile_delete_description(),
+			remove: () =>
+				queuePieceChange(id, async () => {
+					await deleteProfile(id, version, profile.id).catch((error: unknown) => {
+						toast.error(ApiError.message(error));
+						throw error;
+					});
+
+					const profiles = piece?.profiles;
+
+					if (profiles?.includes(profile)) profiles.splice(profiles.indexOf(profile), 1);
+				})
+		});
 	}
 
 	let deletion = $state<{ title: string; description: string; remove: () => unknown }>();
@@ -946,10 +1035,6 @@
 
 	async function remove() {
 		await deletion?.remove();
-	}
-
-	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
-		return () => entries.splice(entries.indexOf(entry), 1);
 	}
 
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -1044,7 +1129,6 @@
 		onsubmit={(event) => event.preventDefault()}
 	>
 		{#if piece}
-			{@const profiles = printedProfiles(piece.current.id)}
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
 				<Section title={m.section_information()} padded class="xl:col-span-2">
@@ -1115,7 +1199,7 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each profiles as profile, row (profile)}
+						{#each piece.profiles as profile, row (profile)}
 							{@render profileRow(profile, row, false)}
 						{:else}
 							{#if !newProfile}
@@ -1194,8 +1278,6 @@
 			</Section>
 		{/if}
 	</form>
-
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
 {#snippet offerTable(withLot: boolean)}
@@ -1266,23 +1348,24 @@
 	</Section>
 {/snippet}
 
-{#snippet profileRow(profile: Profile, row: number | 'new', pending: boolean)}
+{#snippet profileRow(profile: ProfileForm, row: number | 'new', pending: boolean)}
+	{@const model = profileModels.find((item) => item.id === profile.machine_model_id)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<Select.Root
 				type="single"
-				value={profile.model}
+				value={String(profile.machine_model_id ?? '')}
 				onValueChange={(value: string) => {
-					profile.model = value;
-					if (!pending) save();
+					profile.machine_model_id = Number(value);
+					if (!pending) saveProfile(profile as SavedProfile);
 				}}
 			>
 				<Select.Trigger class="w-full" aria-label={m.profile_model()}>
-					{profile.model || m.recipe_choose()}
+					{model ? modelName(model) : m.recipe_choose()}
 				</Select.Trigger>
 				<Select.Content>
-					{#each models as model (model)}
-						<Select.Item value={model} label={model} />
+					{#each profileModels as item (item.id)}
+						<Select.Item value={String(item.id)} label={modelName(item)} />
 					{/each}
 				</Select.Content>
 			</Select.Root>
@@ -1291,39 +1374,33 @@
 			<QuantityInput
 				id={`profile-${row}-nozzle`}
 				label={m.machine_nozzle()}
-				bind:value={profile.nozzle}
-				units={[{ label: 'mm', factor: 1 }]}
+				bind:value={profile.nozzle_diameter}
+				units={profileUnits.nozzle()}
 			/>
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-time`}
 				label={m.profile_time()}
-				bind:value={profile.minutes}
+				bind:value={profile.printing_time}
 				preferred={display.duration_unit}
-				units={[
-					{ name: 'min', label: m.unit_minute(), factor: 1 },
-					{ name: 'h', label: m.unit_hour(), factor: 60 }
-				]}
+				units={profileUnits.time()}
 			/>
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-grams`}
 				label={m.piece_filament()}
-				bind:value={profile.grams}
+				bind:value={profile.filament_mass}
 				preferred={display.mass_unit}
-				units={[
-					{ name: 'g', label: 'g', factor: 1 },
-					{ name: 'kg', label: 'kg', factor: 1000 }
-				]}
+				units={profileUnits.mass()}
 			/>
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
 			<QuantityInput
 				id={`profile-${row}-plate`}
 				label={m.profile_per_plate()}
-				bind:value={profile.perPlate}
+				bind:value={profile.pieces_per_plate}
 				units={[{ label: m.unit_piece(), factor: 1 }]}
 			/>
 		</Table.Cell>
@@ -1331,7 +1408,8 @@
 			<QualityRating
 				editable
 				bind:value={
-					() => profile.quality, (stars) => ((profile.quality = stars), pending || save())
+					() => profile.quality,
+					(stars) => ((profile.quality = stars), pending || saveProfile(profile as SavedProfile))
 				}
 			/>
 		</Table.Cell>
@@ -1341,13 +1419,7 @@
 				ready={profileReady(profile)}
 				onconfirm={confirmProfile}
 				oncancel={() => (newProfile = null)}
-				onremove={() =>
-					piece &&
-					askDeletion({
-						title: m.profile_delete_title({ model: profile.model, nozzle: `${profile.nozzle} mm` }),
-						description: m.profile_delete_description(),
-						remove: removeFrom(printedProfiles(piece.current.id), profile)
-					})}
+				onremove={() => askProfileDeletion(profile as SavedProfile)}
 			/>
 		</Table.Cell>
 	</Table.Row>
