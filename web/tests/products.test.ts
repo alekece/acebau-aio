@@ -285,12 +285,34 @@ test('deletes versions down to the product, the picker greying out the deleted n
 	await open(page, api, '/products/1');
 	await expect(picker).toHaveText('v3');
 
+	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
+	await page
+		.getByRole('dialog', { name: 'Nouvelle variante' })
+		.getByRole('button', { name: 'Créer' })
+		.click();
+	await expect(page).toHaveURL(/\/products\/1\/.+/);
+
+	const sku = decodeURIComponent(new URL(page.url()).pathname.split('/').pop()!);
+
+	await page.goBack();
+	await expect(picker).toHaveText('v3');
+
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
 	await expect(confirmation).toContainText('Supprimer Lampe Brume Tilda v3 ?');
+	await expect(confirmation).toContainText(sku);
 	await expect(confirmation).toContainText('avec ses fichiers, ses options, ses variantes');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v2');
 	await expect(page.locator('#product-price')).toHaveValue('110');
+
+	await addVersion(page);
+	await expect(picker).toHaveText('v4');
+	await picker.click();
+	await expect(page.getByRole('option', { name: 'v3' })).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Supprimer la version' }).click();
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(picker).toHaveText('v2');
 	expect(api.products[0].versions.map((version) => version.number)).toEqual([1, 2]);
 
 	await chooseVersion(page, 'v1');

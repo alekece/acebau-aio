@@ -534,6 +534,7 @@
 		askDeletion({
 			title: m.delete_title({ name: `${title} v${current.number}` }),
 			description: last ? m.product_version_delete_last() : m.product_version_delete_description(),
+			alsoDeleted: version?.variants.map((variant) => variant.sku),
 			remove: () => change((id) => deleteVersion(id, current.id, last)).catch(failed)
 		});
 	}
