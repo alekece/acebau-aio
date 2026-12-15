@@ -70,8 +70,8 @@ Every screen follows the same rules, so what is learnt on one works on the other
   replace it. A missing model leaves the card a drop zone.
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
   machine states (available, in maintenance, broken).
-- **Costs.** A cost calculated on each machine able to make the item shows one value: the median by default, or
-  the cheapest, the average or the dearest, as set in the settings.
+- **Costs.** A manufacturing cost shows one value: at best quality by default, or at best price, as set in the
+  settings.
 - **Hints.** A hint is one plain sentence a user understands at a glance.
 
 ## Cost model
@@ -102,14 +102,18 @@ Each screen's design refines these rules.
 
 - A **printed piece** takes a mass of filament and a printing time, both depending on the machine that prints it.
   Its cost is the filament's mass, increased by the loss rate for failed prints and purges, times its price per
-  kilogram, plus the printing time times the machine's hourly cost.
+  kilogram, plus the printing time times the machine's hourly cost. Each piece is costed on its own, on every
+  available machine with a profile for its model and nozzle, so the pieces of a variant may print on different
+  machines.
 - Each printed piece of a recipe is printed in the filament chosen for it on that line.
 - A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
   among the places selling it. The stock will later record what each purchase actually cost.
 - The **manufacturing cost** of a variant is its whole cost: its printed pieces (filament and machine time
-  included), its materials, its packaging and its manual labour at the labour rate of the environment it is made
-  in. It is calculated on each machine able to print its pieces, giving the cheapest, the median, the average and
-  the dearest.
+  included), its materials, its packaging and its labour. It has two values: at **best price**, each piece on the
+  profile and machine that print it for least, and at **best quality**, each piece on its best rated profile, then
+  for least. A variant has no cost until each line of its recipe and its labour have one.
+- The **labour** is one all-in time set on the product version, from starting the machines to packing, at the
+  labour rate of the environment chosen on the version.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
 - The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
   that price divided by a divider, 2.2 by default and set per version.
@@ -147,7 +151,8 @@ describes.
 - Fields: name, electricity price per kWh, utilization rate, labour rate per hour and fixed costs (per month or per
   year). Fixed costs default to zero.
 - Its page lists its machines: nickname, model, nozzle and state.
-- Deleting an environment deletes the machines in it; the confirmation says so and lists them.
+- Deleting an environment deletes the machines in it; the confirmation says so and lists them. The product versions
+  made there keep their labour time and lose their environment.
 
 ### Acceptance
 
@@ -246,11 +251,12 @@ its own page under it.
   unique together: a category and a collection hold one product without a name. Deleting a category or a collection
   fails, changing nothing, when its replacement would make two products alike.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
-  reseller divider, the labour time of its variants, the description, the files, the assembled 3D model, the options
-  and the variants. The product shows its current version, whose variants are listed and costed; choosing another
-  version makes it current at once. **New version** adds the version numbered after the last number the product
-  gave and makes it current; it can start from the price, labour time, description and files of the current version
-  until then, and from its options and variants.
+  reseller divider, the labour time of its variants and the environment they are made in, the description, the
+  files, the assembled 3D model, the options and the variants. The product shows its current version, whose
+  variants are listed and costed; choosing another version makes it current at once. **New version** adds the
+  version numbered after the last number the product gave and makes it current; it can start from the price, labour
+  time, environment, description and files of the current version until then, and from its options and variants. A
+  product's first version is made in the only environment when there is just one.
 - Deleting a version, after a confirmation listing its variants, deletes them, archived ones included, with their
   recipes and the version's files; when it was current, the highest remaining version becomes current. Deleting the
   only version deletes the product, which the confirmation says. Past sales never block a deletion: a sale keeps its
@@ -343,7 +349,7 @@ Products, Machines and Display.
   code; the text around them stays, so a prefix or another separator can be set. A button per part inserts it
   where the cursor stands, another restores the default pattern, and the SKU it makes for a variant of the
   catalogue shows beside it.
-- **Costs:** the cost shown, and the loss and overhead rates, in percent added.
+- **Costs:** the cost shown, at best price or best quality, and the loss and overhead rates, in percent added.
 - **Target margins:** the direct and reseller margins, in percent, under which a margin shows as a warning.
 
 ### Machines

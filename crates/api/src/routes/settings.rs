@@ -70,7 +70,7 @@ mod tests {
             settings,
             json!({
                 "sku_pattern": "{collection}-{category}-{name}-{options}",
-                "shown_cost": "median",
+                "shown_cost": "best_quality",
                 "loss_rate": "0.05",
                 "overhead_rate": "0.3",
                 "direct_target_margin": "0.7",

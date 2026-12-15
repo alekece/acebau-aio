@@ -82,10 +82,8 @@
 		options: m.product_options
 	};
 	const shownCosts: Record<ShownCost, () => string> = {
-		lowest: m.settings_cost_lowest,
-		median: m.settings_cost_median,
-		average: m.settings_cost_average,
-		highest: m.settings_cost_highest
+		best_price: m.settings_cost_best_price,
+		best_quality: m.settings_cost_best_quality
 	};
 	const preferred: Record<
 		'length_unit' | 'mass_unit' | 'power_unit' | 'duration_unit',

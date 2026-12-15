@@ -3628,7 +3628,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the current version, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the current version, with their values. With\n`copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their\nrecipes, along with copies of its options whose values they take, and their photos as copies sharing their content.",
+        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description, a reseller divider of 2.2 and, when there is only one environment, that one. With `copy_files`, it starts with copies of the files and the 3D model\nof the current version, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the current version, with their values. With\n`copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their\nrecipes, along with copies of its options whose values they take, and their photos as copies sharing their content.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -3673,7 +3673,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, or the product's first version comes without a price",
+            "description": "The body is malformed, a value breaks a rule, the product's first version comes without a price, or the environment does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3811,7 +3811,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A\n3D model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and\nanswers the version as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the labour time, the environment or the\ndescription, or removes the 3D model. A 3D model the version gives up is deleted unless something else holds it. An\nempty JSON object changes nothing and answers the version as it is.",
         "operationId": "update_product_version",
         "parameters": [
           {
@@ -3865,7 +3865,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it does not exist (`unknown_reference`)",
+            "description": "The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it or the environment does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5059,6 +5059,76 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/cost": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model\nand nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are\nexact, carried to ten decimal places only once added up.",
+        "operationId": "get_product_variant_cost",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the variant costs to make",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantCost"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
             "content": {
               "application/json": {
                 "schema": {
@@ -7772,6 +7842,24 @@
         ],
         "description": "The SKU a variant's values make now, compared with the SKU it keeps."
       },
+      "ManufacturingCost": {
+        "type": "object",
+        "description": "What making something costs, excluding VAT, with each printed piece at best price and at best quality.",
+        "required": [
+          "best_price",
+          "best_quality"
+        ],
+        "properties": {
+          "best_price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Each printed piece on the profile and machine that print it for least."
+          },
+          "best_quality": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Each printed piece on its best rated profiles, on the one and the machine that print it for least."
+          }
+        }
+      },
       "Material": {
         "type": "object",
         "description": "A supply that goes into a product, such as an E14 socket or a shipping box.",
@@ -8292,7 +8380,7 @@
       },
       "NewProductVersion": {
         "type": "object",
-        "description": "A version to add to a product, which becomes its current version. A field left out takes the value of the current\nversion until then, or for the product's first version, no description and a reseller divider of 2.2.",
+        "description": "A version to add to a product, which becomes its current version. A field left out takes the value of the current\nversion until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there\nis only one environment, that one.",
         "properties": {
           "copy_files": {
             "type": "boolean",
@@ -8311,6 +8399,17 @@
               {
                 "$ref": "#/components/schemas/NonBlank",
                 "description": "Its description; `null` gives it none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EnvironmentId",
+                "description": "The environment its variants are made in; `null` leaves it unchosen."
               },
               {
                 "type": "null"
@@ -9262,6 +9361,50 @@
           }
         }
       },
+      "ProductVariantCost": {
+        "type": "object",
+        "description": "What a variant costs to make, excluding VAT.",
+        "required": [
+          "product_variant_id",
+          "manufacturing_cost",
+          "labour_cost",
+          "recipe_lines"
+        ],
+        "properties": {
+          "labour_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "Its version's labour time at the labour rate of the version's environment; none until the version has both."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturing_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManufacturingCost",
+                "description": "Its recipe lines and its labour; none until each of them has a cost, or when too large to be calculated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_variant_id": {
+            "$ref": "#/components/schemas/ProductVariantId"
+          },
+          "recipe_lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeLineCost"
+            },
+            "description": "What each line of its recipe costs, in the recipe's order."
+          }
+        }
+      },
       "ProductVariantId": {
         "type": "integer",
         "format": "int64",
@@ -9611,12 +9754,22 @@
       },
       "ProductVersionPatch": {
         "type": "object",
-        "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the description or\nremoves the 3D model.",
+        "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the labour time, the\nenvironment or the description, or removes the 3D model.",
         "properties": {
           "description": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EnvironmentId"
               },
               {
                 "type": "null"
@@ -9668,6 +9821,17 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "environment_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EnvironmentId",
+                    "description": "The environment its variants are made in, whose labour rate pays their labour time; none until chosen or once\ndeleted."
                   },
                   {
                     "type": "null"
@@ -9796,6 +9960,30 @@
           }
         ],
         "description": "What a recipe line uses, and how much of it."
+      },
+      "RecipeLineCost": {
+        "type": "object",
+        "description": "What a line of a variant's recipe costs.",
+        "required": [
+          "recipe_line_id",
+          "cost"
+        ],
+        "properties": {
+          "cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManufacturingCost",
+                "description": "What the line's element costs, its count or quantity included; none while its material or filament has no\noffer, or no available machine has a profile for its piece, or when too large to be calculated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipe_line_id": {
+            "$ref": "#/components/schemas/RecipeLineId"
+          }
+        }
       },
       "RecipeLineId": {
         "type": "integer",
@@ -10183,7 +10371,7 @@
           },
           "shown_cost": {
             "$ref": "#/components/schemas/ShownCost",
-            "description": "Which of a variant's manufacturing costs is shown and gives its margins; the median by default."
+            "description": "Which of a variant's manufacturing costs is shown and gives its margins; at best quality by default."
           },
           "sku_pattern": {
             "$ref": "#/components/schemas/SkuPattern",
@@ -10246,12 +10434,10 @@
       },
       "ShownCost": {
         "type": "string",
-        "description": "Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its\nmargins.",
+        "description": "Which of a variant's manufacturing costs is shown and gives its margins.",
         "enum": [
-          "lowest",
-          "median",
-          "average",
-          "highest"
+          "best_price",
+          "best_quality"
         ]
       },
       "SkuPattern": {

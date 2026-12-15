@@ -86,10 +86,9 @@ impl Expanded<Machine> {
     /// Its electricity is its machine model's power consumption at the environment's electricity price. Its
     /// amortization is its purchase price and additional parts over its machine model's average lifetime, plus the
     /// machine model's maintenance cost over its expected printing hours. A machine is expected to print the hours of
-    /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact,
-    /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
-    /// divisor is 0.
-    pub fn hourly_cost(&self, overhead_rate: NonNegative<Scalar>) -> Result<PricePerTime, InexactError> {
+    /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact; it
+    /// fails when a divisor is 0.
+    pub fn hourly_cost(&self, overhead_rate: NonNegative<Scalar>) -> Result<Exact<PricePerTime>, InexactError> {
         let Self {
             entity: machine,
             metadata:
@@ -126,7 +125,7 @@ impl Expanded<Machine> {
 
         let machine_costs = electricity + amortization;
 
-        (machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share).carried()
+        Ok(machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share)
     }
 
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal
@@ -545,13 +544,16 @@ mod tests {
 
         let shared = expanded(bambi.clone(), p1s.clone(), lorient.clone(), 2)
             .hourly_cost(overhead)
+            .and_then(|cost| cost.carried())
             .unwrap();
         let alone = expanded(bambi.clone(), p1s.clone(), lorient, 1)
             .hourly_cost(overhead)
+            .and_then(|cost| cost.carried())
             .unwrap();
 
         let machine_only = expanded(bambi, p1s, environment(dec!(0.21), dec!(0.35), 0), 2)
             .hourly_cost(overhead)
+            .and_then(|cost| cost.carried())
             .unwrap();
 
         // (0.11 kW × 0.21 + 594 / 21900 + 55 / 3066) × (1 + 0.3) + 5400 / (2 × 3066), exactly, then carried.
@@ -575,12 +577,15 @@ mod tests {
                 environment(dec!(0.2), dec!(1), 0),
                 1
             )
-            .hourly_cost(overhead),
+            .hourly_cost(overhead)
+            .and_then(|cost| cost.carried()),
             Ok(PricePerTime::new(dec!(2.04)))
         );
         // 8760 € a year over 8760 hours, not doubled.
         assert_eq!(
-            expanded(machine(0, 0, 0), model, environment(dec!(0), dec!(1), 730), 1).hourly_cost(overhead),
+            expanded(machine(0, 0, 0), model, environment(dec!(0), dec!(1), 730), 1)
+                .hourly_cost(overhead)
+                .and_then(|cost| cost.carried()),
             Ok(PricePerTime::new(1))
         );
     }
@@ -597,13 +602,15 @@ mod tests {
         place.fixed_costs = None;
 
         assert_eq!(
-            expanded(bambi, model, place, 1).hourly_cost(overhead),
+            expanded(bambi, model, place, 1)
+                .hourly_cost(overhead)
+                .and_then(|cost| cost.carried()),
             Ok(PricePerTime::new(dec!(2.04)))
         );
     }
 
     #[test]
-    fn hourly_cost_fails_when_too_large_for_a_decimal() {
+    fn hourly_cost_cannot_be_carried_when_too_large_for_a_decimal() {
         let mut costly = machine(0, 0, 0);
         let model = machine_model(110, 1, 0);
 
@@ -611,7 +618,12 @@ mod tests {
 
         let costly = expanded(costly, model, environment(dec!(0.21), dec!(0.35), 450), 1);
 
-        assert_eq!(costly.hourly_cost(Settings::default().overhead_rate), Err(InexactError));
+        assert_eq!(
+            costly
+                .hourly_cost(Settings::default().overhead_rate)
+                .and_then(|cost| cost.carried()),
+            Err(InexactError)
+        );
         assert_eq!(costly.lifetime_used(), Ok(Scalar::default()));
     }
 

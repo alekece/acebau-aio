@@ -605,7 +605,7 @@ export interface paths {
 		/**
 		 * Adds a version to a product, numbered one more than the last number the product gave, which becomes its current
 		 *     version. A field the body leaves out takes the value of the current version until then, or for the first version,
-		 *     no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
+		 *     no description, a reseller divider of 2.2 and, when there is only one environment, that one. With `copy_files`, it starts with copies of the files and the 3D model
 		 *     of the current version, sharing their content, which either version can replace without changing the other. With
 		 *     `copy_options`, it starts with copies of the options of the current version, with their values. With
 		 *     `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their
@@ -638,9 +638,9 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A
-		 *     3D model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and
-		 *     answers the version as it is.
+		 * Changes the fields the body holds and keeps the others; `null` clears the labour time, the environment or the
+		 *     description, or removes the 3D model. A 3D model the version gives up is deleted unless something else holds it. An
+		 *     empty JSON object changes nothing and answers the version as it is.
 		 */
 		patch: operations['update_product_version'];
 		trace?: never;
@@ -818,6 +818,31 @@ export interface paths {
 		 *     its recipe lines unless `copy_recipe` is `false`.
 		 */
 		post: operations['copy_product_variant'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/cost': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of
+		 *     them has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model
+		 *     and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
+		 *     rated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,
+		 *     at its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best
+		 *     offer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are
+		 *     exact, carried to ten decimal places only once added up.
+		 */
+		get: operations['get_product_variant_cost'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1413,6 +1438,13 @@ export interface components {
 					/** @enum {string} */
 					status: 'none';
 			  };
+		/** @description What making something costs, excluding VAT, with each printed piece at best price and at best quality. */
+		ManufacturingCost: {
+			/** @description Each printed piece on the profile and machine that print it for least. */
+			best_price: components['schemas']['Price'];
+			/** @description Each printed piece on its best rated profiles, on the one and the machine that print it for least. */
+			best_quality: components['schemas']['Price'];
+		};
 		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
 		Material: {
 			category_id?: components['schemas']['ReferentialEntryId'] | null;
@@ -1542,7 +1574,8 @@ export interface components {
 		};
 		/**
 		 * @description A version to add to a product, which becomes its current version. A field left out takes the value of the current
-		 *     version until then, or for the product's first version, no description and a reseller divider of 2.2.
+		 *     version until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there
+		 *     is only one environment, that one.
 		 */
 		NewProductVersion: {
 			/**
@@ -1558,6 +1591,7 @@ export interface components {
 			 */
 			copy_variants?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
+			environment_id?: components['schemas']['EnvironmentId'] | null;
 			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
@@ -1921,6 +1955,14 @@ export interface components {
 			/** @description Its values, as [`NewProductVariant::values`] gives them. */
 			values: components['schemas']['ProductVariantValue'][];
 		};
+		/** @description What a variant costs to make, excluding VAT. */
+		ProductVariantCost: {
+			labour_cost: components['schemas']['Price'] | null;
+			manufacturing_cost: components['schemas']['ManufacturingCost'] | null;
+			product_variant_id: components['schemas']['ProductVariantId'];
+			/** @description What each line of its recipe costs, in the recipe's order. */
+			recipe_lines: components['schemas']['RecipeLineCost'][];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a variant of a product version.
@@ -2016,11 +2058,12 @@ export interface components {
 			id: components['schemas']['ProductVersionOptionId'];
 		};
 		/**
-		 * @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
-		 *     removes the 3D model.
+		 * @description The fields of a product version to change; a field left out keeps its value, and `null` clears the labour time, the
+		 *     environment or the description, or removes the 3D model.
 		 */
 		ProductVersionPatch: {
 			description?: components['schemas']['NonBlank'] | null;
+			environment_id?: components['schemas']['EnvironmentId'] | null;
 			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			model_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'];
@@ -2028,6 +2071,7 @@ export interface components {
 		};
 		ProductVersionRecord: {
 			description?: components['schemas']['NonBlank'] | null;
+			environment_id?: components['schemas']['EnvironmentId'] | null;
 			labour_time?: components['schemas']['NonNegative_Time'] | null;
 			model_file_id?: components['schemas']['FileId'] | null;
 			/**
@@ -2070,6 +2114,11 @@ export interface components {
 					/** @description How much of the material the variant takes, in the material's unit. */
 					quantity: components['schemas']['Positive_Scalar'];
 			  };
+		/** @description What a line of a variant's recipe costs. */
+		RecipeLineCost: {
+			cost: components['schemas']['ManufacturingCost'] | null;
+			recipe_line_id: components['schemas']['RecipeLineId'];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a line of a variant's recipe.
@@ -2231,7 +2280,7 @@ export interface components {
 			power_unit: components['schemas']['PreferredPowerUnit'];
 			/** @description The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default. */
 			reseller_target_margin: components['schemas']['Percentage'];
-			/** @description Which of a variant's manufacturing costs is shown and gives its margins; the median by default. */
+			/** @description Which of a variant's manufacturing costs is shown and gives its margins; at best quality by default. */
 			shown_cost: components['schemas']['ShownCost'];
 			/** @description The pattern new variants' SKUs are made from; `{collection}-{category}-{name}-{options}` by default. */
 			sku_pattern: components['schemas']['SkuPattern'];
@@ -2260,11 +2309,10 @@ export interface components {
 		 */
 		Shade: string;
 		/**
-		 * @description Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its
-		 *     margins.
+		 * @description Which of a variant's manufacturing costs is shown and gives its margins.
 		 * @enum {string}
 		 */
-		ShownCost: 'lowest' | 'median' | 'average' | 'highest';
+		ShownCost: 'best_price' | 'best_quality';
 		/**
 		 * @description The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, holds
 		 *     no NUL character, and in which each part in braces names a [`SkuPart`]. Building or deserializing one trims its
@@ -5204,7 +5252,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, or the product's first version comes without a price */
+			/** @description The body is malformed, a value breaks a rule, the product's first version comes without a price, or the environment does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -5344,7 +5392,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it or the environment does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -6156,6 +6204,51 @@ export interface operations {
 			};
 			/** @description The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_product_variant_cost: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+				/** @description The variant's identifier */
+				product_variant_id: components['schemas']['ProductVariantId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What the variant costs to make */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVariantCost'];
+				};
+			};
+			/** @description No version of this product has this identifier, or the version has no such variant */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

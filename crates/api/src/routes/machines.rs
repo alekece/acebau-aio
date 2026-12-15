@@ -30,7 +30,10 @@ impl MachineResponse {
     /// The figures of `machine`, calculated with `settings`.
     pub fn new(machine: Record<Expanded<Machine>>, settings: &Settings) -> Self {
         Self {
-            hourly_cost: machine.hourly_cost(settings.overhead_rate).ok(),
+            hourly_cost: machine
+                .hourly_cost(settings.overhead_rate)
+                .and_then(|cost| cost.carried())
+                .ok(),
             lifetime_used: machine.lifetime_used().ok(),
             lifetime: machine.lifetime_status(settings.lifetime_warning),
             id: machine.id,
