@@ -360,3 +360,92 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 	// Every line of the recipe, three pieces, three materials and a packaging, on one page.
 	await expect(page.locator('[id^="line-"][id$="-element"]')).toHaveCount(7);
 });
+
+test('keeps the products settings in the API and shows the SKU the pattern makes', async ({
+	page
+}) => {
+	const api = new FakeApi([], [], [], [], {}, [], [], [], [{ name: 'Lampe', prices: ['80'] }]);
+
+	api.variants.push({
+		id: 1,
+		productId: 1,
+		versionId: 1,
+		sku: 'ACE-LAM-LP-M-CA',
+		archived: false,
+		codes: { collection: 'ACE', category: 'LAM', name: 'LP', options: 'M-CA' }
+	});
+
+	await api.install(page);
+	await page.goto('/settings?tab=products');
+	await expect(page.locator('#sku-example')).toHaveText('ACE-LAM-LP-M-CA');
+
+	await page.locator('#sku-pattern').fill('AC/{category}/{options}');
+	await expect(page.locator('#sku-example')).toHaveText('AC/LAM/M-CA');
+	await page.locator('#sku-pattern').blur();
+	await page.locator('#margin-direct').fill('75');
+	await page.locator('#margin-direct').blur();
+	await page.locator('#loss-rate').fill('8');
+	await page.locator('#loss-rate').blur();
+	await page.locator('#shown-cost').click();
+	await page.getByRole('option', { name: 'La moyenne' }).click();
+	await expect
+		.poll(() => api.settings)
+		.toMatchObject({
+			sku_pattern: 'AC/{category}/{options}',
+			direct_target_margin: '0.75',
+			loss_rate: '0.08',
+			shown_cost: 'average'
+		});
+
+	await page.getByRole('button', { name: 'Nom', exact: true }).click();
+	await expect(page.locator('#sku-pattern')).toHaveValue('AC/{category}/{options}{name}');
+
+	await page.getByRole('button', { name: 'Rétablir le modèle par défaut' }).click();
+	await expect
+		.poll(() => api.settings.sku_pattern)
+		.toBe('{collection}-{category}-{name}-{options}');
+
+	await page.reload();
+	await expect(page.locator('#margin-direct')).toHaveValue('75');
+	await expect(page.locator('#loss-rate')).toHaveValue('8');
+});
+
+test('shows no SKU example without a variant in the catalogue', async ({ page }) => {
+	const api = new FakeApi();
+
+	await api.install(page);
+	await page.goto('/settings?tab=products');
+
+	await expect(page.locator('#sku-pattern')).toBeVisible();
+	await expect(page.locator('#sku-example')).toHaveText('');
+});
+
+test('saves nothing when a percent field is left empty', async ({ page }) => {
+	const api = new FakeApi();
+
+	await api.install(page);
+	await page.goto('/settings?tab=products');
+
+	await page.locator('#loss-rate').fill('');
+	await page.locator('#loss-rate').blur();
+	await page.locator('#margin-direct').focus();
+
+	await expect(page.getByText('Enregistré')).toHaveCount(0);
+	expect(api.settings.loss_rate).not.toBeUndefined();
+	await page.reload();
+	await expect(page.locator('#loss-rate')).not.toHaveValue('');
+});
+
+test('keeps the lifetime warning threshold in the API', async ({ page }) => {
+	const api = new FakeApi();
+
+	await api.install(page);
+	await page.goto('/settings?tab=machines');
+
+	await page.locator('#lifetime-warning').fill('90');
+	await page.locator('#lifetime-warning').blur();
+	await expect.poll(() => api.settings.lifetime_warning).toBe('0.9');
+
+	await page.reload();
+	await expect(page.locator('#lifetime-warning')).toHaveValue('90');
+});
