@@ -7,7 +7,7 @@ use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, Error, Executor, Singleton,
-    types::{NonNegative, Percentage, Positive},
+    types::{NonNegative, Percentage, Positive, SkuPattern},
 };
 
 /// Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its
@@ -107,6 +107,8 @@ pub enum PreferredDurationUnit {
 #[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))))]
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 pub struct Settings {
+    /// The pattern new variants' SKUs are made from; `{collection}-{category}-{name}-{options}` by default.
+    pub sku_pattern: SkuPattern,
     /// Which of a variant's manufacturing costs is shown and gives its margins; the median by default.
     pub shown_cost: ShownCost,
     /// The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %
@@ -142,6 +144,7 @@ impl Default for Settings {
         let percentage = |share| Percentage::new(Scalar::new(share)).expect("the share is from 0 to 1");
 
         Self {
+            sku_pattern: SkuPattern::default(),
             shown_cost: ShownCost::default(),
             loss_rate: NonNegative::new(Scalar::new(Decimal::new(5, 2))).expect("0.05 is not negative"),
             overhead_rate: NonNegative::new(Scalar::new(Decimal::new(3, 1))).expect("0.3 is not negative"),
@@ -195,7 +198,8 @@ impl<C: Connection> Singleton<Settings> for C {
              length_unit = $9, \
              mass_unit = $10, \
              power_unit = $11, \
-             duration_unit = $12",
+             duration_unit = $12, \
+             sku_pattern = $13",
         )
         .bind(settings.shown_cost)
         .bind(settings.loss_rate)
@@ -209,6 +213,7 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.mass_unit)
         .bind(settings.power_unit)
         .bind(settings.duration_unit)
+        .bind(&settings.sku_pattern)
         .execute(transaction.executor())
         .await?;
         transaction.commit().await?;
@@ -220,8 +225,8 @@ impl<C: Connection> Singleton<Settings> for C {
         sqlx::query(
             "INSERT INTO settings (shown_cost, loss_rate, overhead_rate, direct_target_margin, \
              reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
-             power_unit, duration_unit) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             power_unit, duration_unit, sku_pattern) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(settings.shown_cost)
@@ -236,6 +241,7 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.mass_unit)
         .bind(settings.power_unit)
         .bind(settings.duration_unit)
+        .bind(&settings.sku_pattern)
         .execute(self.executor())
         .await?;
 

@@ -3,7 +3,7 @@
 use acebau_database::{
     Connection, Database, IsolationLevel, Page, PageQuery, Record,
     models::{
-        FileId, MadeSku, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
+        FileId, MadeSku, MadeSkuQuery, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
         NewProductVersionOption, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
         ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
@@ -625,9 +625,10 @@ pub async fn list_product_variants(
 }
 
 /// Adds a variant to a product version: one value of each option of the version that uses values, among those the
-/// option uses. It gets the SKU of the pattern `{collection}-{category}-{name}-{options}`, each part replaced by the
-/// code of the product's collection, category and name and `{options}` by the codes of its values in the order of the
-/// options, joined by dashes; an empty part is left out with its separator.
+/// option uses. It gets the SKU of the settings' pattern, each part replaced by the code of the product's collection,
+/// category and name and `{options}` by the codes of its values in the order of the options, joined by dashes; an
+/// empty part is left out with its separator. When another variant of the version already has that SKU, it is
+/// followed by the smallest number from 2 that keeps it unique, such as `-2`.
 #[utoipa::path(
     post,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants",
@@ -641,7 +642,7 @@ pub async fn list_product_variants(
         (status = CREATED, description = "The added variant", body = ProductVariantRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`)", body = ErrorResponse),
-        (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -684,7 +685,7 @@ pub async fn add_product_variant(
         (status = CREATED, description = "The added copy", body = ProductVariantRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU", body = ErrorResponse),
-        (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -802,9 +803,10 @@ pub async fn delete_product_variant(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Tells the SKU a variant's values make now, from the codes of its product and its values: the SKU it has, another
-/// one no other variant of the version has, which regenerating gives it, another one a variant of the version has, or
-/// none when an option of the version lacks its value.
+/// Tells the SKU a variant's values make now, from the settings' pattern, or the `pattern` given to preview another
+/// one, and the codes of its product and its values: the SKU it has, another one no other variant of the version has,
+/// which regenerating with the settings' pattern gives it, another one a variant of the version has, or none when an
+/// option of the version lacks its value.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku",
@@ -813,22 +815,25 @@ pub async fn delete_product_variant(
         ("product_id" = ProductId, Path, description = "The product's identifier"),
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+        MadeSkuQuery,
     ),
     responses(
         (status = OK, description = "The SKU the variant's values make, compared with its own", body = MadeSku),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The pattern is blank or names an unknown part in braces", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_product_variant_sku(
     State(mut database): State<Database>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Query(query): Query<MadeSkuQuery>,
 ) -> Result<Json<MadeSku>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     let made = transaction
         .repository::<ProductVariant>()
-        .made_sku_of(product_id, product_version_id, product_variant_id)
+        .made_sku_of(product_id, product_version_id, product_variant_id, query)
         .await?;
 
     transaction.commit().await?;
@@ -836,8 +841,8 @@ pub async fn get_product_variant_sku(
     Ok(Json(made))
 }
 
-/// Regenerates a variant's SKU: gives it the SKU its values make now, when no other variant of the version has it. A
-/// variant already having it stays as it is.
+/// Regenerates a variant's SKU: gives it the SKU the settings' pattern makes from its values now, when no other variant
+/// of the version has it. A variant already having it stays as it is.
 #[utoipa::path(
     put,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku",
@@ -2030,6 +2035,98 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn new_variants_take_the_sku_of_the_settings_pattern_numbered_when_taken(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Lin"]).await;
+        let (_, version) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Valoria" }, "name": "Nova" }),
+        )
+        .await;
+        let size = add_option(
+            &app,
+            &version,
+            json!({ "referential_id": taille, "value_ids": [sizes[0]["id"], sizes[1]["id"]] }),
+        )
+        .await;
+        let colour = add_option(
+            &app,
+            &version,
+            json!({ "referential_id": couleur, "value_ids": [colours[0]["id"], colours[1]["id"]] }),
+        )
+        .await;
+        let values = |size_value: &Value, colour_value: &Value| json!({ "values": [value(&size, size_value), value(&colour, colour_value)] });
+
+        let (m_cafe, m_cafe_uri) = add_variant(&app, &version, values(&sizes[0], &colours[0])).await;
+
+        assert_eq!(m_cafe["sku"], "VAL-LAM-NOV-M-CA");
+
+        let (status, preview) = app
+            .get(&format!("{m_cafe_uri}/sku?pattern=AC/{{category}}/{{options}}"))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        assert_eq!(
+            preview,
+            json!({ "status": "free", "sku": "AC/LAM/M-CA" }),
+            "a pattern shows the SKU it would make"
+        );
+        assert_eq!(
+            app.get(&format!("{m_cafe_uri}/sku?pattern={{size}}")).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let (status, settings) = app
+            .json(
+                "PATCH",
+                "/api/settings",
+                &json!({ "sku_pattern": "AC/{category}/{options}" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{settings}");
+
+        let (l_lin, _) = add_variant(&app, &version, values(&sizes[1], &colours[1])).await;
+
+        assert_eq!(
+            l_lin["sku"], "AC/LAM/L-LI",
+            "a new variant gets the SKU of the settings' pattern"
+        );
+        assert_eq!(
+            app.get(&m_cafe_uri).await.1["sku"],
+            "VAL-LAM-NOV-M-CA",
+            "changing the pattern keeps the existing SKUs"
+        );
+        assert_eq!(
+            app.get(&format!("{m_cafe_uri}/sku")).await.1,
+            json!({ "status": "free", "sku": "AC/LAM/M-CA" })
+        );
+
+        app.json("PATCH", "/api/settings", &json!({ "sku_pattern": "AC-{name}" }))
+            .await;
+
+        let (m_lin, _) = add_variant(&app, &version, values(&sizes[0], &colours[1])).await;
+        let (l_cafe, l_cafe_uri) = add_variant(&app, &version, values(&sizes[1], &colours[0])).await;
+
+        assert_eq!(
+            (&m_lin["sku"], &l_cafe["sku"]),
+            (&json!("AC-NOV"), &json!("AC-NOV-2")),
+            "a SKU another variant has takes the first free number"
+        );
+        assert_eq!(
+            app.get(&format!("{l_cafe_uri}/sku")).await.1,
+            json!({ "status": "taken", "sku": "AC-NOV" }),
+            "regenerating is not numbered"
+        );
+
+        let (status, error) = app.json("PUT", &format!("{l_cafe_uri}/sku"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "sku_taken");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn variants_take_one_value_of_each_option_and_follow_their_values(pool: PgPool) {
         let app = TestApp::new(pool);
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
@@ -2549,7 +2646,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
 
-        let (status, error) = app
+        let (status, numbered) = app
             .json(
                 "POST",
                 &format!("{v1}/variants"),
@@ -2557,10 +2654,16 @@ mod tests {
             )
             .await;
 
-        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        let numbered_sku = format!("{}-2", brume_variant["sku"].as_str().unwrap());
+
+        assert_eq!(status, StatusCode::CREATED, "{numbered}");
         assert_eq!(
-            error["code"], "sku_taken",
-            "another variant cannot take an archived variant's SKU"
+            numbered["sku"], numbered_sku,
+            "a new variant is numbered rather than taking an archived variant's SKU"
+        );
+        assert_eq!(
+            app.delete(&format!("{v1}/variants/{}", numbered["id"])).await.0,
+            StatusCode::NO_CONTENT
         );
 
         let (status, v2) = app.json("POST", &versions_uri, &json!({ "copy_variants": true })).await;

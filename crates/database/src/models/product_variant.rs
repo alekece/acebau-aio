@@ -21,9 +21,9 @@ use crate::{
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, ReferentialEntryId,
+        ProductVersionOptionId, ReferentialEntryId, Settings,
     },
-    types::{Code, NonBlank, NonNegative, Positive},
+    types::{Code, NonBlank, NonNegative, Positive, SkuPart, SkuPattern},
 };
 
 /// Why a variant of a product version breaks a rule.
@@ -32,7 +32,8 @@ pub enum ProductVariantError {
     /// A variant takes one value of each option of its version that uses values, among those the option uses.
     #[error("a variant takes one of the values of each option of its version")]
     InvalidValues,
-    /// A variant's values make no SKU: an option of its version lacks its value, or no part of the SKU has a code.
+    /// A variant's values make no SKU: an option of its version lacks its value, or the SKU pattern makes a blank
+    /// one.
     #[error("the variant's values make no SKU")]
     NoSku,
 }
@@ -64,8 +65,8 @@ pub struct ProductVariant {
     /// Its values, one per option of its version, in the order of the options. An option has none once its value
     /// is deleted from its attribute, or when the option was given values after the variant.
     pub values: Vec<ProductVariantValue>,
-    /// Its SKU, unique within its version: made at creation from the codes of its product and its values, and kept
-    /// when they change.
+    /// Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its
+    /// product and its values, and kept when they change.
     pub sku: NonBlank,
     /// Its photo, when it has one.
     pub photo_file_id: Option<FileId>,
@@ -177,8 +178,17 @@ pub enum MadeSku {
     Free { sku: NonBlank },
     /// They make another SKU, which another variant of the version has.
     Taken { sku: NonBlank },
-    /// They make none: an option of the version lacks its value, or no part of the SKU has a code.
+    /// They make none: an option of the version lacks its value, or the pattern makes a blank SKU.
     None,
+}
+
+/// Which pattern makes the SKU a variant's values make: the settings' one, or another one to preview it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
+pub struct MadeSkuQuery {
+    /// The pattern to make the SKU from instead of the settings' one.
+    pub pattern: Option<SkuPattern>,
 }
 
 /// Which variants of product versions to find: every one, or only those of a version, taking a value of an option,
@@ -220,18 +230,19 @@ impl ProductVariantFilter {
 }
 
 impl SkuCodes {
-    /// The SKU of the pattern `{collection}-{category}-{name}-{options}`: each part becomes its code, the options the
-    /// codes of the values joined by dashes, and an empty part is left out with its separator. None when every part
-    /// is empty.
-    fn sku(&self) -> Option<NonBlank> {
-        let codes: Vec<String> = [&self.collection, &self.category, &self.name]
-            .into_iter()
-            .flatten()
-            .chain(&self.values)
-            .map(Code::to_string)
-            .collect();
+    /// The SKU `pattern` makes from these codes, the options being the codes of the values joined by dashes; none
+    /// when it is blank.
+    fn sku(&self, pattern: &SkuPattern) -> Option<NonBlank> {
+        let code_text = |code: &Option<Code>| code.as_ref().map(Code::to_string).unwrap_or_default();
 
-        NonBlank::new(&codes.join("-")).ok()
+        let sku = pattern.fill(|part| match part {
+            SkuPart::Collection => code_text(&self.collection),
+            SkuPart::Category => code_text(&self.category),
+            SkuPart::Name => code_text(&self.name),
+            SkuPart::Options => self.values.iter().map(Code::to_string).collect::<Vec<_>>().join("-"),
+        });
+
+        NonBlank::new(&sku).ok()
     }
 }
 
@@ -382,12 +393,13 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         Ok(ordered)
     }
 
-    /// The SKU the values `values`, in the order of the options, make for a variant of the version
-    /// `product_version_id`; none when no part of it has a code or a value no longer exists.
+    /// The SKU `pattern` makes from the values `values`, in the order of the options, for a variant of the version
+    /// `product_version_id`; none when it is blank or a value no longer exists.
     async fn make_sku(
         mut self,
         product_version_id: ProductVersionId,
         values: &[ProductVariantValue],
+        pattern: &SkuPattern,
     ) -> Result<Option<NonBlank>, Error> {
         let (collection, category, name) = sqlx::query_as(
             "SELECT collection.code, category.code, products.code FROM product_versions \
@@ -421,12 +433,35 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             values,
         };
 
-        Ok(codes.sku())
+        Ok(codes.sku(pattern))
     }
 
-    /// The SKU the values of `variant` make now; none when an option of its version lacks its value or no part of
-    /// the SKU has a code.
-    async fn made_sku(mut self, variant: &ProductVariant) -> Result<Option<NonBlank>, Error> {
+    /// `sku`, followed by the smallest number from 2 that no other variant of the version `product_version_id` has
+    /// with it when one already has it.
+    async fn number_sku(mut self, product_version_id: ProductVersionId, sku: NonBlank) -> Result<NonBlank, Error> {
+        let taken_skus: HashSet<NonBlank> =
+            sqlx::query_scalar("SELECT sku FROM product_variants WHERE product_version_id = $1")
+                .bind(product_version_id)
+                .fetch_all(self.executor())
+                .await?
+                .into_iter()
+                .collect();
+
+        if !taken_skus.contains(&sku) {
+            return Ok(sku);
+        }
+
+        let numbered_sku = (2u64..)
+            .filter_map(|number| NonBlank::new(&format!("{sku}-{number}")).ok())
+            .find(|candidate| !taken_skus.contains(candidate))
+            .unwrap_or(sku);
+
+        Ok(numbered_sku)
+    }
+
+    /// The SKU `pattern` makes from the values of `variant` now; none when an option of its version lacks its value or
+    /// the SKU is blank.
+    async fn made_sku(mut self, variant: &ProductVariant, pattern: &SkuPattern) -> Result<Option<NonBlank>, Error> {
         let options = self
             .repository::<ProductVersionOption>()
             .find(ProductVersionOptionFilter::from_product_version(
@@ -439,7 +474,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         };
 
         self.repository::<ProductVariant>()
-            .make_sku(variant.product_version_id, &values)
+            .make_sku(variant.product_version_id, &values, pattern)
             .await
     }
 
@@ -593,12 +628,14 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     }
 
     /// The SKU the values of the variant `id` of the version `product_version_id` of the product `product_id` make
-    /// now. Fails with [`Error::NotFound`] when the product has no such version or the version no such variant.
+    /// now, from the pattern `query` gives or else the settings' one. Fails with [`Error::NotFound`] when the product
+    /// has no such version or the version no such variant.
     pub async fn made_sku_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: ProductVariantId,
+        query: MadeSkuQuery,
     ) -> Result<MadeSku, Error> {
         let mut transaction = self.begin().await?;
 
@@ -608,11 +645,20 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .await?
             .data;
 
-        let made = match transaction.repository::<ProductVariant>().made_sku(&variant).await? {
+        let pattern = match query.pattern {
+            Some(pattern) => pattern,
+            None => transaction.singleton::<Settings>().fetch().await?.sku_pattern,
+        };
+
+        let made_sku = match transaction
+            .repository::<ProductVariant>()
+            .made_sku(&variant, &pattern)
+            .await?
+        {
             None => MadeSku::None,
             Some(sku) if sku == variant.sku => MadeSku::Current,
             Some(sku) => {
-                let taken: bool = sqlx::query_scalar(
+                let sku_is_taken: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM product_variants WHERE product_version_id = $1 AND sku = $2)",
                 )
                 .bind(product_version_id)
@@ -620,7 +666,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 .fetch_one(transaction.executor())
                 .await?;
 
-                if taken {
+                if sku_is_taken {
                     MadeSku::Taken { sku }
                 } else {
                     MadeSku::Free { sku }
@@ -630,13 +676,13 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok(made)
+        Ok(made_sku)
     }
 
     /// Gives the variant `id` of the version `product_version_id` of the product `product_id` the SKU its values make
-    /// now; a variant already having it stays as it is. Fails with [`Error::NotFound`] when the product has no such
-    /// version or the version no such variant, with [`ProductVariantError::NoSku`] when its values make no SKU, and
-    /// with [`Error::UniqueViolation`] when another variant of the version has that SKU.
+    /// now from the settings' pattern; a variant already having it stays as it is. Fails with [`Error::NotFound`] when
+    /// the product has no such version or the version no such variant, with [`ProductVariantError::NoSku`] when its
+    /// values make no SKU, and with [`Error::UniqueViolation`] when another variant of the version has that SKU.
     pub async fn regenerate_sku_of(
         mut self,
         product_id: ProductId,
@@ -655,9 +701,11 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .fetch_of(product_id, product_version_id, id)
             .await?;
 
+        let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
+
         let sku = transaction
             .repository::<ProductVariant>()
-            .made_sku(&variant)
+            .made_sku(&variant, &pattern)
             .await?
             .ok_or(ProductVariantError::NoSku)?;
 
@@ -916,10 +964,12 @@ impl<C: Connection> ReadOnlyRepository<ProductVariant> for C {
 }
 
 impl<C: Connection> Repository<ProductVariant> for C {
-    /// Adds a variant to the version, with the SKU its values make. Fails with [`Error::NotFound`] when the version
-    /// does not exist, with [`Error::InvalidValue`] when its values are not one of each option of the version that
-    /// uses values, among those it uses, or make no SKU, with [`Error::UniqueViolation`] when another variant of the
-    /// version takes its values or has its SKU, and with [`Error::ForeignKeyViolation`] when its photo does not exist.
+    /// Adds a variant to the version, with the SKU the settings' pattern makes from its values, followed by the
+    /// smallest number from 2 that keeps it unique within the version when another variant already has it. Fails with
+    /// [`Error::NotFound`] when the version does not exist, with [`Error::InvalidValue`] when its values are not one of
+    /// each option of the version that uses values, among those it uses, or make no SKU, with
+    /// [`Error::UniqueViolation`] when another variant of the version takes its values, and with
+    /// [`Error::ForeignKeyViolation`] when its photo does not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVariant),
@@ -936,11 +986,18 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .check_values(*product_version_id, None, &new.values)
             .await?;
 
+        let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
+
         let sku = transaction
             .repository::<ProductVariant>()
-            .make_sku(*product_version_id, &values)
+            .make_sku(*product_version_id, &values, &pattern)
             .await?
             .ok_or(ProductVariantError::NoSku)?;
+
+        let sku = transaction
+            .repository::<ProductVariant>()
+            .number_sku(*product_version_id, sku)
+            .await?;
 
         let variant = ProductVariant {
             product_version_id: *product_version_id,
@@ -1017,7 +1074,10 @@ mod tests {
             values: vec![code("L"), code("CA")],
         };
 
-        assert_eq!(codes.sku(), Some(NonBlank::new("OND-LAM-L-CA").unwrap()));
+        assert_eq!(
+            codes.sku(&SkuPattern::default()),
+            Some(NonBlank::new("OND-LAM-L-CA").unwrap())
+        );
 
         let named = SkuCodes {
             name: Some(code("MIR")),
@@ -1025,7 +1085,10 @@ mod tests {
             ..codes
         };
 
-        assert_eq!(named.sku(), Some(NonBlank::new("OND-LAM-MIR").unwrap()));
+        assert_eq!(
+            named.sku(&SkuPattern::default()),
+            Some(NonBlank::new("OND-LAM-MIR").unwrap())
+        );
 
         let empty = SkuCodes {
             collection: None,
@@ -1034,7 +1097,7 @@ mod tests {
             values: Vec::new(),
         };
 
-        assert_eq!(empty.sku(), None);
+        assert_eq!(empty.sku(&SkuPattern::default()), None);
     }
 
     #[test]
@@ -1221,12 +1284,12 @@ mod tests {
 
         let sku = database
             .repository::<ProductVariant>()
-            .make_sku(version.id, &[existing])
+            .make_sku(version.id, &[existing], &SkuPattern::default())
             .await
             .unwrap();
         let none = database
             .repository::<ProductVariant>()
-            .make_sku(version.id, &[existing, missing])
+            .make_sku(version.id, &[existing, missing], &SkuPattern::default())
             .await
             .unwrap();
 

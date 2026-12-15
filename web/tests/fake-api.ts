@@ -252,6 +252,7 @@ export class FakeApi {
 
 	/** The shared settings, the API's defaults until changed. */
 	readonly settings: Settings = {
+		sku_pattern: '{collection}-{category}-{name}-{options}',
 		shown_cost: 'median',
 		loss_rate: '0.05',
 		overhead_rate: '0.3',

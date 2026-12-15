@@ -4580,7 +4580,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a variant to a product version: one value of each option of the version that uses values, among those the\noption uses. It gets the SKU of the pattern `{collection}-{category}-{name}-{options}`, each part replaced by the\ncode of the product's collection, category and name and `{options}` by the codes of its values in the order of the\noptions, joined by dashes; an empty part is left out with its separator.",
+        "summary": "Adds a variant to a product version: one value of each option of the version that uses values, among those the\noption uses. It gets the SKU of the settings' pattern, each part replaced by the code of the product's collection,\ncategory and name and `{options}` by the codes of its values in the order of the options, joined by dashes; an\nempty part is left out with its separator. When another variant of the version already has that SKU, it is\nfollowed by the smallest number from 2 that keeps it unique, such as `-2`.",
         "operationId": "add_product_variant",
         "parameters": [
           {
@@ -4634,7 +4634,7 @@
             }
           },
           "409": {
-            "description": "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)",
+            "description": "Another variant of the version takes these values (`variant_taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4963,7 +4963,7 @@
             }
           },
           "409": {
-            "description": "Another variant of the version takes these values (`variant_taken`) or has the SKU they make (`sku_taken`)",
+            "description": "Another variant of the version takes these values (`variant_taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5000,7 +5000,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells the SKU a variant's values make now, from the codes of its product and its values: the SKU it has, another\none no other variant of the version has, which regenerating gives it, another one a variant of the version has, or\nnone when an option of the version lacks its value.",
+        "summary": "Tells the SKU a variant's values make now, from the settings' pattern, or the `pattern` given to preview another\none, and the codes of its product and its values: the SKU it has, another one no other variant of the version has,\nwhich regenerating with the settings' pattern gives it, another one a variant of the version has, or none when an\noption of the version lacks its value.",
         "operationId": "get_product_variant_sku",
         "parameters": [
           {
@@ -5029,6 +5029,15 @@
             "schema": {
               "$ref": "#/components/schemas/ProductVariantId"
             }
+          },
+          {
+            "name": "pattern",
+            "in": "query",
+            "description": "The pattern to make the SKU from instead of the settings' one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SkuPattern"
+            }
           }
         ],
         "responses": {
@@ -5044,6 +5053,16 @@
           },
           "404": {
             "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The pattern is blank or names an unknown part in braces",
             "content": {
               "application/json": {
                 "schema": {
@@ -5068,7 +5087,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Regenerates a variant's SKU: gives it the SKU its values make now, when no other variant of the version has it. A\nvariant already having it stays as it is.",
+        "summary": "Regenerates a variant's SKU: gives it the SKU the settings' pattern makes from its values now, when no other variant\nof the version has it. A variant already having it stays as it is.",
         "operationId": "regenerate_product_variant_sku",
         "parameters": [
           {
@@ -7279,7 +7298,7 @@
           },
           {
             "type": "object",
-            "description": "They make none: an option of the version lacks its value, or no part of the SKU has a code.",
+            "description": "They make none: an option of the version lacks its value, or the pattern makes a blank SKU.",
             "required": [
               "status"
             ],
@@ -8858,7 +8877,7 @@
               },
               "sku": {
                 "$ref": "#/components/schemas/NonBlank",
-                "description": "Its SKU, unique within its version: made at creation from the codes of its product and its values, and kept\nwhen they change."
+                "description": "Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its\nproduct and its values, and kept when they change."
               },
               "values": {
                 "type": "array",
@@ -9420,6 +9439,7 @@
         "type": "object",
         "description": "The settings shared by every screen and the MCP server, each with its default until it is set.",
         "required": [
+          "sku_pattern",
           "shown_cost",
           "loss_rate",
           "overhead_rate",
@@ -9478,6 +9498,10 @@
             "$ref": "#/components/schemas/ShownCost",
             "description": "Which of a variant's manufacturing costs is shown and gives its margins; the median by default."
           },
+          "sku_pattern": {
+            "$ref": "#/components/schemas/SkuPattern",
+            "description": "The pattern new variants' SKUs are made from; `{collection}-{category}-{name}-{options}` by default."
+          },
           "table_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32",
             "description": "How many rows a page of a table inside a page shows, above 0; 10 by default."
@@ -9520,6 +9544,9 @@
           "shown_cost": {
             "$ref": "#/components/schemas/ShownCost"
           },
+          "sku_pattern": {
+            "$ref": "#/components/schemas/SkuPattern"
+          },
           "table_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32"
           }
@@ -9539,6 +9566,10 @@
           "average",
           "highest"
         ]
+      },
+      "SkuPattern": {
+        "type": "string",
+        "description": "The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, holds\nno NUL character, and in which each part in braces names a [`SkuPart`]. Building or deserializing one trims its\nsurrounding whitespace; one read from the database keeps the stored text exactly."
       },
       "Supplier": {
         "type": "object",
