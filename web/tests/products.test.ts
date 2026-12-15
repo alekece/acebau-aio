@@ -649,7 +649,10 @@ function withLamp(variants: string[][] = []) {
 				variants
 			}
 		],
-		[{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' }]
+		[
+			{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' },
+			{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Ardoise', shade: '#5b6670' }
+		]
 	);
 }
 
@@ -957,6 +960,8 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 	await page.locator('[id^="line-"][id$="-quantity"]').nth(0).blur();
 	await page.locator('[id^="line-"][id$="-quantity"]').nth(1).fill('200');
 	await page.locator('[id^="line-"][id$="-quantity"]').nth(1).blur();
+	await page.locator('[id^="line-"][id$="-filament"]').click();
+	await page.getByRole('option', { name: 'Ardoise', exact: true }).click();
 	await expect
 		.poll(() => recipeOf(api, 1))
 		.toEqual([
@@ -965,7 +970,7 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 				kind: 'printed_piece',
 				printed_piece_id: 1,
 				printed_piece_version_id: 1,
-				filament_id: 1,
+				filament_id: 2,
 				count: 3
 			},
 			{ kind: 'material', material_id: 1, quantity: '2' }
