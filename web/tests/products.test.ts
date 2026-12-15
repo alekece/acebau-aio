@@ -217,9 +217,7 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 	expect(api.files.get(model)?.content.toString()).toBe('corrected');
 });
 
-test('replaces and removes a file, and shows one whose type was deleted as to complete', async ({
-	page
-}) => {
+test('replaces and removes a file', async ({ page }) => {
 	const api = withProducts([{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
 	await open(page, api, '/products/1');
@@ -246,12 +244,6 @@ test('replaces and removes a file, and shows one whose type was deleted as to co
 	expect(api.filesOf(product, api.currentVersionOf(product)!)).toEqual([
 		{ name: 'notice-v2.pdf', type: 'Notice' }
 	]);
-
-	api.entries('file_type').splice(0);
-	await page.reload();
-	await expect(
-		page.getByRole('row').filter({ hasText: 'notice-v2.pdf' }).getByText('À compléter')
-	).toBeVisible();
 });
 
 test('a new version can start from another price, without the files', async ({ page }) => {
@@ -393,15 +385,19 @@ test('creates no product when its first version is refused', async ({ page }) =>
 	await expect.poll(() => api.products.length).toBe(0);
 });
 
-/** Picks the values in the value picker `id`, creating those it does not offer yet. */
+/** Picks the values in the value picker `id`, creating those it does not offer yet; each must leave one option. */
 async function pickValues(page: Page, id: string, values: string[]) {
 	await page.locator(id).click();
 	for (const value of values) {
 		await page.getByPlaceholder('Rechercher…').last().fill(value);
-		await page
+
+		const option = page
 			.getByRole('option', { name: new RegExp(`^(${value}|Créer « ${value} »)$`) })
-			.first()
-			.click();
+			.first();
+
+		// Click once the search has filtered the list down to it, not while the list is still shifting.
+		await expect(page.getByRole('option')).toHaveCount(1);
+		await option.click();
 	}
 	await page.keyboard.press('Escape');
 }
@@ -536,35 +532,6 @@ test('an option confirmed while the model uploads stays once the upload ends', a
 	await expect(page.locator('#option-0-values')).toHaveText('Café');
 });
 
-test('an option whose attribute was deleted is to complete until another is chosen', async ({
-	page
-}) => {
-	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
-
-	await open(page, api, '/products/1');
-	await addOption(page, 'Teinte', ['Sable']);
-
-	const teinte = api.referentials.find((item) => item.name === 'Teinte')!;
-
-	await page.evaluate((id) => fetch(`/api/referentials/${id}`, { method: 'DELETE' }), teinte.id);
-	await page.reload();
-
-	const row = page.getByRole('row').filter({ has: page.locator('#option-0-name') });
-
-	await expect(row.getByText('À compléter')).toBeVisible();
-	await expect(page.locator('#option-0-name')).toHaveValue('Teinte');
-
-	await choose(page, '#option-0-source', 'Couleur');
-	await pickValues(page, '#option-0-values', ['Café']);
-	await expect(row.getByText('À compléter')).toHaveCount(0);
-
-	const lamp = api.products[0];
-
-	await expect
-		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
-		.toEqual([{ name: 'Teinte', attribute: 'Couleur', values: ['Café'] }]);
-});
-
 test('a new version starts from the options of the previous one, or without them', async ({
 	page
 }) => {
@@ -596,14 +563,18 @@ test('a new version starts from the options of the previous one, or without them
 	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([]);
 });
 
-/** A lamp whose current version offers two sizes and three colours, with the variants given by their values. */
+/**
+ * A lamp whose current version offers two sizes and three colours, with the variants given by their values, and what
+ * a recipe can use: a base in two versions, the second current, a lampshade, a filament, a cable in metres and a box
+ * of the packaging kind.
+ */
 function withLamp(variants: string[][] = []) {
 	return new FakeApi(
 		[],
 		[],
 		[],
 		[],
-		{},
+		{ filament_kind: [{ name: 'PLA' }] },
 		[
 			{ name: 'Taille', shape: 'code', entries: [{ name: 'M' }, { name: 'L' }] },
 			{
@@ -616,8 +587,20 @@ function withLamp(variants: string[][] = []) {
 				]
 			}
 		],
-		[],
-		[],
+		[
+			{
+				reference: 'NUV-SOCLE-M',
+				files: [
+					{ name: 'socle-1.3mf', content: 'v1' },
+					{ name: 'socle-2.3mf', content: 'v2' }
+				]
+			},
+			{ reference: 'NUV-ABAT-M' }
+		],
+		[
+			{ name: 'Câble textile', unit: 'metre' },
+			{ name: 'Boîte kraft', unit: 'piece', kind: 'packaging' }
+		],
 		[
 			{
 				category: 'Lampe',
@@ -629,6 +612,10 @@ function withLamp(variants: string[][] = []) {
 				],
 				variants
 			}
+		],
+		[
+			{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' },
+			{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Ardoise', shade: '#5b6670' }
 		]
 	);
 }
@@ -862,4 +849,154 @@ test('the Products list counts the variants and unfolds them, each opening its p
 	await rows(page).nth(1).getByRole('cell').nth(1).click();
 	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/2$/);
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-LI' })).toBeVisible();
+});
+
+/** Adds a line using `element` to the recipe shown, with the colour of its filament for a printed piece, and how much it takes. */
+async function addRecipeLine(page: Page, element: string, quantity: string, filament?: string) {
+	await page.getByRole('button', { name: 'Nouvel élément' }).click();
+	await page.locator('#line-new-element').click();
+	await page.getByRole('option', { name: element, exact: true }).click();
+	if (filament) {
+		await page.locator('#line-new-filament').click();
+		await page.getByRole('option', { name: filament, exact: true }).click();
+	}
+	await page.locator('#line-new-quantity').fill(quantity);
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	await expect(page.locator('#line-new-element')).toHaveCount(0);
+}
+
+/** The elements of the recipe shown, in the order of its rows. */
+function recipeElements(page: Page) {
+	return page.locator('[id^="line-"][id$="-element"]');
+}
+
+/** The recipe of the variant `variant` in the fake API: what each line uses, and how much of it. */
+function recipeOf(api: FakeApi, variant: number) {
+	return api.recipeLines
+		.filter((line) => line.product_variant_id === variant)
+		.map((line) =>
+			line.kind === 'printed_piece'
+				? {
+						kind: line.kind,
+						printed_piece_id: line.printed_piece_id,
+						printed_piece_version_id: line.printed_piece_version_id,
+						filament_id: line.filament_id,
+						count: line.count
+					}
+				: { kind: line.kind, material_id: line.material_id, quantity: line.quantity }
+		);
+}
+
+test('saves the recipe through the API, grouped, and edits and removes its lines', async ({
+	page
+}) => {
+	const api = withLamp([['M', 'Café']]);
+
+	await open(page, api, '/products/1/versions/2/variants/1');
+	await expect(page.getByText("Rien pour l'instant")).toBeVisible();
+
+	// Lines take the units of their element and show no cost.
+	await addRecipeLine(page, 'Boîte kraft', '1');
+	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Sable');
+	await expect(page.locator('[id^="line-"][id$="-filament"]')).toHaveText('Filix PLA Sable');
+	await addRecipeLine(page, 'Câble textile', '150');
+	await expect(page.getByRole('columnheader', { name: 'Coût' })).toHaveCount(0);
+	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Câble textile', 'Boîte kraft']);
+	expect(recipeOf(api, 1)).toEqual([
+		{ kind: 'material', material_id: 2, quantity: '1' },
+		{
+			kind: 'printed_piece',
+			printed_piece_id: 1,
+			printed_piece_version_id: 2,
+			filament_id: 1,
+			count: 1
+		},
+		{ kind: 'material', material_id: 1, quantity: '1.5' }
+	]);
+
+	// The lines stay, grouped, and each field saves as it changes.
+	await page.reload();
+	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Câble textile', 'Boîte kraft']);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	await page.getByRole('combobox', { name: 'Version' }).click();
+	await page.getByRole('option', { name: 'v1', exact: true }).click();
+	await page.locator('[id^="line-"][id$="-quantity"]').nth(0).fill('3');
+	await page.locator('[id^="line-"][id$="-quantity"]').nth(0).blur();
+	await page.locator('[id^="line-"][id$="-quantity"]').nth(1).fill('200');
+	await page.locator('[id^="line-"][id$="-quantity"]').nth(1).blur();
+	await page.locator('[id^="line-"][id$="-filament"]').click();
+	await page.getByRole('option', { name: 'Ardoise', exact: true }).click();
+	await expect
+		.poll(() => recipeOf(api, 1))
+		.toEqual([
+			{ kind: 'material', material_id: 2, quantity: '1' },
+			{
+				kind: 'printed_piece',
+				printed_piece_id: 1,
+				printed_piece_version_id: 1,
+				filament_id: 2,
+				count: 3
+			},
+			{ kind: 'material', material_id: 1, quantity: '2' }
+		]);
+
+	// The table sorts by a column, then removes a line once confirmed.
+	await page.getByRole('button', { name: 'Élément', exact: true }).click();
+	await expect(recipeElements(page)).toHaveText(['Boîte kraft', 'Câble textile', 'NUV-SOCLE-M']);
+	await page
+		.getByRole('row')
+		.filter({ hasText: 'Boîte kraft' })
+		.getByRole('button', { name: 'Retirer' })
+		.click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect(recipeElements(page)).toHaveText(['Câble textile', 'NUV-SOCLE-M']);
+	expect(recipeOf(api, 1)).toHaveLength(2);
+});
+
+test('a new variant can start from another recipe, and a copy takes its recipe unless unticked', async ({
+	page
+}) => {
+	const api = withLamp([['M', 'Café']]);
+
+	api.addRecipeLine(1, { kind: 'material', material_id: 1, quantity: '1.5' });
+	api.addRecipeLine(1, { kind: 'material', material_id: 2, quantity: '1' });
+	await open(page, api, '/products/1');
+
+	// A new variant starts with an empty recipe unless another one is picked.
+	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Nouvelle variante' });
+
+	await pickValue(page, dialog, 'Taille', 'L');
+	await expect(dialog.getByRole('combobox', { name: 'Recette de départ' })).toHaveText(
+		'Recette vide'
+	);
+	await dialog.getByRole('combobox', { name: 'Recette de départ' }).click();
+	await page.getByRole('option', { name: 'NUV-LAM-M-CA' }).click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
+	await expect(recipeElements(page)).toHaveText(['Câble textile', 'Boîte kraft']);
+	expect(recipeOf(api, 2)).toEqual(recipeOf(api, 1));
+
+	// A copy takes the recipe of its source, unless unticked.
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await variantRow(page, 'NUV-LAM-M-CA').getByRole('button', { name: 'Dupliquer' }).click();
+
+	let copy = page.getByRole('dialog', { name: 'Dupliquer' });
+
+	await expect(copy.getByLabel('Copier la recette')).toBeChecked();
+	await pickValue(page, copy, 'Couleur', 'Blé');
+	await copy.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-M-BL' })).toBeVisible();
+	await expect(recipeElements(page)).toHaveText(['Câble textile', 'Boîte kraft']);
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await variantRow(page, 'NUV-LAM-M-CA').getByRole('button', { name: 'Dupliquer' }).click();
+	copy = page.getByRole('dialog', { name: 'Dupliquer' });
+	await pickValue(page, copy, 'Couleur', 'Lin');
+	await copy.getByLabel('Copier la recette').click();
+	await copy.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-M-LI' })).toBeVisible();
+	await expect(page.getByText("Rien pour l'instant")).toBeVisible();
+	expect(recipeOf(api, 4)).toEqual([]);
 });

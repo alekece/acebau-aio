@@ -15,6 +15,9 @@ export type ProductVariantValue = components['schemas']['ProductVariantValue'];
 export type ProductVariantPatch = components['schemas']['ProductVariantPatch'];
 export type SkuPreview = components['schemas']['SkuPreview'];
 export type MadeSku = components['schemas']['MadeSku'];
+export type RecipeLine = components['schemas']['RecipeLineRecord'];
+export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
+type NewRecipeLine = components['schemas']['NewRecipeLine'];
 type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
 type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
@@ -379,26 +382,34 @@ export function previewVariantSku(id: number, version: number, values: ProductVa
 	);
 }
 
-/** Adds a variant with these values to the version `version` of the product `id`. */
-export function addVariant(id: number, version: number, values: ProductVariantValue[]) {
+/**
+ * Adds a variant with these values to the version `version` of the product `id`, its recipe starting as copies of the
+ * lines of the variant `recipeSource` when one is given, otherwise empty.
+ */
+export function addVariant(
+	id: number,
+	version: number,
+	values: ProductVariantValue[],
+	recipeSource: number | null = null
+) {
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { values }
+			body: { values, copy_recipe_from: recipeSource }
 		})
 	);
 }
 
 /**
  * Adds to the version `version` of the product `id` a copy of its variant `variant` with these values, taking its
- * photo, characteristics and price when `copyCharacteristics` is set.
+ * photo, characteristics and price when `copied.characteristics` is set, and its recipe when `copied.recipe` is.
  */
 export function copyVariant(
 	id: number,
 	version: number,
 	variant: number,
 	values: ProductVariantValue[],
-	copyCharacteristics: boolean
+	copied: { characteristics: boolean; recipe: boolean }
 ) {
 	return ApiError.unwrap(
 		api.POST(
@@ -407,8 +418,9 @@ export function copyVariant(
 				...variantPath(id, version, variant),
 				body: {
 					values,
-					copy_characteristics: copyCharacteristics,
-					copy_price: copyCharacteristics
+					copy_characteristics: copied.characteristics,
+					copy_price: copied.characteristics,
+					copy_recipe: copied.recipe
 				}
 			}
 		)
@@ -473,6 +485,131 @@ export function regenerateSku(id: number, version: number, variant: number) {
 		api.PUT(
 			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku',
 			variantPath(id, version, variant)
+		)
+	);
+}
+
+/**
+ * A recipe line as its row edits it: the printed piece or material it uses, none until one is picked, then for a
+ * printed piece the version it is used in and the filament it is printed in, and how much of it the variant takes as
+ * text, a count for a piece and a quantity in its unit for a material. An empty text or no choice stands for a field
+ * left blank.
+ */
+export type RecipeLineForm = {
+	kind: RecipeLine['kind'];
+	elementId: number | null;
+	pieceVersionId: number | null;
+	filamentId: number | null;
+	quantity: string;
+};
+
+/** A blank line, to pick its element first. */
+export function newRecipeLineForm(): RecipeLineForm {
+	return {
+		kind: 'material',
+		elementId: null,
+		pieceVersionId: null,
+		filamentId: null,
+		quantity: ''
+	};
+}
+
+/** The line's fields as its row edits them. */
+export function recipeLineForm(line: RecipeLine): RecipeLineForm {
+	return line.kind === 'printed_piece'
+		? {
+				kind: line.kind,
+				elementId: line.printed_piece_id,
+				pieceVersionId: line.printed_piece_version_id,
+				filamentId: line.filament_id,
+				quantity: String(line.count)
+			}
+		: {
+				kind: line.kind,
+				elementId: line.material_id,
+				pieceVersionId: null,
+				filamentId: null,
+				quantity: line.quantity
+			};
+}
+
+/** Whether the form has every field a line needs: its element, its quantity and, for a printed piece, its filament. */
+export function recipeLineReady(form: RecipeLineForm) {
+	return Boolean(form.elementId && form.quantity && (form.kind === 'material' || form.filamentId));
+}
+
+/** A ready form as the API adds it; a printed piece left without a version takes its current one. */
+function recipeLineBody(form: RecipeLineForm): NewRecipeLine {
+	return form.kind === 'printed_piece'
+		? {
+				kind: form.kind,
+				printed_piece_id: form.elementId!,
+				printed_piece_version_id: form.pieceVersionId,
+				filament_id: form.filamentId!,
+				count: Number(form.quantity)
+			}
+		: { kind: form.kind, material_id: form.elementId!, quantity: form.quantity };
+}
+
+/** The path of the recipe line `line` of the variant `variant` of the version `version` of the product `id`. */
+function recipeLinePath(id: number, version: number, variant: number, line: number) {
+	return {
+		params: {
+			path: {
+				product_id: id,
+				product_version_id: version,
+				product_variant_id: variant,
+				recipe_line_id: line
+			}
+		}
+	};
+}
+
+/**
+ * The lines of the recipe of the variant `variant` of the version `version` of the product `id`: its printed pieces,
+ * then its other materials, then its packaging, each group in the order its lines were added.
+ */
+export function listRecipeLines(id: number, version: number, variant: number) {
+	return ApiError.unwrap(
+		api.GET(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			variantPath(id, version, variant)
+		)
+	);
+}
+
+/** Adds the ready form to the recipe of the variant `variant` of the version `version` of the product `id`. */
+export function addRecipeLine(id: number, version: number, variant: number, form: RecipeLineForm) {
+	return ApiError.unwrap(
+		api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ ...variantPath(id, version, variant), body: recipeLineBody(form) }
+		)
+	);
+}
+
+/** Changes the fields of `patch` on the recipe line `line` of the variant `variant`, of the version `version` of the product `id`. */
+export function changeRecipeLine(
+	id: number,
+	version: number,
+	variant: number,
+	line: number,
+	patch: RecipeLinePatch
+) {
+	return ApiError.unwrap(
+		api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}',
+			{ ...recipeLinePath(id, version, variant, line), body: patch }
+		)
+	);
+}
+
+/** Deletes the recipe line `line` of the variant `variant` of the version `version` of the product `id` for good. */
+export function deleteRecipeLine(id: number, version: number, variant: number, line: number) {
+	return ApiError.unwrap(
+		api.DELETE(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}',
+			recipeLinePath(id, version, variant, line)
 		)
 	);
 }

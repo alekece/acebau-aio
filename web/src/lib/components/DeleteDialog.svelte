@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
@@ -12,7 +14,9 @@
 		title,
 		description,
 		alsoDeleted = [],
-		affected = [],
+		kept,
+		disabled = false,
+		children,
 		action
 	}: {
 		open?: boolean;
@@ -20,8 +24,12 @@
 		description: string;
 		/** Names of the items deleted along with this one, listed so the impact is clear. */
 		alsoDeleted?: readonly string[];
-		/** Names of the items kept but left with a field to fill in again, so nothing disappears unnoticed. */
-		affected?: readonly string[];
+		/** Items kept but changed by the deletion, introduced by their caption, so nothing changes unnoticed. */
+		kept?: { caption: string; names: readonly string[] };
+		/** Keeps the deletion from running, such as until a choice it needs is made. */
+		disabled?: boolean;
+		/** What the deletion asks for besides confirming, such as a choice, shown under the lists. */
+		children?: Snippet;
 		/** Deletes the item; the dialog closes once it succeeds and stays open on failure. */
 		action: () => Promise<unknown>;
 	} = $props();
@@ -53,13 +61,14 @@
 			<AlertDialog.Description>{description}</AlertDialog.Description>
 		</AlertDialog.Header>
 		{#if alsoDeleted.length > 0}{@render names(alsoDeleted)}{/if}
-		{#if affected.length > 0}
-			<p class="text-sm text-muted-foreground">{m.delete_affected()}</p>
-			{@render names(affected)}
+		{#if kept && kept.names.length > 0}
+			<p class="text-sm text-muted-foreground">{kept.caption}</p>
+			{@render names(kept.names)}
 		{/if}
+		{@render children?.()}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
-			<ActionButton variant="destructive" action={confirm}>{m.delete()}</ActionButton>
+			<ActionButton variant="destructive" action={confirm} {disabled}>{m.delete()}</ActionButton>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

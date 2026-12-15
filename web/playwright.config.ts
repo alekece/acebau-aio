@@ -1,10 +1,8 @@
-import { createHash } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
+import { checkoutPort } from './tests/port';
 
 // Outside CI the port derives from the checkout's path, so checkouts running side by side each serve their own build.
-const PORT = process.env.CI
-	? 4173
-	: 4174 + (createHash('sha256').update(process.cwd()).digest().readUInt16BE() % 1000);
+const PORT = process.env.CI ? 4173 : checkoutPort(process.cwd());
 
 // Headless browser tests of the built app; each test fakes the API with `page.route` and records its coverage.
 export default defineConfig({
