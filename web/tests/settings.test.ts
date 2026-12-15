@@ -387,14 +387,14 @@ test('keeps the products settings in the API and shows the SKU the pattern makes
 	await page.locator('#loss-rate').fill('8');
 	await page.locator('#loss-rate').blur();
 	await page.locator('#shown-cost').click();
-	await page.getByRole('option', { name: 'La moyenne' }).click();
+	await page.getByRole('option', { name: 'Meilleur prix' }).click();
 	await expect
 		.poll(() => api.settings)
 		.toMatchObject({
 			sku_pattern: 'AC/{category}/{options}',
 			direct_target_margin: '0.75',
 			loss_rate: '0.08',
-			shown_cost: 'average'
+			shown_cost: 'best_price'
 		});
 
 	await page.getByRole('button', { name: 'Nom', exact: true }).click();

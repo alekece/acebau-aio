@@ -90,6 +90,14 @@ impl Expanded<Machine> {
     /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
     /// divisor is 0.
     pub fn hourly_cost(&self, overhead_rate: NonNegative<Scalar>) -> Result<PricePerTime, InexactError> {
+        self.exact_hourly_cost(overhead_rate)?.carried()
+    }
+
+    /// Its [hourly cost](Self::hourly_cost), exact, to go on with a calculation. Fails when a divisor is 0.
+    pub(crate) fn exact_hourly_cost(
+        &self,
+        overhead_rate: NonNegative<Scalar>,
+    ) -> Result<Exact<PricePerTime>, InexactError> {
         let Self {
             entity: machine,
             metadata:
@@ -126,7 +134,7 @@ impl Expanded<Machine> {
 
         let machine_costs = electricity + amortization;
 
-        (machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share).carried()
+        Ok(machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share)
     }
 
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal

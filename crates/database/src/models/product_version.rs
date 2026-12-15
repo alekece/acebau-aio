@@ -12,7 +12,10 @@ use thiserror::Error;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{File, FileId, Product, ProductId, ProductVariant, ProductVersionFile, ProductVersionOption},
+    models::{
+        Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
+        ProductVersionOption,
+    },
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -63,13 +66,17 @@ pub struct ProductVersion {
     pub reseller_divider: ResellerDivider,
     /// The working time its variants take to make; unknown until set.
     pub labour_time: Option<NonNegative<Time>>,
+    /// The environment its variants are made in, whose labour rate pays their labour time; none until chosen or once
+    /// deleted.
+    pub environment_id: Option<EnvironmentId>,
     pub description: Option<NonBlank>,
     /// Its assembled 3D model, a 3MF, STEP or STL file, when it has one.
     pub model_file_id: Option<FileId>,
 }
 
 /// A version to add to a product, which becomes its current version. A field left out takes the value of the current
-/// version until then, or for the product's first version, no description and a reseller divider of 2.2.
+/// version until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there
+/// is only one environment, that one.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -91,6 +98,10 @@ pub struct NewProductVersion {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub labour_time: Option<Option<NonNegative<Time>>>,
+    /// The environment its variants are made in; `null` leaves it unchosen.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub environment_id: Option<Option<EnvironmentId>>,
     /// Its description; `null` gives it none.
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
@@ -108,8 +119,8 @@ pub struct NewProductVersion {
     pub copy_variants: bool,
 }
 
-/// The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
-/// removes the 3D model.
+/// The fields of a product version to change; a field left out keeps its value, and `null` clears the labour time, the
+/// environment or the description, or removes the 3D model.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -129,6 +140,9 @@ pub struct ProductVersionPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub labour_time: Option<Option<NonNegative<Time>>>,
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub environment_id: Option<Option<EnvironmentId>>,
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
@@ -285,8 +299,8 @@ impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
 impl<C: Connection> Repository<ProductVersion> for C {
     /// Adds a version to the product, numbered after the last number it gave and starting from its current version,
     /// and makes it current.
-    /// Fails with [`Error::NotFound`] when the product does not exist, and with [`Error::InvalidValue`] when its
-    /// first version comes without a price.
+    /// Fails with [`Error::NotFound`] when the product does not exist, with [`Error::InvalidValue`] when its first
+    /// version comes without a price, and with [`Error::ForeignKeyViolation`] when the environment does not exist.
     async fn insert(
         &mut self,
         (product_id, new): &(ProductId, NewProductVersion),
@@ -322,6 +336,14 @@ impl<C: Connection> Repository<ProductVersion> for C {
             labour_time: new
                 .labour_time
                 .unwrap_or_else(|| source.as_ref().and_then(|version| version.labour_time)),
+            environment_id: match (new.environment_id, &source) {
+                (Some(environment_id), _) => environment_id,
+                (None, Some(source)) => source.environment_id,
+                (None, None) => match transaction.repository::<Environment>().find(()).await?.as_slice() {
+                    [only] => Some(only.id),
+                    _ => None,
+                },
+            },
             description: new
                 .description
                 .clone()
@@ -330,14 +352,15 @@ impl<C: Connection> Repository<ProductVersion> for C {
         };
 
         let id = sqlx::query_scalar(
-            "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, description, \
-             model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+            "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
+             description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
         .bind(version.price)
         .bind(version.reseller_divider)
         .bind(version.labour_time)
+        .bind(version.environment_id)
         .bind(&version.description)
         .bind(version.model_file_id)
         .fetch_one(transaction.executor())
@@ -378,7 +401,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
 
     /// Changes the version as [`Repository::update`] does, deleting the 3D model it gives up unless something else
     /// holds it. Fails with [`Error::InvalidValue`] when the 3D model is not a 3MF, STEP or STL file, and with
-    /// [`Error::ForeignKeyViolation`] when it does not exist.
+    /// [`Error::ForeignKeyViolation`] when it or the environment does not exist.
     async fn update(
         &mut self,
         id: ProductVersionId,
@@ -447,19 +470,21 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             price: patch.price.unwrap_or(stored.price),
             reseller_divider: patch.reseller_divider.unwrap_or(stored.reseller_divider),
             labour_time: patch.labour_time.unwrap_or(stored.labour_time),
+            environment_id: patch.environment_id.unwrap_or(stored.environment_id),
             description: patch.description.unwrap_or(stored.description),
             model_file_id,
             ..stored
         };
 
         sqlx::query(
-            "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, description = $5, \
-             model_file_id = $6 WHERE id = $1",
+            "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, environment_id = $5, \
+             description = $6, model_file_id = $7 WHERE id = $1",
         )
         .bind(id)
         .bind(version.price)
         .bind(version.reseller_divider)
         .bind(version.labour_time)
+        .bind(version.environment_id)
         .bind(&version.description)
         .bind(version.model_file_id)
         .execute(transaction.executor())
@@ -675,6 +700,7 @@ mod tests {
                     price,
                     reseller_divider: ResellerDivider::DEFAULT,
                     labour_time: None,
+                    environment_id: None,
                     description: None,
                     model_file_id: None,
                 },

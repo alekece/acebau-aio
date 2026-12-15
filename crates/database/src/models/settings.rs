@@ -10,18 +10,17 @@ use crate::{
     types::{NonNegative, Percentage, Positive, SkuPattern},
 };
 
-/// Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its
-/// margins.
+/// Which of a variant's manufacturing costs is shown and gives its margins.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
-#[sqlx(type_name = "shown_cost", rename_all = "lowercase")]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "lowercase"))]
+#[sqlx(type_name = "shown_cost", rename_all = "snake_case")]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
 pub enum ShownCost {
-    Lowest,
+    /// Each printed piece on the profile and machine that print it for least.
+    BestPrice,
+    /// Each printed piece on its best rated profiles, on the one and the machine that print it for least.
     #[default]
-    Median,
-    Average,
-    Highest,
+    BestQuality,
 }
 
 /// The unit a length field opens in.
@@ -109,7 +108,7 @@ pub enum PreferredDurationUnit {
 pub struct Settings {
     /// The pattern new variants' SKUs are made from; `{collection}-{category}-{name}-{options}` by default.
     pub sku_pattern: SkuPattern,
-    /// Which of a variant's manufacturing costs is shown and gives its margins; the median by default.
+    /// Which of a variant's manufacturing costs is shown and gives its margins; at best quality by default.
     pub shown_cost: ShownCost,
     /// The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %
     /// more by default.
@@ -305,7 +304,7 @@ mod tests {
     async fn follows_the_singleton_contract(pool: PgPool) {
         let mut database = Database::from(pool);
         let initial = Settings {
-            shown_cost: ShownCost::Highest,
+            shown_cost: ShownCost::BestPrice,
             ..Default::default()
         };
         let patch = || SettingsPatch {

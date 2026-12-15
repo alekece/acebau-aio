@@ -1,5 +1,5 @@
--- Which of a variant's manufacturing costs is shown.
-CREATE TYPE shown_cost AS ENUM ('lowest', 'median', 'average', 'highest');
+-- Which of a variant's manufacturing costs is shown: at best price or at best quality.
+CREATE TYPE shown_cost AS ENUM ('best_price', 'best_quality');
 
 -- The units fields open in.
 CREATE TYPE preferred_length_unit AS ENUM ('mm', 'cm', 'm');

@@ -29,5 +29,11 @@ CREATE TABLE product_variant_values (
 
 CREATE INDEX product_variant_values_option_id_entry_id ON product_variant_values (option_id, entry_id);
 
--- The working time its variants take to make, unknown until set so that the versions already stored keep their data.
-ALTER TABLE product_versions ADD COLUMN labour_time numeric CHECK (labour_time >= 0);
+-- The working time its variants take to make, unknown until set so that the versions already stored keep their data,
+-- and the environment they are made in, whose labour rate the working time is paid at. Deleting the environment leaves
+-- the versions made in it without one.
+ALTER TABLE product_versions
+    ADD COLUMN labour_time numeric CHECK (labour_time >= 0),
+    ADD COLUMN environment_id bigint REFERENCES environments ON DELETE SET NULL;
+
+CREATE INDEX product_versions_environment_id ON product_versions (environment_id);
