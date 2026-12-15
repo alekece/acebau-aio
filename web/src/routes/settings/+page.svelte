@@ -224,8 +224,10 @@
 		return () => (current = false);
 	});
 
-	/** Saves a change to the settings of the products and machines. */
+	/** Saves a change to the settings of the products and machines, unless a field was left empty. */
 	function saveSettings(patch: SettingsPatch) {
+		if (Object.values(patch).some((value) => value === undefined)) return;
+
 		void autosave.save(() => changeSettings(patch), '/api/settings');
 	}
 

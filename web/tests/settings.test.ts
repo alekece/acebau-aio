@@ -420,6 +420,22 @@ test('shows no SKU example without a variant in the catalogue', async ({ page })
 	await expect(page.locator('#sku-example')).toHaveText('');
 });
 
+test('saves nothing when a percent field is left empty', async ({ page }) => {
+	const api = new FakeApi();
+
+	await api.install(page);
+	await page.goto('/settings?tab=products');
+
+	await page.locator('#loss-rate').fill('');
+	await page.locator('#loss-rate').blur();
+	await page.locator('#margin-direct').focus();
+
+	await expect(page.getByText('Enregistré')).toHaveCount(0);
+	expect(api.settings.loss_rate).not.toBeUndefined();
+	await page.reload();
+	await expect(page.locator('#loss-rate')).not.toHaveValue('');
+});
+
 test('keeps the lifetime warning threshold in the API', async ({ page }) => {
 	const api = new FakeApi();
 
