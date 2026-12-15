@@ -29,6 +29,24 @@ CREATE TABLE product_variant_values (
 
 CREATE INDEX product_variant_values_option_id_entry_id ON product_variant_values (option_id, entry_id);
 
+-- The variants as uses of their values and of the attributes of these values, once per value, each named by its
+-- product, its version's number and its SKU.
+CREATE VIEW product_variant_uses AS
+SELECT
+    'product_variant' AS item,
+    product_variants.id AS item_id,
+    variant_values.entry_id,
+    entries.referential_id,
+    concat_ws(' ', category.name, collection.name, products.name, 'v' || product_versions.number)
+        || ' · ' || product_variants.sku AS name
+FROM product_variant_values AS variant_values
+JOIN referential_entries AS entries ON entries.id = variant_values.entry_id
+JOIN product_variants ON product_variants.id = variant_values.variant_id
+JOIN product_versions ON product_versions.id = product_variants.product_version_id
+JOIN products ON products.id = product_versions.product_id
+JOIN referential_entries AS category ON category.id = products.category_id
+JOIN referential_entries AS collection ON collection.id = products.collection_id;
+
 -- The working time its variants take to make, unknown until set so that the versions already stored keep their data,
 -- and the environment they are made in, whose labour rate the working time is paid at. Deleting the environment leaves
 -- the versions made in it without one.

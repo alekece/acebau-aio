@@ -1,9 +1,13 @@
 //! The values read, aggregated or computed from the database rather than stored as records of their own: the brands
-//! and colour names filaments use, the price history of offers, and the offers of suppliers with their items.
+//! and colour names filaments use, the price history of offers, the offers of suppliers with their items, what
+//! product variants cost to make, and what they sell for and the margins they leave.
 
 mod filament_brand;
 mod filament_colour;
 mod offer_price;
+mod product_variant_cost;
+mod product_variant_figures;
+mod product_version_figures;
 mod supplier_offer;
 
 use crate::Error;
@@ -11,6 +15,11 @@ pub use crate::views::{
     filament_brand::FilamentBrand,
     filament_colour::FilamentColour,
     offer_price::{OfferPrice, OfferPriceFilter},
+    product_variant_cost::{
+        CostSplit, ManufacturingCost, ProductVariantCost, ProductVariantCostFilter, RecipeLineCost,
+    },
+    product_variant_figures::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
+    product_version_figures::{ProductVersionFigures, ProductVersionFiguresFilter, Span},
     supplier_offer::{SupplierOffer, SupplierOfferFilter},
 };
 

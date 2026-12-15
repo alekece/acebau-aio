@@ -3920,7 +3920,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VersionFigures"
+                  "$ref": "#/components/schemas/ProductVersionFigures"
                 }
               }
             }
@@ -4257,7 +4257,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Lists the options of a product version, those without an attribute first, then from the first added.",
+        "summary": "Lists the options of a product version, from the first added.",
         "operationId": "list_product_version_options",
         "parameters": [
           {
@@ -4281,7 +4281,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The version's options, those without an attribute first",
+            "description": "The version's options, from the first added",
             "content": {
               "application/json": {
                 "schema": {
@@ -4524,7 +4524,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
+            "description": "The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5146,7 +5146,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model\nand nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Each cost\nalso gives the one the settings show. Costs are exact, carried to ten decimal places only once added up.",
+        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model\nand nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are\nexact, carried to ten decimal places only once added up.",
         "operationId": "get_product_variant_cost",
         "parameters": [
           {
@@ -5183,7 +5183,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VariantCost"
+                  "$ref": "#/components/schemas/ProductVariantCost"
                 }
               }
             }
@@ -5253,7 +5253,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VariantFigures"
+                  "$ref": "#/components/schemas/ProductVariantFigures"
                 }
               }
             }
@@ -5936,7 +5936,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Deletes a referential created by the user and its entries for good.",
+        "summary": "Deletes a referential created by the user for good, with its entries, the options using it as their attribute and\nthe variants taking one of its values, with their photos unless something else holds them; listing its uses tells\nwhich beforehand.",
         "operationId": "delete_referential",
         "parameters": [
           {
@@ -5951,7 +5951,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The referential and its entries are deleted"
+            "description": "The referential, its entries, the options using it and the variants taking one of its values are deleted"
           },
           "404": {
             "description": "No referential has this identifier",
@@ -6265,7 +6265,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Deletes an entry of a referential for good; the items using it keep the field it filled, emptied.",
+        "summary": "Deletes an entry of a referential for good. The items using a term of a vocabulary take the replacement instead,\nall at once; the variants taking the value of an attribute are deleted, with their photos unless something else\nholds them. Listing the entry's uses tells which beforehand.",
         "operationId": "delete_entry",
         "parameters": [
           {
@@ -6285,14 +6285,43 @@
             "schema": {
               "$ref": "#/components/schemas/ReferentialEntryId"
             }
+          },
+          {
+            "name": "replacement_id",
+            "in": "query",
+            "description": "Another entry of the same built-in referential, which every item using the deleted entry takes instead.\nRequired when items use an entry of a built-in referential; refused for the value of an attribute.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "The entry is deleted"
+            "description": "The entry is deleted, its uses moved to the replacement or deleted"
           },
           "404": {
             "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Items use the term and no replacement is given (`entry_in_use`), or the replacement would give two products the same category, collection and name, or two filaments the same brand, kind and colour (`name_taken`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or a replacement is given for the value of an attribute",
             "content": {
               "application/json": {
                 "schema": {
@@ -6472,7 +6501,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Lists the items using a referential the user created as an attribute, the options of product versions, such as\nfor a confirmation before deleting it.",
+        "summary": "Lists the items using a referential the user created as an attribute, the options of product versions and the\nvariants taking one of its values, such as for a confirmation before deleting it.",
         "operationId": "list_referential_uses",
         "parameters": [
           {
@@ -6487,7 +6516,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The items using the referential, by name",
+            "description": "The items using the referential, by kind then name",
             "content": {
               "application/json": {
                 "schema": {
@@ -7227,6 +7256,13 @@
           },
           {
             "type": "string",
+            "description": "Items use the referential entry, which a replacement must take the place of before it is deleted.",
+            "enum": [
+              "entry_in_use"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The piece version already has a print profile for this machine model and nozzle diameter.",
             "enum": [
               "profile_taken"
@@ -7310,7 +7346,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReferentialEntryId",
-                "description": "An entry of the filament kinds, such as PLA Matte; deleting the entry empties it."
+                "description": "An entry of the filament kinds, such as PLA Matte."
               },
               {
                 "type": "null"
@@ -8018,7 +8054,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ReferentialEntryId",
-                "description": "An entry of the material categories; deleting the entry empties it."
+                "description": "An entry of the material categories."
               },
               {
                 "type": "null"
@@ -9383,17 +9419,14 @@
           {
             "type": "object",
             "description": "A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».\nUnique among products: its category, its collection and its name, of which only one product per category and\ncollection may lack it.",
+            "required": [
+              "category_id",
+              "collection_id"
+            ],
             "properties": {
               "category_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the product categories, such as Lampe; deleting the entry empties it."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "An entry of the product categories, such as Lampe."
               },
               "code": {
                 "oneOf": [
@@ -9407,15 +9440,8 @@
                 ]
               },
               "collection_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the collections, such as Ondra; deleting the entry empties it."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "An entry of the collections, such as Ondra."
               },
               "current_version_id": {
                 "oneOf": [
@@ -9513,6 +9539,108 @@
               "$ref": "#/components/schemas/ProductVariantValue"
             },
             "description": "Its values, as [`NewProductVariant::values`] gives them."
+          }
+        }
+      },
+      "ProductVariantCost": {
+        "type": "object",
+        "description": "What a variant costs to make, excluding VAT.",
+        "required": [
+          "product_variant_id",
+          "manufacturing_cost",
+          "labour_cost",
+          "recipe_lines"
+        ],
+        "properties": {
+          "labour_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "Its version's labour time at the labour rate of the version's environment; none until the version has both."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturing_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManufacturingCost",
+                "description": "Its recipe lines and its labour; none until each of them has a cost, or when too large to be calculated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_variant_id": {
+            "$ref": "#/components/schemas/ProductVariantId"
+          },
+          "recipe_lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeLineCost"
+            },
+            "description": "What each line of its recipe costs, in the recipe's order."
+          }
+        }
+      },
+      "ProductVariantFigures": {
+        "type": "object",
+        "description": "What a variant sells for and the margins it leaves, excluding VAT.",
+        "required": [
+          "product_variant_id",
+          "price",
+          "reseller_price",
+          "manufacturing_cost",
+          "direct_margin",
+          "reseller_margin"
+        ],
+        "properties": {
+          "direct_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Margin",
+                "description": "The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturing_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CostSplit",
+                "description": "The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe and\nits labour have a cost, or when too large to be calculated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Its price, its version's when it has none of its own."
+          },
+          "product_variant_id": {
+            "$ref": "#/components/schemas/ProductVariantId"
+          },
+          "reseller_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Margin",
+                "description": "The margin of a sale to a reseller at its reseller price; none without a manufacturing cost or at a price of 0."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reseller_price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "Its price over its version's reseller divider."
           }
         }
       },
@@ -9671,7 +9799,7 @@
                 "items": {
                   "$ref": "#/components/schemas/ProductVariantValue"
                 },
-                "description": "Its values, one per option of its version, in the order of the options. An option has none once its value\nis deleted from its attribute, or when the option was given values after the variant."
+                "description": "Its values, one per option of its version, in the order of the options. An option has none when it was given\nvalues after the variant; deleting a value deletes the variants taking it."
               },
               "weight": {
                 "oneOf": [
@@ -9727,6 +9855,86 @@
           }
         }
       },
+      "ProductVersionFigures": {
+        "type": "object",
+        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants, and the variants without the figure.",
+        "required": [
+          "product_version_id",
+          "variants",
+          "price",
+          "reseller_price",
+          "manufacturing_cost",
+          "direct_margin",
+          "reseller_margin"
+        ],
+        "properties": {
+          "direct_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Margin",
+                "description": "None without an active variant that has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturing_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Price",
+                "description": "The span of the manufacturing costs the settings show; none without an active variant that has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Price",
+                "description": "None without an active variant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_version_id": {
+            "$ref": "#/components/schemas/ProductVersionId"
+          },
+          "reseller_margin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Margin",
+                "description": "None without an active variant that has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reseller_price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Price",
+                "description": "None without an active variant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantFigures"
+            },
+            "description": "The figures of each variant, the active ones then the archived ones, each by SKU."
+          }
+        }
+      },
       "ProductVersionFilePatch": {
         "type": "object",
         "description": "The fields of a product version's file to change; a field left out keeps its value.",
@@ -9750,7 +9958,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the file types, such as Notice; deleting the entry empties it."
+                    "description": "An entry of the file types, such as Notice."
                   },
                   {
                     "type": "null"
@@ -9818,6 +10026,7 @@
             "description": "An option of a product version: an attribute, such as Couleur, under its name or a name of its own, such as\n« Couleur du socle », with the values it uses.",
             "required": [
               "product_version_id",
+              "referential_id",
               "value_ids"
             ],
             "properties": {
@@ -9825,7 +10034,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonBlank",
-                    "description": "Its own name; without it, the option takes its attribute's name, renamed with it. Deleting the attribute gives\nthe option the attribute's name as its own."
+                    "description": "Its own name; without it, the option takes its attribute's name, renamed with it."
                   },
                   {
                     "type": "null"
@@ -9837,15 +10046,8 @@
                 "description": "The version it is an option of; it never changes."
               },
               "referential_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialId",
-                    "description": "Its attribute, a referential the user created; none once the attribute is deleted, until another is chosen."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReferentialId",
+                "description": "Its attribute, a referential the user created; deleting the attribute deletes the option."
               },
               "value_ids": {
                 "type": "array",
@@ -10930,180 +11132,6 @@
             "type": "integer",
             "description": "How many values the whole list holds.",
             "minimum": 0
-          }
-        }
-      },
-      "VariantCost": {
-        "type": "object",
-        "description": "What a variant costs to make, excluding VAT.",
-        "required": [
-          "manufacturing_cost",
-          "labour_cost",
-          "recipe_lines"
-        ],
-        "properties": {
-          "labour_cost": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Price",
-                "description": "Its version's labour time at the labour rate of the version's environment; none until the version has both."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "manufacturing_cost": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ManufacturingCost",
-                "description": "Its recipe lines and its labour; none until each of them has a cost, or when too large to be calculated."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "recipe_lines": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecipeLineCost"
-            },
-            "description": "What each line of its recipe costs, in the recipe's order."
-          }
-        }
-      },
-      "VariantFigures": {
-        "type": "object",
-        "description": "What a variant sells for and the margins it leaves, excluding VAT.",
-        "required": [
-          "product_variant_id",
-          "price",
-          "reseller_price",
-          "manufacturing_cost",
-          "direct_margin",
-          "reseller_margin"
-        ],
-        "properties": {
-          "direct_margin": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Margin",
-                "description": "The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "manufacturing_cost": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CostSplit",
-                "description": "The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe and\nits labour have a cost, or when too large to be calculated."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "price": {
-            "$ref": "#/components/schemas/Price",
-            "description": "Its price, its version's when it has none of its own."
-          },
-          "product_variant_id": {
-            "$ref": "#/components/schemas/ProductVariantId"
-          },
-          "reseller_margin": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Margin",
-                "description": "The margin of a sale to a reseller at its reseller price; none without a manufacturing cost or at a price of 0."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reseller_price": {
-            "$ref": "#/components/schemas/Price",
-            "description": "Its price over its version's reseller divider."
-          }
-        }
-      },
-      "VersionFigures": {
-        "type": "object",
-        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants, and the variants without the figure.",
-        "required": [
-          "variants",
-          "price",
-          "reseller_price",
-          "manufacturing_cost",
-          "direct_margin",
-          "reseller_margin"
-        ],
-        "properties": {
-          "direct_margin": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Span_Margin",
-                "description": "None without an active variant that has one."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "manufacturing_cost": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Span_Price",
-                "description": "The span of the manufacturing costs the settings show; none without an active variant that has one."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "price": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Span_Price",
-                "description": "None without an active variant."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reseller_margin": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Span_Margin",
-                "description": "None without an active variant that has one."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reseller_price": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Span_Price",
-                "description": "None without an active variant."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "variants": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/VariantFigures"
-            },
-            "description": "The figures of each variant, the active ones then the archived ones, each by SKU."
           }
         }
       },

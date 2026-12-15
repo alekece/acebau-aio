@@ -42,6 +42,10 @@ type ProductVersion = components['schemas']['ProductVersionRecord'];
 type NewProductVersion = components['schemas']['NewProductVersion'];
 type ProductVersionPatch = components['schemas']['ProductVersionPatch'];
 type ProductVariant = components['schemas']['ProductVariantRecord'];
+type NewProductVariant = components['schemas']['NewProductVariant'];
+type ProductVariantPatch = components['schemas']['ProductVariantPatch'];
+type ProductVariantCopy = components['schemas']['ProductVariantCopy'];
+type ProductVariantValue = components['schemas']['ProductVariantValue'];
 type ProductVersionFile = components['schemas']['ProductVersionFileRecord'];
 type NewProductVersionFile = components['schemas']['NewProductVersionFile'];
 type ProductVersionOption = components['schemas']['ProductVersionOptionRecord'];
@@ -121,14 +125,18 @@ export type StoredPiece = {
 };
 
 /**
- * A product to start with: the names of its category and collection, an absent one standing for a deleted entry, its
- * own name, and the price of each of its versions, from the first; the last one is current.
+ * A product to start with: the names of its category and collection, its own name, and the price of each of its
+ * versions, from the first; the last one is current. Its last version has the options given, each an attribute the
+ * referentials seed with the names of the values it uses, and the variants given, each by the names of its values in
+ * the order of the options.
  */
 export type ProductSeed = {
-	category?: string;
-	collection?: string;
+	category: string;
+	collection: string;
 	name?: string;
 	prices?: string[];
+	options?: Array<{ attribute: string; values: string[] }>;
+	variants?: string[][];
 };
 
 /** A product as the fake API stores it, with its versions, from the first, and their files and options. */
@@ -138,12 +146,8 @@ export type StoredProduct = Product & {
 	options: ProductVersionOption[];
 };
 
-/** A variant of a product's version, with the codes its SKU is made of, by part of a SKU pattern. */
-export type StoredVariant = Pick<ProductVariant, 'id' | 'sku' | 'archived'> & {
-	productId: number;
-	versionId: number;
-	codes: Record<string, string>;
-};
+/** A variant of a product's version as the fake API stores it, with the product it belongs to. */
+export type StoredVariant = ProductVariant & { productId: number };
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
@@ -306,6 +310,7 @@ export class FakeApi {
 	#nextProductId = 1;
 	#nextProductVersionId = 1;
 	#nextOptionId = 1;
+	#nextVariantId = 1;
 
 	constructor(
 		environments: NewEnvironment[] = [],
@@ -347,16 +352,46 @@ export class FakeApi {
 
 			for (const file_id of fileIds.slice(1)) this.#addVersion(piece, { file_id });
 		}
-		for (const { category, collection, name, prices = [] } of products) {
+		for (const seed of products) {
+			const { category, collection, name, prices = [], options = [], variants = [] } = seed;
 			const product = this.#createProduct({
-				category: { name: category ?? '-' },
-				collection: { name: collection ?? '-' },
+				category: { name: category },
+				collection: { name: collection },
 				name
 			});
 
-			if (category === undefined) product.category_id = null;
-			if (collection === undefined) product.collection_id = null;
 			for (const price of prices) this.#addProductVersion(product, { price });
+
+			const version = product.versions.at(-1);
+
+			if (!version) continue;
+
+			const seeded = options.map(({ attribute, values }) => {
+				const referential = this.referentials.find((item) => item.name === attribute)!;
+				const entries = values.map((value) =>
+					referential.entries.find((entry) => entry.name === value)!
+				);
+				const option = this.#ordered({
+					id: this.#nextOptionId++,
+					product_version_id: version.id,
+					referential_id: referential.id,
+					name: null,
+					value_ids: entries.map((entry) => entry.id)
+				});
+
+				product.options.push(option);
+
+				return { option, entries };
+			});
+
+			for (const names of variants) {
+				const values = seeded.map(({ option, entries }, index) => ({
+					option_id: option.id,
+					value_id: entries.find((entry) => entry.name === names[index])!.id
+				}));
+
+				this.#addVariant(product, version, { values });
+			}
 		}
 	}
 
@@ -513,10 +548,6 @@ export class FakeApi {
 			return this.#answerForReferentials(route, path);
 		if (path.startsWith('/api/files')) return this.#answerForFiles(route, path);
 		if (path.startsWith('/api/printed-pieces')) return this.#answerForPieces(route, path);
-		const variantRoute =
-			/^\/api\/products\/(\d+)\/versions\/(\d+)\/variants(?:\/(\d+)\/sku)?$/.exec(path);
-
-		if (variantRoute) return this.#answerForVariants(route, variantRoute);
 		if (path.startsWith('/api/products')) return this.#answerForProducts(route, path);
 		if (path === '/api/settings') return this.#answerForSettings(route);
 
@@ -1109,8 +1140,8 @@ export class FakeApi {
 			return route.fulfill({ status: 201, json: shown(product) });
 		}
 
-		const [, id, versionId, part, partId] =
-			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options)(?:\/(\d+))?)?)?)?$/.exec(
+		const [, id, versionId, part, partId, action] =
+			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants)(?:\/(\d+|sku)(?:\/(sku|copies))?)?)?)?)?$/.exec(
 				path
 			) ?? [];
 		const product = this.products.find((item) => item.id === Number(id));
@@ -1132,11 +1163,7 @@ export class FakeApi {
 			});
 
 			if (body.copy_files && previous) {
-				const copy = (fileId: number) => {
-					const file = this.files.get(fileId)!;
-
-					return this.#storeFile(file.record.name, file.content).id;
-				};
+				const copy = (fileId: number) => this.#copyFile(fileId);
 
 				if (previous.model_file_id) added.model_file_id = copy(previous.model_file_id);
 				for (const file of product.files.filter(
@@ -1145,14 +1172,32 @@ export class FakeApi {
 					product.files.push({ ...file, id: copy(file.id), product_version_id: added.id });
 				}
 			}
-			if (body.copy_options && previous) {
+			// Copying the variants copies every option too, rather than only those whose values they take.
+			if ((body.copy_options || body.copy_variants) && previous) {
+				const copies = new Map<number, number>();
+
 				for (const option of product.options.filter(
 					(item) => item.product_version_id === previous.id
 				)) {
+					copies.set(option.id, this.#nextOptionId);
 					product.options.push({
 						...option,
 						id: this.#nextOptionId++,
 						product_version_id: added.id
+					});
+				}
+				for (const variant of body.copy_variants
+					? this.variants.filter((item) => item.product_version_id === previous.id)
+					: []) {
+					this.variants.push({
+						...variant,
+						id: this.#nextVariantId++,
+						product_version_id: added.id,
+						photo_file_id: variant.photo_file_id && this.#copyFile(variant.photo_file_id),
+						values: variant.values.map((value) => ({
+							...value,
+							option_id: copies.get(value.option_id)!
+						}))
 					});
 				}
 			}
@@ -1167,6 +1212,9 @@ export class FakeApi {
 
 			if (part === 'files') return this.#answerForProductFiles(route, product, version, partId);
 			if (part === 'options') return this.#answerForOptions(route, product, version, partId);
+			if (part === 'variants') {
+				return this.#answerForVariants(route, product, version, partId, action);
+			}
 
 			if (method === 'GET') return route.fulfill({ json: version });
 
@@ -1197,6 +1245,7 @@ export class FakeApi {
 				for (const file of product.files.filter((item) => !kept(item))) this.files.delete(file.id);
 				product.files = product.files.filter(kept);
 				product.options = product.options.filter(kept);
+				this.#deleteVariants((variant) => !kept(variant));
 				product.versions.splice(product.versions.indexOf(version), 1);
 
 				if (product.versions.length === 0) this.products.splice(this.products.indexOf(product), 1);
@@ -1248,6 +1297,7 @@ export class FakeApi {
 				if (version.model_file_id) this.files.delete(version.model_file_id);
 			}
 			for (const file of product.files) this.files.delete(file.id);
+			this.#deleteVariants((variant) => variant.productId === product.id);
 			this.products.splice(this.products.indexOf(product), 1);
 
 			return route.fulfill({ status: 204 });
@@ -1362,12 +1412,20 @@ export class FakeApi {
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
 			Object.assign(option, this.#ordered(changed));
+			this.#deleteVariants((variant) =>
+				variant.values.some(
+					(value) => value.option_id === option.id && !option.value_ids.includes(value.value_id)
+				)
+			);
 
 			return route.fulfill({ json: option });
 		}
 
 		if (request.method() === 'DELETE') {
 			product.options.splice(product.options.indexOf(option), 1);
+			this.#deleteVariants((variant) =>
+				variant.values.some((value) => value.option_id === option.id)
+			);
 
 			return route.fulfill({ status: 204 });
 		}
@@ -1482,25 +1540,302 @@ export class FakeApi {
 		return referential.entries.at(-1)!.id;
 	}
 
-	/** The variants of a version, and the SKU a pattern makes for one, from its codes. */
-	#answerForVariants(route: Route, [, product, version, variant]: RegExpExecArray) {
-		const variants = this.variants.filter(
-			(item) => item.productId === Number(product) && item.versionId === Number(version)
+	/**
+	 * The routes of a version's variants: listing them, those taking an option or value when asked, previewing the SKU
+	 * of values, adding one, reading, changing and deleting one, copying one, and telling or regenerating its SKU.
+	 */
+	#answerForVariants(
+		route: Route,
+		product: StoredProduct,
+		version: ProductVersion,
+		variantId: string | undefined,
+		action: string | undefined
+	) {
+		const request = route.request();
+		const method = request.method();
+		const variants = this.variants.filter((item) => item.product_version_id === version.id);
+
+		if (variantId === undefined) {
+			if (method === 'GET') {
+				const query = new URL(request.url()).searchParams;
+				const option = query.get('option');
+				const value = query.get('value');
+				const kept = variants.filter(
+					(variant) =>
+						(option === null && value === null) ||
+						variant.values.some(
+							(item) =>
+								(option === null || item.option_id === Number(option)) &&
+								(value === null || item.value_id === Number(value))
+						)
+				);
+
+				return route.fulfill({
+					json: kept.toSorted(
+						(a, b) => Number(a.archived) - Number(b.archived) || (a.sku < b.sku ? -1 : 1)
+					)
+				});
+			}
+
+			const added = this.#addVariant(product, version, request.postDataJSON() as NewProductVariant);
+
+			return 'code' in added
+				? FakeApi.#error(route, added.status, added.code)
+				: route.fulfill({ status: 201, json: added });
+		}
+
+		if (variantId === 'sku') {
+			const values = request.postDataJSON() as ProductVariantValue[];
+
+			if (this.#valuesRefusal(product, version, values, false))
+				return FakeApi.#error(route, 422, 'invalid_input');
+
+			const sku = this.#madeSku(product, version, values);
+
+			if (sku === undefined) return route.fulfill({ json: { status: 'none' } });
+
+			if (this.#valuesTaken(variants, values)) {
+				return route.fulfill({ json: { status: 'values_taken', sku } });
+			}
+
+			const numbered = FakeApi.#numbered(variants, sku);
+
+			return route.fulfill({
+				json: numbered === sku ? { status: 'free', sku } : { status: 'numbered', sku: numbered }
+			});
+		}
+
+		const variant = variants.find((item) => item.id === Number(variantId));
+
+		if (!variant) return FakeApi.#error(route, 404, 'not_found');
+
+		if (action === 'copies') {
+			const copy = request.postDataJSON() as ProductVariantCopy;
+			const characteristics = copy.copy_characteristics ?? true;
+			const added = this.#addVariant(product, version, {
+				values: copy.values,
+				...((copy.copy_price ?? true) && { price: variant.price }),
+				...(characteristics && {
+					photo_file_id: variant.photo_file_id && this.#copyFile(variant.photo_file_id),
+					length: variant.length,
+					width: variant.width,
+					height: variant.height,
+					weight: variant.weight
+				})
+			});
+
+			return 'code' in added
+				? FakeApi.#error(route, added.status, added.code)
+				: route.fulfill({ status: 201, json: added });
+		}
+
+		if (action === 'sku') {
+			const pattern = new URL(request.url()).searchParams.get('pattern') ?? undefined;
+			const sku = this.#madeSku(product, version, variant.values, pattern);
+			const taken = variants.some((other) => other !== variant && other.sku === sku);
+
+			if (method === 'PUT') {
+				if (sku === undefined) return FakeApi.#error(route, 422, 'invalid_input');
+				if (taken) return FakeApi.#error(route, 409, 'sku_taken');
+
+				variant.sku = sku;
+
+				return route.fulfill({ json: variant });
+			}
+
+			if (sku === undefined) return route.fulfill({ json: { status: 'none' } });
+
+			return route.fulfill({
+				json:
+					sku === variant.sku ? { status: 'current' } : { status: taken ? 'taken' : 'free', sku }
+			});
+		}
+
+		if (method === 'GET') return route.fulfill({ json: variant });
+
+		if (method === 'PATCH') {
+			const patch = request.postDataJSON() as ProductVariantPatch;
+
+			if (patch.values) {
+				if (this.#valuesRefusal(product, version, patch.values, true))
+					return FakeApi.#error(route, 422, 'invalid_input');
+				if (this.#valuesTaken(variants, patch.values, variant))
+					return FakeApi.#error(route, 409, 'variant_taken');
+			}
+
+			const refusal = this.#fileRefusal(patch.photo_file_id);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			if (patch.photo_file_id !== undefined && variant.photo_file_id) {
+				this.files.delete(variant.photo_file_id);
+			}
+			Object.assign(
+				variant,
+				patch,
+				patch.values && { values: this.#inOrder(product, version, patch.values) }
+			);
+
+			return route.fulfill({ json: variant });
+		}
+
+		if (method === 'DELETE') {
+			this.#deleteVariants((item) => item === variant);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/**
+	 * Adds a variant to the version with the SKU its values make, numbered when another variant has it; answers why
+	 * the API refuses it instead, if it does.
+	 */
+	#addVariant(product: StoredProduct, version: ProductVersion, body: NewProductVariant) {
+		const variants = this.variants.filter((item) => item.product_version_id === version.id);
+		const sku = this.#madeSku(product, version, body.values);
+
+		if (this.#valuesRefusal(product, version, body.values, true) || sku === undefined) {
+			return { status: 422, code: 'invalid_input' as const };
+		}
+
+		if (this.#valuesTaken(variants, body.values)) {
+			return { status: 409, code: 'variant_taken' as const };
+		}
+
+		const variant: StoredVariant = {
+			id: this.#nextVariantId++,
+			productId: product.id,
+			product_version_id: version.id,
+			sku: FakeApi.#numbered(variants, sku),
+			archived: false,
+			values: this.#inOrder(product, version, body.values),
+			photo_file_id: body.photo_file_id ?? null,
+			price: body.price ?? null,
+			length: body.length ?? null,
+			width: body.width ?? null,
+			height: body.height ?? null,
+			weight: body.weight ?? null
+		};
+
+		this.variants.push(variant);
+
+		return variant;
+	}
+
+	/** Deletes the variants `deleted` keeps, with their photos. */
+	#deleteVariants(deleted: (variant: StoredVariant) => boolean) {
+		for (const variant of this.variants.filter(deleted)) {
+			if (variant.photo_file_id) this.files.delete(variant.photo_file_id);
+			this.variants.splice(this.variants.indexOf(variant), 1);
+		}
+	}
+
+	/** The options of the version, in the order the API lists them, those without an attribute first. */
+	#optionsOf(product: StoredProduct, version: ProductVersion) {
+		return product.options
+			.filter((option) => option.product_version_id === version.id)
+			.toSorted(
+				(a, b) =>
+					Number(a.referential_id !== null) - Number(b.referential_id !== null) || a.id - b.id
+			);
+	}
+
+	/** The values in the order of the version's options. */
+	#inOrder(product: StoredProduct, version: ProductVersion, values: ProductVariantValue[]) {
+		return this.#optionsOf(product, version).flatMap(
+			(option) => values.find((value) => value.option_id === option.id) ?? []
 		);
+	}
 
-		if (variant === undefined) return route.fulfill({ json: variants });
+	/**
+	 * Whether the API refuses the values: one of an option the version lacks or of a value the option does not use,
+	 * two of the same option, or, when `complete`, an option using values without one.
+	 */
+	#valuesRefusal(
+		product: StoredProduct,
+		version: ProductVersion,
+		values: ProductVariantValue[],
+		complete: boolean
+	) {
+		const options = this.#optionsOf(product, version).filter((option) => option.value_ids.length);
+		const unknown = values.some(
+			(value) =>
+				!options.some(
+					(option) => option.id === value.option_id && option.value_ids.includes(value.value_id)
+				)
+		);
+		const repeated = new Set(values.map((value) => value.option_id)).size !== values.length;
 
-		const found = variants.find((item) => item.id === Number(variant));
+		return unknown || repeated || (complete && values.length !== options.length);
+	}
 
-		if (!found) return FakeApi.#error(route, 404, 'not_found');
+	/** Whether another variant than `except` takes these values. */
+	#valuesTaken(variants: StoredVariant[], values: ProductVariantValue[], except?: StoredVariant) {
+		const key = (list: ProductVariantValue[]) =>
+			list
+				.map((value) => `${value.option_id}:${value.value_id}`)
+				.toSorted()
+				.join(',');
 
-		const pattern =
-			new URL(route.request().url()).searchParams.get('pattern') ?? this.settings.sku_pattern;
-		const sku = pattern.replace(/\{(\w+)\}/g, (_, part: string) => found.codes[part] ?? '');
+		return variants.some((other) => other !== except && key(other.values) === key(values));
+	}
 
-		return route.fulfill({
-			json: sku === found.sku ? { status: 'current' } : { status: 'free', sku }
-		});
+	/**
+	 * The SKU the pattern, the settings' by default, makes from the codes of the product and the values, an empty
+	 * part leaving out its separator; none when an option using values lacks its value.
+	 */
+	#madeSku(
+		product: StoredProduct,
+		version: ProductVersion,
+		values: ProductVariantValue[],
+		pattern = this.settings.sku_pattern
+	) {
+		const codeOf = (id: number | null | undefined) =>
+			this.#referentials.flatMap((item) => item.entries).find((entry) => entry.id === id)?.code ??
+			'';
+		const codes = [];
+
+		for (const option of this.#optionsOf(product, version)) {
+			if (!option.value_ids.length) continue;
+
+			const value = values.find((item) => item.option_id === option.id);
+
+			if (!value) return undefined;
+
+			codes.push(codeOf(value.value_id));
+		}
+
+		const parts: Record<string, string> = {
+			collection: codeOf(product.collection_id),
+			category: codeOf(product.category_id),
+			name: product.code ?? '',
+			options: codes.filter(Boolean).join('-')
+		};
+		const sku = pattern
+			.replace(/\{(\w+)\}/g, (_, part: string) => parts[part] ?? '')
+			.replace(/([^\p{L}\p{N}])[^\p{L}\p{N}]+/gu, '$1')
+			.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+
+		return sku || undefined;
+	}
+
+	/** The SKU, followed by the smallest number from 2 that keeps it unique among the variants. */
+	static #numbered(variants: StoredVariant[], sku: string) {
+		const taken = (candidate: string) => variants.some((variant) => variant.sku === candidate);
+		let numbered = sku;
+
+		for (let number = 2; taken(numbered); number++) numbered = `${sku}-${number}`;
+
+		return numbered;
+	}
+
+	/** Stores a copy of the file `id`, sharing its name and content; answers the copy's identifier. */
+	#copyFile(id: number) {
+		const file = this.files.get(id)!;
+
+		return this.#storeFile(file.record.name, file.content).id;
 	}
 
 	/** The settings route: the settings, and a change to some of them; a page size must be a whole number above 0. */

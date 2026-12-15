@@ -19,11 +19,13 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
     Repository, SqlCompat,
     handle::AsRepository,
-    models::{Builtin, Referential, ReferentialId, ReferentialKind, ReferentialShape},
+    models::{
+        Builtin, BuiltinReferential, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape,
+    },
     types::{Code, NonBlank, Shade},
 };
 
-/// Why an entry breaks a rule of its referential's shape.
+/// Why an entry breaks a rule of its referential's shape, or cannot be deleted as asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ReferentialEntryError {
     /// Only the entries of a code or colour referential have a code.
@@ -35,6 +37,15 @@ pub enum ReferentialEntryError {
     /// Only the entries of a colour referential have a shade.
     #[error("the referential gives its entries no shade")]
     UnexpectedShade,
+    /// Items use the entry of a built-in referential to delete, and no replacement takes its place.
+    #[error("items use the entry, which needs a replacement to be deleted")]
+    InUse,
+    /// The replacement of a deleted entry is not another entry of its referential.
+    #[error("the replacement is not another entry of the deleted entry's referential")]
+    UnknownReplacement,
+    /// Only the entries of a built-in referential take a replacement when deleted.
+    #[error("the value of an attribute takes no replacement")]
+    UnexpectedReplacement,
 }
 
 /// Any of the referentials, for an identifier that names an entry without saying of which referential.
@@ -264,6 +275,16 @@ impl ReferentialEntryFilter {
     }
 }
 
+/// What takes the place of an entry being deleted.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
+pub struct ReferentialEntryDeletionQuery {
+    /// Another entry of the same built-in referential, which every item using the deleted entry takes instead.
+    /// Required when items use an entry of a built-in referential; refused for the value of an attribute.
+    pub replacement_id: Option<ReferentialEntryId>,
+}
+
 /// How many items use an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
 pub struct ReferentialEntryMetadata {
@@ -404,29 +425,23 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         Ok(id)
     }
 
-    /// The items using the entry `id`; none for an unknown entry.
+    /// The items using the entry `id`, by kind then name, such as the materials of a material category, or the options
+    /// using a value and the variants taking it; none for an unknown entry.
     pub async fn uses(mut self, id: ReferentialEntryId) -> Result<Vec<ReferentialEntryUse>, Error> {
         let uses = sqlx::query_as(concat!(
             "SELECT 'material' AS item, id AS item_id, name FROM materials WHERE category_id = $1 \
              UNION ALL SELECT 'filament', id, brand || ' ' || colour FROM filaments WHERE kind_id = $1 \
              UNION ALL SELECT 'product', products.id, concat_ws(' ', category.name, collection.name, products.name) \
              FROM products \
-             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
-             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
+             JOIN referential_entries AS category ON category.id = products.category_id \
+             JOIN referential_entries AS collection ON collection.id = products.collection_id \
              WHERE products.category_id = $1 OR products.collection_id = $1 \
              UNION ALL SELECT 'product_version_file', product_version_files.file_id, files.name FROM product_version_files \
              JOIN files ON files.id = product_version_files.file_id WHERE product_version_files.file_type_id = $1 \
              UNION ALL ",
             "SELECT item, item_id, name FROM product_version_option_uses \
              WHERE item_id IN (SELECT option_id FROM product_version_option_values WHERE entry_id = $1) \
-             UNION ALL SELECT 'product_variant', product_variants.id, \
-             concat_ws(' ', category.name, collection.name, products.name, 'v' || product_versions.number) \
-             || ' · ' || product_variants.sku FROM product_variants \
-             JOIN product_versions ON product_versions.id = product_variants.product_version_id \
-             JOIN products ON products.id = product_versions.product_id \
-             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
-             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
-             WHERE product_variants.id IN (SELECT variant_id FROM product_variant_values WHERE entry_id = $1) \
+             UNION ALL SELECT DISTINCT item, item_id, name FROM product_variant_uses WHERE entry_id = $1 \
              ORDER BY item, name",
         ))
         .bind(id)
@@ -446,6 +461,88 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                 .await?;
 
         if exists { Ok(()) } else { Err(Error::NotFound) }
+    }
+
+    /// Deletes the entry `id` for good and returns the storage keys of the files it removes. The items using an entry
+    /// of a built-in referential take the replacement `replacement_id` instead; the variants taking the value of an
+    /// attribute are deleted, with their photos unless something else holds them. Fails with [`Error::NotFound`] when
+    /// the entry does not exist, [`Error::InvalidValue`] when items use an entry of a built-in referential and no
+    /// replacement is given, when the replacement is not another entry of its referential, or when one is given for
+    /// the value of an attribute, and [`Error::UniqueViolation`] when the replacement would make two products or two
+    /// filaments alike. After the outermost transaction commits, check which keys are still kept before discarding
+    /// contents.
+    pub async fn delete_with_removed_file_keys(
+        mut self,
+        id: ReferentialEntryId,
+        replacement_id: Option<ReferentialEntryId>,
+    ) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let (referential_id, builtin): (ReferentialId, Option<BuiltinReferential>) =
+            sqlx::query_as("SELECT referential_id, builtin FROM referential_entries WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::NotFound)?;
+
+        let removed_file_keys = match (builtin, replacement_id) {
+            (None, None) => transaction.repository::<ProductVariant>().delete_taking(&[id]).await?,
+            (None, Some(_)) => return Err(ReferentialEntryError::UnexpectedReplacement.into()),
+            (Some(_), None) => {
+                let uses = transaction
+                    .repository::<Expanded<ReferentialEntry>>()
+                    .fetch_by_id(id)
+                    .await?
+                    .data
+                    .metadata
+                    .uses;
+
+                if uses > 0 {
+                    return Err(ReferentialEntryError::InUse.into());
+                }
+
+                Vec::new()
+            }
+            (Some(_), Some(replacement_id)) => {
+                if replacement_id == id {
+                    return Err(ReferentialEntryError::UnknownReplacement.into());
+                }
+
+                transaction
+                    .repository::<ReferentialEntry>()
+                    .ensure_of(referential_id, replacement_id)
+                    .await
+                    .map_err(|error| match error {
+                        Error::NotFound => ReferentialEntryError::UnknownReplacement.into(),
+                        error => error,
+                    })?;
+
+                for query in [
+                    "UPDATE materials SET category_id = $2 WHERE category_id = $1",
+                    "UPDATE filaments SET kind_id = $2 WHERE kind_id = $1",
+                    "UPDATE products SET category_id = $2 WHERE category_id = $1",
+                    "UPDATE products SET collection_id = $2 WHERE collection_id = $1",
+                    "UPDATE product_version_files SET file_type_id = $2 WHERE file_type_id = $1",
+                ] {
+                    sqlx::query(query)
+                        .bind(id)
+                        .bind(replacement_id)
+                        .execute(transaction.executor())
+                        .await?;
+                }
+
+                Vec::new()
+            }
+        };
+
+        sqlx::query("DELETE FROM referential_entries WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
     }
 }
 
@@ -655,17 +752,12 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         Ok(Record { id, data: entry })
     }
 
-    /// Deletes the entry `id` for good; the items using it keep the field it filled, emptied. Fails with
-    /// [`Error::NotFound`] when it does not exist.
+    /// Deletes the entry for good, without a replacement, as
+    /// [`delete_with_removed_file_keys`](Handle::delete_with_removed_file_keys) does.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM referential_entries WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
+        self.repository::<ReferentialEntry>()
+            .delete_with_removed_file_keys(id, None)
             .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
 
         Ok(())
     }

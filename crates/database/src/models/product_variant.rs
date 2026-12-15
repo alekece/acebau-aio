@@ -62,8 +62,8 @@ pub struct ProductVariantValue {
 pub struct ProductVariant {
     /// The version it is a variant of; it never changes.
     pub product_version_id: ProductVersionId,
-    /// Its values, one per option of its version, in the order of the options. An option has none once its value
-    /// is deleted from its attribute, or when the option was given values after the variant.
+    /// Its values, one per option of its version, in the order of the options. An option has none when it was given
+    /// values after the variant; deleting a value deletes the variants taking it.
     pub values: Vec<ProductVariantValue>,
     /// Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its
     /// product and its values, and kept when they change.
@@ -445,8 +445,8 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         let (collection, category, name) = sqlx::query_as(
             "SELECT collection.code, category.code, products.code FROM product_versions \
              JOIN products ON products.id = product_versions.product_id \
-             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
-             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
+             JOIN referential_entries AS collection ON collection.id = products.collection_id \
+             JOIN referential_entries AS category ON category.id = products.category_id \
              WHERE product_versions.id = $1",
         )
         .bind(product_version_id)
@@ -1010,23 +1010,16 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         Ok(removed_file_keys)
     }
 
-    /// Deletes for good the variants taking a value of the option `option_id` other than those of `kept`, with their
-    /// photos unless something else holds them, and returns the storage keys of the files it removes.
-    pub(super) async fn delete_unpicked(
-        mut self,
-        option_id: ProductVersionOptionId,
-        kept: &[ReferentialEntryId],
-    ) -> Result<Vec<String>, Error> {
+    /// Deletes for good the variants `ids`, with their photos unless something else holds them, and returns the
+    /// storage keys of the files it removes.
+    async fn delete_many(mut self, ids: &[ProductVariantId]) -> Result<Vec<String>, Error> {
         let mut transaction = self.begin().await?;
 
-        let photo_file_ids: Vec<Option<FileId>> = sqlx::query_scalar(
-            "DELETE FROM product_variants WHERE id IN (SELECT variant_id FROM product_variant_values \
-             WHERE option_id = $1 AND NOT entry_id = ANY($2)) RETURNING photo_file_id",
-        )
-        .bind(option_id)
-        .bind(kept)
-        .fetch_all(transaction.executor())
-        .await?;
+        let photo_file_ids: Vec<Option<FileId>> =
+            sqlx::query_scalar("DELETE FROM product_variants WHERE id = ANY($1) RETURNING photo_file_id")
+                .bind(ids)
+                .fetch_all(transaction.executor())
+                .await?;
 
         let photo_file_ids: Vec<FileId> = photo_file_ids.into_iter().flatten().collect();
         let removed_file_keys = transaction.repository::<File>().delete_unheld(&photo_file_ids).await?;
@@ -1034,6 +1027,36 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         transaction.commit().await?;
 
         Ok(removed_file_keys)
+    }
+
+    /// Deletes for good the variants taking a value of the option `option_id` other than those of `kept`, as
+    /// [`delete_many`](Self::delete_many) does.
+    pub(super) async fn delete_unpicked(
+        mut self,
+        option_id: ProductVersionOptionId,
+        kept: &[ReferentialEntryId],
+    ) -> Result<Vec<String>, Error> {
+        let ids: Vec<ProductVariantId> = sqlx::query_scalar(
+            "SELECT variant_id FROM product_variant_values WHERE option_id = $1 AND NOT entry_id = ANY($2)",
+        )
+        .bind(option_id)
+        .bind(kept)
+        .fetch_all(self.executor())
+        .await?;
+
+        self.repository::<ProductVariant>().delete_many(&ids).await
+    }
+
+    /// Deletes for good the variants taking one of the values `value_ids`, as [`delete_many`](Self::delete_many)
+    /// does.
+    pub(super) async fn delete_taking(mut self, value_ids: &[ReferentialEntryId]) -> Result<Vec<String>, Error> {
+        let ids: Vec<ProductVariantId> =
+            sqlx::query_scalar("SELECT DISTINCT variant_id FROM product_variant_values WHERE entry_id = ANY($1)")
+                .bind(value_ids)
+                .fetch_all(self.executor())
+                .await?;
+
+        self.repository::<ProductVariant>().delete_many(&ids).await
     }
 }
 
@@ -1187,6 +1210,7 @@ mod tests {
         Database,
         models::{
             NewProductVersion, NewProductVersionOption, NewReferentialEntry, Product, Referential, ReferentialEntry,
+            ReferentialId,
         },
         testing::{assert_repository_contract, name, product, referential},
     };
@@ -1236,7 +1260,7 @@ mod tests {
             id: ProductVersionOptionId(id),
             data: ProductVersionOption {
                 product_version_id: ProductVersionId(1),
-                referential_id: None,
+                referential_id: ReferentialId(1),
                 name: None,
                 value_ids: value_ids.iter().copied().map(ReferentialEntryId::new).collect(),
             },
