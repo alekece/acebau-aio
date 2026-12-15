@@ -217,9 +217,7 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 	expect(api.files.get(model)?.content.toString()).toBe('corrected');
 });
 
-test('replaces and removes a file, and shows one whose type was deleted as to complete', async ({
-	page
-}) => {
+test('replaces and removes a file', async ({ page }) => {
 	const api = withProducts([{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
 	await open(page, api, '/products/1');
@@ -246,12 +244,6 @@ test('replaces and removes a file, and shows one whose type was deleted as to co
 	expect(api.filesOf(product, api.currentVersionOf(product)!)).toEqual([
 		{ name: 'notice-v2.pdf', type: 'Notice' }
 	]);
-
-	api.entries('file_type').splice(0);
-	await page.reload();
-	await expect(
-		page.getByRole('row').filter({ hasText: 'notice-v2.pdf' }).getByText('À compléter')
-	).toBeVisible();
 });
 
 test('a new version can start from another price, without the files', async ({ page }) => {
@@ -534,35 +526,6 @@ test('an option confirmed while the model uploads stays once the upload ends', a
 		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
 		.toEqual([{ name: null, attribute: 'Couleur', values: ['Café'] }]);
 	await expect(page.locator('#option-0-values')).toHaveText('Café');
-});
-
-test('an option whose attribute was deleted is to complete until another is chosen', async ({
-	page
-}) => {
-	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
-
-	await open(page, api, '/products/1');
-	await addOption(page, 'Teinte', ['Sable']);
-
-	const teinte = api.referentials.find((item) => item.name === 'Teinte')!;
-
-	await page.evaluate((id) => fetch(`/api/referentials/${id}`, { method: 'DELETE' }), teinte.id);
-	await page.reload();
-
-	const row = page.getByRole('row').filter({ has: page.locator('#option-0-name') });
-
-	await expect(row.getByText('À compléter')).toBeVisible();
-	await expect(page.locator('#option-0-name')).toHaveValue('Teinte');
-
-	await choose(page, '#option-0-source', 'Couleur');
-	await pickValues(page, '#option-0-values', ['Café']);
-	await expect(row.getByText('À compléter')).toHaveCount(0);
-
-	const lamp = api.products[0];
-
-	await expect
-		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
-		.toEqual([{ name: 'Teinte', attribute: 'Couleur', values: ['Café'] }]);
 });
 
 test('a new version starts from the options of the previous one, or without them', async ({

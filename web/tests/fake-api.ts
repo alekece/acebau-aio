@@ -62,18 +62,11 @@ type EntryUse = components['schemas']['ReferentialEntryUse'];
 type Settings = components['schemas']['Settings'];
 type SettingsPatch = components['schemas']['SettingsPatch'];
 
-/** An entry to start with: its name, its code and shade as its referential's shape gives them, and the names of the
- * items using it. */
-export type EntrySeed = { name: string; code?: string; shade?: string; uses?: string[] };
+/** An entry to start with: its name, and its code and shade as its referential's shape gives them. */
+export type EntrySeed = { name: string; code?: string; shade?: string };
 
-/** A referential the user created to start with: its name, its shape, its entries, in order, and the names of the
- * options using it as their attribute. */
-export type ReferentialSeed = {
-	name: string;
-	shape: ReferentialShape;
-	entries?: EntrySeed[];
-	uses?: string[];
-};
+/** A referential the user created to start with: its name, its shape and its entries, in order. */
+export type ReferentialSeed = { name: string; shape: ReferentialShape; entries?: EntrySeed[] };
 
 /** An entry as the fake API stores it. */
 type StoredEntry = {
@@ -81,7 +74,6 @@ type StoredEntry = {
 	name: string;
 	code: string | null;
 	shade: string | null;
-	uses: string[];
 };
 
 /** A referential as the fake API stores it, with its entries in order. */
@@ -91,7 +83,6 @@ type StoredReferential = {
 	name?: string;
 	shape: ReferentialShape;
 	entries: StoredEntry[];
-	uses: string[];
 };
 
 const BUILTIN_SHAPES: Record<BuiltinReferential, ReferentialShape> = {
@@ -284,7 +275,7 @@ export class FakeApi {
 
 	readonly #referentials: StoredReferential[] = (
 		Object.entries(BUILTIN_SHAPES) as Array<[BuiltinReferential, ReferentialShape]>
-	).map(([builtin, shape], index) => ({ id: index + 1, builtin, shape, entries: [], uses: [] }));
+	).map(([builtin, shape], index) => ({ id: index + 1, builtin, shape, entries: [] }));
 	#nextReferentialId = this.#referentials.length + 1;
 	// One sequence for every referential, as an identifier names an entry of one referential only.
 	#nextEntryId = 1;
@@ -338,8 +329,8 @@ export class FakeApi {
 			);
 		}
 		for (const body of filaments) this.#filaments.create(body);
-		for (const { name, shape, entries = [], uses = [] } of referentials) {
-			const referential = { id: this.#nextReferentialId++, name, shape, entries: [], uses };
+		for (const { name, shape, entries = [] } of referentials) {
+			const referential = { id: this.#nextReferentialId++, name, shape, entries: [] };
 
 			this.#referentials.push(referential);
 			this.#seed(referential, entries);
@@ -396,13 +387,12 @@ export class FakeApi {
 	}
 
 	#seed(referential: StoredReferential, seeds: EntrySeed[]) {
-		for (const { name, code, shade, uses = [] } of seeds) {
+		for (const { name, code, shade } of seeds) {
 			referential.entries.push({
 				id: this.#nextEntryId++,
 				name,
 				code: code ?? FakeApi.#code(referential, name),
-				shade: shade ?? null,
-				uses
+				shade: shade ?? null
 			});
 		}
 	}
@@ -412,7 +402,7 @@ export class FakeApi {
 		return this.#referentials.filter((referential) => referential.builtin === undefined);
 	}
 
-	/** The entries of the built-in referential `builtin`, in order, with the names of the items using each one. */
+	/** The entries of the built-in referential `builtin`, in order. */
 	entries(builtin: BuiltinReferential) {
 		return this.#referentials.find((referential) => referential.builtin === builtin)!.entries;
 	}
@@ -1350,7 +1340,7 @@ export class FakeApi {
 	}
 
 	/**
-	 * The routes of a version's options: listing them, those without an attribute first, adding one, changing one, its
+	 * The routes of a version's options: listing them from the first added, adding one, changing one, its
 	 * values kept in their attribute's order, and deleting one.
 	 */
 	#answerForOptions(
@@ -1364,12 +1354,7 @@ export class FakeApi {
 
 		if (optionId === undefined) {
 			if (request.method() === 'GET') {
-				return route.fulfill({
-					json: options.toSorted(
-						(a, b) =>
-							Number(a.referential_id !== null) - Number(b.referential_id !== null) || a.id - b.id
-					)
-				});
+				return route.fulfill({ json: this.#optionsOf(product, version) });
 			}
 
 			const body = request.postDataJSON() as NewProductVersionOption;
@@ -1434,14 +1419,10 @@ export class FakeApi {
 	}
 
 	/**
-	 * Why the API refuses an option, if it does: neither an attribute nor a name, an attribute that does not exist or is
-	 * built in, or a value that is none of its attribute's or is repeated.
+	 * Why the API refuses an option, if it does: an attribute that does not exist or is built in, or a value that is
+	 * none of its attribute's or is repeated.
 	 */
 	#optionRefusal(option: ProductVersionOption) {
-		if (option.referential_id === null || option.referential_id === undefined) {
-			return option.name ? undefined : { status: 422, code: 'invalid_input' as const };
-		}
-
 		const attribute = this.#referentials.find((item) => item.id === option.referential_id);
 
 		if (!attribute) return { status: 422, code: 'unknown_reference' as const };
@@ -1732,14 +1713,11 @@ export class FakeApi {
 		}
 	}
 
-	/** The options of the version, in the order the API lists them, those without an attribute first. */
+	/** The options of the version, in the order the API lists them, from the first added. */
 	#optionsOf(product: StoredProduct, version: ProductVersion) {
 		return product.options
 			.filter((option) => option.product_version_id === version.id)
-			.toSorted(
-				(a, b) =>
-					Number(a.referential_id !== null) - Number(b.referential_id !== null) || a.id - b.id
-			);
+			.toSorted((a, b) => a.id - b.id);
 	}
 
 	/** The values in the order of the version's options. */
@@ -1872,7 +1850,7 @@ export class FakeApi {
 			shape,
 			size: entries.length
 		});
-		const shownEntry = (entry: StoredEntry) => ({ ...entry, uses: entry.uses.length });
+		const shownEntry = (entry: StoredEntry) => ({ ...entry, uses: this.#entryUses(entry).length });
 		const [, id, entries, entryId, uses] =
 			/^\/api\/referentials(?:\/(\d+)(\/entries)?(?:\/(\d+))?(\/uses)?)?$/.exec(path) ?? [];
 
@@ -1887,7 +1865,7 @@ export class FakeApi {
 			}
 
 			const body = request.postDataJSON() as NewReferential;
-			const referential = { ...body, name: body.name.trim(), id: 0, entries: [], uses: [] };
+			const referential = { ...body, name: body.name.trim(), id: 0, entries: [] };
 			const refusal = this.#referentialRefusal(referential);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
@@ -1903,15 +1881,7 @@ export class FakeApi {
 		if (!referential) return FakeApi.#error(route, 404, 'not_found');
 
 		if (entries === undefined) {
-			if (uses !== undefined) {
-				const listed: EntryUse[] = referential.uses.map((name, index) => ({
-					item: 'product_version_option',
-					item_id: index + 1,
-					name
-				}));
-
-				return route.fulfill({ json: listed });
-			}
+			if (uses !== undefined) return route.fulfill({ json: this.#referentialUses(referential) });
 
 			if (method === 'GET') return route.fulfill({ json: shownReferential(referential) });
 
@@ -1930,14 +1900,15 @@ export class FakeApi {
 
 			if (method === 'DELETE') {
 				this.#referentials.splice(this.#referentials.indexOf(referential), 1);
-				for (const option of this.products.flatMap((product) => product.options)) {
-					if (option.referential_id !== referential.id) continue;
-
-					Object.assign(option, {
-						referential_id: null,
-						name: option.name ?? referential.name ?? null,
-						value_ids: []
-					});
+				this.#deleteVariants((variant) =>
+					variant.values.some((value) =>
+						referential.entries.some((entry) => entry.id === value.value_id)
+					)
+				);
+				for (const product of this.products) {
+					product.options = product.options.filter(
+						(option) => option.referential_id !== referential.id
+					);
 				}
 
 				return route.fulfill({ status: 204 });
@@ -1957,8 +1928,7 @@ export class FakeApi {
 				id: 0,
 				name,
 				code: body.code?.trim() ?? FakeApi.#code(referential, name),
-				shade: body.shade ?? null,
-				uses: []
+				shade: body.shade ?? null
 			};
 			const refusal = FakeApi.#entryRefusal(referential, entry);
 
@@ -1974,15 +1944,7 @@ export class FakeApi {
 
 		if (!entry) return FakeApi.#error(route, 404, 'not_found');
 
-		if (uses) {
-			const listed: EntryUse[] = entry.uses.map((name, index) => ({
-				item: 'product',
-				item_id: index + 1,
-				name
-			}));
-
-			return route.fulfill({ json: listed });
-		}
+		if (uses) return route.fulfill({ json: this.#entryUses(entry) });
 
 		if (method === 'GET') return route.fulfill({ json: shownEntry(entry) });
 
@@ -2004,12 +1966,175 @@ export class FakeApi {
 		}
 
 		if (method === 'DELETE') {
+			const replacementId = new URL(request.url()).searchParams.get('replacement_id');
+
+			if (referential.builtin === undefined) {
+				if (replacementId !== null) return FakeApi.#error(route, 422, 'invalid_input');
+
+				this.#deleteVariants((variant) =>
+					variant.values.some((value) => value.value_id === entry.id)
+				);
+				for (const option of this.products.flatMap((product) => product.options)) {
+					option.value_ids = option.value_ids.filter((value) => value !== entry.id);
+				}
+			} else if (replacementId === null) {
+				if (this.#entryUses(entry).length > 0) return FakeApi.#error(route, 409, 'entry_in_use');
+			} else {
+				const replacement = stored.find(
+					(item) => item !== entry && item.id === Number(replacementId)
+				);
+
+				if (!replacement) return FakeApi.#error(route, 422, 'unknown_reference');
+
+				if (!this.#moveUses(entry.id, replacement.id)) {
+					return FakeApi.#error(route, 409, 'name_taken');
+				}
+			}
+
 			stored.splice(stored.indexOf(entry), 1);
 
 			return route.fulfill({ status: 204 });
 		}
 
 		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** The items using the entry, by kind then name, as the API lists them. */
+	#entryUses(entry: StoredEntry) {
+		const uses: EntryUse[] = [
+			...this.#materials.items
+				.filter((material) => material.category_id === entry.id)
+				.map((material) => ({ item: 'material', item_id: material.id, name: material.name })),
+			...this.#filaments.items
+				.filter((filament) => filament.kind_id === entry.id)
+				.map((filament) => ({
+					item: 'filament',
+					item_id: filament.id,
+					name: `${filament.brand} ${filament.colour}`
+				})),
+			...this.products
+				.filter((product) => [product.category_id, product.collection_id].includes(entry.id))
+				.map((product) => ({
+					item: 'product',
+					item_id: product.id,
+					name: this.#productNameOf(product)
+				})),
+			...this.products.flatMap((product) =>
+				product.files
+					.filter((file) => file.file_type_id === entry.id)
+					.map((file) => ({
+						item: 'product_version_file',
+						item_id: file.id,
+						name: this.files.get(file.id)?.record.name ?? ''
+					}))
+			),
+			...this.products.flatMap((product) =>
+				product.options
+					.filter((option) => option.value_ids.includes(entry.id))
+					.map((option) => this.#optionUse(product, option))
+			),
+			...this.variants
+				.filter((variant) => variant.values.some((value) => value.value_id === entry.id))
+				.map((variant) => this.#variantUse(variant))
+		];
+
+		return FakeApi.#byKindThenName(uses);
+	}
+
+	/** The items using the attribute `referential`, by kind then name: its options and the variants taking its values. */
+	#referentialUses(referential: StoredReferential) {
+		const uses: EntryUse[] = [
+			...this.products.flatMap((product) =>
+				product.options
+					.filter((option) => option.referential_id === referential.id)
+					.map((option) => this.#optionUse(product, option))
+			),
+			...this.variants
+				.filter((variant) =>
+					variant.values.some((value) =>
+						referential.entries.some((entry) => entry.id === value.value_id)
+					)
+				)
+				.map((variant) => this.#variantUse(variant))
+		];
+
+		return FakeApi.#byKindThenName(uses);
+	}
+
+	static #byKindThenName(uses: EntryUse[]) {
+		return uses.toSorted((a, b) => a.item.localeCompare(b.item) || a.name.localeCompare(b.name));
+	}
+
+	/** A product's name as the API writes it in a use: its category, its collection, then its own name. */
+	#productNameOf(product: StoredProduct) {
+		const nameOf = (builtin: BuiltinReferential, id: number) =>
+			this.entries(builtin).find((entry) => entry.id === id)?.name;
+
+		return [
+			nameOf('product_category', product.category_id),
+			nameOf('collection', product.collection_id),
+			product.name
+		]
+			.filter(Boolean)
+			.join(' ');
+	}
+
+	/** The use of an option: its product and version, then its name, its attribute's without one of its own. */
+	#optionUse(product: StoredProduct, option: ProductVersionOption): EntryUse {
+		const version = product.versions.find((item) => item.id === option.product_version_id)!;
+		const attribute = this.referentials.find((item) => item.id === option.referential_id);
+
+		return {
+			item: 'product_version_option',
+			item_id: option.id,
+			name: `${this.#productNameOf(product)} v${version.number} · ${option.name ?? attribute?.name}`
+		};
+	}
+
+	/** The use of a variant: its product and version, then its SKU. */
+	#variantUse(variant: StoredVariant): EntryUse {
+		const product = this.products.find((item) => item.id === variant.productId)!;
+		const version = product.versions.find((item) => item.id === variant.product_version_id)!;
+
+		return {
+			item: 'product_variant',
+			item_id: variant.id,
+			name: `${this.#productNameOf(product)} v${version.number} · ${variant.sku}`
+		};
+	}
+
+	/**
+	 * Moves every use of the entry `id` to the entry `replacementId`, unless that would make two products or two
+	 * filaments alike; returns whether it did.
+	 */
+	#moveUses(id: number, replacementId: number) {
+		const replaced = <Id extends number | null | undefined>(entryId: Id) =>
+			(entryId === id ? replacementId : entryId) as Id;
+		const productKeys = this.products.map((product) =>
+			[replaced(product.category_id), replaced(product.collection_id), product.name].join('\u0000')
+		);
+		const filamentKeys = this.#filaments.items.map((filament) =>
+			this.#filaments.key({ ...filament, kind_id: replaced(filament.kind_id) })
+		);
+
+		if (
+			new Set(productKeys).size < productKeys.length ||
+			new Set(filamentKeys).size < filamentKeys.length
+		) {
+			return false;
+		}
+
+		for (const product of this.products) {
+			product.category_id = replaced(product.category_id);
+			product.collection_id = replaced(product.collection_id);
+			for (const file of product.files) file.file_type_id = replaced(file.file_type_id);
+		}
+		for (const material of this.#materials.items) {
+			material.category_id = replaced(material.category_id);
+		}
+		for (const filament of this.#filaments.items) filament.kind_id = replaced(filament.kind_id);
+
+		return true;
 	}
 
 	/** Why the API refuses a referential, if it does: a blank name, the plain shape, or a name another one has. */
@@ -2231,7 +2356,7 @@ export class FakeApi {
 		let entry = entries.find((existing) => existing.name === category.name);
 
 		if (!entry) {
-			entry = { id: this.#nextEntryId++, name: category.name, code: null, shade: null, uses: [] };
+			entry = { id: this.#nextEntryId++, name: category.name, code: null, shade: null };
 			entries.push(entry);
 		}
 
