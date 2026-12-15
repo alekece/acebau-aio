@@ -49,7 +49,7 @@
 					<Tooltip.Root>
 						<Tooltip.Trigger>
 							{#snippet child({ props })}
-								<div {...props} tabindex={-1}>
+								<div {...props} tabindex="-1">
 									<Select.Item
 										value={String(number)}
 										label={`v${number}`}
