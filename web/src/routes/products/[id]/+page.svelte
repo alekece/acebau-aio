@@ -1,5 +1,4 @@
 <script lang="ts">
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
@@ -544,7 +543,7 @@
 	function saveName(option: OptionRow) {
 		const name = option.name.trim();
 
-		if (!name && option.source) option.name = option.source;
+		if (!name) option.name = option.source;
 		changeVersion(async (id, current) => {
 			await changeOption(id, current, option.id!, {
 				name: name && name !== option.source ? name : null
@@ -553,21 +552,11 @@
 		}).catch(() => {});
 	}
 
-	/** Takes an attribute for the new option, named after it until renamed, or for an option whose one was deleted. */
+	/** Takes an attribute for the new option, named after it until renamed. */
 	function chooseSource(option: OptionRow, source: string) {
-		if (option === newOption && (!option.name || option.name === option.source)) {
-			option.name = source;
-		}
+		if (!option.name || option.name === option.source) option.name = source;
 		option.source = source;
 		option.values = [];
-		if (option === newOption) return;
-
-		changeVersion(async (id, current) => {
-			await changeOption(id, current, option.id!, {
-				referential_id: savedAttribute(option.source).id
-			});
-			await refresh(id);
-		}).catch(() => {});
 	}
 
 	/** Creates an attribute, whose values get a code for SKUs. */
@@ -959,8 +948,6 @@
 												<span class="flex items-center gap-2 text-xs text-muted-foreground">
 													{#if type}
 														<Badge variant="secondary">{type}</Badge>
-													{:else}
-														{@render toComplete()}
 													{/if}
 													{m.piece_file_details({
 														size: fileSize(Number(file.size)),
@@ -1054,30 +1041,20 @@
 	</main>
 {/if}
 
-<!-- The icon carries the warning colour; the text stays dark enough to read. -->
-{#snippet toComplete()}
-	<span class="inline-flex items-center gap-1 text-foreground">
-		<TriangleAlertIcon class="size-3.5 text-warning" />{m.to_complete()}
-	</span>
-{/snippet}
-
 <!-- An option takes its values from its attribute, where their SKU codes are set once for every product. -->
 {#snippet optionRow(option: OptionRow, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
-			<!-- A saved option keeps its attribute, unless that one was deleted and another must be chosen. -->
-			{#if pending || !option.source}
-				<div class="flex flex-col gap-1">
-					<CreatableCombobox
-						id={`${id}-source`}
-						label={m.option_source()}
-						bind:value={() => option.source, (value) => chooseSource(option, value)}
-						options={attributes.map((item) => item.name)}
-						placeholder={m.recipe_choose()}
-						oncreate={createAttribute}
-					/>
-					{#if !pending}{@render toComplete()}{/if}
-				</div>
+			<!-- A saved option keeps its attribute. -->
+			{#if pending}
+				<CreatableCombobox
+					id={`${id}-source`}
+					label={m.option_source()}
+					bind:value={() => option.source, (value) => chooseSource(option, value)}
+					options={attributes.map((item) => item.name)}
+					placeholder={m.recipe_choose()}
+					oncreate={createAttribute}
+				/>
 			{:else}
 				<span class="px-1">{option.source}</span>
 			{/if}

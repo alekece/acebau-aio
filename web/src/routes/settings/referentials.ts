@@ -8,6 +8,8 @@ export type NewReferential = components['schemas']['NewReferential'];
 export type Entry = components['schemas']['ReferentialEntryResponse'];
 export type NewEntry = components['schemas']['NewReferentialEntryRequest'];
 export type EntryPatch = components['schemas']['ReferentialEntryPatch'];
+/** An item using an entry or an attribute, such as a product of a collection. */
+export type EntryUse = components['schemas']['ReferentialEntryUse'];
 
 /** A built-in referential, which the interface names. */
 export type Builtin = Extract<Referential, { builtin: unknown }>;
@@ -76,7 +78,7 @@ export function changeEntry(id: number, entryId: number, body: EntryPatch) {
 	return ApiError.unwrap(request);
 }
 
-/** The names of the items using an entry. */
+/** The items using an entry, by kind then name. */
 export function entryUses(id: number, entryId: number) {
 	const request = api.GET(
 		'/api/referentials/{referential_id}/entries/{referential_entry_id}/uses',
@@ -85,10 +87,10 @@ export function entryUses(id: number, entryId: number) {
 		}
 	);
 
-	return ApiError.unwrap(request).then((uses) => uses.map((use) => use.name));
+	return ApiError.unwrap(request);
 }
 
-/** The names of the items using an attribute: the options of product versions. */
+/** The names of the items using an attribute: the options of product versions and the variants taking its values. */
 export function referentialUses(id: number) {
 	const request = api.GET('/api/referentials/{referential_id}/uses', {
 		params: { path: { referential_id: id } }
@@ -97,9 +99,13 @@ export function referentialUses(id: number) {
 	return ApiError.unwrap(request).then((uses) => uses.map((use) => use.name));
 }
 
-export function deleteEntry(id: number, entryId: number) {
+/** Deletes an entry; the items using a term move to the term `replacementId`, required when some do. */
+export function deleteEntry(id: number, entryId: number, replacementId?: number) {
 	const request = api.DELETE('/api/referentials/{referential_id}/entries/{referential_entry_id}', {
-		params: { path: { referential_id: id, referential_entry_id: entryId } }
+		params: {
+			path: { referential_id: id, referential_entry_id: entryId },
+			query: { replacement_id: replacementId }
+		}
 	});
 
 	return ApiError.unwrap(request);

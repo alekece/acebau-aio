@@ -261,9 +261,6 @@
 						</Table.Cell>
 						<Table.Cell>
 							<RowMenu
-								warning={product.category_id === null || product.collection_id === null
-									? { label: m.to_complete(), onclick: () => openProduct(product) }
-									: undefined}
 								onduplicate={() => startDuplicating(product)}
 								ondelete={() => {
 									deletion = product;

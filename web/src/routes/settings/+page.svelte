@@ -179,7 +179,9 @@
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
-		affected: string[];
+		kept?: { caption: string; names: string[] };
+		/** The terms that can replace the used term deleted, the one chosen, and why the API refused it. */
+		replacing?: { terms: Entry[]; chosen: string; error?: string };
 		remove: () => Promise<unknown>;
 	}>();
 	let deleting = $state(false);
@@ -346,16 +348,39 @@
 		newEntryError = undefined;
 	}
 
-	/** Deletes the value once confirmed; the items using it stay, with the field to fill in again. */
+	/** Deletes the term once confirmed; the items using it take the term chosen to replace it. */
 	async function askEntryDeletion(vocabulary: Builtin, value: Entry) {
-		const affected = await entryUses(vocabulary.id, value.id).catch(failed);
+		const uses = await entryUses(vocabulary.id, value.id).catch(failed);
+		const replacing =
+			uses.length > 0
+				? { terms: values.items.filter((term) => term.id !== value.id), chosen: '' }
+				: undefined;
 
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
-			description: m.settings_entry_delete_description(),
-			affected,
+			description: replacing
+				? m.settings_entry_replace_description()
+				: m.settings_entry_delete_description(),
+			kept: { caption: m.settings_entry_replace_uses(), names: uses.map((use) => use.name) },
+			replacing,
 			remove: async () => {
-				await deleteEntry(vocabulary.id, value.id).catch(failed);
+				// The dialog's state, which shows a refused replacement's reason.
+				const shown = deletion?.replacing;
+
+				if (shown) {
+					shown.error = undefined;
+					await deleteEntry(vocabulary.id, value.id, Number(shown.chosen)).catch(
+						(error: unknown) => {
+							shown.error =
+								error instanceof ApiError && error.code === 'name_taken'
+									? m.settings_entry_replacement_taken()
+									: ApiError.message(error);
+							throw error;
+						}
+					);
+				} else {
+					await deleteEntry(vocabulary.id, value.id).catch(failed);
+				}
 				values.deleted(value.id);
 				reloadReferentials();
 			}
@@ -427,21 +452,21 @@
 		);
 	}
 
-	/** Deletes the attribute and its values once confirmed, listing the values and the options that keep without it. */
+	/** Deletes the attribute once confirmed, listing its values, the options using it and their variants. */
 	async function askAttributeDeletion(attribute: UserReferential) {
-		const [values, affected] = await Promise.all([
+		const [values, uses] = await Promise.all([
 			listEntries(attribute.id),
 			referentialUses(attribute.id)
 		]).catch(failed);
+		const alsoDeleted = [...values.map((value) => value.name), ...uses];
 
 		askDeletion({
 			title: m.delete_title({ name: attribute.name }),
 			description:
-				values.length > 0
-					? m.settings_option_delete_values()
+				alsoDeleted.length > 0
+					? m.settings_option_delete_listed()
 					: m.settings_option_delete_description(),
-			alsoDeleted: values.map((value) => value.name),
-			affected,
+			alsoDeleted,
 			remove: async () => {
 				await deleteReferential(attribute.id).catch(failed);
 				referentials.deleted(attribute.id);
@@ -451,14 +476,24 @@
 		});
 	}
 
-	/** Deletes the value once confirmed, listing the options it is removed from. */
+	/** Deletes the value once confirmed, listing the variants deleted with it and the options it is removed from. */
 	async function askAttributeValueDeletion(attribute: UserReferential, value: Entry) {
-		const affected = await entryUses(attribute.id, value.id).catch(failed);
+		const uses = await entryUses(attribute.id, value.id).catch(failed);
+		const namesOf = (item: string) =>
+			uses.filter((use) => use.item === item).map((use) => use.name);
+		const variants = namesOf('product_variant');
 
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
-			description: m.settings_value_delete_description(),
-			affected,
+			description:
+				variants.length > 0
+					? m.settings_value_delete_variants()
+					: m.settings_value_delete_description(),
+			alsoDeleted: variants,
+			kept: {
+				caption: m.settings_value_delete_options(),
+				names: namesOf('product_version_option')
+			},
 			remove: async () => {
 				await deleteEntry(attribute.id, value.id).catch(failed);
 				attributeValues.deleted(value.id);
@@ -1226,6 +1261,36 @@
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
 	alsoDeleted={deletion?.alsoDeleted}
-	affected={deletion?.affected}
+	kept={deletion?.kept}
+	disabled={deletion?.replacing?.chosen === ''}
 	action={remove}
-/>
+>
+	{#if deletion?.replacing}
+		{@const replacing = deletion.replacing}
+		{#if replacing.terms.length > 0}
+			<Field.Field>
+				<Field.Label for="entry-replacement" required>{m.settings_entry_replacement()}</Field.Label>
+				<Select.Root type="single" bind:value={replacing.chosen}>
+					<Select.Trigger
+						id="entry-replacement"
+						class="w-full"
+						aria-invalid={replacing.error !== undefined || undefined}
+					>
+						{replacing.terms.find((term) => String(term.id) === replacing.chosen)?.name ??
+							m.recipe_choose()}
+					</Select.Trigger>
+					<Select.Content>
+						{#each replacing.terms as term (term.id)}
+							<Select.Item value={String(term.id)} label={term.name} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				{#if replacing.error}
+					<p class="text-sm text-destructive">{replacing.error}</p>
+				{/if}
+			</Field.Field>
+		{:else}
+			<p class="text-sm text-destructive">{m.settings_entry_no_replacement()}</p>
+		{/if}
+	{/if}
+</DeleteDialog>
