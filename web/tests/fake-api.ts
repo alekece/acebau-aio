@@ -1340,7 +1340,7 @@ export class FakeApi {
 	}
 
 	/**
-	 * The routes of a version's options: listing them, those without an attribute first, adding one, changing one, its
+	 * The routes of a version's options: listing them from the first added, adding one, changing one, its
 	 * values kept in their attribute's order, and deleting one.
 	 */
 	#answerForOptions(
