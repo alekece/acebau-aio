@@ -226,9 +226,9 @@ pub async fn list_printed_piece_versions(
     Ok(Json(versions))
 }
 
-/// Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions, and makes
-/// it current. A copied file is a copy sharing its content, which either can replace without changing the other, and
-/// a copy starts with copies of the print profiles unless asked not to.
+/// Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,
+/// and makes it current. A copied file is a copy sharing its content, which either can replace without changing the
+/// other, and a copy starts with copies of the print profiles unless asked not to.
 #[utoipa::path(
     post,
     path = "/api/printed-pieces/{printed_piece_id}/versions",
