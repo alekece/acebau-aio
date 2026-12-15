@@ -2082,9 +2082,9 @@ export interface components {
 		 */
 		ShownCost: 'lowest' | 'median' | 'average' | 'highest';
 		/**
-		 * @description The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, in
-		 *     which each part in braces names a [`SkuPart`]. Building or deserializing one trims its surrounding whitespace; one
-		 *     read from the database keeps the stored text exactly.
+		 * @description The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, holds
+		 *     no NUL character, and in which each part in braces names a [`SkuPart`]. Building or deserializing one trims its
+		 *     surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		SkuPattern: string;
 		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
