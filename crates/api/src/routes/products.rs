@@ -4,11 +4,11 @@ use acebau_database::{
     Connection, Database, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileId, MadeSku, MadeSkuQuery, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
-        NewProductVersionOption, NewVariantSku, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
+        NewProductVersionOption, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
         ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch,
+        ProductVersionPatch, SkuPreview,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -681,7 +681,7 @@ pub async fn add_product_variant(
     ),
     request_body(content = Vec<ProductVariantValue>, description = "The values of the variant to add, at most one of each option of the version that uses values"),
     responses(
-        (status = OK, description = "The SKU the values make, and whether adding the variant would give it", body = NewVariantSku),
+        (status = OK, description = "The SKU the values make, and whether adding the variant would give it", body = SkuPreview),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value is not among those its option uses, or two values are of the same option", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -691,17 +691,17 @@ pub async fn preview_product_variant_sku(
     State(mut database): State<Database>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(values): Json<Vec<ProductVariantValue>>,
-) -> Result<Json<NewVariantSku>, ErrorResponse> {
+) -> Result<Json<SkuPreview>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    let new_sku = transaction
+    let sku_preview = transaction
         .repository::<ProductVariant>()
-        .new_sku_of(product_id, product_version_id, &values)
+        .preview_sku_of(product_id, product_version_id, &values)
         .await?;
 
     transaction.commit().await?;
 
-    Ok(Json(new_sku))
+    Ok(Json(sku_preview))
 }
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a

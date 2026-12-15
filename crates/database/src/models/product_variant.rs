@@ -182,7 +182,8 @@ pub enum MadeSku {
     None,
 }
 
-/// The SKU values make for a variant to add to a version, from the settings' pattern.
+/// A preview of the SKU that adding a variant with some values to a version would give, from the settings' pattern;
+/// nothing is stored. `ValuesTaken` means adding would fail, because another variant of the version has these values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -190,7 +191,7 @@ pub enum MadeSku {
     serde(tag = "status", rename_all = "snake_case")
 )]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub enum NewVariantSku {
+pub enum SkuPreview {
     /// They make this SKU, which no variant of the version has: adding the variant gives it.
     Free { sku: NonBlank },
     /// They make a SKU another variant of the version has: adding the variant gives this one, the SKU they make
@@ -717,12 +718,12 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     /// `product_version_id` of the product `product_id`, and the SKU adding it gives; nothing is stored. Fails with
     /// [`Error::NotFound`] when the product has no such version, and with [`ProductVariantError::InvalidValues`] when
     /// a value is not among those its option uses or two values are of the same option.
-    pub async fn new_sku_of(
+    pub async fn preview_sku_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         values: &[ProductVariantValue],
-    ) -> Result<NewVariantSku, Error> {
+    ) -> Result<SkuPreview, Error> {
         let mut transaction = self.begin().await?;
 
         transaction
@@ -752,15 +753,15 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             None
         };
 
-        let new_sku = match sku {
-            None => NewVariantSku::None,
+        let sku_preview = match sku {
+            None => SkuPreview::None,
             Some(sku) => {
                 if transaction
                     .repository::<ProductVariant>()
                     .values_taken(product_version_id, None, &values)
                     .await?
                 {
-                    NewVariantSku::ValuesTaken { sku }
+                    SkuPreview::ValuesTaken { sku }
                 } else {
                     let numbered_sku = transaction
                         .repository::<ProductVariant>()
@@ -768,9 +769,9 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                         .await?;
 
                     if numbered_sku == sku {
-                        NewVariantSku::Free { sku }
+                        SkuPreview::Free { sku }
                     } else {
-                        NewVariantSku::Numbered { sku: numbered_sku }
+                        SkuPreview::Numbered { sku: numbered_sku }
                     }
                 }
             }
@@ -778,7 +779,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok(new_sku)
+        Ok(sku_preview)
     }
 
     /// Gives the variant `id` of the version `product_version_id` of the product `product_id` the SKU its values make

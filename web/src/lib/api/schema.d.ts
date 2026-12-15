@@ -1531,27 +1531,6 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 			shade?: components['schemas']['Shade'] | null;
 		};
-		/** @description The SKU values make for a variant to add to a version, from the settings' pattern. */
-		NewVariantSku:
-			| {
-					sku: components['schemas']['NonBlank'];
-					/** @enum {string} */
-					status: 'free';
-			  }
-			| {
-					sku: components['schemas']['NonBlank'];
-					/** @enum {string} */
-					status: 'numbered';
-			  }
-			| {
-					sku: components['schemas']['NonBlank'];
-					/** @enum {string} */
-					status: 'values_taken';
-			  }
-			| {
-					/** @enum {string} */
-					status: 'none';
-			  };
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
 		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -2154,6 +2133,30 @@ export interface components {
 		 *     surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		SkuPattern: string;
+		/**
+		 * @description A preview of the SKU that adding a variant with some values to a version would give, from the settings' pattern;
+		 *     nothing is stored. `ValuesTaken` means adding would fail, because another variant of the version has these values.
+		 */
+		SkuPreview:
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'free';
+			  }
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'numbered';
+			  }
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'values_taken';
+			  }
+			| {
+					/** @enum {string} */
+					status: 'none';
+			  };
 		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
 		Supplier: {
 			email?: components['schemas']['Email'] | null;
@@ -5779,7 +5782,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['NewVariantSku'];
+					'application/json': components['schemas']['SkuPreview'];
 				};
 			};
 			/** @description No version of this product has this identifier */
