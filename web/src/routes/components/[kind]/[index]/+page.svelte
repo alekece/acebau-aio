@@ -284,6 +284,8 @@
 		id: number;
 		form: PieceForm;
 		versions: PrintedPieceVersion[];
+		/** The number given to its latest version. */
+		lastNumber: number;
 		current: PrintedPieceVersion;
 		file?: StoredFile;
 		profiles: SavedProfile[];
@@ -306,6 +308,7 @@
 			id,
 			form: pieceForm(record.reference, current),
 			versions,
+			lastNumber: record.last_version_number,
 			current,
 			file,
 			profiles: profiles.map((profile) => ({ ...profileForm(profile), id: profile.id }))
@@ -341,14 +344,14 @@
 	 * another version became current: then its description and profiles show.
 	 */
 	async function refreshPiece(id: number) {
-		const { versions, current, file, form, profiles } = await readPiece(id);
+		const { versions, lastNumber, current, file, form, profiles } = await readPiece(id);
 		const saved = savedPieces.get(id);
 
 		if (piece?.id !== id) return;
 
 		const switched = piece.current.id !== current.id;
 
-		Object.assign(piece, { versions, current, file });
+		Object.assign(piece, { versions, lastNumber, current, file });
 		if (switched) {
 			rememberProfiles(profiles);
 			piece.profiles = profiles;
@@ -1078,6 +1081,7 @@
 			{#if piece}
 				<VersionSelect
 					versions={piece.versions.map((item) => item.number)}
+					last={piece.lastNumber}
 					current={piece.current.number}
 					onchange={chooseVersion}
 				/>

@@ -21,5 +21,6 @@ CREATE TABLE settings (
     length_unit preferred_length_unit NOT NULL,
     mass_unit preferred_mass_unit NOT NULL,
     power_unit preferred_power_unit NOT NULL,
-    duration_unit preferred_duration_unit NOT NULL
+    duration_unit preferred_duration_unit NOT NULL,
+    sku_pattern text NOT NULL
 );
