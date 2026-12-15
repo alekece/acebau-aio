@@ -77,6 +77,7 @@ impl SkuPattern {
         let is_separator = |character: char| !character.is_alphanumeric();
         let mut sku = String::new();
         let mut after_empty_part = false;
+        let mut end_of_last_code = 0;
 
         #[expect(clippy::expect_used, reason = "the pattern was validated when built")]
         for segment in Self::segments(&self.0).expect("the pattern is valid") {
@@ -96,12 +97,16 @@ impl SkuPattern {
 
                     after_empty_part = code.is_empty();
                     sku.push_str(&code);
+
+                    if !after_empty_part {
+                        end_of_last_code = sku.len();
+                    }
                 }
             }
         }
 
         if after_empty_part {
-            sku.truncate(sku.trim_end_matches(is_separator).len());
+            sku.truncate(sku.trim_end_matches(is_separator).len().max(end_of_last_code));
         }
 
         sku
@@ -253,6 +258,7 @@ mod tests {
         assert_eq!(fill(pattern, ["", "LAM", "NOV", "M"]), "LAM-NOV-M");
         assert_eq!(fill(pattern, ["VAL", "", "NOV", "M"]), "VAL-NOV-M");
         assert_eq!(fill(pattern, ["VAL", "LAM", "", ""]), "VAL-LAM");
+        assert_eq!(fill(pattern, ["VAL", "LAM", "NOV+", ""]), "VAL-LAM-NOV+");
         assert_eq!(fill(pattern, ["", "", "", ""]), "");
         assert_eq!(fill("AC/{category}/{options}", ["", "", "", "M"]), "AC/M");
         assert_eq!(fill("AC/{category}/{options}", ["", "LAM", "", ""]), "AC/LAM");
