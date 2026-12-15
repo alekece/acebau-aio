@@ -691,7 +691,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the options of a product version, those without an attribute first, then from the first added. */
+		/** Lists the options of a product version, from the first added. */
 		get: operations['list_product_version_options'];
 		put?: never;
 		/** Adds an option to a product version: an attribute, under its name or a name of its own, with the values it uses. */
@@ -5587,7 +5587,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version's options, those without an attribute first */
+			/** @description The version's options, from the first added */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -5753,7 +5753,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			/** @description The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

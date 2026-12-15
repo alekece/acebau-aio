@@ -4196,7 +4196,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Lists the options of a product version, those without an attribute first, then from the first added.",
+        "summary": "Lists the options of a product version, from the first added.",
         "operationId": "list_product_version_options",
         "parameters": [
           {
@@ -4220,7 +4220,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The version's options, those without an attribute first",
+            "description": "The version's options, from the first added",
             "content": {
               "application/json": {
                 "schema": {
@@ -4463,7 +4463,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
+            "description": "The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {

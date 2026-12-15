@@ -433,7 +433,7 @@ pub async fn delete_product_version_file(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the options of a product version, those without an attribute first, then from the first added.
+/// Lists the options of a product version, from the first added.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/options",
@@ -443,7 +443,7 @@ pub async fn delete_product_version_file(
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     responses(
-        (status = OK, description = "The version's options, those without an attribute first", body = Vec<ProductVersionOptionRecord>),
+        (status = OK, description = "The version's options, from the first added", body = Vec<ProductVersionOptionRecord>),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -525,7 +525,7 @@ pub async fn add_product_version_option(
     responses(
         (status = OK, description = "The option as saved", body = ProductVersionOptionRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such option", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
