@@ -736,8 +736,9 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,
-		 *     such as for a confirmation before removing the option or unpicking the value.
+		 * Lists the variants of a product version, the active ones then the archived ones, each by SKU, only those taking a
+		 *     value of an option or a value when asked, such as for a confirmation before removing the option or unpicking the
+		 *     value.
 		 */
 		get: operations['list_product_variants'];
 		put?: never;
@@ -772,9 +773,9 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
-		 *     price or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps
-		 *     its SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing
-		 *     and answers the variant as it is.
+		 *     price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
+		 *     archives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds
+		 *     it. An empty JSON object changes nothing and answers the variant as it is.
 		 */
 		patch: operations['update_product_variant'];
 		trace?: never;
@@ -1895,6 +1896,8 @@ export interface components {
 		 *     variant its version's price or clears a packed dimension. Its SKU is kept.
 		 */
 		ProductVariantPatch: {
+			/** @description `true` archives the variant, `false` restores it. */
+			archived?: boolean;
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
@@ -1905,6 +1908,8 @@ export interface components {
 			width?: components['schemas']['Positive_Length'] | null;
 		};
 		ProductVariantRecord: {
+			/** @description Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored. */
+			archived: boolean;
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
@@ -5714,7 +5719,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version's variants by SKU, those the query keeps */
+			/** @description The version's variants, active then archived, by SKU, those the query keeps */
 			200: {
 				headers: {
 					[name: string]: unknown;

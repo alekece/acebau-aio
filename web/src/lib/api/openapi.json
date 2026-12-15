@@ -4490,7 +4490,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,\nsuch as for a confirmation before removing the option or unpicking the value.",
+        "summary": "Lists the variants of a product version, the active ones then the archived ones, each by SKU, only those taking a\nvalue of an option or a value when asked, such as for a confirmation before removing the option or unpicking the\nvalue.",
         "operationId": "list_product_variants",
         "parameters": [
           {
@@ -4532,7 +4532,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The version's variants by SKU, those the query keeps",
+            "description": "The version's variants, active then archived, by SKU, those the query keeps",
             "content": {
               "application/json": {
                 "schema": {
@@ -4800,7 +4800,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's\nprice or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps\nits SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing\nand answers the variant as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's\nprice or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`\narchives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds\nit. An empty JSON object changes nothing and answers the variant as it is.",
         "operationId": "update_product_variant",
         "parameters": [
           {
@@ -9134,6 +9134,10 @@
         "type": "object",
         "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the\nvariant its version's price or clears a packed dimension. Its SKU is kept.",
         "properties": {
+          "archived": {
+            "type": "boolean",
+            "description": "`true` archives the variant, `false` restores it."
+          },
           "height": {
             "oneOf": [
               {
@@ -9211,9 +9215,14 @@
             "required": [
               "product_version_id",
               "values",
-              "sku"
+              "sku",
+              "archived"
             ],
             "properties": {
+              "archived": {
+                "type": "boolean",
+                "description": "Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored."
+              },
               "height": {
                 "oneOf": [
                   {
