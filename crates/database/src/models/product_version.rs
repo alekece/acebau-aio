@@ -28,9 +28,6 @@ pub enum ProductVersionError {
     /// A version's assembled 3D model is not a 3MF, STEP or STL file.
     #[error("an assembled 3D model is a 3MF, STEP or STL file")]
     InvalidModel,
-    /// The version on sale cannot be deleted while it is the product's current version.
-    #[error("the version on sale stays until another version of its product is chosen")]
-    OnSale,
 }
 
 /// The identifier of a product version.
@@ -51,14 +48,15 @@ pub struct ProductVersionId(pub i64);
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = acebau_unit::Scalar))]
 pub struct ResellerDivider(Decimal);
 
-/// A version of a product, with the price it sells at. The one on sale is the product's current version.
+/// A version of a product, with the price it sells at.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVersion {
     /// The product it is a version of; it never changes.
     pub product_id: ProductId,
-    /// Its number among the product's versions, from 1; it never changes.
+    /// Its number among the product's versions: 1 for the first, then one more than the last number the product
+    /// gave; it never changes and is never given again once the version is deleted.
     pub number: Positive<i32>,
     /// Its price excluding VAT.
     pub price: NonNegative<Price>,
@@ -70,8 +68,8 @@ pub struct ProductVersion {
     pub model_file_id: Option<FileId>,
 }
 
-/// A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value
-/// of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
+/// A version to add to a product, which becomes its current version. A field left out takes the value of the current
+/// version until then, or for the product's first version, no description and a reseller divider of 2.2.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -97,14 +95,14 @@ pub struct NewProductVersion {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
-    /// Whether it starts with the files and the assembled 3D model of the version on sale, as copies sharing their
+    /// Whether it starts with the files and the assembled 3D model of the current version, as copies sharing their
     /// content that either version can replace without changing the other; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_files: bool,
-    /// Whether it starts with copies of the options of the version on sale, with their values; `false` by default.
+    /// Whether it starts with copies of the options of the current version, with their values; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_options: bool,
-    /// Whether it starts with copies of the variants of the version on sale, keeping their SKUs, along with copies of
+    /// Whether it starts with copies of the variants of the current version, keeping their SKUs, along with copies of
     /// its options whose values they take; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_variants: bool,
@@ -227,8 +225,8 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             .ok_or(Error::NotFound)
     }
 
-    /// The version on sale of the product `product_id`, locked until the transaction ends so its variants stay as they
-    /// are; none when it has no version.
+    /// The current version of the product `product_id`, locked until the transaction ends so its variants stay as
+    /// they are; none when it has no version.
     async fn current_of(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
         let version = sqlx::query_as(
             "SELECT product_versions.* FROM product_versions \
@@ -240,17 +238,6 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         .await?;
 
         Ok(version)
-    }
-
-    /// The number of the next version of the product `product_id`: 1, then one more than its highest.
-    async fn next_number_of(mut self, product_id: ProductId) -> Result<Positive<i32>, Error> {
-        let number: i32 =
-            sqlx::query_scalar("SELECT coalesce(max(number), 0) + 1 FROM product_versions WHERE product_id = $1")
-                .bind(product_id)
-                .fetch_one(self.executor())
-                .await?;
-
-        Ok(Positive::new(number)?)
     }
 }
 
@@ -296,8 +283,8 @@ impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
 }
 
 impl<C: Connection> Repository<ProductVersion> for C {
-    /// Adds a version to the product, numbered after its highest one and starting from the one on sale, and makes it
-    /// the product's current version.
+    /// Adds a version to the product, numbered after the last number it gave and starting from its current version,
+    /// and makes it current.
     /// Fails with [`Error::NotFound`] when the product does not exist, and with [`Error::InvalidValue`] when its
     /// first version comes without a price.
     async fn insert(
@@ -306,15 +293,12 @@ impl<C: Connection> Repository<ProductVersion> for C {
     ) -> Result<Record<ProductVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        transaction.repository::<Product>().lock(*product_id).await?;
+        let product = transaction.repository::<Product>().lock(*product_id).await?;
+        let number = Positive::new(product.last_version_number.map_or(0, |number| *number) + 1)?;
 
         let source = transaction
             .repository::<ProductVersion>()
             .current_of(*product_id)
-            .await?;
-        let number = transaction
-            .repository::<ProductVersion>()
-            .next_number_of(*product_id)
             .await?;
 
         let copied = source.as_ref().filter(|_| new.copy_files);
@@ -380,9 +364,10 @@ impl<C: Connection> Repository<ProductVersion> for C {
             }
         }
 
-        sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
+        sqlx::query("UPDATE products SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
             .bind(product_id)
             .bind(id)
+            .bind(number)
             .execute(transaction.executor())
             .await?;
 
@@ -409,13 +394,14 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(version)
     }
 
-    /// Deletes a version that is not on sale for good, with its variants, and its files, its 3D model and its variants'
-    /// photos unless something else holds them. Fails with [`Error::NotFound`] when it does not exist, and with [`Error::InvalidValue`] when it is its
-    /// product's current version.
+    /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
+    /// something else holds them. When it was current, the product's highest remaining version becomes current; when it
+    /// was the last, the product is deleted. Fails with [`Error::NotFound`] when it does not exist, including when it
+    /// is deleted meanwhile.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
-        self.repository::<ProductVersion>()
-            .delete_with_removed_file_keys(id)
-            .await?;
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        self.repository::<ProductVersion>().delete_of(product_id, id).await?;
 
         Ok(())
     }
@@ -493,23 +479,21 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         Ok((Record { id, data: version }, removed_file_keys))
     }
 
-    /// Deletes the version as [`Repository::delete`] does and returns the storage keys of the files it removes.
+    /// Deletes the version `id` of the product `product_id` as [`Repository::delete`] does and returns the storage keys
+    /// of the files it removes. Fails with [`Error::NotFound`] when the product has no such version.
     /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: ProductVersionId) -> Result<Vec<String>, Error> {
+    pub async fn delete_of(mut self, product_id: ProductId, id: ProductVersionId) -> Result<Vec<String>, Error> {
         let mut transaction = self.begin().await?;
+        let product = transaction.repository::<Product>().lock(product_id).await?;
 
-        let (is_current, model_file_id): (bool, Option<FileId>) = sqlx::query_as(
-            "SELECT EXISTS (SELECT FROM products WHERE current_version_id = $1), model_file_id \
-             FROM product_versions WHERE id = $1 FOR UPDATE",
+        let model_file_id: Option<FileId> = sqlx::query_scalar(
+            "SELECT model_file_id FROM product_versions WHERE id = $1 AND product_id = $2 FOR UPDATE",
         )
         .bind(id)
+        .bind(product_id)
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
-
-        if is_current {
-            return Err(ProductVersionError::OnSale.into());
-        }
 
         let mut file_ids: Vec<FileId> =
             sqlx::query_scalar("DELETE FROM product_version_files WHERE product_version_id = $1 RETURNING file_id")
@@ -527,6 +511,31 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             .bind(id)
             .execute(transaction.executor())
             .await?;
+
+        if product.current_version_id == Some(id) {
+            let highest_version_id: Option<ProductVersionId> = sqlx::query_scalar(
+                "SELECT id FROM product_versions WHERE product_id = $1 ORDER BY number DESC LIMIT 1",
+            )
+            .bind(product_id)
+            .fetch_optional(transaction.executor())
+            .await?;
+
+            match highest_version_id {
+                Some(highest_version_id) => {
+                    sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
+                        .bind(product_id)
+                        .bind(highest_version_id)
+                        .execute(transaction.executor())
+                        .await?;
+                }
+                None => {
+                    sqlx::query("DELETE FROM products WHERE id = $1")
+                        .bind(product_id)
+                        .execute(transaction.executor())
+                        .await?;
+                }
+            }
+        }
 
         file_ids.extend(photo_file_ids.into_iter().flatten().chain(model_file_id));
 
@@ -605,21 +614,6 @@ mod tests {
             .await
             .unwrap();
 
-        let on_sale = database
-            .repository::<ProductVersion>()
-            .delete_with_removed_file_keys(v1.id)
-            .await;
-
-        assert!(
-            matches!(&on_sale, Err(Error::InvalidValue(error)) if error.downcast_ref() == Some(&ProductVersionError::OnSale)),
-            "{on_sale:?}"
-        );
-        assert!(database.repository::<ProductVersion>().fetch_by_id(v1.id).await.is_ok());
-        assert_eq!(
-            database.repository::<File>().fetch_many(&file_ids).await.unwrap().len(),
-            file_ids.len()
-        );
-
         database
             .repository::<ProductVariant>()
             .insert(&(
@@ -644,7 +638,7 @@ mod tests {
 
         let removed_file_keys = database
             .repository::<ProductVersion>()
-            .delete_with_removed_file_keys(v1.id)
+            .delete_of(desk.id, v1.id)
             .await
             .unwrap();
 

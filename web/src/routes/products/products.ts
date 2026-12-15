@@ -3,10 +3,14 @@ import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 
 import { readFile, uploadFile, type StoredFile } from '../components/pieces.js';
+import { listEntries, listReferentials, type Entry } from '../settings/referentials.js';
 
 export type ProductRecord = components['schemas']['ProductRecord'];
 export type ProductVersion = components['schemas']['ProductVersionRecord'];
 export type ProductVersionFile = components['schemas']['ProductVersionFileRecord'];
+export type ProductVersionOption = components['schemas']['ProductVersionOptionRecord'];
+type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
+type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
 
 /** A product with its version on sale, none until it has a version. */
@@ -27,6 +31,9 @@ export type ProductForm = {
 	divider: string;
 	description: string;
 };
+
+/** An attribute, such as Couleur, with its values in their order. */
+export type Attribute = { id: number; name: string; values: Entry[] };
 
 /** A file of a version with its type, none once that type was deleted. */
 export type VersionFile = StoredFile & { typeId: number | null };
@@ -205,5 +212,74 @@ export async function attachModel(id: number, version: number, file: File) {
 			params: { path: { product_id: id, product_version_id: version } },
 			body: { model_file_id: stored.id }
 		})
+	);
+}
+
+/** The attributes, the referentials the user created, by name, each with its values. */
+export async function listAttributes(): Promise<Attribute[]> {
+	const referentials = await listReferentials();
+
+	return Promise.all(
+		referentials.flatMap((referential) =>
+			'name' in referential
+				? [listEntries(referential.id).then((values) => ({ ...referential, values }))]
+				: []
+		)
+	);
+}
+
+/** The options of the version `version` of the product `id`, those without an attribute first. */
+export function listOptions(id: number, version: number) {
+	return ApiError.unwrap(
+		api.GET('/api/products/{product_id}/versions/{product_version_id}/options', {
+			params: { path: { product_id: id, product_version_id: version } }
+		})
+	);
+}
+
+/** Adds an option to the version `version` of the product `id`. */
+export function addOption(id: number, version: number, body: NewProductVersionOption) {
+	return ApiError.unwrap(
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/options', {
+			params: { path: { product_id: id, product_version_id: version } },
+			body
+		})
+	);
+}
+
+/**
+ * Changes the option `option` of the version `version` of the product `id`; the variants taking a value it stops
+ * using are deleted.
+ */
+export function changeOption(
+	id: number,
+	version: number,
+	option: number,
+	body: ProductVersionOptionPatch
+) {
+	return ApiError.unwrap(
+		api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}',
+			{
+				params: {
+					path: { product_id: id, product_version_id: version, product_version_option_id: option }
+				},
+				body
+			}
+		)
+	);
+}
+
+/** Deletes the option `option` of the version `version` of the product `id` for good, with the variants taking it. */
+export function deleteOption(id: number, version: number, option: number) {
+	return ApiError.unwrap(
+		api.DELETE(
+			'/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}',
+			{
+				params: {
+					path: { product_id: id, product_version_id: version, product_version_option_id: option }
+				}
+			}
+		)
 	);
 }

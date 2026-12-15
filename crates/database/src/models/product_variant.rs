@@ -80,6 +80,8 @@ pub struct ProductVariant {
     pub height: Option<Positive<Length>>,
     /// Its weight once packed.
     pub weight: Option<Positive<Mass>>,
+    /// Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored.
+    pub archived: bool,
 }
 
 /// A variant to add to a product version, which gets the SKU its values make.
@@ -152,6 +154,13 @@ pub struct ProductVariantPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub weight: Option<Option<Positive<Mass>>>,
+    /// `true` archives the variant, `false` restores it.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub archived: Option<bool>,
 }
 
 /// The SKU a variant's values make now, compared with the SKU it keeps.
@@ -244,12 +253,12 @@ impl SkuCodes {
     /// The SKU `pattern` makes from these codes, the options being the codes of the values joined by dashes; none
     /// when it is blank.
     fn sku(&self, pattern: &SkuPattern) -> Option<NonBlank> {
-        let code = |code: &Option<Code>| code.as_ref().map(Code::to_string).unwrap_or_default();
+        let code_text = |code: &Option<Code>| code.as_ref().map(Code::to_string).unwrap_or_default();
 
         let sku = pattern.fill(|part| match part {
-            SkuPart::Collection => code(&self.collection),
-            SkuPart::Category => code(&self.category),
-            SkuPart::Name => code(&self.name),
+            SkuPart::Collection => code_text(&self.collection),
+            SkuPart::Category => code_text(&self.category),
+            SkuPart::Name => code_text(&self.name),
             SkuPart::Options => self.values.iter().map(Code::to_string).collect::<Vec<_>>().join("-"),
         });
 
@@ -267,8 +276,8 @@ impl Entity for ProductVariant {
 }
 
 impl ProductVariant {
-    /// The variants among `ids`, or every variant without them, that `filter` keeps, ordered by version then SKU,
-    /// from `offset`, at most `limit`.
+    /// The variants among `ids`, or every variant without them, that `filter` keeps, ordered by version, then the
+    /// active ones before the archived ones, then SKU, from `offset`, at most `limit`.
     fn query<'q>(
         filter: ProductVariantFilter,
         ids: Option<&'q [ProductVariantId]>,
@@ -287,7 +296,7 @@ impl ProductVariant {
              AND ($5::bigint IS NULL AND $6::bigint IS NULL OR EXISTS (SELECT FROM product_variant_values AS taken \
                 WHERE taken.variant_id = product_variants.id AND ($5::bigint IS NULL OR taken.option_id = $5) \
                 AND ($6::bigint IS NULL OR taken.entry_id = $6))) \
-             ORDER BY product_version_id, sku, id LIMIT $3 OFFSET $4",
+             ORDER BY product_version_id, archived, sku, id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_version)
         .bind(ids)
@@ -344,6 +353,7 @@ impl FromRow<'_, PgRow> for ProductVariant {
             width: row.try_get("width")?,
             height: row.try_get("height")?,
             weight: row.try_get("weight")?,
+            archived: row.try_get("archived")?,
         })
     }
 }
@@ -463,7 +473,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     /// `sku`, followed by the smallest number from 2 that no other variant of the version `product_version_id` has
     /// with it when one already has it.
     async fn number_sku(mut self, product_version_id: ProductVersionId, sku: NonBlank) -> Result<NonBlank, Error> {
-        let taken: HashSet<NonBlank> =
+        let taken_skus: HashSet<NonBlank> =
             sqlx::query_scalar("SELECT sku FROM product_variants WHERE product_version_id = $1")
                 .bind(product_version_id)
                 .fetch_all(self.executor())
@@ -471,16 +481,16 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 .into_iter()
                 .collect();
 
-        if !taken.contains(&sku) {
+        if !taken_skus.contains(&sku) {
             return Ok(sku);
         }
 
-        let numbered = (2u64..)
+        let numbered_sku = (2u64..)
             .filter_map(|number| NonBlank::new(&format!("{sku}-{number}")).ok())
-            .find(|numbered| !taken.contains(numbered))
+            .find(|candidate| !taken_skus.contains(candidate))
             .unwrap_or(sku);
 
-        Ok(numbered)
+        Ok(numbered_sku)
     }
 
     /// The SKU `pattern` makes from the values of `variant` now; none when an option of its version lacks its value or
@@ -507,8 +517,8 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     async fn store(mut self, variant: &ProductVariant) -> Result<ProductVariantId, Error> {
         let id = sqlx::query_scalar(
             "INSERT INTO product_variants \
-             (product_version_id, sku, photo_file_id, price, length, width, height, weight) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+             (product_version_id, sku, photo_file_id, price, length, width, height, weight, archived) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
         )
         .bind(variant.product_version_id)
         .bind(&variant.sku)
@@ -518,6 +528,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .bind(variant.width)
         .bind(variant.height)
         .bind(variant.weight)
+        .bind(variant.archived)
         .fetch_one(self.executor())
         .await?;
 
@@ -673,7 +684,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             None => transaction.singleton::<Settings>().fetch().await?.sku_pattern,
         };
 
-        let made = match transaction
+        let made_sku = match transaction
             .repository::<ProductVariant>()
             .made_sku(&variant, &pattern)
             .await?
@@ -681,7 +692,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             None => MadeSku::None,
             Some(sku) if sku == variant.sku => MadeSku::Current,
             Some(sku) => {
-                let taken: bool = sqlx::query_scalar(
+                let sku_is_taken: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM product_variants WHERE product_version_id = $1 AND sku = $2)",
                 )
                 .bind(product_version_id)
@@ -689,7 +700,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 .fetch_one(transaction.executor())
                 .await?;
 
-                if taken {
+                if sku_is_taken {
                     MadeSku::Taken { sku }
                 } else {
                     MadeSku::Free { sku }
@@ -699,7 +710,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok(made)
+        Ok(made_sku)
     }
 
     /// The SKU the values `values` make from the settings' pattern for a variant to add to the version
@@ -751,15 +762,15 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 {
                     NewVariantSku::ValuesTaken { sku }
                 } else {
-                    let numbered = transaction
+                    let numbered_sku = transaction
                         .repository::<ProductVariant>()
                         .number_sku(product_version_id, sku.clone())
                         .await?;
 
-                    if numbered == sku {
+                    if numbered_sku == sku {
                         NewVariantSku::Free { sku }
                     } else {
-                        NewVariantSku::Numbered { sku: numbered }
+                        NewVariantSku::Numbered { sku: numbered_sku }
                     }
                 }
             }
@@ -912,11 +923,12 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             width: patch.width.unwrap_or(stored.width),
             height: patch.height.unwrap_or(stored.height),
             weight: patch.weight.unwrap_or(stored.weight),
+            archived: patch.archived.unwrap_or(stored.archived),
         };
 
         sqlx::query(
             "UPDATE product_variants SET photo_file_id = $2, price = $3, length = $4, width = $5, height = $6, \
-             weight = $7 WHERE id = $1",
+             weight = $7, archived = $8 WHERE id = $1",
         )
         .bind(id)
         .bind(variant.photo_file_id)
@@ -925,6 +937,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .bind(variant.width)
         .bind(variant.height)
         .bind(variant.weight)
+        .bind(variant.archived)
         .execute(transaction.executor())
         .await?;
 
@@ -1098,6 +1111,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             width: new.width,
             height: new.height,
             weight: new.weight,
+            archived: false,
         };
 
         let id = transaction.repository::<ProductVariant>().store(&variant).await?;
@@ -1307,6 +1321,7 @@ mod tests {
                     width: None,
                     height: None,
                     weight: None,
+                    archived: false,
                 },
             )
         });

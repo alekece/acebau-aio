@@ -1,6 +1,6 @@
 -- The variants of a product version, each a combination of the version's options: a SKU, unique within the version,
 -- set at creation and kept, a photo, a price excluding VAT when it differs from the version's and, once packed, a
--- length, a width, a height and a weight. Deleting a version deletes its variants.
+-- length, a width, a height and a weight, and whether it is archived. Deleting a version deletes its variants.
 CREATE TABLE product_variants (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     product_version_id bigint NOT NULL REFERENCES product_versions ON DELETE CASCADE,
@@ -11,6 +11,7 @@ CREATE TABLE product_variants (
     width numeric CHECK (width > 0),
     height numeric CHECK (height > 0),
     weight numeric CHECK (weight > 0),
+    archived boolean NOT NULL DEFAULT false,
     CONSTRAINT product_variants_sku_key UNIQUE (product_version_id, sku)
 );
 

@@ -34,7 +34,7 @@ pub enum SkuPart {
 
 /// A piece of a SKU pattern: text kept as it is, or a part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Segment<'a> {
+enum SkuSegment<'a> {
     Text(&'a str),
     Part(SkuPart),
 }
@@ -82,7 +82,7 @@ impl SkuPattern {
         #[expect(clippy::expect_used, reason = "the pattern was validated when built")]
         for segment in Self::segments(&self.0).expect("the pattern is valid") {
             match segment {
-                Segment::Text(text) => {
+                SkuSegment::Text(text) => {
                     let text = if after_empty_part && (sku.is_empty() || sku.ends_with(is_separator)) {
                         text.trim_start_matches(is_separator)
                     } else {
@@ -92,7 +92,7 @@ impl SkuPattern {
                     after_empty_part &= text.is_empty();
                     sku.push_str(text);
                 }
-                Segment::Part(part) => {
+                SkuSegment::Part(part) => {
                     let code = code(part);
 
                     after_empty_part = code.is_empty();
@@ -114,17 +114,17 @@ impl SkuPattern {
 
     /// The pieces of `text`, in order. Fails with [`SkuPatternError::UnknownPart`] when a part in braces, or the text
     /// after a brace left open, names no part.
-    fn segments(text: &str) -> Result<Vec<Segment<'_>>, SkuPatternError> {
-        let mut pieces = text.split('{');
-        let mut segments: Vec<_> = pieces.next().map(Segment::Text).into_iter().collect();
+    fn segments(text: &str) -> Result<Vec<SkuSegment<'_>>, SkuPatternError> {
+        let mut texts_from_brace = text.split('{');
+        let mut segments: Vec<_> = texts_from_brace.next().map(SkuSegment::Text).into_iter().collect();
 
-        for piece in pieces {
-            let (name, rest) = piece
+        for text_from_brace in texts_from_brace {
+            let (part_name, text_after_part) = text_from_brace
                 .split_once('}')
-                .ok_or_else(|| SkuPatternError::UnknownPart(piece.to_owned()))?;
-            let part = SkuPart::named(name).ok_or_else(|| SkuPatternError::UnknownPart(name.to_owned()))?;
+                .ok_or_else(|| SkuPatternError::UnknownPart(text_from_brace.to_owned()))?;
+            let part = SkuPart::named(part_name).ok_or_else(|| SkuPatternError::UnknownPart(part_name.to_owned()))?;
 
-            segments.extend([Segment::Part(part), Segment::Text(rest)]);
+            segments.extend([SkuSegment::Part(part), SkuSegment::Text(text_after_part)]);
         }
 
         Ok(segments)

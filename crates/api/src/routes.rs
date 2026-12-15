@@ -94,7 +94,11 @@ impl Default for Routes {
                     products::list_product_versions,
                     products::create_product_version
                 ))
-                .routes(routes!(products::get_product_version, products::update_product_version))
+                .routes(routes!(
+                    products::get_product_version,
+                    products::update_product_version,
+                    products::delete_product_version
+                ))
                 .routes(routes!(
                     products::list_product_version_files,
                     products::add_product_version_file
