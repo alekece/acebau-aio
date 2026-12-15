@@ -46,6 +46,9 @@ type NewProductVariant = components['schemas']['NewProductVariant'];
 type ProductVariantPatch = components['schemas']['ProductVariantPatch'];
 type ProductVariantCopy = components['schemas']['ProductVariantCopy'];
 type ProductVariantValue = components['schemas']['ProductVariantValue'];
+type RecipeLine = components['schemas']['RecipeLineRecord'];
+type NewRecipeLine = components['schemas']['NewRecipeLine'];
+type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
 type ProductVersionFile = components['schemas']['ProductVersionFileRecord'];
 type NewProductVersionFile = components['schemas']['NewProductVersionFile'];
 type ProductVersionOption = components['schemas']['ProductVersionOptionRecord'];
@@ -285,6 +288,8 @@ export class FakeApi {
 	readonly pieces: StoredPiece[] = [];
 	readonly products: StoredProduct[] = [];
 	readonly variants: StoredVariant[] = [];
+	/** The lines of the variants' recipes, from the oldest; whether one is packaging is told again as it is sent. */
+	readonly recipeLines: RecipeLine[] = [];
 	/** The print profiles of the piece versions, from the oldest. */
 	readonly printProfiles: PrintProfile[] = [];
 	/** Every request body sent to create or change a print profile, in order. */
@@ -302,6 +307,7 @@ export class FakeApi {
 	#nextProductVersionId = 1;
 	#nextOptionId = 1;
 	#nextVariantId = 1;
+	#nextRecipeLineId = 1;
 
 	constructor(
 		environments: NewEnvironment[] = [],
@@ -471,6 +477,7 @@ export class FakeApi {
 		if (route.request().method() === 'DELETE') {
 			this.#deleteMachinesOf(path);
 			this.#deleteOffersOf(path);
+			this.#deleteRecipeLinesOf(path);
 		}
 
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
@@ -629,6 +636,19 @@ export class FakeApi {
 		this.offers.splice(0, this.offers.length, ...kept);
 		for (const material of this.materials) this.#price('materials', material);
 		for (const filament of this.filaments) this.#price('filaments', filament);
+	}
+
+	/** Deletes the recipe lines using the material or filament deleted at `path`. */
+	#deleteRecipeLinesOf(path: string) {
+		const [, kind, id] = /^\/api\/(materials|filaments)\/(\d+)$/.exec(path) ?? [];
+
+		if (id === undefined) return;
+
+		this.#deleteRecipeLines((line) =>
+			kind === 'materials'
+				? line.kind === 'material' && line.material_id === Number(id)
+				: line.kind === 'printed_piece' && line.filament_id === Number(id)
+		);
 	}
 
 	/** Adds an offer to the material, or the filament, `itemId` as the API stores it, and returns it. */
@@ -956,6 +976,9 @@ export class FakeApi {
 		);
 
 		this.printProfiles.splice(0, this.printProfiles.length, ...kept);
+		this.#deleteRecipeLines(
+			(line) => line.kind === 'printed_piece' && line.printed_piece_version_id === version.id
+		);
 	}
 
 	/** The print profiles of the version `version`, by machine model and nozzle diameter. */
@@ -1130,8 +1153,8 @@ export class FakeApi {
 			return route.fulfill({ status: 201, json: shown(product) });
 		}
 
-		const [, id, versionId, part, partId, action] =
-			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants)(?:\/(\d+|sku)(?:\/(sku|copies))?)?)?)?)?$/.exec(
+		const [, id, versionId, part, partId, action, lineId] =
+			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants)(?:\/(\d+|sku)(?:\/(sku|copies|recipe-lines)(?:\/(\d+))?)?)?)?)?)?$/.exec(
 				path
 			) ?? [];
 		const product = this.products.find((item) => item.id === Number(id));
@@ -1179,6 +1202,7 @@ export class FakeApi {
 				for (const variant of body.copy_variants
 					? this.variants.filter((item) => item.product_version_id === previous.id)
 					: []) {
+					this.#copyRecipe(variant.id, this.#nextVariantId);
 					this.variants.push({
 						...variant,
 						id: this.#nextVariantId++,
@@ -1203,7 +1227,7 @@ export class FakeApi {
 			if (part === 'files') return this.#answerForProductFiles(route, product, version, partId);
 			if (part === 'options') return this.#answerForOptions(route, product, version, partId);
 			if (part === 'variants') {
-				return this.#answerForVariants(route, product, version, partId, action);
+				return this.#answerForVariants(route, product, version, partId, action, lineId);
 			}
 
 			if (method === 'GET') return route.fulfill({ json: version });
@@ -1523,14 +1547,16 @@ export class FakeApi {
 
 	/**
 	 * The routes of a version's variants: listing them, those taking an option or value when asked, previewing the SKU
-	 * of values, adding one, reading, changing and deleting one, copying one, and telling or regenerating its SKU.
+	 * of values, adding one, reading, changing and deleting one, copying one, telling or regenerating its SKU, and the
+	 * lines of its recipe.
 	 */
 	#answerForVariants(
 		route: Route,
 		product: StoredProduct,
 		version: ProductVersion,
 		variantId: string | undefined,
-		action: string | undefined
+		action: string | undefined,
+		lineId: string | undefined
 	) {
 		const request = route.request();
 		const method = request.method();
@@ -1590,11 +1616,14 @@ export class FakeApi {
 
 		if (!variant) return FakeApi.#error(route, 404, 'not_found');
 
+		if (action === 'recipe-lines') return this.#answerForRecipeLines(route, variant, lineId);
+
 		if (action === 'copies') {
 			const copy = request.postDataJSON() as ProductVariantCopy;
 			const characteristics = copy.copy_characteristics ?? true;
 			const added = this.#addVariant(product, version, {
 				values: copy.values,
+				...((copy.copy_recipe ?? true) && { copy_recipe_from: variant.id }),
 				...((copy.copy_price ?? true) && { price: variant.price }),
 				...(characteristics && {
 					photo_file_id: variant.photo_file_id && this.#copyFile(variant.photo_file_id),
@@ -1685,6 +1714,13 @@ export class FakeApi {
 			return { status: 409, code: 'variant_taken' as const };
 		}
 
+		if (
+			body.copy_recipe_from != null &&
+			!this.variants.some((item) => item.id === body.copy_recipe_from)
+		) {
+			return { status: 422, code: 'unknown_reference' as const };
+		}
+
 		const variant: StoredVariant = {
 			id: this.#nextVariantId++,
 			productId: product.id,
@@ -1701,14 +1737,155 @@ export class FakeApi {
 		};
 
 		this.variants.push(variant);
+		if (body.copy_recipe_from != null) this.#copyRecipe(body.copy_recipe_from, variant.id);
 
 		return variant;
 	}
 
-	/** Deletes the variants `deleted` keeps, with their photos. */
+	/** Adds to the recipe of the variant `target` copies of the lines of the variant `source`. */
+	#copyRecipe(source: number, target: number) {
+		for (const line of this.recipeLines.filter((item) => item.product_variant_id === source)) {
+			this.recipeLines.push({ ...line, id: this.#nextRecipeLineId++, product_variant_id: target });
+		}
+	}
+
+	/** The recipe line as the API sends it, telling whether it uses a material of the packaging kind. */
+	#shownLine(line: RecipeLine): RecipeLine {
+		const packaging =
+			line.kind === 'material' &&
+			this.materials.find((material) => material.id === line.material_id)?.kind === 'packaging';
+
+		return { ...line, packaging };
+	}
+
+	/**
+	 * Adds the line to the variant's recipe, a printed piece without a version taking its current one; answers why the
+	 * API refuses it instead, if it does.
+	 */
+	addRecipeLine(variant: number, body: NewRecipeLine) {
+		const fields =
+			body.kind === 'printed_piece'
+				? {
+						...body,
+						printed_piece_version_id:
+							body.printed_piece_version_id ??
+							this.pieces.find((piece) => piece.id === body.printed_piece_id)?.current_version_id
+					}
+				: body;
+		const refusal = this.#recipeLineRefusal(fields as RecipeLine);
+
+		if (refusal) return refusal;
+
+		const line = {
+			...fields,
+			id: this.#nextRecipeLineId++,
+			product_variant_id: variant,
+			packaging: false
+		} as RecipeLine;
+
+		this.recipeLines.push(line);
+
+		return this.#shownLine(line);
+	}
+
+	/**
+	 * Why the API refuses the fields of a line: a count or quantity that is not positive (`invalid_input`), or a
+	 * piece, version, filament or material that does not exist (`unknown_reference`).
+	 */
+	#recipeLineRefusal(line: RecipeLine) {
+		if (line.kind === 'printed_piece') {
+			if (!Number.isInteger(line.count) || line.count <= 0) {
+				return { status: 422, code: 'invalid_input' as const };
+			}
+
+			const piece = this.pieces.find((item) => item.id === line.printed_piece_id);
+
+			if (
+				!piece?.versions.some((version) => version.id === line.printed_piece_version_id) ||
+				!this.filaments.some((filament) => filament.id === line.filament_id)
+			) {
+				return { status: 422, code: 'unknown_reference' as const };
+			}
+
+			return undefined;
+		}
+
+		if (!(Number(line.quantity) > 0)) return { status: 422, code: 'invalid_input' as const };
+		if (!this.materials.some((material) => material.id === line.material_id)) {
+			return { status: 422, code: 'unknown_reference' as const };
+		}
+
+		return undefined;
+	}
+
+	/**
+	 * The routes of a variant's recipe: listing its lines, its printed pieces, then its other materials, then its
+	 * packaging, each group from the oldest; adding one; changing and deleting one.
+	 */
+	#answerForRecipeLines(route: Route, variant: StoredVariant, lineId: string | undefined) {
+		const request = route.request();
+		const method = request.method();
+		const lines = this.recipeLines
+			.filter((line) => line.product_variant_id === variant.id)
+			.map((line) => this.#shownLine(line));
+
+		if (lineId === undefined) {
+			if (method === 'GET') {
+				const group = (line: RecipeLine) =>
+					line.kind === 'printed_piece' ? 0 : line.packaging ? 2 : 1;
+
+				return route.fulfill({
+					json: lines.toSorted((a, b) => group(a) - group(b) || a.id - b.id)
+				});
+			}
+
+			const added = this.addRecipeLine(variant.id, request.postDataJSON() as NewRecipeLine);
+
+			return 'code' in added
+				? FakeApi.#error(route, added.status, added.code)
+				: route.fulfill({ status: 201, json: added });
+		}
+
+		const line = this.recipeLines.find(
+			(item) => item.id === Number(lineId) && item.product_variant_id === variant.id
+		);
+
+		if (!line) return FakeApi.#error(route, 404, 'not_found');
+
+		if (method === 'DELETE') {
+			this.#deleteRecipeLines((item) => item === line);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		if (method !== 'PATCH') return FakeApi.#error(route, 405, 'method_not_allowed');
+
+		const patch = request.postDataJSON() as RecipeLinePatch;
+
+		if (patch.kind !== line.kind) return FakeApi.#error(route, 422, 'recipe_line_kind_mismatch');
+
+		const changed = { ...line, ...patch } as RecipeLine;
+		const refusal = this.#recipeLineRefusal(changed);
+
+		if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+		Object.assign(line, patch);
+
+		return route.fulfill({ json: this.#shownLine(line) });
+	}
+
+	/** Deletes the recipe lines `deleted` keeps. */
+	#deleteRecipeLines(deleted: (line: RecipeLine) => boolean) {
+		const kept = this.recipeLines.filter((line) => !deleted(line));
+
+		this.recipeLines.splice(0, this.recipeLines.length, ...kept);
+	}
+
+	/** Deletes the variants `deleted` keeps, with their photos and recipes. */
 	#deleteVariants(deleted: (variant: StoredVariant) => boolean) {
 		for (const variant of this.variants.filter(deleted)) {
 			if (variant.photo_file_id) this.files.delete(variant.photo_file_id);
+			this.#deleteRecipeLines((line) => line.product_variant_id === variant.id);
 			this.variants.splice(this.variants.indexOf(variant), 1);
 		}
 	}

@@ -50,6 +50,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
@@ -188,6 +189,9 @@
 	let skuPreview = $state<SkuPreview>();
 	let previews = 0;
 	let copyCharacteristics = $state(true);
+	let copyRecipe = $state(true);
+	// The variant whose recipe a new variant starts from, by identifier; empty for an empty recipe.
+	let recipeSource = $state('');
 
 	const valuesTaken = $derived(skuPreview?.status === 'values_taken');
 	// Adding a variant gives it the SKU its values make, so it needs values making one no other variant takes.
@@ -673,6 +677,8 @@
 			? $state.snapshot(source.values)
 			: variantChoices.map((option) => ({ option_id: option.id, value_id: option.values[0].id }));
 		copyCharacteristics = true;
+		copyRecipe = true;
+		recipeSource = '';
 		creating = { source };
 		void previewSku();
 	}
@@ -699,14 +705,15 @@
 		const current = shown?.current;
 		const source = creating?.source;
 		const values = $state.snapshot(draftValues);
-		const copying = copyCharacteristics;
+		const copied = { characteristics: copyCharacteristics, recipe: copyRecipe };
+		const startingRecipe = recipeSource === '' ? null : Number(recipeSource);
 
 		if (!shown || !current) return;
 
 		const created = await (
 			source
-				? copyVariant(shown.id, current.id, source.id, values, copying)
-				: addVariant(shown.id, current.id, values)
+				? copyVariant(shown.id, current.id, source.id, values, copied)
+				: addVariant(shown.id, current.id, values, startingRecipe)
 		).catch(failed);
 
 		creating = null;
@@ -1116,6 +1123,32 @@
 					<Field.Label for="variant-copy-characteristics">
 						{m.variant_copy_characteristics()}
 					</Field.Label>
+				</Field.Field>
+				<Field.Field orientation="horizontal">
+					<Checkbox id="variant-copy-recipe" bind:checked={copyRecipe} />
+					<Field.Label for="variant-copy-recipe">{m.variant_copy_recipe()}</Field.Label>
+				</Field.Field>
+			{:else if shown && shown.variants.length > 0}
+				{@const startingVariant = shown.variants.find(
+					(variant) => String(variant.id) === recipeSource
+				)}
+				<Field.Field>
+					<Field.Label for="variant-recipe-source">{m.variant_recipe_source()}</Field.Label>
+					<Select.Root type="single" bind:value={recipeSource}>
+						<Select.Trigger id="variant-recipe-source" class="w-full">
+							{#if startingVariant}
+								<span class="font-mono">{startingVariant.sku}</span>
+							{:else}
+								{m.variant_recipe_empty()}
+							{/if}
+						</Select.Trigger>
+						<Select.Content>
+							<Select.Item value="" label={m.variant_recipe_empty()} />
+							{#each shown.variants as variant (variant.id)}
+								<Select.Item value={String(variant.id)} label={variant.sku} class="font-mono" />
+							{/each}
+						</Select.Content>
+					</Select.Root>
 				</Field.Field>
 			{/if}
 		</Field.Group>

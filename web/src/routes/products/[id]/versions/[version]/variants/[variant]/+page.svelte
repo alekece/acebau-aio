@@ -1,12 +1,12 @@
 <script lang="ts">
 	import ListIcon from '@lucide/svelte/icons/list';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import Big from 'big.js';
 	import { untrack } from 'svelte';
 
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { ApiError } from '#lib/api/errors.js';
-	import { euros } from '#lib/format.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import FilePicker from '#lib/components/FilePicker.svelte';
@@ -27,7 +27,6 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import Section from '#lib/components/Section.svelte';
-	import { SHOWN_COST } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { TableView } from '#lib/table-view.svelte.js';
@@ -36,46 +35,82 @@
 
 	import {
 		filamentName,
-		filaments,
-		materials,
-		pieces,
-		units
-	} from '../../../../../../components/example.svelte.js';
-	import { uploadFile } from '../../../../../../components/pieces.js';
+		listFilamentKinds,
+		listFilaments,
+		type Filament
+	} from '../../../../../../components/filaments.js';
 	import {
-		currentVersionOf,
-		estimatedCost,
-		type RecipeLine
-	} from '../../../../../example.svelte.js';
+		listMaterials,
+		quantityUnits,
+		type Material
+	} from '../../../../../../components/materials.js';
 	import {
+		listPieces,
+		uploadFile,
+		type PrintedPiece,
+		type PrintedPieceVersion
+	} from '../../../../../../components/pieces.js';
+	import type { Entry } from '../../../../../../settings/referentials.js';
+	import {
+		addRecipeLine,
+		changeRecipeLine,
 		changeVariant,
+		deleteRecipeLine,
 		entryName,
 		listAttributes,
 		listOptions,
+		listRecipeLines,
 		listVocabularies,
+		newRecipeLineForm,
 		optional,
 		photoOf,
 		productName,
 		readMadeSku,
 		readVariant,
+		recipeLineForm,
+		recipeLineReady,
 		regenerateSku,
 		variantForm,
 		variantOptions,
 		type MadeSku,
 		type ProductVariant,
 		type ProductVariantPatch,
+		type RecipeLine,
+		type RecipeLineForm,
+		type RecipeLinePatch,
 		type VariantForm,
 		type VariantOption
 	} from '../../../../../products.js';
 	import VariantFields from '../../../../../VariantFields.svelte';
 
-	type Kind = RecipeLine['kind'];
+	/** The groups of a recipe, in the order its lines show. */
+	type RecipeGroup = 'piece' | 'material' | 'packaging';
 
-	/** A variant as its page shows it, with the name of its product and the options of its version. */
+	/** A saved line of the recipe as its row edits it. */
+	type SavedLine = RecipeLineForm & { id: number };
+
+	/** What a recipe line can use: the printed pieces, materials and filaments, and the kinds naming the filaments. */
+	type RecipeChoices = {
+		pieces: PrintedPiece[];
+		materials: Material[];
+		filaments: Filament[];
+		filamentKinds: Entry[];
+	};
+
+	/** An element a line can use, by the name the picker lists it under the heading of its group. */
+	type ElementChoice = { kind: RecipeLine['kind']; id: number; name: string; group: RecipeGroup };
+
+	/**
+	 * A variant as its page shows it, with the name of its product, the options of its version, its recipe, what the
+	 * recipe can use and the versions of the printed pieces it uses, by piece.
+	 */
 	type ShownVariant = {
 		productName: string;
 		options: VariantOption[];
 		variant: ProductVariant;
+		recipe: SavedLine[];
+		choices: RecipeChoices;
+		pieceVersions: Record<number, PrintedPieceVersion[]>;
 	};
 
 	/** The fields of the form, by the identifier of their input. */
@@ -87,20 +122,11 @@
 		'variant-weight': 'weight'
 	} as const satisfies Record<string, keyof VariantForm>;
 
-	const euro = euros();
-
-	const sections: { kind: Kind; title: () => string }[] = [
-		{ kind: 'piece', title: m.components_tab_pieces },
-		{ kind: 'material', title: m.components_tab_materials },
-		{ kind: 'packaging', title: m.recipe_packaging }
+	const groups: { group: RecipeGroup; title: () => string }[] = [
+		{ group: 'piece', title: m.components_tab_pieces },
+		{ group: 'material', title: m.components_tab_materials },
+		{ group: 'packaging', title: m.recipe_packaging }
 	];
-
-	// Packaging is a material too: the categories whose name says so.
-	const isPackaging = (category: string) => category.startsWith('Emballage');
-	const choices: Record<Exclude<Kind, 'piece'>, string[]> = $derived({
-		material: materials.filter((item) => !isPackaging(item.category)).map((item) => item.name),
-		packaging: materials.filter((item) => isPackaging(item.category)).map((item) => item.name)
-	});
 
 	// Each change is sent as soon as it is made.
 	const autosave = new Autosave(() => Promise.resolve());
@@ -119,10 +145,10 @@
 	// The SKU the variant's values make now, which regenerating gives it when it is free.
 	let madeSku = $state<MadeSku>();
 
-	// Edited on this page only, until recipes are saved.
-	let recipe = $state<RecipeLine[]>([]);
-	let newLine = $state<RecipeLine | null>(null);
-	let deletion = $state<{ title: string; remove: () => void }>();
+	let newLine = $state<RecipeLineForm | null>(null);
+	/** The new line being saved, which a second confirmation must not send again. */
+	let savingLine: RecipeLineForm | null = null;
+	let deletion = $state<{ title: string; remove: () => Promise<unknown> }>();
 	let deleting = $state(false);
 	let photoInput = $state<HTMLInputElement | null>(null);
 
@@ -137,17 +163,27 @@
 		return `/api/products/${id}/versions/${version}/variants/${variant}`;
 	}
 
-	/** The variant at `address`, with the name of its product and the options of its version. */
+	/** The variant at `address`, with the name of its product, the options of its version and its recipe. */
 	async function readShown({ id, version, variant }: typeof address): Promise<ShownVariant> {
-		const [product, vocabularies, attributes, options, record] = await Promise.all([
+		const [product, vocabularies, attributes, options, record, lines, choices] = await Promise.all([
 			ApiError.unwrap(
 				api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
 			),
 			listVocabularies(),
 			listAttributes(),
 			listOptions(id, version),
-			readVariant(id, version, variant)
+			readVariant(id, version, variant),
+			listRecipeLines(id, version, variant),
+			readRecipeChoices()
 		]);
+		const usedPieces = new Set(
+			lines.flatMap((line) => (line.kind === 'printed_piece' ? [line.printed_piece_id] : []))
+		);
+		const pieceVersions = Object.fromEntries(
+			await Promise.all(
+				[...usedPieces].map(async (piece) => [piece, await listPieceVersions(piece)] as const)
+			)
+		);
 
 		return {
 			productName: productName({
@@ -156,8 +192,30 @@
 				name: product.name ?? ''
 			}),
 			options: variantOptions(options, attributes),
-			variant: record
+			variant: record,
+			recipe: lines.map((line) => ({ ...recipeLineForm(line), id: line.id })),
+			choices,
+			pieceVersions
 		};
+	}
+
+	async function readRecipeChoices(): Promise<RecipeChoices> {
+		const [pieces, materials, filaments, filamentKinds] = await Promise.all([
+			listPieces(),
+			listMaterials(),
+			listFilaments(),
+			listFilamentKinds()
+		]);
+
+		return { pieces, materials, filaments, filamentKinds };
+	}
+
+	function listPieceVersions(piece: number) {
+		return ApiError.unwrap(
+			api.GET('/api/printed-pieces/{printed_piece_id}/versions', {
+				params: { path: { printed_piece_id: piece } }
+			})
+		);
 	}
 
 	/** Shows the variant at `address` once no save of it is in flight, by this page or one left since. */
@@ -167,7 +225,7 @@
 		shown = undefined;
 		madeSku = undefined;
 		loadError = undefined;
-		recipe = [];
+		newLine = null;
 		settled(resource(shownAddress))
 			.then(() => fresh(() => readShown(shownAddress)))
 			.then(
@@ -204,6 +262,22 @@
 				saved = variantForm(updated);
 			}
 		}, resource(target));
+	}
+
+	/**
+	 * Runs `run` on the variant shown after its earlier saves, its status showing in the header; rejects as it does.
+	 * `run` gets the variant's address and the recipe shown, which it leaves alone once another variant shows.
+	 */
+	function changeRecipe(run: (target: typeof address, recipe: SavedLine[]) => Promise<unknown>) {
+		const target = address;
+		const recipe = shown?.recipe;
+		let outcome: Promise<unknown> = Promise.resolve();
+
+		if (!recipe) return outcome;
+
+		return autosave
+			.save(() => (outcome = run(target, recipe)), resource(target))
+			.then(() => outcome);
 	}
 
 	/** Saves the field as it is when it is left. */
@@ -249,125 +323,219 @@
 
 	// One heading per filament, its colours under it, so the type is seen at once and the colour picked in a click.
 	const filamentGroups = $derived(
-		Object.entries(Object.groupBy(filaments, (filament) => `${filament.brand} ${filament.type}`))
+		Object.entries(
+			Object.groupBy(
+				shown?.choices.filaments ?? [],
+				(filament) => `${filament.brand} ${kindName(filament)}`
+			)
+		)
 	);
 
-	function swatchOf(name: string) {
-		return filaments.find((item) => filamentName(item) === name)?.swatch ?? '';
+	function kindName(filament: Filament) {
+		return shown?.choices.filamentKinds.find((kind) => kind.id === filament.kind_id)?.name ?? '';
 	}
 
-	function unitsOf(name: string) {
-		return units[materials.find((item) => item.name === name)?.unit ?? 'piece'].entries();
+	function filamentOf(line: RecipeLineForm) {
+		return shown?.choices.filaments.find((filament) => filament.id === line.filamentId);
+	}
+
+	function filamentText(line: RecipeLineForm) {
+		const filament = filamentOf(line);
+
+		return filament ? filamentName({ ...filament, kind: kindName(filament) }) : '';
+	}
+
+	// Every element a recipe can use in one list, headed by its group: printed pieces, materials, then packaging.
+	const elements: ElementChoice[] = $derived.by(() => {
+		const choices = shown?.choices;
+		const materials = (group: RecipeGroup) =>
+			(choices?.materials ?? [])
+				.filter((material) => (material.kind === 'packaging') === (group === 'packaging'))
+				.map((material) => ({
+					kind: 'material' as const,
+					id: material.id,
+					name: material.name,
+					group
+				}));
+
+		return [
+			...(choices?.pieces ?? []).map((piece) => ({
+				kind: 'printed_piece' as const,
+				id: piece.id,
+				name: piece.reference,
+				group: 'piece' as const
+			})),
+			...materials('material'),
+			...materials('packaging')
+		];
+	});
+
+	function elementOf(line: RecipeLineForm) {
+		return elements.find((element) => element.kind === line.kind && element.id === line.elementId);
+	}
+
+	function groupOf(line: RecipeLineForm): RecipeGroup {
+		return elementOf(line)?.group ?? (line.kind === 'printed_piece' ? 'piece' : 'material');
+	}
+
+	function groupNamed(name: string) {
+		return elements.find((element) => element.name === name)?.group;
+	}
+
+	function headingOf(name: string) {
+		const group = groupNamed(name);
+
+		return groups.find((item) => item.group === group)?.title() ?? '';
+	}
+
+	function materialOf(line: RecipeLineForm) {
+		return line.kind === 'material'
+			? shown?.choices.materials.find((material) => material.id === line.elementId)
+			: undefined;
+	}
+
+	/** The units a line's quantity can be entered in: pieces for a printed piece, its material's units otherwise. */
+	function unitsOf(line: RecipeLineForm) {
+		const material = materialOf(line);
+
+		return material ? quantityUnits(material.unit) : [{ label: m.unit_piece(), factor: 1 }];
 	}
 
 	/** The preferred unit a material's quantity opens in, by the dimension it is counted in. */
-	function preferredOf(name: string) {
-		const unit = materials.find((item) => item.name === name)?.unit;
+	function preferredOf(line: RecipeLineForm) {
+		const unit = materialOf(line)?.unit;
 
 		return unit === 'gram' ? display.mass_unit : unit === 'metre' ? display.length_unit : undefined;
 	}
 
-	// Every element of a recipe in one list, headed by its kind: printed pieces, materials, then packaging.
-	const elements = $derived([
-		...pieces.map((item) => item.reference),
-		...choices.material,
-		...choices.packaging
-	]);
 	const ordered = $derived(
-		sections.flatMap(({ kind }) => recipe.filter((line) => line.kind === kind))
+		groups.flatMap(({ group }) => shown?.recipe.filter((line) => groupOf(line) === group) ?? [])
 	);
 
-	const costOf = (line: RecipeLine) => estimatedCost(line)?.[SHOWN_COST];
-
-	// Sorted on demand, otherwise in the order of its kinds; a recipe is short enough for a single page.
+	// Sorted on demand, otherwise in the order of its groups; a recipe is short enough for a single page.
 	const recipeView = new TableView(
 		() => ordered,
 		{
-			element: (line) => elementOf(line),
-			filament: (line) => (line.kind === 'piece' ? line.filament : ''),
-			quantity: (line) => Number(line.quantity),
-			cost: (line) => costOf(line) ?? 0
+			element: (line) => elementOf(line)?.name ?? '',
+			filament: (line) => filamentText(line),
+			quantity: (line) => new Big(line.quantity || 0)
 		},
 		'whole'
 	);
 
-	function kindOf(element: string): Kind {
-		if (pieces.some((item) => item.reference === element)) return 'piece';
-
-		return choices.packaging.includes(element) ? 'packaging' : 'material';
+	function versionsOf(line: RecipeLineForm) {
+		return line.elementId === null ? undefined : shown?.pieceVersions[line.elementId];
 	}
 
-	function headingOf(element: string) {
-		const kind = kindOf(element);
-
-		return sections.find((section) => section.kind === kind)?.title() ?? '';
+	function lastVersionOf(line: RecipeLineForm) {
+		return shown?.choices.pieces.find((piece) => piece.id === line.elementId)?.last_version_number;
 	}
 
-	function versionsOf(reference: string) {
-		return (
-			pieces
-				.find((item) => item.reference === reference)
-				?.versions.map((version) => version.number) ?? []
-		);
+	/** Lists the versions of the piece once, for its lines to pick from. */
+	async function showPieceVersions(piece: number) {
+		const pieceVersions = shown?.pieceVersions;
+
+		if (!pieceVersions || pieceVersions[piece]) return;
+
+		pieceVersions[piece] = await listPieceVersions(piece);
 	}
 
-	function elementOf(line: RecipeLine) {
-		return line.kind === 'piece' ? line.reference : line.name;
-	}
+	/** Puts the chosen element on the new line, which takes its kind: a printed piece then asks for its filament. */
+	function chooseElement(name: string) {
+		const element = elements.find((item) => item.name === name);
 
-	/** Puts the chosen element on the line, which takes its kind: a printed piece then asks for its filament. */
-	function setElement(line: RecipeLine, element: string, pending: boolean) {
-		const kind = kindOf(element);
-		const changed: RecipeLine =
-			kind === 'piece'
-				? {
-						kind,
-						reference: element,
-						version: currentVersionOf(element),
-						filament: line.kind === 'piece' ? line.filament : '',
-						quantity: line.quantity || '1'
-					}
-				: { kind, name: element, quantity: line.quantity };
+		if (!element || !newLine) return;
 
-		if (pending) {
-			newLine = changed;
+		if (element.kind === 'material') {
+			newLine = { ...newLine, kind: element.kind, elementId: element.id, pieceVersionId: null };
 
 			return;
 		}
 
-		recipe.splice(recipe.indexOf(line), 1, changed);
+		const piece = shown?.choices.pieces.find((item) => item.id === element.id);
+
+		newLine = {
+			...newLine,
+			kind: element.kind,
+			elementId: element.id,
+			pieceVersionId: piece?.current_version.id ?? null,
+			quantity: newLine.quantity || '1'
+		};
+		void showPieceVersions(element.id).catch(() => {});
 	}
 
 	// A new line stays apart until it is confirmed; it takes its kind from the element chosen.
 	function addLine() {
-		newLine = { kind: 'material', name: '', quantity: '' };
+		newLine = newRecipeLineForm();
 	}
 
-	function lineReady(line: RecipeLine) {
-		return Boolean(
-			line.quantity && (line.kind === 'piece' ? line.reference && line.filament : line.name)
+	/** Adds the new line to the recipe, then shows it as saved. */
+	function confirmLine() {
+		if (!newLine || savingLine === newLine) return;
+
+		const line = newLine;
+
+		savingLine = line;
+		changeRecipe(async (target, recipe) => {
+			const added = await addRecipeLine(
+				target.id,
+				target.version,
+				target.variant,
+				$state.snapshot(line)
+			);
+
+			recipe.push({ ...recipeLineForm(added), id: added.id });
+			if (newLine === line) newLine = null;
+		})
+			.catch(() => {})
+			.finally(() => (savingLine = null));
+	}
+
+	/** Saves the fields of `patch` on a saved line. */
+	function saveLine(line: SavedLine, patch: RecipeLinePatch) {
+		void changeRecipe((target) =>
+			changeRecipeLine(target.id, target.version, target.variant, line.id, patch)
+		).catch(() => {});
+	}
+
+	/** Saves the line's quantity as it is when left; a quantity left blank is not sent. */
+	function saveQuantity(line: SavedLine) {
+		if (!line.quantity) return;
+
+		saveLine(
+			line,
+			line.kind === 'printed_piece'
+				? { kind: line.kind, count: Number(line.quantity) }
+				: { kind: line.kind, quantity: line.quantity }
 		);
 	}
 
-	function confirmLine() {
-		if (!newLine) return;
+	function chooseVersion(line: RecipeLineForm, pending: boolean, number: number) {
+		const version = versionsOf(line)?.find((item) => item.number === number);
 
-		recipe.push(newLine);
-		newLine = null;
+		if (!version) return;
+
+		line.pieceVersionId = version.id;
+		if (!pending) {
+			saveLine(line as SavedLine, { kind: 'printed_piece', printed_piece_version_id: version.id });
+		}
 	}
 
-	function askDeletion(line: RecipeLine) {
+	function chooseFilament(line: RecipeLineForm, pending: boolean, filament: number) {
+		line.filamentId = filament;
+		if (!pending) saveLine(line as SavedLine, { kind: 'printed_piece', filament_id: filament });
+	}
+
+	function askDeletion(line: SavedLine) {
 		deletion = {
-			title: m.delete_title({ name: line.kind === 'piece' ? line.reference : line.name }),
-			remove: () => recipe.splice(recipe.indexOf(line), 1)
+			title: m.delete_title({ name: elementOf(line)?.name ?? '' }),
+			remove: () =>
+				changeRecipe(async (target, recipe) => {
+					await deleteRecipeLine(target.id, target.version, target.variant, line.id);
+					if (recipe.includes(line)) recipe.splice(recipe.indexOf(line), 1);
+				})
 		};
 		deleting = true;
-	}
-
-	function remove() {
-		deletion?.remove();
-
-		return Promise.resolve();
 	}
 </script>
 
@@ -486,77 +654,79 @@
 								label={m.recipe_quantity()}
 								class="w-40 min-w-40"
 							/>
-							<SortableHead
-								view={recipeView}
-								column="cost"
-								label={m.recipe_cost()}
-								class="w-32"
-								end
-							/>
 							<Table.Head class="w-28 min-w-28">
 								<span class="sr-only">{m.row_actions()}</span>
 							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each recipeView.rows as line, row (line)}
-							{@render recipeRow(line, `line-${row}`, false)}
+						{#each recipeView.rows as line (line.id)}
+							{@render recipeRow(line, `line-${line.id}`, false)}
 						{:else}
 							{#if !newLine}
-								<EmptyRow columns={5} icon={ListIcon} label={m.recipe_none()} />
+								<EmptyRow columns={4} icon={ListIcon} label={m.recipe_none()} />
 							{/if}
 						{/each}
 						{#if newLine}
 							{@render recipeRow(newLine, 'line-new', true)}
 						{:else}
-							<AddRow columns={5} label={m.recipe_add()} onclick={addLine} />
+							<AddRow columns={4} label={m.recipe_add()} onclick={addLine} />
 						{/if}
 					</Table.Body>
 				</Table.Root>
 			</Section>
 		</form>
-
-		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	</main>
 {/if}
 
-{#snippet recipeRow(line: RecipeLine, id: string, pending: boolean)}
+{#snippet recipeRow(line: RecipeLineForm, id: string, pending: boolean)}
+	{@const element = elementOf(line)}
+	{@const versions = versionsOf(line)}
+	{@const filament = filamentOf(line)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<!-- A printed piece is used in one of its versions, so a new product version can move to a new one. -->
-			<div class="flex gap-2">
+			<div class="flex items-center gap-2">
 				<div class="min-w-0 flex-1">
-					<CreatableCombobox
-						id={`${id}-element`}
-						label={m.recipe_item()}
-						bind:value={() => elementOf(line), (value) => setElement(line, value, pending)}
-						options={elements}
-						group={headingOf}
-						mono={(element: string) => kindOf(element) === 'piece'}
-						placeholder={m.recipe_choose()}
-					/>
+					<!-- A saved line keeps its element: another one takes a new line. -->
+					{#if pending}
+						<CreatableCombobox
+							id={`${id}-element`}
+							label={m.recipe_item()}
+							bind:value={() => element?.name ?? '', chooseElement}
+							options={elements.map((item) => item.name)}
+							group={headingOf}
+							mono={(name: string) => groupNamed(name) === 'piece'}
+							placeholder={m.recipe_choose()}
+						/>
+					{:else}
+						<span id={`${id}-element`} class={line.kind === 'printed_piece' ? 'font-mono' : ''}>
+							{element?.name ?? ''}
+						</span>
+					{/if}
 				</div>
-				{#if line.kind === 'piece'}
+				{#if line.kind === 'printed_piece' && versions}
 					<VersionSelect
 						id={`${id}-version`}
-						versions={versionsOf(line.reference)}
-						current={line.version}
-						onchange={(number: number) => (line.version = number)}
+						versions={versions.map((version) => version.number)}
+						last={lastVersionOf(line)}
+						current={versions.find((version) => version.id === line.pieceVersionId)?.number ?? 0}
+						onchange={(number: number) => chooseVersion(line, pending, number)}
 					/>
 				{/if}
 			</div>
 		</Table.Cell>
-		{#if line.kind === 'piece'}
+		{#if line.kind === 'printed_piece'}
 			<Table.Cell class={requiredCell(pending)}>
 				<Select.Root
 					type="single"
-					value={line.filament}
-					onValueChange={(value: string) => (line.filament = value)}
+					value={String(line.filamentId ?? '')}
+					onValueChange={(value: string) => chooseFilament(line, pending, Number(value))}
 				>
 					<Select.Trigger id={`${id}-filament`} class="w-full" aria-label={m.piece_filament()}>
-						{#if line.filament}
+						{#if filament}
 							<span class="flex items-center gap-2">
-								<SwatchDot color={swatchOf(line.filament)} />{line.filament}
+								<SwatchDot color={filament.shade} />{filamentText(line)}
 							</span>
 						{:else}
 							{m.recipe_choose()}
@@ -566,9 +736,12 @@
 						{#each filamentGroups as [kind, colours] (kind)}
 							<Select.Group>
 								<Select.GroupHeading>{kind}</Select.GroupHeading>
-								{#each colours as filament (filament)}
-									<Select.Item value={filamentName(filament)} label={filamentName(filament)}>
-										<SwatchDot color={filament.swatch} />{filament.color}
+								{#each colours ?? [] as item (item.id)}
+									<Select.Item
+										value={String(item.id)}
+										label={filamentName({ ...item, kind: kindName(item) })}
+									>
+										<SwatchDot color={item.shade} />{item.colour}
 									</Select.Item>
 								{/each}
 							</Select.Group>
@@ -579,30 +752,28 @@
 		{:else}
 			<Table.Cell></Table.Cell>
 		{/if}
-		<Table.Cell class={requiredCell(pending)}>
-			<QuantityInput
-				id={`${id}-quantity`}
-				label={m.recipe_quantity()}
-				bind:value={line.quantity}
-				units={line.kind === 'piece' ? [{ label: m.unit_piece(), factor: 1 }] : unitsOf(line.name)}
-				preferred={line.kind === 'piece' ? undefined : preferredOf(line.name)}
-			/>
-		</Table.Cell>
-		<Table.Cell class="text-right">
-			{@const cost = costOf(line)}
-			{#if cost === undefined}
-				<span class="text-muted-foreground">—</span>
-			{:else}
-				<span class="tabular-nums">{euro.format(cost)}</span>
-			{/if}
+		<Table.Cell
+			class={requiredCell(pending)}
+			onchange={() => pending || saveQuantity(line as SavedLine)}
+		>
+			<!-- The element sets the units: the field starts again when it changes. -->
+			{#key `${line.kind}-${line.elementId}`}
+				<QuantityInput
+					id={`${id}-quantity`}
+					label={m.recipe_quantity()}
+					bind:value={line.quantity}
+					units={unitsOf(line)}
+					preferred={preferredOf(line)}
+				/>
+			{/key}
 		</Table.Cell>
 		<Table.Cell>
 			<RowEditActions
 				{pending}
-				ready={lineReady(line)}
+				ready={recipeLineReady(line)}
 				onconfirm={confirmLine}
 				oncancel={() => (newLine = null)}
-				onremove={() => askDeletion(line)}
+				onremove={() => askDeletion(line as SavedLine)}
 			/>
 		</Table.Cell>
 	</Table.Row>
@@ -612,5 +783,5 @@
 	bind:open={deleting}
 	title={deletion?.title ?? ''}
 	description={m.recipe_remove_description()}
-	action={remove}
+	action={() => deletion?.remove() ?? Promise.resolve()}
 />
