@@ -396,7 +396,7 @@ test('creates no product when its first version is refused', async ({ page }) =>
 	await expect.poll(() => api.products.length).toBe(0);
 });
 
-/** Picks the values in the value picker `id`, creating those it does not offer yet. */
+/** Picks the values in the value picker `id`, creating those it does not offer yet; each must leave one option. */
 async function pickValues(page: Page, id: string, values: string[]) {
 	await page.locator(id).click();
 	for (const value of values) {
