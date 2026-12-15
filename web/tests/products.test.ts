@@ -446,6 +446,30 @@ test('unpicks a value and removes an option', async ({ page }) => {
 	]);
 });
 
+test('an option confirmed while the model uploads stays once the upload ends', async ({ page }) => {
+	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+	let release = () => {};
+	const uploaded = new Promise<void>((resolve) => (release = resolve));
+
+	await open(page, api, '/products/1');
+	await page.route('**/api/files', async (route) => {
+		await uploaded;
+		await route.fallback();
+	});
+	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('nuvo.3mf', SAMPLE));
+	await addOption(page, 'Couleur', ['Café']);
+	release();
+
+	await expect(page.getByText('nuvo.3mf')).toBeVisible();
+
+	const lamp = api.products[0];
+
+	await expect
+		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
+		.toEqual([{ name: null, attribute: 'Couleur', values: ['Café'] }]);
+	await expect(page.locator('#option-0-values')).toHaveText('Café');
+});
+
 test('an option whose attribute was deleted is to complete until another is chosen', async ({
 	page
 }) => {

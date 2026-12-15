@@ -355,15 +355,17 @@
 	}
 
 	/**
-	 * Shows the product `id` again with its version on sale. The fields keep what is being typed, unless another version
-	 * went on sale: then its price, divider and description show.
+	 * Shows the product `id` again with its version on sale. The fields and options keep what is being edited, unless
+	 * another version went on sale: then its price, divider, description and options show.
 	 */
 	async function refresh(id: number) {
 		const read = await readProduct(id);
 
 		if (shown?.id !== id || !saved) return;
 
-		if (shown.current?.id !== read.current?.id) {
+		const switched = shown.current?.id !== read.current?.id;
+
+		if (switched) {
 			const { price, divider, description } = productForm(read.record, '', '', read.current);
 
 			Object.assign(form, { price, divider, description });
@@ -371,7 +373,7 @@
 		}
 		shown = read;
 		sync();
-		showOptions(read.options);
+		if (switched) showOptions(read.options);
 	}
 
 	/** Shows the options of the version on sale, which its variants follow. */
