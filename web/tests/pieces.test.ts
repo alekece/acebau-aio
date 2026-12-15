@@ -344,6 +344,30 @@ test('keeps a description typed while a file uploads, then saves it', async ({ p
 	await expect.poll(() => current(api).description).toBe('Abat-jour translucide.');
 });
 
+test('keeps a profile typed while a file uploads, then saves it', async ({ page }) => {
+	const api = profiledApi([{ reference: 'TEST-SOCLE-M' }]);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+
+	await open(page, api, '/components/pieces/1');
+	await addProfile(page, { model: 'Printix P1', time: '84', grams: '70', stars: 5 });
+	await expect.poll(() => api.printProfiles).toHaveLength(1);
+	// Holds the request giving the version its file until the profile is typed.
+	await page.route('**/api/printed-pieces/1/versions/1', async (route) => {
+		if ((route.request().postDataJSON() as { file_id?: number }).file_id) await held;
+		await route.fallback();
+	});
+
+	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('socle.3mf', 'v1'));
+	await page.locator('#profile-0-grams').fill('75');
+	release();
+	await expect(page.getByText('socle.3mf')).toBeVisible();
+	await expect(page.locator('#profile-0-grams')).toHaveValue('75');
+
+	await page.locator('#profile-0-grams').press('Tab');
+	await expect.poll(() => api.savedProfiles.at(-1)).toEqual({ filament_mass: '75' });
+});
+
 test('adds, edits and removes the profiles of a version, and copies them with it', async ({
 	page
 }) => {

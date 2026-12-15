@@ -338,7 +338,7 @@
 
 	/**
 	 * Shows the versions of the piece `id` again with its current one. The fields keep what is being typed, unless
-	 * another version became current: then its description shows.
+	 * another version became current: then its description and profiles show.
 	 */
 	async function refreshPiece(id: number) {
 		const { versions, current, file, form, profiles } = await readPiece(id);
@@ -348,9 +348,10 @@
 
 		const switched = piece.current.id !== current.id;
 
-		rememberProfiles(profiles);
-		Object.assign(piece, { versions, current, file, profiles });
+		Object.assign(piece, { versions, current, file });
 		if (switched) {
+			rememberProfiles(profiles);
+			piece.profiles = profiles;
 			piece.form.description = form.description;
 			if (saved) savedPieces.set(id, { ...saved, description: form.description });
 		}
