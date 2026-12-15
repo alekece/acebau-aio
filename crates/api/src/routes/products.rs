@@ -2646,7 +2646,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
 
-        let (status, error) = app
+        let (status, numbered) = app
             .json(
                 "POST",
                 &format!("{v1}/variants"),
@@ -2654,10 +2654,16 @@ mod tests {
             )
             .await;
 
-        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        let numbered_sku = format!("{}-2", brume_variant["sku"].as_str().unwrap());
+
+        assert_eq!(status, StatusCode::CREATED, "{numbered}");
         assert_eq!(
-            error["code"], "sku_taken",
-            "another variant cannot take an archived variant's SKU"
+            numbered["sku"], numbered_sku,
+            "a new variant is numbered rather than taking an archived variant's SKU"
+        );
+        assert_eq!(
+            app.delete(&format!("{v1}/variants/{}", numbered["id"])).await.0,
+            StatusCode::NO_CONTENT
         );
 
         let (status, v2) = app.json("POST", &versions_uri, &json!({ "copy_variants": true })).await;
