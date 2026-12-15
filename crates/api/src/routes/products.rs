@@ -551,8 +551,9 @@ pub async fn delete_product_version_option(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the variants of a product version by SKU, only those taking a value of an option or a value when asked,
-/// such as for a confirmation before removing the option or unpicking the value.
+/// Lists the variants of a product version, the active ones then the archived ones, each by SKU, only those taking a
+/// value of an option or a value when asked, such as for a confirmation before removing the option or unpicking the
+/// value.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants",
@@ -563,7 +564,7 @@ pub async fn delete_product_version_option(
         ProductVariantFilter,
     ),
     responses(
-        (status = OK, description = "The version's variants by SKU, those the query keeps", body = Vec<ProductVariantRecord>),
+        (status = OK, description = "The version's variants, active then archived, by SKU, those the query keeps", body = Vec<ProductVariantRecord>),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -701,9 +702,9 @@ pub async fn get_product_variant(
 }
 
 /// Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
-/// price or clears a packed dimension. `values` gives all the variant's values, as when adding it. The variant keeps
-/// its SKU, and a photo it gives up is deleted unless something else holds it. An empty JSON object changes nothing
-/// and answers the variant as it is.
+/// price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
+/// archives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds
+/// it. An empty JSON object changes nothing and answers the variant as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
@@ -2442,6 +2443,107 @@ mod tests {
             "changing a copied variant leaves its source unchanged"
         );
         assert_eq!(content(&app, &photo).await, b"PNG");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn archived_variants_keep_their_sku_and_values_and_come_last(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Sable", "Brume", "Ardoise"]).await;
+        let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+        let (versions_uri, v1) = with_version(
+            &app,
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Nordis" } }),
+        )
+        .await;
+        let colour = add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
+        let [sable, brume, ardoise] = [&colours[0], &colours[1], &colours[2]];
+        let (sable_variant, _) = add_variant(&app, &v1, json!({ "values": [value(&colour, sable)] })).await;
+        let (brume_variant, brume_uri) = add_variant(&app, &v1, json!({ "values": [value(&colour, brume)] })).await;
+        let skus = |variants: &Value| -> Vec<Value> {
+            variants
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|variant| variant["sku"].clone())
+                .collect()
+        };
+
+        assert_eq!(brume_variant["archived"], false, "a variant starts active");
+
+        let (status, archived) = app.json("PATCH", &brume_uri, &json!({ "archived": true })).await;
+
+        assert_eq!(status, StatusCode::OK, "{archived}");
+        assert_eq!(
+            (&archived["archived"], &archived["sku"], &archived["values"]),
+            (&json!(true), &brume_variant["sku"], &brume_variant["values"]),
+            "an archived variant keeps its SKU and values"
+        );
+        assert_eq!(
+            skus(&app.get(&format!("{v1}/variants")).await.1),
+            [sable_variant["sku"].clone(), brume_variant["sku"].clone()],
+            "archived variants come after the active ones"
+        );
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{v1}/variants"),
+                &json!({ "values": [value(&colour, brume)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "variant_taken",
+            "another variant cannot take an archived variant's values"
+        );
+
+        let (status, _) = app
+            .json("PATCH", &brume_uri, &json!({ "values": [value(&colour, ardoise)] }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{v1}/variants"),
+                &json!({ "values": [value(&colour, brume)] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "sku_taken",
+            "another variant cannot take an archived variant's SKU"
+        );
+
+        let (status, v2) = app.json("POST", &versions_uri, &json!({ "copy_variants": true })).await;
+        let (_, copied) = app.get(&format!("{versions_uri}/{}/variants", v2["id"])).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+        assert_eq!(
+            (skus(&copied), &copied[1]["archived"]),
+            (
+                vec![sable_variant["sku"].clone(), brume_variant["sku"].clone()],
+                &json!(true)
+            ),
+            "a new version copies the archived variants too, archived"
+        );
+
+        let (status, restored) = app.json("PATCH", &brume_uri, &json!({ "archived": false })).await;
+
+        assert_eq!(status, StatusCode::OK, "{restored}");
+        assert_eq!(
+            (&restored["archived"], &restored["sku"]),
+            (&json!(false), &brume_variant["sku"]),
+            "a restored variant keeps its SKU"
+        );
+        assert_eq!(
+            skus(&app.get(&format!("{v1}/variants")).await.1),
+            [brume_variant["sku"].clone(), sable_variant["sku"].clone()],
+            "a restored variant is listed by SKU among the active ones again"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
