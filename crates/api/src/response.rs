@@ -187,28 +187,13 @@ impl From<DatabaseError> for ErrorResponse {
     fn from(error: DatabaseError) -> Self {
         match error {
             DatabaseError::NotFound => return Self::not_found(),
-            // PostgreSQL names a unique constraint on a `code` column after it.
-            DatabaseError::UniqueViolation { constraint } if constraint.ends_with("_code_key") => {
-                return Self::code_taken();
-            }
-            DatabaseError::UniqueViolation { constraint }
-                if constraint == "print_profiles_machine_model_nozzle_key" =>
-            {
-                return Self::profile_taken();
-            }
-            DatabaseError::UniqueViolation { constraint } if constraint == "product_variants_values_key" => {
-                return Self::variant_taken();
-            }
-            DatabaseError::UniqueViolation { constraint } if constraint == "product_variants_sku_key" => {
-                return Self::sku_taken();
-            }
-            DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
-            DatabaseError::ForeignKeyViolation { constraint }
-                if constraint == "offers_material_unit_fkey" || constraint == "recipe_lines_material_unit_fkey" =>
-            {
-                return Self::unit_in_use();
-            }
-            DatabaseError::ForeignKeyViolation { .. } => return Self::unknown_reference(),
+            DatabaseError::UnknownReference => return Self::unknown_reference(),
+            DatabaseError::NameTaken | DatabaseError::FileTaken => return Self::name_taken(),
+            DatabaseError::CodeTaken => return Self::code_taken(),
+            DatabaseError::ProfileTaken => return Self::profile_taken(),
+            DatabaseError::VariantTaken => return Self::variant_taken(),
+            DatabaseError::SkuTaken => return Self::sku_taken(),
+            DatabaseError::UnitInUse => return Self::unit_in_use(),
             DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
                 return Self::recipe_line_kind_mismatch();
             }

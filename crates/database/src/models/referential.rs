@@ -14,7 +14,7 @@ use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
     handle::AsRepository,
-    models::{BuiltinReferential, ProductVariant, ReferentialEntryId, ReferentialEntryUse},
+    models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
     types::{Abbreviation, NonBlank},
 };
 
@@ -206,21 +206,6 @@ impl<C: Connection> Handle<'_, C, Referential, AsRepository> {
             .ok_or(Error::NotFound)
     }
 
-    /// The items using the referential `id` as an attribute, by kind then name: the options of product versions and
-    /// the variants taking one of its values; none for an unknown referential.
-    pub async fn uses(mut self, id: ReferentialId) -> Result<Vec<ReferentialEntryUse>, Error> {
-        let uses = sqlx::query_as(
-            "SELECT item, item_id, name FROM product_version_option_uses WHERE referential_id = $1 \
-             UNION ALL SELECT DISTINCT item, item_id, name FROM product_variant_uses WHERE referential_id = $1 \
-             ORDER BY item, name",
-        )
-        .bind(id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(uses)
-    }
-
     /// Deletes the referential `id` as [`Repository::delete`] does and returns the storage keys of the files it
     /// removes. After the outermost transaction commits, check which keys are still kept before discarding contents.
     pub async fn delete_with_removed_file_keys(mut self, id: ReferentialId) -> Result<Vec<String>, Error> {
@@ -326,7 +311,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Referential>> for C {
 
 impl<C: Connection> Repository<Referential> for C {
     /// Stores a new referential the user created, without entries. Fails with [`Error::InvalidValue`] when it is
-    /// plain, and [`Error::UniqueViolation`] when another referential has its name.
+    /// plain, and [`Error::NameTaken`] when another referential has its name.
     async fn insert(&mut self, new: &NewReferential) -> Result<Record<Referential>, Error> {
         let referential = Referential {
             kind: ReferentialKind::Custom(new.name.clone()),
@@ -347,8 +332,8 @@ impl<C: Connection> Repository<Referential> for C {
     }
 
     /// Renames a referential the user created; its shape is kept. Fails with [`Error::NotFound`] when it does not
-    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::UniqueViolation`] when another referential
-    /// has the name.
+    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::NameTaken`] when another referential has the
+    /// name.
     async fn update(&mut self, id: ReferentialId, patch: ReferentialPatch) -> Result<Record<Referential>, Error> {
         let mut transaction = self.begin().await?;
         let referential = transaction.repository::<Referential>().lock(id).await?;

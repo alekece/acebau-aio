@@ -16,7 +16,7 @@ use crate::{
     Apply, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
     models::{MachineModelId, PrintedPieceId, PrintedPieceVersionId},
-    types::{NonBlank, Positive, Rating},
+    types::{Positive, Rating},
 };
 
 /// The identifier of a print profile.
@@ -87,19 +87,6 @@ pub struct NewPrintProfile {
 pub struct PrintProfileFilter {
     /// Only the profiles of the version with this identifier.
     pub printed_piece_version: Option<PrintedPieceVersionId>,
-}
-
-/// A print profile of a machine model, named by the printed piece and version it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct MachineModelPrintProfile {
-    pub id: PrintProfileId,
-    /// The reference of the printed piece.
-    pub printed_piece_reference: NonBlank,
-    /// The number of the version, among the piece's versions.
-    #[cfg_attr(feature = "utoipa", schema(value_type = i32, minimum = 1))]
-    pub version_number: Positive<i32>,
 }
 
 /// The print profiles of a printed piece's current version, read beside the piece: how many there are and the best.
@@ -179,25 +166,6 @@ impl FromRow<'_, PgRow> for CurrentProfiles {
 }
 
 impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
-    /// The profiles of the machine model `machine_model_id`, by printed piece reference then version number; none for
-    /// an unknown model.
-    pub async fn of_machine_model(
-        mut self,
-        machine_model_id: MachineModelId,
-    ) -> Result<Vec<MachineModelPrintProfile>, Error> {
-        Ok(sqlx::query_as(
-            "SELECT print_profiles.id, printed_pieces.reference AS printed_piece_reference, \
-             printed_piece_versions.number AS version_number FROM print_profiles \
-             JOIN printed_piece_versions ON printed_piece_versions.id = print_profiles.printed_piece_version_id \
-             JOIN printed_pieces ON printed_pieces.id = printed_piece_versions.printed_piece_id \
-             WHERE print_profiles.machine_model_id = $1 \
-             ORDER BY printed_pieces.reference, printed_piece_versions.number, print_profiles.id",
-        )
-        .bind(machine_model_id)
-        .fetch_all(self.executor())
-        .await?)
-    }
-
     /// Gives the version `to` a copy of each profile of the version `from`.
     pub(super) async fn copy_all(
         mut self,
@@ -317,8 +285,8 @@ impl<C: Connection> ReadOnlyRepository<PrintProfile> for C {
 }
 
 impl<C: Connection> Repository<PrintProfile> for C {
-    /// Stores a new profile of a version. Fails with [`Error::UniqueViolation`] when the version has a profile for its
-    /// machine model and nozzle diameter, and [`Error::ForeignKeyViolation`] when the version or the machine model does
+    /// Stores a new profile of a version. Fails with [`Error::ProfileTaken`] when the version has a profile for its
+    /// machine model and nozzle diameter, and [`Error::UnknownReference`] when the version or the machine model does
     /// not exist.
     async fn insert(
         &mut self,

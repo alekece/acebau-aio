@@ -209,8 +209,8 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
 }
 
 impl<C: Connection> Repository<PrintedPiece> for C {
-    /// Stores a new piece with its version 1, which is current. Fails with [`Error::UniqueViolation`] when another
-    /// piece has its reference, and [`Error::ForeignKeyViolation`] when the file does not exist.
+    /// Stores a new piece with its version 1, which is current. Fails with [`Error::NameTaken`] when another piece
+    /// has its reference, and [`Error::UnknownReference`] when the file does not exist.
     async fn insert(&mut self, new: &NewPrintedPiece) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -238,8 +238,8 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(record)
     }
 
-    /// Changes the piece as [`Repository::update`] does. Fails with [`Error::ForeignKeyViolation`] when the current
-    /// version is none of its own, and [`Error::UniqueViolation`] when another piece has its reference.
+    /// Changes the piece as [`Repository::update`] does. Fails with [`Error::UnknownReference`] when the current
+    /// version is none of its own, and [`Error::NameTaken`] when another piece has its reference.
     async fn update(&mut self, id: PrintedPieceId, patch: PrintedPiecePatch) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -336,7 +336,8 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, name, piece},
+        models::PrintedPieceVersion,
+        testing::{assert_expanded_repository_contract, assert_repository_contract, file, name, piece},
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -356,5 +357,47 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_piece_and_its_versions_can_be_deleted_with_immediate_constraints(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let file_id = database
+            .repository::<File>()
+            .insert(&file("base.3mf"))
+            .await
+            .unwrap()
+            .id;
+        let new = NewPrintedPiece {
+            file_id: Some(file_id),
+            ..piece("BASE")
+        };
+        let id = database.repository::<PrintedPiece>().insert(&new).await.unwrap().id;
+        let mut transaction = database.begin().await.unwrap();
+
+        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
+            .execute(transaction.executor())
+            .await
+            .unwrap();
+
+        transaction.repository::<PrintedPiece>().delete(id).await.unwrap();
+        transaction.commit().await.unwrap();
+
+        assert!(matches!(
+            database.repository::<PrintedPiece>().fetch_by_id(id).await,
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            database.repository::<File>().fetch_by_id(file_id).await,
+            Err(Error::NotFound)
+        ));
+        assert!(
+            database
+                .repository::<PrintedPieceVersion>()
+                .fetch_all()
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

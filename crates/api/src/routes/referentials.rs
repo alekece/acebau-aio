@@ -5,10 +5,11 @@ use acebau_database::{
     Connection, Database, Expanded, IsolationLevel, Record,
     models::{
         NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
-        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryPatch, ReferentialEntryUse, ReferentialId,
-        ReferentialKind, ReferentialPatch, ReferentialShape,
+        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind,
+        ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
+    views::{ReferentialEntryUse, ReferentialEntryUseFilter},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -425,10 +426,11 @@ pub async fn list_entry_uses(
             .ensure_of(referential_id, referential_entry_id)
             .await?;
 
-        let uses = transaction
-            .repository::<ReferentialEntry>()
-            .uses(referential_entry_id)
-            .await?;
+        let filter = ReferentialEntryUseFilter {
+            entry_id: Some(referential_entry_id),
+            ..Default::default()
+        };
+        let uses = transaction.view::<ReferentialEntryUse>().find(filter).await?;
 
         transaction.commit().await?;
 
@@ -462,7 +464,11 @@ pub async fn list_referential_uses(
         .ensure_exists(referential_id)
         .await?;
 
-    let uses = transaction.repository::<Referential>().uses(referential_id).await?;
+    let filter = ReferentialEntryUseFilter {
+        referential_id: Some(referential_id),
+        ..Default::default()
+    };
+    let uses = transaction.view::<ReferentialEntryUse>().find(filter).await?;
 
     transaction.commit().await?;
 

@@ -195,9 +195,9 @@ impl<C: Connection> ReadOnlyRepository<Product> for C {
 
 impl<C: Connection> Repository<Product> for C {
     /// Stores a new product, adding a category or a collection given by name to its referential when it lacks it, and
-    /// coding its name. Fails with [`Error::ForeignKeyViolation`] when its category is no product category or its
+    /// coding its name. Fails with [`Error::UnknownReference`] when its category is no product category or its
     /// collection no collection, [`Error::InvalidValue`] when its name has no letter to make a code from, and
-    /// [`Error::UniqueViolation`] when another product has its category, collection and name.
+    /// [`Error::NameTaken`] when another product has its category, collection and name.
     async fn insert(&mut self, new: &NewProduct) -> Result<Record<Product>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -245,7 +245,7 @@ impl<C: Connection> Repository<Product> for C {
 
     /// Changes the product as [`Repository::update`] does, adding a category or a collection given by name to its
     /// referential when it lacks it. Clearing the name clears its code. Fails as [`Repository::insert`] does too, and
-    /// with [`Error::ForeignKeyViolation`] when the current version is none of its own.
+    /// with [`Error::UnknownReference`] when the current version is none of its own.
     async fn update(&mut self, id: ProductId, patch: ProductPatch) -> Result<Record<Product>, Error> {
         let mut transaction = self.begin().await?;
 

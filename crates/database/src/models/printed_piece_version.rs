@@ -236,7 +236,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     }
 
     /// Changes the version as [`Repository::update`] does, deleting the file it held when it gives it up and no other
-    /// version holds it. Fails with [`Error::ForeignKeyViolation`] when the file does not exist.
+    /// version holds it. Fails with [`Error::UnknownReference`] when the file does not exist.
     async fn update(
         &mut self,
         id: PrintedPieceVersionId,

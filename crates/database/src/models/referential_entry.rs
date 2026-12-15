@@ -292,20 +292,6 @@ pub struct ReferentialEntryMetadata {
     pub uses: u64,
 }
 
-/// An item using an entry, such as a material of a material category, or using a referential, such as a product
-/// version's option of an attribute.
-#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct ReferentialEntryUse {
-    /// The kind of item, such as `material`.
-    pub item: String,
-    /// The item's identifier among the items of its kind.
-    pub item_id: i64,
-    /// The item's name.
-    pub name: String,
-}
-
 impl ReferentialEntry {
     /// The query reading the entries, only those of `filter` and of `ids` when set, and at most `size` of them from
     /// the `offset`-th when set, each referential's entries in their order.
@@ -425,32 +411,6 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         Ok(id)
     }
 
-    /// The items using the entry `id`, by kind then name, such as the materials of a material category, or the options
-    /// using a value and the variants taking it; none for an unknown entry.
-    pub async fn uses(mut self, id: ReferentialEntryId) -> Result<Vec<ReferentialEntryUse>, Error> {
-        let uses = sqlx::query_as(concat!(
-            "SELECT 'material' AS item, id AS item_id, name FROM materials WHERE category_id = $1 \
-             UNION ALL SELECT 'filament', id, brand || ' ' || colour FROM filaments WHERE kind_id = $1 \
-             UNION ALL SELECT 'product', products.id, concat_ws(' ', category.name, collection.name, products.name) \
-             FROM products \
-             JOIN referential_entries AS category ON category.id = products.category_id \
-             JOIN referential_entries AS collection ON collection.id = products.collection_id \
-             WHERE products.category_id = $1 OR products.collection_id = $1 \
-             UNION ALL SELECT 'product_version_file', product_version_files.file_id, files.name FROM product_version_files \
-             JOIN files ON files.id = product_version_files.file_id WHERE product_version_files.file_type_id = $1 \
-             UNION ALL ",
-            "SELECT item, item_id, name FROM product_version_option_uses \
-             WHERE item_id IN (SELECT option_id FROM product_version_option_values WHERE entry_id = $1) \
-             UNION ALL SELECT DISTINCT item, item_id, name FROM product_variant_uses WHERE entry_id = $1 \
-             ORDER BY item, name",
-        ))
-        .bind(id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(uses)
-    }
-
     /// Fails with [`Error::NotFound`] when the referential `referential_id` has no entry `id`.
     pub async fn ensure_of(mut self, referential_id: ReferentialId, id: ReferentialEntryId) -> Result<(), Error> {
         let exists =
@@ -468,7 +428,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
     /// attribute are deleted, with their photos unless something else holds them. Fails with [`Error::NotFound`] when
     /// the entry does not exist, [`Error::InvalidValue`] when items use an entry of a built-in referential and no
     /// replacement is given, when the replacement is not another entry of its referential, or when one is given for
-    /// the value of an attribute, and [`Error::UniqueViolation`] when the replacement would make two products or two
+    /// the value of an attribute, and [`Error::NameTaken`] when the replacement would make two products or two
     /// filaments alike. After the outermost transaction commits, check which keys are still kept before discarding
     /// contents.
     pub async fn delete_with_removed_file_keys(
@@ -655,7 +615,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     /// Stores a new entry after its referential's other entries, coded from its name when its referential gives codes
     /// and it has none. Fails with [`Error::NotFound`] when its referential does not exist, [`Error::InvalidValue`]
     /// when it breaks a rule of its referential's shape or its name cannot make a code, and
-    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
+    /// [`Error::NameTaken`] or [`Error::CodeTaken`] when another entry of its referential has its name or code.
     async fn insert(&mut self, new: &NewReferentialEntry) -> Result<Record<ReferentialEntry>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -711,7 +671,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
 
     /// Changes the fields of the entry `id` that `patch` holds and keeps the others. Fails with [`Error::NotFound`]
     /// when it does not exist, [`Error::InvalidValue`] when it would break a rule of its referential's shape, and
-    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
+    /// [`Error::NameTaken`] or [`Error::CodeTaken`] when another entry of its referential has its name or code.
     async fn update(
         &mut self,
         id: ReferentialEntryId,
@@ -866,10 +826,7 @@ mod tests {
         .await;
 
         assert!(
-            matches!(
-                Error::from(foreign_category.unwrap_err()),
-                Error::ForeignKeyViolation { .. }
-            ),
+            matches!(Error::from(foreign_category.unwrap_err()), Error::UnknownReference),
             "a material's category is a material category"
         );
     }

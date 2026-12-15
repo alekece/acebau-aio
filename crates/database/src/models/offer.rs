@@ -430,7 +430,7 @@ impl<C: Connection> ReadOnlyRepository<Offer> for C {
 }
 
 impl<C: Connection> Repository<Offer> for C {
-    /// Stores a new offer, starting its price history. Fails with [`Error::ForeignKeyViolation`] when its item or
+    /// Stores a new offer, starting its price history. Fails with [`Error::UnknownReference`] when its item or
     /// supplier does not exist.
     async fn insert(&mut self, entity: &Validated<Offer>) -> Result<Record<Offer>, Error> {
         let offer: &Offer = entity;
@@ -442,9 +442,7 @@ impl<C: Connection> Repository<Offer> for C {
                     .bind(material_id)
                     .fetch_optional(transaction.executor())
                     .await?
-                    .ok_or(Error::ForeignKeyViolation {
-                        constraint: "offers_material_id_fkey".to_owned(),
-                    })?,
+                    .ok_or(Error::UnknownReference)?,
             ),
             OfferItem::Filament(_) => None,
         };
@@ -477,7 +475,7 @@ impl<C: Connection> Repository<Offer> for C {
     }
 
     /// Changes the offer as [`Repository::update`] does, adding an entry to its price history when its lot price or
-    /// quantity per lot changes. Fails with [`Error::ForeignKeyViolation`] when its supplier does not exist.
+    /// quantity per lot changes. Fails with [`Error::UnknownReference`] when its supplier does not exist.
     async fn update(&mut self, id: OfferId, patch: OfferPatch) -> Result<Record<Offer>, Error> {
         let query = "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6 \
                      WHERE id = $1";
@@ -650,7 +648,7 @@ mod tests {
                 .repository::<crate::models::Material>()
                 .update(MaterialId(1), patch)
                 .await,
-            Err(Error::ForeignKeyViolation { .. })
+            Err(Error::UnitInUse)
         ));
         assert_eq!(
             database.repository::<Offer>().fetch_by_id(ids[0]).await.unwrap().data,

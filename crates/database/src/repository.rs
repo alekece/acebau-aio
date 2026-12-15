@@ -80,8 +80,8 @@ pub trait ReadOnlyRepository<T: Identity> {
 
 /// The stored records of type `E`, read and written.
 pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
-    /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would duplicate a unique value, such as a
-    /// name, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
+    /// Stores a new record. Fails with an error naming the value taken, such as [`Error::NameTaken`], when it would
+    /// duplicate a unique value, and [`Error::UnknownReference`] when it refers to a record that does not exist.
     fn insert(&mut self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates

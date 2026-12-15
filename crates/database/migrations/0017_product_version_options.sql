@@ -19,18 +19,3 @@ CREATE TABLE product_version_option_values (
 );
 
 CREATE INDEX product_version_option_values_entry_id ON product_version_option_values (entry_id);
-
--- The options as uses of their attribute and values, each named by its product, its version's number and its own name.
-CREATE VIEW product_version_option_uses AS
-SELECT
-    'product_version_option' AS item,
-    options.id AS item_id,
-    options.referential_id,
-    concat_ws(' ', category.name, collection.name, products.name, 'v' || product_versions.number)
-        || ' · ' || coalesce(options.name, referentials.name) AS name
-FROM product_version_options AS options
-JOIN product_versions ON product_versions.id = options.product_version_id
-JOIN products ON products.id = product_versions.product_id
-JOIN referential_entries AS category ON category.id = products.category_id
-JOIN referential_entries AS collection ON collection.id = products.collection_id
-JOIN referentials ON referentials.id = options.referential_id;

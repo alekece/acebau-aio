@@ -354,7 +354,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
     /// `values` checked for a variant of the version `product_version_id` and in the order of its options. Fails with
     /// [`ProductVariantError::InvalidValues`] as [`ProductVariant::order_values`] does, and with
-    /// [`Error::UniqueViolation`] when another variant of the version than `variant_id` takes them.
+    /// [`Error::VariantTaken`] when another variant of the version than `variant_id` takes them.
     async fn check_values(
         mut self,
         product_version_id: ProductVersionId,
@@ -373,9 +373,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .values_taken(product_version_id, variant_id, &ordered)
             .await?
         {
-            return Err(Error::UniqueViolation {
-                constraint: "product_variants_values_key".to_owned(),
-            });
+            return Err(Error::VariantTaken);
         }
 
         Ok(ordered)
@@ -478,8 +476,8 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         Ok(skus.into_iter().collect())
     }
 
-    /// Stores `variant` with its values and returns its identifier. Fails with [`Error::UniqueViolation`] when another
-    /// variant of its version has its SKU, and with [`Error::ForeignKeyViolation`] when its photo does not exist.
+    /// Stores `variant` with its values and returns its identifier. Fails with [`Error::SkuTaken`] when another
+    /// variant of its version has its SKU, and with [`Error::UnknownReference`] when its photo does not exist.
     async fn store(mut self, variant: &ProductVariant) -> Result<ProductVariantId, Error> {
         let id = sqlx::query_scalar(
             "INSERT INTO product_variants \
@@ -958,8 +956,8 @@ impl<C: Connection> Repository<ProductVariant> for C {
     /// smallest number from 2 that keeps it unique within the version when another variant already has it. Fails with
     /// [`Error::NotFound`] when the version does not exist, with [`Error::InvalidValue`] when its values are not one of
     /// each option of the version that uses values, among those it uses, or make no SKU, with
-    /// [`Error::UniqueViolation`] when another variant of the version takes its values, and with
-    /// [`Error::ForeignKeyViolation`] when its photo or the variant whose recipe it starts from does not exist.
+    /// [`Error::VariantTaken`] when another variant of the version takes its values, and with
+    /// [`Error::UnknownReference`] when its photo or the variant whose recipe it starts from does not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVariant),
@@ -1011,9 +1009,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
                 .ensure_exists(source_id)
                 .await
                 .map_err(|error| match error {
-                    Error::NotFound => Error::ForeignKeyViolation {
-                        constraint: "product_variants_copy_recipe_from_fkey".to_owned(),
-                    },
+                    Error::NotFound => Error::UnknownReference,
                     error => error,
                 })?;
 
@@ -1027,7 +1023,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
 
     /// Changes the variant as [`Repository::update`] does, keeping its SKU unless the patch gives one, and deleting the
     /// photo it gives up unless something else holds it. Fails as [`Repository::insert`] does, and with
-    /// [`Error::UniqueViolation`] when another variant of the version has the SKU the patch gives.
+    /// [`Error::SkuTaken`] when another variant of the version has the SKU the patch gives.
     async fn update(
         &mut self,
         id: ProductVariantId,

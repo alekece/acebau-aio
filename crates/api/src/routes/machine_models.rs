@@ -2,7 +2,8 @@
 
 use acebau_database::{
     Connection, Database, IsolationLevel, Page, PageQuery, Record, Validated,
-    models::{MachineModel, MachineModelId, MachineModelPatch, MachineModelPrintProfile, PrintProfile},
+    models::{MachineModel, MachineModelId, MachineModelPatch},
+    views::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
 };
 use axum::{extract::State, http::StatusCode};
 
@@ -136,10 +137,10 @@ pub async fn list_machine_model_print_profiles(
         .ensure_exists(machine_model_id)
         .await?;
 
-    let profiles = transaction
-        .repository::<PrintProfile>()
-        .of_machine_model(machine_model_id)
-        .await?;
+    let filter = MachineModelPrintProfileFilter {
+        machine_model_id: Some(machine_model_id),
+    };
+    let profiles = transaction.view::<MachineModelPrintProfile>().find(filter).await?;
 
     transaction.commit().await?;
 
