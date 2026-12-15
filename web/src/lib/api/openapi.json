@@ -5085,7 +5085,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model\nand nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Each cost\nalso gives the one the settings show. Costs are exact, carried to ten decimal places only once added up.",
+        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model\nand nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are\nexact, carried to ten decimal places only once added up.",
         "operationId": "get_product_variant_cost",
         "parameters": [
           {
@@ -5122,7 +5122,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VariantCost"
+                  "$ref": "#/components/schemas/ProductVariantCost"
                 }
               }
             }
@@ -9335,6 +9335,50 @@
           }
         }
       },
+      "ProductVariantCost": {
+        "type": "object",
+        "description": "What a variant costs to make, excluding VAT.",
+        "required": [
+          "product_variant_id",
+          "manufacturing_cost",
+          "labour_cost",
+          "recipe_lines"
+        ],
+        "properties": {
+          "labour_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "Its version's labour time at the labour rate of the version's environment; none until the version has both."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manufacturing_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManufacturingCost",
+                "description": "Its recipe lines and its labour; none until each of them has a cost, or when too large to be calculated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_variant_id": {
+            "$ref": "#/components/schemas/ProductVariantId"
+          },
+          "recipe_lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeLineCost"
+            },
+            "description": "What each line of its recipe costs, in the recipe's order."
+          }
+        }
+      },
       "ProductVariantId": {
         "type": "integer",
         "format": "int64",
@@ -10677,46 +10721,6 @@
             "type": "integer",
             "description": "How many values the whole list holds.",
             "minimum": 0
-          }
-        }
-      },
-      "VariantCost": {
-        "type": "object",
-        "description": "What a variant costs to make, excluding VAT.",
-        "required": [
-          "manufacturing_cost",
-          "labour_cost",
-          "recipe_lines"
-        ],
-        "properties": {
-          "labour_cost": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Price",
-                "description": "Its version's labour time at the labour rate of the version's environment; none until the version has both."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "manufacturing_cost": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ManufacturingCost",
-                "description": "Its recipe lines and its labour; none until each of them has a cost, or when too large to be calculated."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "recipe_lines": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecipeLineCost"
-            },
-            "description": "What each line of its recipe costs, in the recipe's order."
           }
         }
       },

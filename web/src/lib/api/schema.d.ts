@@ -837,8 +837,8 @@ export interface paths {
 		 *     and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
 		 *     rated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,
 		 *     at its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best
-		 *     offer's price; the labour its version's labour time at the labour rate of the version's environment. Each cost
-		 *     also gives the one the settings show. Costs are exact, carried to ten decimal places only once added up.
+		 *     offer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are
+		 *     exact, carried to ten decimal places only once added up.
 		 */
 		get: operations['get_product_variant_cost'];
 		put?: never;
@@ -1944,6 +1944,14 @@ export interface components {
 			/** @description Its values, as [`NewProductVariant::values`] gives them. */
 			values: components['schemas']['ProductVariantValue'][];
 		};
+		/** @description What a variant costs to make, excluding VAT. */
+		ProductVariantCost: {
+			labour_cost: components['schemas']['Price'] | null;
+			manufacturing_cost: components['schemas']['ManufacturingCost'] | null;
+			product_variant_id: components['schemas']['ProductVariantId'];
+			/** @description What each line of its recipe costs, in the recipe's order. */
+			recipe_lines: components['schemas']['RecipeLineCost'][];
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of a variant of a product version.
@@ -2365,13 +2373,6 @@ export interface components {
 			records: components['schemas']['SupplierRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;
-		};
-		/** @description What a variant costs to make, excluding VAT. */
-		VariantCost: {
-			labour_cost: components['schemas']['Price'] | null;
-			manufacturing_cost: components['schemas']['ManufacturingCost'] | null;
-			/** @description What each line of its recipe costs, in the recipe's order. */
-			recipe_lines: components['schemas']['RecipeLineCost'][];
 		};
 		/**
 		 * Format: uri
@@ -6231,7 +6232,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['VariantCost'];
+					'application/json': components['schemas']['ProductVariantCost'];
 				};
 			};
 			/** @description No version of this product has this identifier, or the version has no such variant */

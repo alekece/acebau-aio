@@ -2,15 +2,16 @@
 //! recipes and what they cost to make.
 
 use acebau_database::{
-    Connection, Database, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileId, MadeSku, MadeSkuQuery, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
         NewProductVersionOption, NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
         ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview, VariantCost,
+        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview,
     },
+    views::{ProductVariantCost, ProductVariantCostFilter},
 };
 use axum::{extract::State, http::StatusCode};
 
@@ -917,8 +918,8 @@ pub async fn regenerate_product_variant_sku(
 /// and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
 /// rated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,
 /// at its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best
-/// offer's price; the labour its version's labour time at the labour rate of the version's environment. Each cost
-/// also gives the one the settings show. Costs are exact, carried to ten decimal places only once added up.
+/// offer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are
+/// exact, carried to ten decimal places only once added up.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/cost",
@@ -929,7 +930,7 @@ pub async fn regenerate_product_variant_sku(
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     responses(
-        (status = OK, description = "What the variant costs to make", body = VariantCost),
+        (status = OK, description = "What the variant costs to make", body = ProductVariantCost),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -937,13 +938,20 @@ pub async fn regenerate_product_variant_sku(
 pub async fn get_product_variant_cost(
     State(mut database): State<Database>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
-) -> Result<Json<VariantCost>, ErrorResponse> {
+) -> Result<Json<ProductVariantCost>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    let variant_cost = transaction
+    transaction
         .repository::<ProductVariant>()
-        .manufacturing_cost(product_id, product_version_id, product_variant_id)
+        .fetch_of(product_id, product_version_id, product_variant_id)
         .await?;
+
+    let variant_cost = transaction
+        .view::<ProductVariantCost>()
+        .find(ProductVariantCostFilter::from_product_variant(product_variant_id))
+        .await?
+        .pop()
+        .ok_or(Error::NotFound)?;
 
     transaction.commit().await?;
 
@@ -3733,7 +3741,7 @@ mod tests {
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
-        let (_, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
+        let (variant, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
         let cost_uri = format!("{variant_uri}/cost");
 
         assert_eq!(
@@ -3774,6 +3782,7 @@ mod tests {
         assert_eq!(
             app.get(&cost_uri).await.1,
             json!({
+                "product_variant_id": variant["id"],
                 "manufacturing_cost": cost("21.635", "31.195"),
                 "labour_cost": "10",
                 "recipe_lines": [
