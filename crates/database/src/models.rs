@@ -1,6 +1,7 @@
 //! The records the database stores: environments, machine models, machines, the referentials fields pick from and
 //! their entries, suppliers, materials, filaments, products with their versions, their files, their options and their
-//! variants, the shared settings, the metadata of files, and printed pieces with the versions of their model.
+//! variants with their recipes, the shared settings, the metadata of files, and printed pieces with the versions of
+//! their model.
 //!
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
@@ -21,6 +22,7 @@ mod product_variant;
 mod product_version;
 mod product_version_file;
 mod product_version_option;
+mod recipe_line;
 mod referential;
 mod referential_entry;
 mod settings;
@@ -64,6 +66,9 @@ pub use crate::models::{
     product_version_option::{
         NewProductVersionOption, ProductVersionOption, ProductVersionOptionError, ProductVersionOptionFilter,
         ProductVersionOptionId, ProductVersionOptionPatch,
+    },
+    recipe_line::{
+        NewRecipeLine, RecipeElement, RecipeLine, RecipeLineError, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
     },
     referential::{
         NewReferential, Referential, ReferentialError, ReferentialId, ReferentialKind, ReferentialMetadata,

@@ -21,7 +21,7 @@ use crate::{
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, ReferentialEntryId, Settings,
+        ProductVersionOptionId, RecipeLine, ReferentialEntryId, Settings,
     },
     types::{Code, NonBlank, NonNegative, Positive, SkuPart, SkuPattern},
 };
@@ -105,6 +105,9 @@ pub struct NewProductVariant {
     pub height: Option<Positive<Length>>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub weight: Option<Positive<Mass>>,
+    /// A variant whose recipe it starts from, as copies of its lines; without it, its recipe starts empty.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_recipe_from: Option<ProductVariantId>,
 }
 
 /// A copy of a variant to add to its version, with values of its own, which gets the SKU they make.
@@ -121,6 +124,9 @@ pub struct ProductVariantCopy {
     /// changing the other, and its packed dimensions and weight; `true` by default.
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_characteristics: bool,
+    /// Whether it takes copies of its source's recipe lines; `true` by default.
+    #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
+    pub copy_recipe: bool,
 }
 
 /// The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
@@ -548,9 +554,9 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         }
     }
 
-    /// Gives the version `to` a copy of each variant of the version `from`, keeping its SKU, its values taking the
-    /// options of `to` that `option_copies` gives for each option of `from`, and its photo as a copy sharing its
-    /// content.
+    /// Gives the version `to` a copy of each variant of the version `from`, keeping its SKU and its recipe, its values
+    /// taking the options of `to` that `option_copies` gives for each option of `from`, and its photo as a copy sharing
+    /// its content.
     pub(super) async fn copy_all(
         mut self,
         from: ProductVersionId,
@@ -564,9 +570,11 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .find(ProductVariantFilter::from_product_version(from))
             .await?;
 
-        for source in sources {
-            let source = source.data;
-
+        for Record {
+            id: source_id,
+            data: source,
+        } in sources
+        {
             let photo_file_id = transaction
                 .repository::<ProductVariant>()
                 .copy_photo(source.photo_file_id)
@@ -588,7 +596,9 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 ..source
             };
 
-            transaction.repository::<ProductVariant>().store(&variant).await?;
+            let id = transaction.repository::<ProductVariant>().store(&variant).await?;
+
+            transaction.repository::<RecipeLine>().copy_all(source_id, id).await?;
         }
 
         transaction.commit().await?;
@@ -857,6 +867,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 width: source.width,
                 height: source.height,
                 weight: source.weight,
+                copy_recipe_from: copy.copy_recipe.then_some(id),
             }
         } else {
             NewProductVariant {
@@ -867,6 +878,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 width: None,
                 height: None,
                 weight: None,
+                copy_recipe_from: copy.copy_recipe.then_some(id),
             }
         };
 
@@ -1072,7 +1084,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
     /// [`Error::NotFound`] when the version does not exist, with [`Error::InvalidValue`] when its values are not one of
     /// each option of the version that uses values, among those it uses, or make no SKU, with
     /// [`Error::UniqueViolation`] when another variant of the version takes its values, and with
-    /// [`Error::ForeignKeyViolation`] when its photo does not exist.
+    /// [`Error::ForeignKeyViolation`] when its photo or the variant whose recipe it starts from does not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVariant),
@@ -1117,6 +1129,21 @@ impl<C: Connection> Repository<ProductVariant> for C {
 
         let id = transaction.repository::<ProductVariant>().store(&variant).await?;
 
+        if let Some(source_id) = new.copy_recipe_from {
+            transaction
+                .repository::<ProductVariant>()
+                .ensure_exists(source_id)
+                .await
+                .map_err(|error| match error {
+                    Error::NotFound => Error::ForeignKeyViolation {
+                        constraint: "product_variants_copy_recipe_from_fkey".to_owned(),
+                    },
+                    error => error,
+                })?;
+
+            transaction.repository::<RecipeLine>().copy_all(source_id, id).await?;
+        }
+
         transaction.commit().await?;
 
         Ok(Record { id, data: variant })
@@ -1139,7 +1166,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
         Ok(variant)
     }
 
-    /// Deletes the variant for good, with its photo unless something else holds it.
+    /// Deletes the variant for good, with its recipe, and its photo unless something else holds it.
     async fn delete(&mut self, id: ProductVariantId) -> Result<(), Error> {
         let (product_id, product_version_id) = self.repository::<ProductVariant>().parents_of(id).await?;
 
@@ -1310,6 +1337,7 @@ mod tests {
                         width: None,
                         height: None,
                         weight: None,
+                        copy_recipe_from: None,
                     },
                 ),
                 ProductVariant {

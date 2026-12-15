@@ -626,6 +626,7 @@ mod tests {
                     width: None,
                     height: None,
                     weight: None,
+                    copy_recipe_from: None,
                 },
             ))
             .await

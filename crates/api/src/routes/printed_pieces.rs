@@ -169,8 +169,8 @@ pub async fn update_printed_piece(
     Ok(Json(piece.into()))
 }
 
-/// Deletes a printed piece for good, with its versions, their print profiles and their files, unless another
-/// piece's version holds one.
+/// Deletes a printed piece for good, with its versions, their print profiles, the recipe lines using them, and their
+/// files unless another piece's version holds one.
 #[utoipa::path(
     delete,
     path = "/api/printed-pieces/{printed_piece_id}",
@@ -292,8 +292,9 @@ pub async fn update_printed_piece_version(
     Ok(Json(version))
 }
 
-/// Deletes a version for good, with its print profiles and its file unless another version holds it. When it was
-/// current, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.
+/// Deletes a version for good, with its print profiles, the recipe lines using it, and its file unless another
+/// version holds it. When it was current, the piece's highest remaining version becomes current; when it was the last,
+/// the piece is deleted.
 #[utoipa::path(
     delete,
     path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
@@ -303,7 +304,7 @@ pub async fn update_printed_piece_version(
         ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The version and its print profiles are deleted"),
+        (status = NO_CONTENT, description = "The version, its print profiles and the recipe lines using it are deleted"),
         (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

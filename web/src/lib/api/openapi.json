@@ -552,7 +552,7 @@
         "tags": [
           "filaments"
         ],
-        "summary": "Deletes a filament for good.",
+        "summary": "Deletes a filament for good, with its offers and the recipe lines using it.",
         "operationId": "delete_filament",
         "parameters": [
           {
@@ -567,7 +567,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The filament is deleted with its offers and their price history"
+            "description": "The filament is deleted with its offers, their price history and the recipe lines using it"
           },
           "404": {
             "description": "No filament has this identifier",
@@ -2026,7 +2026,7 @@
         "tags": [
           "materials"
         ],
-        "summary": "Deletes a material for good, with its offers.",
+        "summary": "Deletes a material for good, with its offers and the recipe lines using it.",
         "operationId": "delete_material",
         "parameters": [
           {
@@ -2114,7 +2114,7 @@
             }
           },
           "409": {
-            "description": "Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`)",
+            "description": "Another material has this name (`name_taken`), or the unit changes while the material has offers or recipe lines (`unit_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2581,7 +2581,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Deletes a printed piece for good, with its versions, their print profiles and their files, unless another\npiece's version holds one.",
+        "summary": "Deletes a printed piece for good, with its versions, their print profiles, the recipe lines using them, and their\nfiles unless another piece's version holds one.",
         "operationId": "delete_printed_piece",
         "parameters": [
           {
@@ -2831,7 +2831,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Deletes a version for good, with its print profiles and its file unless another version holds it. When it was\ncurrent, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.",
+        "summary": "Deletes a version for good, with its print profiles, the recipe lines using it, and its file unless another\nversion holds it. When it was current, the piece's highest remaining version becomes current; when it was the last,\nthe piece is deleted.",
         "operationId": "delete_printed_piece_version",
         "parameters": [
           {
@@ -2855,7 +2855,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The version and its print profiles are deleted"
+            "description": "The version, its print profiles and the recipe lines using it are deleted"
           },
           "404": {
             "description": "The printed piece has no version with this identifier",
@@ -3450,7 +3450,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Deletes a product for good, with its versions and their variants, files, 3D models and photos.",
+        "summary": "Deletes a product for good, with its versions and their variants, recipes, files, 3D models and photos.",
         "operationId": "delete_product",
         "parameters": [
           {
@@ -3465,7 +3465,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The product, its versions and their variants, files, 3D models and photos are deleted"
+            "description": "The product, its versions and their variants, recipes, files, 3D models and photos are deleted"
           },
           "404": {
             "description": "No product has this identifier",
@@ -3628,7 +3628,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the current version, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the current version, with their values. With\n`copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs, along with\ncopies of its options whose values they take, and their photos as copies sharing their content.",
+        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model\nof the current version, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the current version, with their values. With\n`copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their\nrecipes, along with copies of its options whose values they take, and their photos as copies sharing their content.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -3759,7 +3759,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Deletes a version of a product for good, with its variants, and its files, 3D model and variants' photos unless\nsomething else holds them. When it was current, the product's highest remaining version becomes current; when it\nwas the last, the product is deleted.",
+        "summary": "Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'\nphotos unless something else holds them. When it was current, the product's highest remaining version becomes\ncurrent; when it was the last, the product is deleted.",
         "operationId": "delete_product_version",
         "parameters": [
           {
@@ -4580,7 +4580,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a variant to a product version: one value of each option of the version that uses values, among those the\noption uses. It gets the SKU of the settings' pattern, each part replaced by the code of the product's collection,\ncategory and name and `{options}` by the codes of its values in the order of the options, joined by dashes; an\nempty part is left out with its separator. When another variant of the version already has that SKU, it is\nfollowed by the smallest number from 2 that keeps it unique, such as `-2`.",
+        "summary": "Adds a variant to a product version: one value of each option of the version that uses values, among those the\noption uses. It gets the SKU of the settings' pattern, each part replaced by the code of the product's collection,\ncategory and name and `{options}` by the codes of its values in the order of the options, joined by dashes; an\nempty part is left out with its separator. When another variant of the version already has that SKU, it is\nfollowed by the smallest number from 2 that keeps it unique, such as `-2`.\nWith `copy_recipe_from`, its recipe starts as copies of that variant's lines.",
         "operationId": "add_product_variant",
         "parameters": [
           {
@@ -4644,7 +4644,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`)",
+            "description": "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo or the variant to copy the recipe from does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4824,7 +4824,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Deletes a variant of a product version for good, with its photo unless something else holds it.",
+        "summary": "Deletes a variant of a product version for good, with its recipe, and its photo unless something else holds it.",
         "operationId": "delete_product_variant",
         "parameters": [
           {
@@ -4857,7 +4857,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The variant and its photo are deleted"
+            "description": "The variant, its recipe and its photo are deleted"
           },
           "404": {
             "description": "No version of this product has this identifier, or the version has no such variant",
@@ -4985,7 +4985,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a\ncopy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.",
+        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a\ncopy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`, and copies of\nits recipe lines unless `copy_recipe` is `false`.",
         "operationId": "copy_product_variant",
         "parameters": [
           {
@@ -5059,6 +5059,336 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, or the values are not one of each option of the version that uses values, among those it uses, or make no SKU",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists the lines of a variant's recipe: its printed pieces, then its other materials, then its packaging, the\nmaterials of the packaging kind, each group in the order its lines were added.",
+        "operationId": "list_recipe_lines",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The variant's recipe lines, by group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecipeLineRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds a line to a variant's recipe: a printed piece, used in one of its versions, its current one when left out,\nprinted in a filament, with how many of it the variant takes, or a material with its quantity in the material's\nunit.",
+        "operationId": "add_recipe_line",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRecipeLine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The added recipe line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeLineRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, or the version has no such variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, or the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}": {
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Deletes a line of a variant's recipe for good.",
+        "operationId": "delete_recipe_line",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          },
+          {
+            "name": "recipe_line_id",
+            "in": "path",
+            "description": "The recipe line's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RecipeLineId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The recipe line is deleted"
+          },
+          "404": {
+            "description": "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed\npiece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body\nwith no other field changes nothing and answers the line as it is.",
+        "operationId": "update_recipe_line",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          },
+          {
+            "name": "product_variant_id",
+            "in": "path",
+            "description": "The variant's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          },
+          {
+            "name": "recipe_line_id",
+            "in": "path",
+            "description": "The recipe line's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RecipeLineId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeLinePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The recipe line as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeLineRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6685,6 +7015,13 @@
           },
           {
             "type": "string",
+            "description": "The change is of the other kind of element than the recipe line's: a printed piece's on a material's line, or\nthe reverse.\n",
+            "enum": [
+              "recipe_line_kind_mismatch"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The file sent is larger than the API accepts.",
             "enum": [
               "file_too_large"
@@ -7835,6 +8172,17 @@
           "values"
         ],
         "properties": {
+          "copy_recipe_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProductVariantId",
+                "description": "A variant whose recipe it starts from, as copies of its lines; without it, its recipe starts empty."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "height": {
             "oneOf": [
               {
@@ -8001,6 +8349,76 @@
             "description": "The values it uses, entries of its attribute, each once."
           }
         }
+      },
+      "NewRecipeLine": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A printed piece, used in one of its versions and printed in a filament.",
+            "required": [
+              "printed_piece_id",
+              "filament_id",
+              "count",
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "How many of the piece the variant takes.",
+                "minimum": 1
+              },
+              "filament_id": {
+                "$ref": "#/components/schemas/FilamentId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "printed_piece"
+                ]
+              },
+              "printed_piece_id": {
+                "$ref": "#/components/schemas/PrintedPieceId"
+              },
+              "printed_piece_version_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PrintedPieceVersionId",
+                    "description": "One of the piece's versions; its current one when left out."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A material, in its unit.",
+            "required": [
+              "material_id",
+              "quantity",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "material"
+                ]
+              },
+              "material_id": {
+                "$ref": "#/components/schemas/MaterialId"
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/Positive_Scalar",
+                "description": "How much of the material the variant takes, in the material's unit."
+              }
+            }
+          }
+        ],
+        "description": "A line to add to a variant's recipe, which the route adding it names."
       },
       "NewReferential": {
         "type": "object",
@@ -8805,6 +9223,10 @@
             "type": "boolean",
             "description": "Whether it takes its source's price; `true` by default."
           },
+          "copy_recipe": {
+            "type": "boolean",
+            "description": "Whether it takes copies of its source's recipe lines; `true` by default."
+          },
           "values": {
             "type": "array",
             "items": {
@@ -9290,6 +9712,166 @@
         "description": "A quality rating from 1 to 5 stars.",
         "maximum": 5,
         "minimum": 1
+      },
+      "RecipeElement": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A printed piece, used in one of its versions and printed in a filament.",
+            "required": [
+              "printed_piece_id",
+              "printed_piece_version_id",
+              "filament_id",
+              "count",
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "How many of the piece the variant takes.",
+                "minimum": 1
+              },
+              "filament_id": {
+                "$ref": "#/components/schemas/FilamentId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "printed_piece"
+                ]
+              },
+              "printed_piece_id": {
+                "$ref": "#/components/schemas/PrintedPieceId"
+              },
+              "printed_piece_version_id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId",
+                "description": "One of the piece's versions; a copy of the line keeps it."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A material, in its unit.",
+            "required": [
+              "material_id",
+              "quantity",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "material"
+                ]
+              },
+              "material_id": {
+                "$ref": "#/components/schemas/MaterialId"
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/Positive_Scalar",
+                "description": "How much of the material the variant takes, in the material's unit."
+              }
+            }
+          }
+        ],
+        "description": "What a recipe line uses, and how much of it."
+      },
+      "RecipeLineId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a line of a variant's recipe."
+      },
+      "RecipeLinePatch": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The version, the filament and the count of a line of a printed piece.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 1
+              },
+              "filament_id": {
+                "$ref": "#/components/schemas/FilamentId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "printed_piece"
+                ]
+              },
+              "printed_piece_version_id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId",
+                "description": "One of the piece's versions."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The quantity of a line of a material.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "material"
+                ]
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/Positive_Scalar"
+              }
+            }
+          }
+        ],
+        "description": "The fields of a recipe line to change, of the kind of element the line has; a field left out keeps its value."
+      },
+      "RecipeLineRecord": {
+        "allOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecipeElement",
+                "description": "What it uses; the piece or the material never changes."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "product_variant_id",
+                  "packaging"
+                ],
+                "properties": {
+                  "packaging": {
+                    "type": "boolean",
+                    "description": "Whether it counts as packaging: it uses a material of the packaging kind."
+                  },
+                  "product_variant_id": {
+                    "$ref": "#/components/schemas/ProductVariantId",
+                    "description": "The variant whose recipe it is in; it never changes."
+                  }
+                }
+              }
+            ],
+            "description": "A line of a variant's recipe: a printed piece or a material it is made of."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/RecipeLineId"
+              }
+            }
+          }
+        ]
       },
       "ReferentialEntryId": {
         "type": "integer",

@@ -1,14 +1,15 @@
-//! The products the brand sells, their versions and the versions' files, options and variants.
+//! The products the brand sells, their versions, the versions' files, options and variants, and the variants'
+//! recipes.
 
 use acebau_database::{
     Connection, Database, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileId, MadeSku, MadeSkuQuery, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
-        NewProductVersionOption, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
+        NewProductVersionOption, NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
         ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch, SkuPreview,
+        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -21,6 +22,7 @@ type ProductVersionRecord = Record<ProductVersion>;
 type ProductVersionFileRecord = Record<ProductVersionFile>;
 type ProductVersionOptionRecord = Record<ProductVersionOption>;
 type ProductVariantRecord = Record<ProductVariant>;
+type RecipeLineRecord = Record<RecipeLine>;
 
 /// Lists every product, or a page of them with how many there are, ordered by category, collection then name.
 #[utoipa::path(
@@ -108,14 +110,14 @@ pub async fn update_product(
     crud::update::<Product>(database, product_id, patch).await
 }
 
-/// Deletes a product for good, with its versions and their variants, files, 3D models and photos.
+/// Deletes a product for good, with its versions and their variants, recipes, files, 3D models and photos.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}",
     tag = "products",
     params(("product_id" = ProductId, Path, description = "The product's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The product, its versions and their variants, files, 3D models and photos are deleted"),
+        (status = NO_CONTENT, description = "The product, its versions and their variants, recipes, files, 3D models and photos are deleted"),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -170,8 +172,8 @@ pub async fn list_product_versions(
 /// no description and a reseller divider of 2.2. With `copy_files`, it starts with copies of the files and the 3D model
 /// of the current version, sharing their content, which either version can replace without changing the other. With
 /// `copy_options`, it starts with copies of the options of the current version, with their values. With
-/// `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs, along with
-/// copies of its options whose values they take, and their photos as copies sharing their content.
+/// `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their
+/// recipes, along with copies of its options whose values they take, and their photos as copies sharing their content.
 #[utoipa::path(
     post,
     path = "/api/products/{product_id}/versions",
@@ -260,9 +262,9 @@ pub async fn update_product_version(
     Ok(Json(record))
 }
 
-/// Deletes a version of a product for good, with its variants, and its files, 3D model and variants' photos unless
-/// something else holds them. When it was current, the product's highest remaining version becomes current; when it
-/// was the last, the product is deleted.
+/// Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'
+/// photos unless something else holds them. When it was current, the product's highest remaining version becomes
+/// current; when it was the last, the product is deleted.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}/versions/{product_version_id}",
@@ -629,6 +631,7 @@ pub async fn list_product_variants(
 /// category and name and `{options}` by the codes of its values in the order of the options, joined by dashes; an
 /// empty part is left out with its separator. When another variant of the version already has that SKU, it is
 /// followed by the smallest number from 2 that keeps it unique, such as `-2`.
+/// With `copy_recipe_from`, its recipe starts as copies of that variant's lines.
 #[utoipa::path(
     post,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants",
@@ -641,7 +644,7 @@ pub async fn list_product_variants(
     responses(
         (status = CREATED, description = "The added variant", body = ProductVariantRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo or the variant to copy the recipe from does not exist (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another variant of the version takes these values (`variant_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -706,7 +709,8 @@ pub async fn preview_product_variant_sku(
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
 /// new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
-/// copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.
+/// copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
+/// its recipe lines unless `copy_recipe` is `false`.
 #[utoipa::path(
     post,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/copies",
@@ -808,7 +812,7 @@ pub async fn update_product_variant(
     Ok(Json(record))
 }
 
-/// Deletes a variant of a product version for good, with its photo unless something else holds it.
+/// Deletes a variant of a product version for good, with its recipe, and its photo unless something else holds it.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
@@ -819,7 +823,7 @@ pub async fn update_product_variant(
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The variant and its photo are deleted"),
+        (status = NO_CONTENT, description = "The variant, its recipe and its photo are deleted"),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -906,6 +910,165 @@ pub async fn regenerate_product_variant_sku(
         .await?;
 
     Ok(Json(record))
+}
+
+/// Lists the lines of a variant's recipe: its printed pieces, then its other materials, then its packaging, the
+/// materials of the packaging kind, each group in the order its lines were added.
+#[utoipa::path(
+    get,
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    responses(
+        (status = OK, description = "The variant's recipe lines, by group", body = Vec<RecipeLineRecord>),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_recipe_lines(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+) -> Result<Json<Vec<RecipeLineRecord>>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction
+        .repository::<ProductVariant>()
+        .fetch_of(product_id, product_version_id, product_variant_id)
+        .await?;
+
+    let lines = transaction
+        .repository::<RecipeLine>()
+        .find(RecipeLineFilter::from_product_variant(product_variant_id))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(lines))
+}
+
+/// Adds a line to a variant's recipe: a printed piece, used in one of its versions, its current one when left out,
+/// printed in a filament, with how many of it the variant takes, or a material with its quantity in the material's
+/// unit.
+#[utoipa::path(
+    post,
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+    ),
+    request_body = NewRecipeLine,
+    responses(
+        (status = CREATED, description = "The added recipe line", body = RecipeLineRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, or the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn add_recipe_line(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Json(new): Json<NewRecipeLine>,
+) -> Result<(StatusCode, Json<RecipeLineRecord>), ErrorResponse> {
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVariant>()
+        .fetch_of(product_id, product_version_id, product_variant_id)
+        .await?;
+
+    let record = transaction
+        .repository::<RecipeLine>()
+        .insert(&(product_variant_id, new))
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
+/// piece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body
+/// with no other field changes nothing and answers the line as it is.
+#[utoipa::path(
+    patch,
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+        ("recipe_line_id" = RecipeLineId, Path, description = "The recipe line's identifier"),
+    ),
+    request_body = RecipeLinePatch,
+    responses(
+        (status = OK, description = "The recipe line as saved", body = RecipeLineRecord),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_recipe_line(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id, product_variant_id, recipe_line_id)): Path<(
+        ProductId,
+        ProductVersionId,
+        ProductVariantId,
+        RecipeLineId,
+    )>,
+    Json(patch): Json<RecipeLinePatch>,
+) -> Result<Json<RecipeLineRecord>, ErrorResponse> {
+    let record = database
+        .repository::<RecipeLine>()
+        .update_of(
+            product_id,
+            product_version_id,
+            product_variant_id,
+            recipe_line_id,
+            patch,
+        )
+        .await?;
+
+    Ok(Json(record))
+}
+
+/// Deletes a line of a variant's recipe for good.
+#[utoipa::path(
+    delete,
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
+        ("recipe_line_id" = RecipeLineId, Path, description = "The recipe line's identifier"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The recipe line is deleted"),
+        (status = NOT_FOUND, description = "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_recipe_line(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id, product_variant_id, recipe_line_id)): Path<(
+        ProductId,
+        ProductVersionId,
+        ProductVariantId,
+        RecipeLineId,
+    )>,
+) -> Result<StatusCode, ErrorResponse> {
+    database
+        .repository::<RecipeLine>()
+        .delete_of(product_id, product_version_id, product_variant_id, recipe_line_id)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -2993,5 +3156,445 @@ mod tests {
         );
         assert_eq!(numbers, [Some(1), Some(2)]);
         assert_eq!(app.get(&product_uri).await.1["last_version_number"], 2);
+    }
+
+    /// The elements of a recipe: a printed piece with its two versions, the second current, a filament, a cable in
+    /// metres and a box of the packaging kind.
+    struct RecipeElements {
+        piece: Value,
+        versions: [Value; 2],
+        filament: Value,
+        cable: Value,
+        box_: Value,
+    }
+
+    /// Creates the elements of a recipe, checking each is created.
+    async fn recipe_elements(app: &TestApp) -> RecipeElements {
+        let created = |(status, value): (StatusCode, Value)| {
+            assert_eq!(status, StatusCode::CREATED, "{value}");
+
+            value
+        };
+
+        let piece = created(
+            app.json("POST", "/api/printed-pieces", &json!({ "reference": "NIMBO-BASE-M" }))
+                .await,
+        );
+        let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let v2 = created(app.json("POST", &format!("{piece_uri}/versions"), &json!({})).await);
+
+        let filament = created(
+            app.json(
+                "POST",
+                "/api/filaments",
+                &json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" }),
+            )
+            .await,
+        );
+        let cable = created(
+            app.json(
+                "POST",
+                "/api/materials",
+                &json!({ "name": "Textile cable", "unit": "metre" }),
+            )
+            .await,
+        );
+        let box_ = created(
+            app.json(
+                "POST",
+                "/api/materials",
+                &json!({ "name": "Box", "unit": "piece", "kind": "packaging" }),
+            )
+            .await,
+        );
+
+        RecipeElements {
+            versions: [piece["current_version"].clone(), v2],
+            piece,
+            filament,
+            cable,
+            box_,
+        }
+    }
+
+    /// Adds the line `new` to the recipe of the variant at `variant_uri`, checking it is added, and returns it.
+    async fn add_line(app: &TestApp, variant_uri: &str, new: Value) -> Value {
+        let (status, line) = app.json("POST", &format!("{variant_uri}/recipe-lines"), &new).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{line}");
+
+        line
+    }
+
+    /// The lines of the recipe of the variant at `variant_uri`, without their identifiers and variant.
+    async fn recipe(app: &TestApp, variant_uri: &str) -> Vec<Value> {
+        let (status, lines) = app.get(&format!("{variant_uri}/recipe-lines")).await;
+
+        assert_eq!(status, StatusCode::OK, "{lines}");
+
+        lines
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| {
+                let mut line = line.clone();
+                let fields = line.as_object_mut().unwrap();
+
+                fields.remove("id");
+                fields.remove("product_variant_id");
+
+                line
+            })
+            .collect()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_recipe_holds_pieces_materials_and_packaging_and_follows_copies(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, couleur, colours) = attribute(&app, "Colour", "colour", &["Moka", "Wheat", "Linen"]).await;
+        let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+        let (versions_uri, v1) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
+        )
+        .await;
+        let colour = add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
+        let (_, moka_uri) = add_variant(&app, &v1, json!({ "values": [value(&colour, &colours[0])] })).await;
+        let elements = recipe_elements(&app).await;
+
+        add_line(
+            &app,
+            &moka_uri,
+            json!({ "kind": "material", "material_id": elements.box_["id"], "quantity": "1" }),
+        )
+        .await;
+
+        let base = add_line(
+            &app,
+            &moka_uri,
+            json!({
+                "kind": "printed_piece",
+                "printed_piece_id": elements.piece["id"],
+                "filament_id": elements.filament["id"],
+                "count": 1,
+            }),
+        )
+        .await;
+
+        add_line(
+            &app,
+            &moka_uri,
+            json!({ "kind": "material", "material_id": elements.cable["id"], "quantity": "1.5" }),
+        )
+        .await;
+
+        let piece_line = |version: &Value, count: i32| {
+            json!({
+                "kind": "printed_piece",
+                "printed_piece_id": elements.piece["id"],
+                "printed_piece_version_id": version["id"],
+                "filament_id": elements.filament["id"],
+                "count": count,
+                "packaging": false,
+            })
+        };
+        let cable_line = json!({
+            "kind": "material", "material_id": elements.cable["id"], "quantity": "1.5", "packaging": false,
+        });
+        let box_line = json!({
+            "kind": "material", "material_id": elements.box_["id"], "quantity": "1", "packaging": true,
+        });
+
+        assert_eq!(
+            recipe(&app, &moka_uri).await,
+            [
+                piece_line(&elements.versions[1], 1),
+                cable_line.clone(),
+                box_line.clone()
+            ],
+            "the piece takes its current version, and the lines list the pieces, the materials then the packaging"
+        );
+
+        let base_uri = format!("{moka_uri}/recipe-lines/{}", base["id"]);
+        let (status, changed) = app
+            .json(
+                "PATCH",
+                &base_uri,
+                &json!({ "kind": "printed_piece", "printed_piece_version_id": elements.versions[0]["id"], "count": 2 }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(
+            (&changed["printed_piece_version_id"], &changed["count"]),
+            (&elements.versions[0]["id"], &json!(2)),
+            "a line can use an older version of its piece"
+        );
+
+        for (patch, code) in [
+            (
+                json!({ "kind": "material", "quantity": "2" }),
+                "recipe_line_kind_mismatch",
+            ),
+            (json!({ "quantity": "2" }), "invalid_input"),
+            (json!({ "kind": "printed_piece", "count": 0 }), "invalid_input"),
+            (
+                json!({ "kind": "printed_piece", "filament_id": 999 }),
+                "unknown_reference",
+            ),
+        ] {
+            let (status, error) = app.json("PATCH", &base_uri, &patch).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}: {error}");
+            assert_eq!(error["code"], code, "{patch}");
+        }
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{moka_uri}/recipe-lines"),
+                &json!({
+                    "kind": "printed_piece",
+                    "printed_piece_id": elements.piece["id"],
+                    "printed_piece_version_id": 999,
+                    "filament_id": elements.filament["id"],
+                    "count": 1,
+                }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference", "a line uses a version of its piece");
+
+        let (status, error) = app
+            .json(
+                "PATCH",
+                &format!("/api/materials/{}", elements.cable["id"]),
+                &json!({ "unit": "gram" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(
+            error["code"], "unit_in_use",
+            "a material keeps its unit while recipes count in it"
+        );
+
+        let recipe_of_moka = recipe(&app, &moka_uri).await;
+        let (status, wheat) = app
+            .json(
+                "POST",
+                &format!("{moka_uri}/copies"),
+                &json!({ "values": [value(&colour, &colours[1])] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{wheat}");
+
+        let wheat_uri = format!("{v1}/variants/{}", wheat["id"]);
+
+        assert_eq!(
+            recipe(&app, &wheat_uri).await,
+            recipe_of_moka,
+            "a copy takes its source's recipe, keeping its piece versions"
+        );
+
+        let (status, linen) = app
+            .json(
+                "POST",
+                &format!("{moka_uri}/copies"),
+                &json!({ "values": [value(&colour, &colours[2])], "copy_recipe": false }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{linen}");
+
+        let linen_uri = format!("{v1}/variants/{}", linen["id"]);
+
+        assert_eq!(recipe(&app, &linen_uri).await, Vec::<Value>::new());
+
+        let (_, other_uri) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" }, "name": "Mini" }),
+        )
+        .await;
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("{other_uri}/variants"),
+                &json!({ "values": [], "copy_recipe_from": 999 }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference");
+
+        let (_, mini_uri) = add_variant(
+            &app,
+            &other_uri,
+            json!({ "values": [], "copy_recipe_from": wheat["id"] }),
+        )
+        .await;
+
+        assert_eq!(
+            recipe(&app, &mini_uri).await,
+            recipe_of_moka,
+            "a new variant can start from another variant's recipe"
+        );
+
+        let (status, archived) = app.json("PATCH", &wheat_uri, &json!({ "archived": true })).await;
+
+        assert_eq!(status, StatusCode::OK, "{archived}");
+
+        let (status, v2) = app.json("POST", &versions_uri, &json!({ "copy_variants": true })).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+
+        let v2 = format!("{versions_uri}/{}", v2["id"]);
+        let (_, v2_variants) = app.get(&format!("{v2}/variants")).await;
+        let moka_copy = v2_variants
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|variant| variant["sku"] == "NIM-LAM-MO")
+            .unwrap();
+
+        assert_eq!(
+            recipe(&app, &format!("{v2}/variants/{}", moka_copy["id"])).await,
+            recipe_of_moka,
+            "the variants a new version copies keep their recipes"
+        );
+
+        let wheat_copy = v2_variants
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|variant| variant["sku"] == wheat["sku"])
+            .unwrap();
+
+        assert_eq!(
+            wheat_copy["archived"], true,
+            "an archived variant stays archived in the copy"
+        );
+        assert_eq!(
+            recipe(&app, &format!("{v2}/variants/{}", wheat_copy["id"])).await,
+            recipe_of_moka,
+            "and keeps its recipe"
+        );
+
+        let (status, _) = app.delete(&base_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            recipe(&app, &moka_uri).await,
+            [cable_line, box_line],
+            "deleting a line leaves its copies"
+        );
+        assert_eq!(recipe(&app, &wheat_uri).await, recipe_of_moka);
+        assert_eq!(app.delete(&base_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.get(&format!("{other_uri}/variants/{}/recipe-lines", wheat["id"]))
+                .await
+                .0,
+            StatusCode::NOT_FOUND,
+            "a variant's recipe is reached through its own version"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn recipe_lines_go_with_their_variant_and_the_elements_they_use(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let lines = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM recipe_lines")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+        let elements = recipe_elements(&app).await;
+        let product = create(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" }, "name": "Mini" }),
+        )
+        .await;
+        let versions_uri = format!("/api/products/{}/versions", product["id"]);
+        let mut variant_uris = Vec::new();
+
+        for _ in 0..2 {
+            let (status, version) = app.json("POST", &versions_uri, &json!({ "price": "120" })).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{version}");
+
+            let version_uri = format!("{versions_uri}/{}", version["id"]);
+            let (_, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
+
+            for version in &elements.versions {
+                add_line(
+                    &app,
+                    &variant_uri,
+                    json!({
+                        "kind": "printed_piece",
+                        "printed_piece_id": elements.piece["id"],
+                        "printed_piece_version_id": version["id"],
+                        "filament_id": elements.filament["id"],
+                        "count": 1,
+                    }),
+                )
+                .await;
+            }
+
+            for material in [&elements.cable, &elements.box_] {
+                add_line(
+                    &app,
+                    &variant_uri,
+                    json!({ "kind": "material", "material_id": material["id"], "quantity": "1" }),
+                )
+                .await;
+            }
+
+            variant_uris.push(variant_uri);
+        }
+
+        assert_eq!(lines().await, 8);
+
+        let piece_uri = format!("/api/printed-pieces/{}", elements.piece["id"]);
+        let deletions = [
+            format!("{piece_uri}/versions/{}", elements.versions[0]["id"]),
+            format!("/api/materials/{}", elements.cable["id"]),
+        ];
+
+        for uri in &deletions {
+            assert_eq!(app.delete(uri).await.0, StatusCode::NO_CONTENT, "{uri}");
+        }
+
+        assert_eq!(
+            recipe(&app, &variant_uris[0]).await.len(),
+            2,
+            "deleting a piece version or a material deletes the lines using it"
+        );
+
+        assert_eq!(
+            app.delete(&format!("/api/filaments/{}", elements.filament["id"]))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            recipe(&app, &variant_uris[0]).await.len(),
+            1,
+            "deleting a filament deletes the lines printed in it"
+        );
+
+        assert_eq!(app.delete(&variant_uris[0]).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(lines().await, 1, "deleting a variant deletes its recipe");
+
+        let (_, product) = app.get(&format!("/api/products/{}", product["id"])).await;
+
+        assert_eq!(
+            app.delete(&format!("{versions_uri}/{}", product["current_version_id"]))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(lines().await, 0, "deleting a version deletes its variants' recipes");
     }
 }

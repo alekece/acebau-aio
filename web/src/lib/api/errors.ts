@@ -14,6 +14,7 @@ const messages: Record<ErrorCode, () => string> = {
 	profile_taken: m.error_profile_taken,
 	variant_taken: m.error_variant_taken,
 	sku_taken: m.error_sku_taken,
+	recipe_line_kind_mismatch: m.error_recipe_line_kind_mismatch,
 	not_found: m.error_not_found,
 	method_not_allowed: m.error_method_not_allowed,
 	unavailable: m.error_unavailable,

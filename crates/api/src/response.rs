@@ -4,7 +4,7 @@
 //! translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
-use acebau_database::Error as DatabaseError;
+use acebau_database::{Error as DatabaseError, models::RecipeLineError};
 use acebau_storage::Error as StorageError;
 use axum::{
     extract::{
@@ -50,6 +50,9 @@ pub enum ErrorCode {
     VariantTaken,
     /// Another variant of the product version already has this SKU.
     SkuTaken,
+    /// The change is of the other kind of element than the recipe line's: a printed piece's on a material's line, or
+    /// the reverse.
+    RecipeLineKindMismatch,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
     /// The browser says a page of another origin sent this request, and the API refuses such requests when they
@@ -152,6 +155,10 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::UnitInUse)
     }
 
+    pub fn recipe_line_kind_mismatch() -> Self {
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::RecipeLineKindMismatch)
+    }
+
     pub fn file_too_large() -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
     }
@@ -187,10 +194,15 @@ impl From<DatabaseError> for ErrorResponse {
                 return Self::sku_taken();
             }
             DatabaseError::UniqueViolation { .. } => return Self::name_taken(),
-            DatabaseError::ForeignKeyViolation { constraint } if constraint == "offers_material_unit_fkey" => {
+            DatabaseError::ForeignKeyViolation { constraint }
+                if constraint == "offers_material_unit_fkey" || constraint == "recipe_lines_material_unit_fkey" =>
+            {
                 return Self::unit_in_use();
             }
             DatabaseError::ForeignKeyViolation { .. } => return Self::unknown_reference(),
+            DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
+                return Self::recipe_line_kind_mismatch();
+            }
             DatabaseError::InvalidValue(_) => return Self::invalid_input(),
             _ => {}
         }

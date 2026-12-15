@@ -4,7 +4,7 @@ use crate::{
     IsolationLevel,
     models::{
         EnvironmentError, OfferError, ProductVariantError, ProductVersionError, ProductVersionOptionError,
-        ReferentialEntryError, ReferentialError,
+        RecipeLineError, ReferentialEntryError, ReferentialError,
     },
     types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError, RatingError},
 };
@@ -110,6 +110,12 @@ impl From<ProductVariantError> for Error {
 
 impl From<ProductVersionOptionError> for Error {
     fn from(error: ProductVersionOptionError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<RecipeLineError> for Error {
+    fn from(error: RecipeLineError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }

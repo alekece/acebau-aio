@@ -256,8 +256,9 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         Ok(version)
     }
 
-    /// Deletes the version for good, with its print profiles and its file when no other version holds it. When it was
-    /// current, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.
+    /// Deletes the version for good, with its print profiles, the recipe lines using it and its file when no other
+    /// version holds it. When it was current, the piece's highest remaining version becomes current; when it was the
+    /// last, the piece is deleted.
     /// Fails with [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let piece_id = self
