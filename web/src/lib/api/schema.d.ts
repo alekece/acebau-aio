@@ -749,6 +749,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/products/{product_id}/versions/{product_version_id}/variants/sku': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Tells the SKU values make for a variant to add to a product version, as adding it would: the SKU it would get,
+		 *     numbered when another variant of the version has the SKU the values make, the SKU they make when another variant
+		 *     takes these values, or none when an option of the version lacks its value. Nothing is stored.
+		 */
+		post: operations['preview_product_variant_sku'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}': {
 		parameters: {
 			query?: never;
@@ -1504,6 +1525,27 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 			shade?: components['schemas']['Shade'] | null;
 		};
+		/** @description The SKU values make for a variant to add to a version, from the settings' pattern. */
+		NewVariantSku:
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'free';
+			  }
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'numbered';
+			  }
+			| {
+					sku: components['schemas']['NonBlank'];
+					/** @enum {string} */
+					status: 'values_taken';
+			  }
+			| {
+					/** @enum {string} */
+					status: 'none';
+			  };
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
 		 *     one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -5627,6 +5669,63 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, a value breaks a rule, the values are not one of each option of the version that uses values, among those it uses, or make no SKU, or the photo does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_product_variant_sku: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		/** @description The values of the variant to add, at most one of each option of the version that uses values */
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProductVariantValue'][];
+			};
+		};
+		responses: {
+			/** @description The SKU the values make, and whether adding the variant would give it */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['NewVariantSku'];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, a value is not among those its option uses, or two values are of the same option */
 			422: {
 				headers: {
 					[name: string]: unknown;
