@@ -7452,7 +7452,7 @@
           "link": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank",
+                "$ref": "#/components/schemas/WebAddress",
                 "description": "The address of its page on the supplier's website."
               },
               {
@@ -7532,7 +7532,7 @@
           "link": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank",
+                "$ref": "#/components/schemas/WebAddress",
                 "description": "The address of its page on the supplier's website."
               },
               {
@@ -7973,7 +7973,7 @@
           "link": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank",
+                "$ref": "#/components/schemas/WebAddress",
                 "description": "The address of its page on the supplier's website."
               },
               {
@@ -8015,7 +8015,7 @@
           "link": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/WebAddress"
               },
               {
                 "type": "null"
@@ -9508,7 +9508,7 @@
           "website": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank",
+                "$ref": "#/components/schemas/WebAddress",
                 "description": "The address of its website."
               },
               {
@@ -9582,7 +9582,7 @@
           "website": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/WebAddress"
               },
               {
                 "type": "null"
@@ -9638,7 +9638,7 @@
               "website": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/NonBlank",
+                    "$ref": "#/components/schemas/WebAddress",
                     "description": "The address of its website."
                   },
                   {
@@ -9685,6 +9685,11 @@
             "minimum": 0
           }
         }
+      },
+      "WebAddress": {
+        "type": "string",
+        "format": "uri",
+        "description": "The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,\nwith a host. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the\nstored text exactly."
       }
     }
   }

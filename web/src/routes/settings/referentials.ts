@@ -50,6 +50,14 @@ export function listEntries(id: number) {
 	);
 }
 
+/** The entries of the built-in referential `builtin`, in their order. */
+export async function listBuiltinEntries(builtin: BuiltinReferential) {
+	const referentials = await listReferentials();
+	const referential = referentials.find((item) => 'builtin' in item && item.builtin === builtin)!;
+
+	return listEntries(referential.id);
+}
+
 export function addEntry(id: number, body: NewEntry) {
 	const request = api.POST('/api/referentials/{referential_id}/entries', {
 		params: { path: { referential_id: id } },

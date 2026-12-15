@@ -5,9 +5,6 @@ import { m } from '#lib/paraglide/messages.js';
 
 export type Kind = 'pieces' | 'materials' | 'filaments' | 'suppliers';
 
-/** The kinds still shown from this example data. */
-export type ExampleKind = Exclude<Kind, 'pieces' | 'materials' | 'suppliers'>;
-
 export type Profile = {
 	model: string;
 	nozzle: string;
@@ -363,9 +360,4 @@ export function duration(minutes: number) {
 	const rest = String(minutes % 60).padStart(2, '0');
 
 	return hours ? `${hours} h ${rest}` : `${minutes} min`;
-}
-
-/** An empty filament, as the creation dialog starts from. */
-export function blankFilament(): Filament {
-	return { brand: '', type: '', color: '', swatch: '', note: '', price: 0, offers: [] };
 }

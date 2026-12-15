@@ -16,6 +16,9 @@ type MachinePatch = components['schemas']['MachinePatch'];
 type Material = components['schemas']['MaterialResponse'];
 type NewMaterial = components['schemas']['NewMaterial'];
 type MaterialPatch = components['schemas']['MaterialPatch'];
+type Filament = components['schemas']['FilamentResponse'];
+type NewFilament = components['schemas']['NewFilament'];
+type FilamentPatch = components['schemas']['FilamentPatch'];
 type Offer = components['schemas']['OfferResponse'];
 type NewOffer = components['schemas']['NewOffer'];
 type OfferPatch = components['schemas']['OfferPatch'];
@@ -127,6 +130,9 @@ export type StoredProduct = Product & { versions: ProductVersion[]; files: Produ
 export type MachineSeed = Omit<NewMachine, 'state'> &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
 
+/** The items offers sell, as their routes name them. */
+type OfferedKind = 'materials' | 'filaments';
+
 /** A material to start with: its fields, and optionally the figures of its offers the API would send for it. */
 export type MaterialSeed = NewMaterial & Partial<Pick<Material, 'best_price' | 'offer_count'>>;
 
@@ -221,6 +227,13 @@ export class FakeApi {
 		(material) => material.name,
 		(fields) => this.#materialCategory(fields)
 	);
+	readonly #filaments = new Resource<Filament, NewFilament, FilamentPatch>(
+		'/api/filaments',
+		{ kind_id: null, note: null, best_price: null, offer_count: 0 },
+		['brand', 'colour', 'note'],
+		(filament) => `${filament.brand}\u0000${filament.kind_id}\u0000${filament.colour}`,
+		(fields) => this.#filamentKind(fields)
+	);
 	readonly #suppliers = new Resource<Supplier, NewSupplier, SupplierPatch>(
 		'/api/suppliers',
 		{ website: null, email: null, phone: null, note: null },
@@ -263,7 +276,7 @@ export class FakeApi {
 		printed_piece_reference: string;
 		version_number: number;
 	}> = [];
-	/** The offers of the materials, from the oldest, with the unit price the API calculates. */
+	/** The offers of the materials and filaments, from the oldest, with the unit price the API calculates. */
 	readonly offers: Offer[] = [];
 	/** Every request body sent to create or change an offer, in order. */
 	readonly savedOffers: Array<NewOffer | OfferPatch> = [];
@@ -283,7 +296,8 @@ export class FakeApi {
 		referentials: ReferentialSeed[] = [],
 		pieces: PieceSeed[] = [],
 		materials: MaterialSeed[] = [],
-		products: ProductSeed[] = []
+		products: ProductSeed[] = [],
+		filaments: NewFilament[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
@@ -298,6 +312,7 @@ export class FakeApi {
 				seeds
 			);
 		}
+		for (const body of filaments) this.#filaments.create(body);
 		for (const { name, shape, entries = [], uses = [] } of referentials) {
 			const referential = { id: this.#nextReferentialId++, name, shape, entries: [], uses };
 
@@ -383,6 +398,15 @@ export class FakeApi {
 		return this.#materials.saved;
 	}
 
+	get filaments() {
+		return this.#filaments.items;
+	}
+
+	/** Every request body sent to create or change a filament, in order. */
+	get savedFilaments() {
+		return this.#filaments.saved;
+	}
+
 	get suppliers() {
 		return this.#suppliers.items;
 	}
@@ -399,7 +423,10 @@ export class FakeApi {
 	#answer(route: Route) {
 		const path = new URL(route.request().url()).pathname;
 
-		if (route.request().method() === 'DELETE') this.#deleteMachinesOf(path);
+		if (route.request().method() === 'DELETE') {
+			this.#deleteMachinesOf(path);
+			this.#deleteOffersOf(path);
+		}
 
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		const modelProfiles = /^\/api\/machine-models\/(\d+)\/print-profiles$/.exec(path);
@@ -416,15 +443,34 @@ export class FakeApi {
 
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
-		const materialOffers = /^\/api\/materials\/(\d+)\/offers(?:\/(\d+))?$/.exec(path);
+		const itemOffers = /^\/api\/(materials|filaments)\/(\d+)\/offers(?:\/(\d+))?$/.exec(path);
 
-		if (materialOffers) {
-			const [, material, offer] = materialOffers;
+		if (itemOffers) {
+			const [, kind, item, offer] = itemOffers;
 
-			return this.#answerForMaterialOffers(route, Number(material), offer);
+			return this.#answerForOffers(route, kind as OfferedKind, Number(item), offer);
 		}
 
 		if (this.#materials.serves(path)) return FakeApi.#answerFor(route, path, this.#materials);
+		if (path === '/api/filaments/brands') {
+			const brands = [...new Set(this.filaments.map((filament) => filament.brand))].sort();
+
+			return route.fulfill({ json: brands.map((name) => ({ name })) });
+		}
+		if (path === '/api/filaments/colours') {
+			const colours = new Map(
+				this.filaments.map((filament) => [`${filament.colour}\u0000${filament.shade}`, filament])
+			);
+			const json = [...colours.values()]
+				.map((filament) => ({ name: filament.colour, shade: filament.shade }))
+				.toSorted((a, b) => a.name.localeCompare(b.name) || a.shade.localeCompare(b.shade));
+
+			return route.fulfill({ json });
+		}
+		if (this.#filaments.serves(path)) return FakeApi.#answerFor(route, path, this.#filaments);
+		const supplierOffers = /^\/api\/suppliers\/(\d+)\/offers$/.exec(path);
+
+		if (supplierOffers) return this.#answerForSupplierOffers(route, Number(supplierOffers[1]));
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/referentials' || path.startsWith('/api/referentials/'))
 			return this.#answerForReferentials(route, path);
@@ -436,15 +482,16 @@ export class FakeApi {
 		return FakeApi.#error(route, 404, 'not_found');
 	}
 
-	/** The offer routes of the material `materialId`; a change of its offers calculates its figures again. */
-	#answerForMaterialOffers(route: Route, materialId: number, offerId: string | undefined) {
+	/** The offer routes of the material or filament `itemId`; a change of its offers calculates its figures again. */
+	#answerForOffers(route: Route, kind: OfferedKind, itemId: number, offerId: string | undefined) {
 		const request = route.request();
 		const method = request.method();
-		const material = this.#materials.items.find((item) => item.id === materialId);
+		const resource = kind === 'materials' ? this.#materials : this.#filaments;
+		const item = resource.items.find((existing) => existing.id === itemId);
 
-		if (!material) return FakeApi.#error(route, 404, 'not_found');
+		if (!item) return FakeApi.#error(route, 404, 'not_found');
 
-		const offers = this.offers.filter((offer) => offer.material_id === materialId);
+		const offers = this.offers.filter((offer) => FakeApi.#offerItem(offer) === `${kind}/${itemId}`);
 
 		if (offerId === undefined && method === 'GET') return route.fulfill({ json: offers });
 
@@ -454,7 +501,7 @@ export class FakeApi {
 
 		if (offer && method === 'DELETE') {
 			this.offers.splice(this.offers.indexOf(offer), 1);
-			this.#priceMaterial(material);
+			this.#price(kind, item);
 
 			return route.fulfill({ status: 204 });
 		}
@@ -463,7 +510,8 @@ export class FakeApi {
 			return FakeApi.#error(route, 405, 'method_not_allowed');
 
 		const body = request.postDataJSON() as OfferPatch;
-		const fields = { ...offer, ...body };
+		// A filament's lot is a spool of 1 kg, in grams.
+		const fields = { ...offer, ...(kind === 'filaments' && { quantity_per_lot: '1000' }), ...body };
 
 		if (!fields.supplier_id || !fields.lot_price || !fields.quantity_per_lot) {
 			return FakeApi.#error(route, 422, 'invalid_input');
@@ -476,45 +524,94 @@ export class FakeApi {
 		this.savedOffers.push(body);
 
 		if (!offer)
-			return route.fulfill({ status: 201, json: this.addOffer(materialId, fields as NewOffer) });
+			return route.fulfill({ status: 201, json: this.addOffer(itemId, fields as NewOffer, kind) });
 
-		Object.assign(offer, FakeApi.#storedOffer(offer.id, materialId, fields as NewOffer));
-		this.#priceMaterial(material);
+		Object.assign(offer, FakeApi.#storedOffer(offer.id, kind, itemId, fields as NewOffer));
+		this.#price(kind, item);
 
 		return route.fulfill({ json: offer });
 	}
 
-	/** Adds an offer to the material `materialId` as the API stores it, and returns it. */
-	addOffer(materialId: number, fields: NewOffer) {
-		const offer = FakeApi.#storedOffer(this.#nextOfferId++, materialId, fields);
+	/** The offers of the supplier `supplierId` with the name of their item, by item name, then from the oldest. */
+	#answerForSupplierOffers(route: Route, supplierId: number) {
+		if (!this.#suppliers.items.some((supplier) => supplier.id === supplierId)) {
+			return FakeApi.#error(route, 404, 'not_found');
+		}
+
+		const kinds = this.entries('filament_kind');
+		const itemName = (offer: Offer) => {
+			if (offer.material_id)
+				return this.materials.find((item) => item.id === offer.material_id)!.name;
+
+			const filament = this.filaments.find((item) => item.id === offer.filament_id)!;
+			const kind = kinds.find((entry) => entry.id === filament.kind_id)?.name;
+
+			return [filament.brand, kind, filament.colour].filter(Boolean).join(' ');
+		};
+		const json = this.offers
+			.filter((offer) => offer.supplier_id === supplierId)
+			.map((offer) => ({ ...offer, item_name: itemName(offer) }))
+			.toSorted((a, b) => a.item_name.localeCompare(b.item_name) || a.id - b.id);
+
+		return route.fulfill({ json });
+	}
+
+	/** Deletes the offers of a supplier deleted at `path`, then calculates their items' figures again. */
+	#deleteOffersOf(path: string) {
+		const [, id] = /^\/api\/suppliers\/(\d+)$/.exec(path) ?? [];
+
+		if (id === undefined) return;
+
+		const kept = this.offers.filter((offer) => offer.supplier_id !== Number(id));
+
+		this.offers.splice(0, this.offers.length, ...kept);
+		for (const material of this.materials) this.#price('materials', material);
+		for (const filament of this.filaments) this.#price('filaments', filament);
+	}
+
+	/** Adds an offer to the material, or the filament, `itemId` as the API stores it, and returns it. */
+	addOffer(itemId: number, fields: NewOffer, kind: OfferedKind = 'materials') {
+		const offer = FakeApi.#storedOffer(this.#nextOfferId++, kind, itemId, fields);
+		const resource = kind === 'materials' ? this.#materials : this.#filaments;
 
 		this.offers.push(offer);
-		this.#priceMaterial(this.#materials.items.find((material) => material.id === materialId)!);
+		this.#price(
+			kind,
+			resource.items.find((item) => item.id === itemId)!
+		);
 
 		return offer;
 	}
 
-	/** An offer of the material `materialId` as the API stores it, with its unit price. */
-	static #storedOffer(id: number, materialId: number, fields: NewOffer): Offer {
+	/** An offer of the material or filament `itemId` as the API stores it, with its unit price. */
+	static #storedOffer(id: number, kind: OfferedKind, itemId: number, fields: NewOffer): Offer {
 		return {
 			brand: null,
 			link: null,
 			...fields,
 			id,
-			material_id: materialId,
-			filament_id: null,
+			material_id: kind === 'materials' ? itemId : null,
+			filament_id: kind === 'filaments' ? itemId : null,
 			unit_price: new Big(fields.lot_price).div(fields.quantity_per_lot).toString()
 		};
 	}
 
-	/** Sets the material's best price and number of offers from its offers, as the API calculates them. */
-	#priceMaterial(material: Material) {
-		const prices = this.offers
-			.filter((offer) => offer.material_id === material.id)
-			.map((offer) => offer.unit_price!);
+	/** The item an offer sells, such as `materials/1`. */
+	static #offerItem(offer: Offer) {
+		return offer.material_id ? `materials/${offer.material_id}` : `filaments/${offer.filament_id}`;
+	}
 
-		material.offer_count = prices.length;
-		material.best_price = prices.reduce<string | null>(
+	/**
+	 * Sets the item's best price and number of offers from its offers, as the API calculates them: per unit of a
+	 * material, per kilogram of a filament.
+	 */
+	#price(kind: OfferedKind, item: Material | Filament) {
+		const prices = this.offers
+			.filter((offer) => FakeApi.#offerItem(offer) === `${kind}/${item.id}`)
+			.map((offer) => (kind === 'materials' ? offer.unit_price! : offer.lot_price));
+
+		item.offer_count = prices.length;
+		item.best_price = prices.reduce<string | null>(
 			(best, price) => (best === null || new Big(price).lt(best) ? price : best),
 			null
 		);
@@ -1447,6 +1544,17 @@ export class FakeApi {
 		}
 
 		return { ...stored, category_id: entry.id };
+	}
+
+	/** A filament's kind given by its identifier or its name, which adds the kind if needed, as the API stores it. */
+	#filamentKind(fields: Partial<Filament> & Pick<FilamentPatch, 'kind'>) {
+		const { kind, ...stored } = fields;
+
+		if (kind === undefined) return stored;
+
+		if ('name' in kind && kind.name.trim() === '') return undefined;
+
+		return { ...stored, kind_id: this.#entryId('filament_kind', kind) };
 	}
 
 	static #error(route: Route, status: number, code: ErrorCode) {

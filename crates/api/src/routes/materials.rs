@@ -707,6 +707,52 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_offer_link_is_a_web_address(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cable = create(&app, json!({ "name": "Cable", "unit": "metre" })).await;
+        let (_, supplier) = app.json("POST", "/api/suppliers", &json!({ "name": "Example" })).await;
+        let offers_uri = format!("/api/materials/{}/offers", cable["id"]);
+        let offer = |link: &str| json!({ "supplier_id": supplier["id"], "link": link, "lot_price": "1", "quantity_per_lot": "1" });
+
+        for link in ["https://example.com/item", "http://example.com"] {
+            let (status, created) = app.json("POST", &offers_uri, &offer(link)).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            assert_eq!(created["link"], link);
+        }
+
+        let (_, created) = app.json("POST", &offers_uri, &offer("https://example.com")).await;
+        let uri = format!("{offers_uri}/{}", created["id"]);
+
+        for link in ["javascript:alert(1)", "ftp://example.com", "example.com", ""] {
+            let (status, error) = app.json("POST", &offers_uri, &offer(link)).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{link}");
+            assert_eq!(error["code"], "invalid_input", "{link}");
+
+            let (status, error) = app.json("PATCH", &uri, &json!({ "link": link })).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{link}");
+            assert_eq!(error["code"], "invalid_input", "{link}");
+        }
+
+        let (_, listed) = app.get(&offers_uri).await;
+
+        assert_eq!(listed.as_array().unwrap().len(), 3, "a refused link stores nothing");
+        assert_eq!(listed[2], created, "a refused link changes nothing");
+
+        let (_, updated) = app
+            .json("PATCH", &uri, &json!({ "link": "http://example.com/item" }))
+            .await;
+
+        assert_eq!(updated["link"], "http://example.com/item");
+
+        let (_, cleared) = app.json("PATCH", &uri, &json!({ "link": null })).await;
+
+        assert_eq!(cleared["link"], Value::Null);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn offers_of_a_material_reject_invalid_values_and_other_materials(pool: PgPool) {
         let app = TestApp::new(pool);
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;

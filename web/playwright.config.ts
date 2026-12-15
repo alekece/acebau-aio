@@ -1,6 +1,10 @@
+import { createHash } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+// Outside CI the port derives from the checkout's path, so checkouts running side by side each serve their own build.
+const PORT = process.env.CI
+	? 4173
+	: 4174 + (createHash('sha256').update(process.cwd()).digest().readUInt16BE() % 1000);
 
 // Headless browser tests of the built app; each test fakes the API with `page.route` and records its coverage.
 export default defineConfig({
@@ -20,7 +24,7 @@ export default defineConfig({
 	webServer: {
 		command: `pnpm build --sourcemap && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
 		url: `http://127.0.0.1:${PORT}`,
-		reuseExistingServer: !process.env.CI,
+		reuseExistingServer: false,
 		timeout: 120_000
 	}
 });

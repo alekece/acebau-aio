@@ -1381,7 +1381,7 @@ export interface components {
 		};
 		/** @description An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg. */
 		NewFilamentOffer: {
-			link?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['WebAddress'] | null;
 			/** @description The price of one spool of 1 kg. */
 			lot_price: components['schemas']['NonNegative_Price'];
 			supplier_id: components['schemas']['SupplierId'];
@@ -1398,7 +1398,7 @@ export interface components {
 		/** @description An offer to create for an item, which the route creating it names. */
 		NewOffer: {
 			brand?: components['schemas']['NonBlank'] | null;
-			link?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['WebAddress'] | null;
 			/** @description The price of one lot. */
 			lot_price: components['schemas']['NonNegative_Price'];
 			/** @description How much of the item one lot holds, in the item's unit. */
@@ -1546,7 +1546,7 @@ export interface components {
 		/** @description Where to buy a material or a filament and at what price, excluding VAT. */
 		Offer: {
 			brand?: components['schemas']['NonBlank'] | null;
-			link?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['WebAddress'] | null;
 			/** @description The price of one lot. */
 			lot_price: components['schemas']['NonNegative_Price'];
 			/**
@@ -1563,7 +1563,7 @@ export interface components {
 		OfferId: number;
 		OfferPatch: {
 			brand?: components['schemas']['NonBlank'] | null;
-			link?: components['schemas']['NonBlank'] | null;
+			link?: components['schemas']['WebAddress'] | null;
 			lot_price?: components['schemas']['NonNegative_Price'];
 			quantity_per_lot?: components['schemas']['Positive_Scalar'];
 			supplier_id?: components['schemas']['SupplierId'];
@@ -2083,7 +2083,7 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			phone?: components['schemas']['PhoneNumber'] | null;
-			website?: components['schemas']['NonBlank'] | null;
+			website?: components['schemas']['WebAddress'] | null;
 		};
 		/**
 		 * Format: int64
@@ -2100,7 +2100,7 @@ export interface components {
 			name?: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			phone?: components['schemas']['PhoneNumber'] | null;
-			website?: components['schemas']['NonBlank'] | null;
+			website?: components['schemas']['WebAddress'] | null;
 		};
 		SupplierRecord: {
 			email?: components['schemas']['Email'] | null;
@@ -2108,7 +2108,7 @@ export interface components {
 			name: components['schemas']['NonBlank'];
 			note?: components['schemas']['NonBlank'] | null;
 			phone?: components['schemas']['PhoneNumber'] | null;
-			website?: components['schemas']['NonBlank'] | null;
+			website?: components['schemas']['WebAddress'] | null;
 		} & {
 			id: components['schemas']['SupplierId'];
 		};
@@ -2119,6 +2119,13 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/**
+		 * Format: uri
+		 * @description The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,
+		 *     with a host. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the
+		 *     stored text exactly.
+		 */
+		WebAddress: string;
 	};
 	responses: never;
 	parameters: never;
