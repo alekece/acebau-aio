@@ -9,6 +9,7 @@ mod phone_number;
 mod positive;
 mod rating;
 mod shade;
+mod sku_pattern;
 mod string;
 mod web_address;
 
@@ -22,6 +23,7 @@ pub use crate::types::{
     positive::{Positive, PositiveError},
     rating::{Rating, RatingError},
     shade::{Shade, ShadeError},
+    sku_pattern::{SkuPart, SkuPattern, SkuPatternError},
     string::{NonBlank, NonBlankError},
     web_address::{WebAddress, WebAddressError},
 };

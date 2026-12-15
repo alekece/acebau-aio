@@ -266,6 +266,10 @@ test('copies a version, then deletes versions down to the piece', async ({ page 
 
 	await deleteVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
+	await page.getByRole('combobox', { name: 'Version' }).click();
+	await expect(page.getByRole('option', { name: 'v3' })).toBeDisabled();
+	await expect(page.getByRole('option', { name: 'v2' })).toBeDisabled();
+	await page.keyboard.press('Escape');
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
 	await expect(page.getByRole('alertdialog')).toContainText(

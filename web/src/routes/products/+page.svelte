@@ -68,7 +68,7 @@
 			name: product.name ?? ''
 		});
 
-	/** The version on sale as its stand-in holds it, with the variants the API does not serve yet. */
+	/** The current version as its stand-in holds it, with the variants the API does not serve yet. */
 	function versionOf(product: ListedProduct): ProductVersion | undefined {
 		const number = product.current_version?.number;
 
@@ -187,7 +187,7 @@
 		creating = { copy };
 	}
 
-	/** Prefills the dialog with the product and its version on sale, so the copy can be adjusted before it exists. */
+	/** Prefills the dialog with the product and its current version, so the copy can be adjusted before it exists. */
 	function startDuplicating(product: ListedProduct) {
 		const form = productForm(
 			product,

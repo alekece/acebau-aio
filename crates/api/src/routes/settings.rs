@@ -69,6 +69,7 @@ mod tests {
         assert_eq!(
             settings,
             json!({
+                "sku_pattern": "{collection}-{category}-{name}-{options}",
                 "shown_cost": "median",
                 "loss_rate": "0.05",
                 "overhead_rate": "0.3",
@@ -155,6 +156,9 @@ mod tests {
             json!({ "shown_cost": "cheapest" }),
             json!({ "length_unit": "km" }),
             json!({ "mass_unit": null }),
+            json!({ "sku_pattern": " " }),
+            json!({ "sku_pattern": "{name}-{size}" }),
+            json!({ "sku_pattern": "{name" }),
             json!({ "overhead": "1.5" }),
         ] {
             let (status, error) = app.json("PATCH", "/api/settings", &patch).await;

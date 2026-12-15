@@ -252,6 +252,7 @@ export class FakeApi {
 
 	/** The shared settings, the API's defaults until changed. */
 	readonly settings: Settings = {
+		sku_pattern: '{collection}-{category}-{name}-{options}',
 		shown_cost: 'median',
 		loss_rate: '0.05',
 		overhead_rate: '0.3',
@@ -1041,6 +1042,26 @@ export class FakeApi {
 					version.description = patch.description?.trim() || null;
 
 				return route.fulfill({ json: version });
+			}
+
+			if (method === 'DELETE') {
+				const kept = (item: { product_version_id: number }) =>
+					item.product_version_id !== version.id;
+
+				if (version.model_file_id) this.files.delete(version.model_file_id);
+				for (const file of product.files.filter((item) => !kept(item))) this.files.delete(file.id);
+				product.files = product.files.filter(kept);
+				product.options = product.options.filter(kept);
+				product.versions.splice(product.versions.indexOf(version), 1);
+
+				if (product.versions.length === 0) this.products.splice(this.products.indexOf(product), 1);
+				else if (product.current_version_id === version.id) {
+					product.current_version_id = product.versions.toSorted(
+						(a, b) => b.number - a.number
+					)[0].id;
+				}
+
+				return route.fulfill({ status: 204 });
 			}
 
 			return FakeApi.#error(route, 405, 'method_not_allowed');
