@@ -2458,7 +2458,8 @@ mod tests {
         let colour = add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
         let [sable, brume, ardoise] = [&colours[0], &colours[1], &colours[2]];
         let (sable_variant, _) = add_variant(&app, &v1, json!({ "values": [value(&colour, sable)] })).await;
-        let (brume_variant, brume_uri) = add_variant(&app, &v1, json!({ "values": [value(&colour, brume)] })).await;
+        let (brume_variant, brume_uri) =
+            add_variant(&app, &v1, json!({ "values": [value(&colour, brume)], "price": "180" })).await;
         let skus = |variants: &Value| -> Vec<Value> {
             variants
                 .as_array()
@@ -2469,14 +2470,25 @@ mod tests {
         };
 
         assert_eq!(brume_variant["archived"], false, "a variant starts active");
+        assert_eq!(brume_variant["price"], "180");
 
         let (status, archived) = app.json("PATCH", &brume_uri, &json!({ "archived": true })).await;
 
         assert_eq!(status, StatusCode::OK, "{archived}");
         assert_eq!(
-            (&archived["archived"], &archived["sku"], &archived["values"]),
-            (&json!(true), &brume_variant["sku"], &brume_variant["values"]),
-            "an archived variant keeps its SKU and values"
+            (
+                &archived["archived"],
+                &archived["sku"],
+                &archived["values"],
+                &archived["price"]
+            ),
+            (
+                &json!(true),
+                &brume_variant["sku"],
+                &brume_variant["values"],
+                &brume_variant["price"]
+            ),
+            "an archived variant keeps its SKU, values and price"
         );
         assert_eq!(
             skus(&app.get(&format!("{v1}/variants")).await.1),
@@ -2535,9 +2547,9 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{restored}");
         assert_eq!(
-            (&restored["archived"], &restored["sku"]),
-            (&json!(false), &brume_variant["sku"]),
-            "a restored variant keeps its SKU"
+            (&restored["archived"], &restored["sku"], &restored["price"]),
+            (&json!(false), &brume_variant["sku"], &brume_variant["price"]),
+            "a restored variant keeps its SKU and price"
         );
         assert_eq!(
             skus(&app.get(&format!("{v1}/variants")).await.1),
