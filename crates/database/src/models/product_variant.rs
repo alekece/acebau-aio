@@ -718,7 +718,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     /// `product_version_id` of the product `product_id`, and the SKU adding it gives; nothing is stored. Fails with
     /// [`Error::NotFound`] when the product has no such version, and with [`ProductVariantError::InvalidValues`] when
     /// a value is not among those its option uses or two values are of the same option.
-    pub async fn preview_sku_of(
+    pub async fn preview_sku(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,

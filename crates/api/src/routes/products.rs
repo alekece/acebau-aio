@@ -696,7 +696,7 @@ pub async fn preview_product_variant_sku(
 
     let sku_preview = transaction
         .repository::<ProductVariant>()
-        .preview_sku_of(product_id, product_version_id, &values)
+        .preview_sku(product_id, product_version_id, &values)
         .await?;
 
     transaction.commit().await?;
