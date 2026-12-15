@@ -109,12 +109,13 @@ export type StoredPiece = {
 	id: number;
 	reference: string;
 	current_version_id: number;
+	last_version_number: number;
 	versions: PrintedPieceVersion[];
 };
 
 /**
  * A product to start with: the names of its category and collection, an absent one standing for a deleted entry, its
- * own name, and the price of each of its versions, from the first; the last one is on sale.
+ * own name, and the price of each of its versions, from the first; the last one is current.
  */
 export type ProductSeed = {
 	category?: string;
@@ -701,6 +702,7 @@ export class FakeApi {
 			id: piece.id,
 			reference: piece.reference,
 			current_version: this.currentOf(piece),
+			last_version_number: piece.last_version_number,
 			profile_count: 0,
 			best_profile: null
 		});
@@ -829,6 +831,7 @@ export class FakeApi {
 			id: this.#nextPieceId++,
 			reference: reference.trim(),
 			current_version_id: 0,
+			last_version_number: 0,
 			versions: []
 		};
 
@@ -838,12 +841,12 @@ export class FakeApi {
 		return piece;
 	}
 
-	/** Adds the piece's version numbered after its highest, which becomes current. */
+	/** Adds the piece's version numbered after the last number it gave, which becomes current. */
 	#addVersion(piece: StoredPiece, fields: PrintedPieceVersionPatch) {
 		const version = {
 			id: this.#nextVersionId++,
 			printed_piece_id: piece.id,
-			number: Math.max(0, ...piece.versions.map((item) => item.number)) + 1,
+			number: ++piece.last_version_number,
 			description: fields.description?.trim() || null,
 			file_id: fields.file_id ?? null
 		};
@@ -887,7 +890,7 @@ export class FakeApi {
 		return undefined;
 	}
 
-	/** The version of `product` on sale. */
+	/** The current version of `product`. */
 	currentVersionOf(product: StoredProduct) {
 		return product.versions.find((version) => version.id === product.current_version_id);
 	}
@@ -912,7 +915,8 @@ export class FakeApi {
 			collection_id: product.collection_id,
 			name: product.name,
 			code: product.code,
-			current_version_id: product.current_version_id
+			current_version_id: product.current_version_id,
+			last_version_number: product.last_version_number
 		});
 
 		if (path === '/api/products') {
@@ -1099,6 +1103,7 @@ export class FakeApi {
 			name: name?.trim() || null,
 			code: name ? name.trim().slice(0, 3).toUpperCase() : null,
 			current_version_id: null,
+			last_version_number: null,
 			versions: [],
 			files: []
 		};
@@ -1108,7 +1113,7 @@ export class FakeApi {
 		return product;
 	}
 
-	/** Adds the product's version numbered after its highest, which goes on sale. */
+	/** Adds the product's version numbered after the last number it gave, which becomes current. */
 	#addProductVersion(
 		product: StoredProduct,
 		fields: Pick<ProductVersionPatch, 'price' | 'reseller_divider' | 'description'>
@@ -1116,7 +1121,7 @@ export class FakeApi {
 		const version: ProductVersion = {
 			id: this.#nextProductVersionId++,
 			product_id: product.id,
-			number: Math.max(0, ...product.versions.map((item) => item.number)) + 1,
+			number: (product.last_version_number ?? 0) + 1,
 			price: fields.price ?? '0',
 			reseller_divider: fields.reseller_divider ?? '2.2',
 			description: fields.description?.trim() || null,
@@ -1125,6 +1130,7 @@ export class FakeApi {
 
 		product.versions.push(version);
 		product.current_version_id = version.id;
+		product.last_version_number = version.number;
 
 		return version;
 	}

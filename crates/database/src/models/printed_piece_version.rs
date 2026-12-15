@@ -27,7 +27,8 @@ pub struct PrintedPieceVersionId(pub i64);
 pub struct PrintedPieceVersion {
     /// The piece it is a version of.
     pub printed_piece_id: PrintedPieceId,
-    /// 1 for the piece's first version, then one more than its highest.
+    /// 1 for the piece's first version, then one more than the last number the piece gave; never given again once
+    /// the version is deleted.
     #[cfg_attr(feature = "utoipa", schema(value_type = i32, minimum = 1))]
     pub number: Positive<i32>,
     /// Notes that hold for this version, such as how to lay it on the plate.
@@ -177,15 +178,17 @@ impl<C: Connection> ReadOnlyRepository<PrintedPieceVersion> for C {
 }
 
 impl<C: Connection> Repository<PrintedPieceVersion> for C {
-    /// Adds to the piece a version numbered one more than its highest, and makes it current. Fails with
+    /// Adds to the piece a version numbered one more than the last number it gave, and makes it current. Fails with
     /// [`Error::NotFound`] when the piece does not exist or the version to copy is none of its own.
     async fn insert(&mut self, new: &NewPrintedPieceVersion) -> Result<Record<PrintedPieceVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        transaction
+        let piece = transaction
             .repository::<PrintedPiece>()
             .lock(new.printed_piece_id)
             .await?;
+
+        let number = Positive::new(*piece.last_version_number + 1)?;
 
         let source = match new.copy_from {
             Some(source_id) => Some(
@@ -204,9 +207,10 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
         let record: Record<PrintedPieceVersion> = sqlx::query_as(
             "INSERT INTO printed_piece_versions (printed_piece_id, number, description, file_id) \
-             SELECT $1, max(number) + 1, $2, $3 FROM printed_piece_versions WHERE printed_piece_id = $1 RETURNING *",
+             VALUES ($1, $2, $3, $4) RETURNING *",
         )
         .bind(new.printed_piece_id)
+        .bind(number)
         .bind(source.as_ref().and_then(|source| source.description.clone()))
         .bind(file_id)
         .fetch_one(transaction.executor())
@@ -219,9 +223,10 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
                 .await?;
         }
 
-        sqlx::query("UPDATE printed_pieces SET current_version_id = $2 WHERE id = $1")
+        sqlx::query("UPDATE printed_pieces SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
             .bind(new.printed_piece_id)
             .bind(record.id)
+            .bind(number)
             .execute(transaction.executor())
             .await?;
 

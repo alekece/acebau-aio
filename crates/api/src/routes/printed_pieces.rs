@@ -7,7 +7,7 @@ use acebau_database::{
         PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
         PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
-    types::NonBlank,
+    types::{NonBlank, Positive},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,9 @@ pub struct PrintedPieceResponse {
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
     pub current_version: PrintedPieceVersionRecord,
+    /// The number given to the piece's latest version; a deleted version's number is never given again.
+    #[schema(value_type = i32, minimum = 1)]
+    pub last_version_number: Positive<i32>,
     /// How many print profiles its current version has.
     pub profile_count: usize,
     /// The best rated print profile of its current version, then the fastest; null without profiles.
@@ -58,6 +61,7 @@ impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
                 id: entity.current_version_id,
                 data: metadata.current_version,
             },
+            last_version_number: entity.last_version_number,
             profile_count: metadata.current_profiles.count,
             best_profile: metadata.current_profiles.best,
         }
@@ -222,7 +226,7 @@ pub async fn list_printed_piece_versions(
     Ok(Json(versions))
 }
 
-/// Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
+/// Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions, and makes
 /// it current. A copied file is a copy sharing its content, which either can replace without changing the other, and
 /// a copy starts with copies of the print profiles unless asked not to.
 #[utoipa::path(
@@ -707,10 +711,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_versions_moves_the_current_one_and_frees_their_numbers(pool: PgPool) {
+    async fn deleting_versions_moves_the_current_one_and_never_gives_their_numbers_again(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = upload(&app, "ONDRA-SOCLE-L.3mf", MODEL).await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-L", "file_id": file })).await;
+        let file = upload(&app, "VELIA-FOOT-L.3mf", MODEL).await;
+        let piece = create(&app, &json!({ "reference": "VELIA-FOOT-L", "file_id": file })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = piece["current_version"].clone();
         let second = add_version(&app, &uri, &json!({ "copy_from": first["id"] })).await;
@@ -726,10 +730,12 @@ mod tests {
             piece["current_version"], second,
             "the highest remaining version becomes current"
         );
+        assert_eq!(piece["last_version_number"], 3, "the piece keeps the last number given");
 
         let again = add_version(&app, &uri, &json!({})).await;
 
-        assert_eq!(again["number"], 3, "a deleted number is given again");
+        assert_eq!(again["number"], 4, "a deleted number is never given again");
+        assert_eq!(app.get(&uri).await.1["last_version_number"], 4);
 
         let (status, _) = app.delete(&format!("{uri}/versions/{}", first["id"])).await;
 
@@ -754,6 +760,21 @@ mod tests {
             "deleting the last version deletes the piece"
         );
         assert_eq!(stored_contents(&app), 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn versions_added_at_once_take_their_own_numbers(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let piece = create(&app, &json!({ "reference": "VELIA-ARM" })).await;
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let blank = json!({});
+        let (first, second) = tokio::join!(add_version(&app, &uri, &blank), add_version(&app, &uri, &blank));
+        let mut numbers = [first["number"].as_i64(), second["number"].as_i64()];
+
+        numbers.sort();
+
+        assert_eq!(numbers, [Some(2), Some(3)]);
+        assert_eq!(app.get(&uri).await.1["last_version_number"], 3);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
