@@ -77,7 +77,7 @@ test('lists products with their current version and its price, and opens one', a
 	const api = withProducts([
 		{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120', '157.5'] },
 		{ category: 'Suspension', collection: 'Vela', prices: ['89'] },
-		{ collection: 'Ondra', name: 'Sol', prices: ['40'] }
+		{ category: 'Table', collection: 'Ondra', name: 'Sol', prices: ['40'] }
 	]);
 
 	await open(page, api);
@@ -88,10 +88,7 @@ test('lists products with their current version and its price, and opens one', a
 	await expect(rows(page).nth(0)).toContainText('157,50 €');
 	await expect(rows(page).nth(1)).toContainText('Suspension Vela');
 	await expect(rows(page).nth(1)).toContainText('89,00 €');
-
-	// A product whose category was deleted shows it is to complete.
-	await expect(rows(page).nth(2).getByRole('button', { name: 'À compléter' })).toBeVisible();
-	await expect(rows(page).nth(0).getByRole('button', { name: 'À compléter' })).toHaveCount(0);
+	await expect(rows(page).nth(2)).toContainText('Table Ondra Sol');
 
 	await page.getByPlaceholder('Rechercher…').fill('vela');
 	await expect(rows(page)).toHaveCount(1);

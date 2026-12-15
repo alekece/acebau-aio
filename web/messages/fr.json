@@ -277,6 +277,7 @@
 	"error_name_taken": "Ce nom est déjà utilisé ; choisissez-en un autre.",
 	"error_code_taken": "Ce code est déjà utilisé dans cette liste ; choisissez-en un autre.",
 	"error_unit_in_use": "Ce matériau a des offres comptées dans son unité ; son unité ne peut pas changer.",
+	"error_entry_in_use": "Des éléments utilisent ce terme ; choisissez un terme pour le remplacer avant de le supprimer.",
 	"error_profile_taken": "Cette version a déjà un profil pour ce modèle de machine et ce diamètre de buse.",
 	"error_variant_taken": "Cette version a déjà une variante avec ces options.",
 	"error_sku_taken": "Une autre variante de cette version a déjà ce SKU.",

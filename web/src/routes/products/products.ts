@@ -248,7 +248,7 @@ export async function listAttributes(): Promise<Attribute[]> {
 	);
 }
 
-/** The options of the version `version` of the product `id`, those without an attribute first. */
+/** The options of the version `version` of the product `id`, from the first added. */
 export function listOptions(id: number, version: number) {
 	return ApiError.unwrap(
 		api.GET('/api/products/{product_id}/versions/{product_version_id}/options', {

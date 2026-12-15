@@ -691,7 +691,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists the options of a product version, those without an attribute first, then from the first added. */
+		/** Lists the options of a product version, from the first added. */
 		get: operations['list_product_version_options'];
 		put?: never;
 		/** Adds an option to a product version: an attribute, under its name or a name of its own, with the values it uses. */
@@ -926,7 +926,11 @@ export interface paths {
 		get: operations['get_referential'];
 		put?: never;
 		post?: never;
-		/** Deletes a referential created by the user and its entries for good. */
+		/**
+		 * Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
+		 *     the variants taking one of its values, with their photos unless something else holds them; listing its uses tells
+		 *     which beforehand.
+		 */
 		delete: operations['delete_referential'];
 		options?: never;
 		head?: never;
@@ -966,7 +970,11 @@ export interface paths {
 		get: operations['get_entry'];
 		put?: never;
 		post?: never;
-		/** Deletes an entry of a referential for good; the items using it keep the field it filled, emptied. */
+		/**
+		 * Deletes an entry of a referential for good. The items using a term of a vocabulary take the replacement instead,
+		 *     all at once; the variants taking the value of an attribute are deleted, with their photos unless something else
+		 *     holds them. Listing the entry's uses tells which beforehand.
+		 */
 		delete: operations['delete_entry'];
 		options?: never;
 		head?: never;
@@ -1002,8 +1010,8 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Lists the items using a referential the user created as an attribute, the options of product versions, such as
-		 *     for a confirmation before deleting it.
+		 * Lists the items using a referential the user created as an attribute, the options of product versions and the
+		 *     variants taking one of its values, such as for a confirmation before deleting it.
 		 */
 		get: operations['list_referential_uses'];
 		put?: never;
@@ -1174,6 +1182,7 @@ export interface components {
 			| 'name_taken'
 			| 'code_taken'
 			| 'unit_in_use'
+			| 'entry_in_use'
 			| 'profile_taken'
 			| 'variant_taken'
 			| 'sku_taken'
@@ -1875,9 +1884,11 @@ export interface components {
 			name?: components['schemas']['NonBlank'] | null;
 		};
 		ProductRecord: {
-			category_id?: components['schemas']['ReferentialEntryId'] | null;
+			/** @description An entry of the product categories, such as Lampe. */
+			category_id: components['schemas']['ReferentialEntryId'];
 			code?: components['schemas']['Code'] | null;
-			collection_id?: components['schemas']['ReferentialEntryId'] | null;
+			/** @description An entry of the collections, such as Ondra. */
+			collection_id: components['schemas']['ReferentialEntryId'];
 			current_version_id?: components['schemas']['ProductVersionId'] | null;
 			/**
 			 * Format: int32
@@ -1946,8 +1957,8 @@ export interface components {
 			 */
 			sku: components['schemas']['NonBlank'];
 			/**
-			 * @description Its values, one per option of its version, in the order of the options. An option has none once its value
-			 *     is deleted from its attribute, or when the option was given values after the variant.
+			 * @description Its values, one per option of its version, in the order of the options. An option has none when it was given
+			 *     values after the variant; deleting a value deletes the variants taking it.
 			 */
 			values: components['schemas']['ProductVariantValue'][];
 			weight?: components['schemas']['Positive_Mass'] | null;
@@ -1997,7 +2008,8 @@ export interface components {
 			name?: components['schemas']['NonBlank'] | null;
 			/** @description The version it is an option of; it never changes. */
 			product_version_id: components['schemas']['ProductVersionId'];
-			referential_id?: components['schemas']['ReferentialId'] | null;
+			/** @description Its attribute, a referential the user created; deleting the attribute deletes the option. */
+			referential_id: components['schemas']['ReferentialId'];
 			/** @description The values it uses, entries of its attribute, in the attribute's order; deleting a value removes it. */
 			value_ids: components['schemas']['ReferentialEntryId'][];
 		} & {
@@ -5575,7 +5587,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version's options, those without an attribute first */
+			/** @description The version's options, from the first added */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -5741,7 +5753,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			/** @description The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -6623,7 +6635,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The referential and its entries are deleted */
+			/** @description The referential, its entries, the options using it and the variants taking one of its values are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -6871,7 +6883,13 @@ export interface operations {
 	};
 	delete_entry: {
 		parameters: {
-			query?: never;
+			query?: {
+				/**
+				 * @description Another entry of the same built-in referential, which every item using the deleted entry takes instead.
+				 *     Required when items use an entry of a built-in referential; refused for the value of an attribute.
+				 */
+				replacement_id?: components['schemas']['ReferentialEntryId'];
+			};
 			header?: never;
 			path: {
 				/** @description The referential's identifier */
@@ -6883,7 +6901,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The entry is deleted */
+			/** @description The entry is deleted, its uses moved to the replacement or deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -6892,6 +6910,24 @@ export interface operations {
 			};
 			/** @description The referential has no entry with this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Items use the term and no replacement is given (`entry_in_use`), or the replacement would give two products the same category, collection and name, or two filaments the same brand, kind and colour (`name_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or a replacement is given for the value of an attribute */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7030,7 +7066,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The items using the referential, by name */
+			/** @description The items using the referential, by kind then name */
 			200: {
 				headers: {
 					[name: string]: unknown;

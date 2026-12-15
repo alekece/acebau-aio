@@ -27,7 +27,7 @@ pub struct FilamentId(pub i64);
 pub struct Filament {
     /// Such as Elegoo.
     pub brand: NonBlank,
-    /// An entry of the filament kinds, such as PLA Matte; deleting the entry empties it.
+    /// An entry of the filament kinds, such as PLA Matte.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
     pub kind_id: Option<ReferentialEntryId<FilamentKinds>>,
     /// The name of the colour, such as Café.

@@ -1,13 +1,12 @@
 -- The options of a product version, each an attribute, a referential the user created such as Couleur, under its
 -- name or a name of its own, such as « Couleur du socle », with the values it uses, entries of that attribute.
--- Deleting the attribute keeps the option under the attribute's name, without an attribute until another is chosen;
--- deleting a value removes it from the options. Deleting a version deletes its options.
+-- Deleting the attribute deletes its options; deleting a value removes it from the options. Deleting a version deletes
+-- its options.
 CREATE TABLE product_version_options (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     product_version_id bigint NOT NULL REFERENCES product_versions ON DELETE CASCADE,
-    referential_id bigint REFERENCES referentials ON DELETE SET NULL,
-    name text,
-    CHECK (referential_id IS NOT NULL OR name IS NOT NULL)
+    referential_id bigint NOT NULL REFERENCES referentials ON DELETE CASCADE,
+    name text
 );
 
 CREATE INDEX product_version_options_product_version_id ON product_version_options (product_version_id);
@@ -32,6 +31,6 @@ SELECT
 FROM product_version_options AS options
 JOIN product_versions ON product_versions.id = options.product_version_id
 JOIN products ON products.id = product_versions.product_id
-LEFT JOIN referential_entries AS category ON category.id = products.category_id
-LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id
-LEFT JOIN referentials ON referentials.id = options.referential_id;
+JOIN referential_entries AS category ON category.id = products.category_id
+JOIN referential_entries AS collection ON collection.id = products.collection_id
+JOIN referentials ON referentials.id = options.referential_id;

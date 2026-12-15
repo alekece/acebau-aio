@@ -433,7 +433,7 @@ pub async fn delete_product_version_file(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lists the options of a product version, those without an attribute first, then from the first added.
+/// Lists the options of a product version, from the first added.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/options",
@@ -443,7 +443,7 @@ pub async fn delete_product_version_file(
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     responses(
-        (status = OK, description = "The version's options, those without an attribute first", body = Vec<ProductVersionOptionRecord>),
+        (status = OK, description = "The version's options, from the first added", body = Vec<ProductVersionOptionRecord>),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -525,7 +525,7 @@ pub async fn add_product_version_option(
     responses(
         (status = OK, description = "The option as saved", body = ProductVersionOptionRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such option", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the option would have neither an attribute nor a name, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -1242,13 +1242,48 @@ mod tests {
             [json!(["Ondine", "OND", 0]), json!(["Lumen", "LUM", 1])]
         );
 
-        let (status, _) = app.delete(&category_uri).await;
+        let (status, error) = app.delete(&category_uri).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "a used category needs a replacement");
+        assert_eq!(error["code"], "entry_in_use");
+
+        for replacement in [&mira["collection_id"], &mira["category_id"]] {
+            let (status, error) = app
+                .delete(&format!("{category_uri}?replacement_id={replacement}"))
+                .await;
+
+            assert_eq!(
+                (status, error["code"].as_str()),
+                (StatusCode::UNPROCESSABLE_ENTITY, Some("unknown_reference")),
+                "a replacement is another entry of the same vocabulary"
+            );
+        }
+
+        assert_eq!(app.get(&product_uri).await.1["category_id"], mira["category_id"]);
+
+        let (status, applique) = app
+            .json(
+                "POST",
+                &format!("{}/entries", app.referential("product_category").await),
+                &json!({ "name": "Applique" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, _) = app
+            .delete(&format!("{category_uri}?replacement_id={}", applique["id"]))
+            .await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
 
         let (_, read) = app.get(&product_uri).await;
 
-        assert_eq!(read["category_id"], Value::Null, "deleting an entry empties it");
+        assert_eq!(
+            read["category_id"], applique["id"],
+            "deleting an entry moves it to the replacement"
+        );
+        assert_eq!(app.get(&category_uri).await.0, StatusCode::NOT_FOUND);
 
         let (status, body) = app.delete(&product_uri).await;
 
@@ -1483,31 +1518,40 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_entries_empties_products_even_when_they_become_alike(pool: PgPool) {
+    async fn a_replacement_making_two_products_alike_is_refused_and_changes_nothing(pool: PgPool) {
         let app = TestApp::new(pool);
         let lampe = create(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
         let applique = create(
             &app,
-            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
-        let categories = app.referential("product_category").await;
+        let lampe_uri = format!(
+            "{}/entries/{}",
+            app.referential("product_category").await,
+            lampe["category_id"]
+        );
 
-        for product in [&lampe, &applique] {
-            let (status, _) = app
-                .delete(&format!("{categories}/entries/{}", product["category_id"]))
-                .await;
+        let (status, error) = app
+            .delete(&format!("{lampe_uri}?replacement_id={}", applique["category_id"]))
+            .await;
 
-            assert_eq!(status, StatusCode::NO_CONTENT, "an entry in use can be deleted");
-        }
-
-        let (_, list) = app.get("/api/products").await;
-
-        assert_eq!(list["total"], 2, "the products stay, without their category");
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "name_taken");
+        assert_eq!(
+            app.get(&lampe_uri).await.1["uses"],
+            1,
+            "the category stays with its product"
+        );
+        assert_eq!(
+            app.get(&format!("/api/products/{}", lampe["id"])).await.1,
+            lampe,
+            "the product keeps its category"
+        );
     }
 
     /// The start of a 3MF file, which is a ZIP archive.
@@ -1713,15 +1757,17 @@ mod tests {
         );
 
         let (status, _) = app
-            .delete(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
+            .delete(&format!(
+                "{file_types}/entries/{}?replacement_id={}",
+                retyped["file_type_id"], notice["file_type_id"]
+            ))
             .await;
         let (_, files) = app.get(&format!("{v1_uri}/files")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
-            files[0]["file_type_id"],
-            Value::Null,
-            "a deleted type empties its files' type"
+            files[0]["file_type_id"], notice["file_type_id"],
+            "a deleted type moves its files to the replacement"
         );
     }
 
@@ -1845,7 +1891,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn options_use_attributes_under_their_own_names_and_outlive_a_deleted_attribute(pool: PgPool) {
+    async fn options_use_attributes_under_their_own_names_and_go_with_a_deleted_attribute(pool: PgPool) {
         let app = TestApp::new(pool);
         let (taille_uri, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
         let (couleur_uri, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé", "Lin"]).await;
@@ -1914,41 +1960,37 @@ mod tests {
         );
 
         let (status, _) = app.json("PATCH", &taille_uri, &json!({ "name": "Dimension" })).await;
+        let (m_cafe_ble, _) = add_variant(
+            &app,
+            &lampe,
+            json!({ "values": [value(&size, &sizes[0]), value(&socle, cafe), value(&abat_jour, ble)] }),
+        )
+        .await;
         let (_, taille_uses) = app.get(&format!("{taille_uri}/uses")).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             taille_uses,
-            json!([{ "item": "product_version_option", "item_id": size["id"], "name": "Lampe Ondra v1 · Dimension" }]),
-            "renaming an attribute renames it in products"
+            json!([
+                { "item": "product_variant", "item_id": m_cafe_ble["id"], "name": "Lampe Ondra v1 · OND-LAM-M-CA-BL" },
+                { "item": "product_version_option", "item_id": size["id"], "name": "Lampe Ondra v1 · Dimension" },
+            ]),
+            "renaming an attribute renames it in products, and its uses list the variants taking its values"
         );
 
         let (status, _) = app.delete(&taille_uri).await;
-        let (_, options) = app.get(&format!("{lampe}/options")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
-            options[0],
-            json!({
-                "id": size["id"],
-                "product_version_id": size["product_version_id"],
-                "referential_id": null,
-                "name": "Dimension",
-                "value_ids": [],
-            }),
-            "the option stays first, under its name, without its attribute or its deleted values"
+            app.get(&format!("{lampe}/options")).await.1,
+            json!([socle, abat_jour]),
+            "deleting an attribute deletes the options using it"
         );
-
-        let (status, rechosen) = app
-            .json(
-                "PATCH",
-                &format!("{lampe}/options/{}", size["id"]),
-                &json!({ "referential_id": couleur, "value_ids": [lin["id"]] }),
-            )
-            .await;
-
-        assert_eq!(status, StatusCode::OK, "{rechosen}");
-        assert_eq!(rechosen["value_ids"], json!([lin["id"]]));
+        assert_eq!(
+            app.get(&format!("{lampe}/variants")).await.1,
+            json!([]),
+            "and their variants"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -2512,22 +2554,19 @@ mod tests {
             json!({ "status": "free", "sku": "OND-LAM-L-MO" })
         );
 
-        let (status, _) = app.delete(&cafe_uri).await;
-        let (_, variant) = app.get(&variant_uri).await;
+        let (_, finition, finishes) = attribute(&app, "Finition", "code", &["Mat"]).await;
+
+        add_option(
+            &app,
+            &lampe,
+            json!({ "referential_id": finition, "value_ids": [finishes[0]["id"]] }),
+        )
+        .await;
 
         assert_eq!(
-            status,
-            StatusCode::NO_CONTENT,
-            "a value used by a variant can be deleted"
-        );
-        assert_eq!(
-            variant["values"],
-            json!([value(&size, l)]),
-            "the variant stays without it"
-        );
-        assert_eq!(
             app.get(&format!("{variant_uri}/sku")).await.1,
-            json!({ "status": "none" })
+            json!({ "status": "none" }),
+            "an option given after the variant leaves it without a value"
         );
 
         let (status, error) = app.json("PUT", &format!("{variant_uri}/sku"), &json!({})).await;
@@ -2604,17 +2643,7 @@ mod tests {
             "a value's uses list the variants taking it"
         );
 
-        let (status, _) = app.delete(&cafe_uri).await;
-        let l_cafe_uri = format!("{v2}/variants/{}", l_cafe["id"]);
-        let (_, l_variant) = app.get(&l_cafe_uri).await;
-
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        assert_eq!(
-            (&l_variant["values"], &l_variant["sku"]),
-            (&json!([value(&size, &l)]), &json!("OND-LAM-L-CA")),
-            "deleting a value keeps its variants without it"
-        );
-
+        let (_, l_cafe) = app.get(&format!("{v2}/variants/{}", l_cafe["id"])).await;
         let photo = upload(&app, "L Blé.png", b"PNG").await;
         let l_ble_uri = format!("{v2}/variants/{}", l_ble["id"]);
         let (status, _) = app.json("PATCH", &l_ble_uri, &json!({ "photo_file_id": photo })).await;
@@ -2633,12 +2662,14 @@ mod tests {
             "unpicking Blé would delete L Blé"
         );
 
-        let (status, _) = app.json("PATCH", &colour_uri, &json!({ "value_ids": [] })).await;
+        let (status, _) = app
+            .json("PATCH", &colour_uri, &json!({ "value_ids": [cafe["id"]] }))
+            .await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             app.get(&format!("{v2}/variants")).await.1,
-            json!([l_variant]),
+            json!([l_cafe]),
             "unpicking a value deletes the variants taking it"
         );
         assert_eq!(
@@ -2648,7 +2679,7 @@ mod tests {
         );
 
         let (status, _) = app
-            .json("PATCH", &colour_uri, &json!({ "value_ids": [ble["id"]] }))
+            .json("PATCH", &colour_uri, &json!({ "value_ids": [cafe["id"], ble["id"]] }))
             .await;
         let (new_l_ble, _) =
             add_variant(&app, &v2, json!({ "values": [value(&size, &l), value(&colour, &ble)] })).await;
@@ -2657,8 +2688,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             removed,
-            json!([new_l_ble]),
-            "removing Couleur would delete the variants taking one of its values only"
+            json!([new_l_ble, l_cafe]),
+            "removing Couleur would delete the variants taking one of its values"
         );
         assert_eq!(
             app.get(&format!("{v2}/variants?value={}", ble["id"])).await.1,
@@ -2670,28 +2701,61 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
             app.get(&format!("{v2}/variants")).await.1,
-            json!([l_variant]),
+            json!([]),
             "removing an option deletes the variants taking one of its values"
         );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_values_keeps_variants_even_when_they_become_alike(pool: PgPool) {
+    async fn deleting_a_value_deletes_the_variants_taking_it(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (v2, couleur_uri, [size, _], [l, cafe, ble], _) = lampe_ondra_l_cafe_and_l_ble(&app).await;
+        let (v2, _, [size, colour], [l, cafe, _], [l_cafe, l_ble]) = lampe_ondra_l_cafe_and_l_ble(&app).await;
+        let l_uri = format!("/api/referentials/{}/entries/{}", size["referential_id"], l["id"]);
+        let photo = upload(&app, "L Café.png", b"PNG").await;
+        let (status, _) = app
+            .json(
+                "PATCH",
+                &format!("{v2}/variants/{}", l_cafe["id"]),
+                &json!({ "photo_file_id": photo }),
+            )
+            .await;
 
-        for colour in [cafe, ble] {
-            let (status, error) = app.delete(&format!("{couleur_uri}/entries/{}", colour["id"])).await;
+        assert_eq!(status, StatusCode::OK);
 
-            assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
-        }
+        let (status, uses) = app.get(&format!("{l_uri}/uses")).await;
 
-        let (_, variants) = app.get(&format!("{v2}/variants")).await;
-
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            [&variants[0]["values"], &variants[1]["values"]],
-            [&json!([value(&size, &l)]), &json!([value(&size, &l)])],
-            "both variants stay, alike"
+            uses,
+            json!([
+                { "item": "product_variant", "item_id": l_ble["id"], "name": "Lampe Ondra v2 · OND-LAM-L-BL" },
+                { "item": "product_variant", "item_id": l_cafe["id"], "name": "Lampe Ondra v2 · OND-LAM-L-CA" },
+                { "item": "product_version_option", "item_id": size["id"], "name": "Lampe Ondra v2 · Taille" },
+            ]),
+            "the uses list the variants deleting the value deletes"
+        );
+
+        let (status, error) = app.delete(&format!("{l_uri}?replacement_id={}", cafe["id"])).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "a value takes no replacement");
+        assert_eq!(error["code"], "invalid_input");
+
+        let (status, _) = app.delete(&l_uri).await;
+        let mut size_without_l = size.clone();
+
+        size_without_l["value_ids"] = json!([]);
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&format!("{v2}/variants")).await.1, json!([]));
+        assert_eq!(
+            app.get(&format!("{v2}/options")).await.1,
+            json!([size_without_l, colour]),
+            "the option stays without the value"
+        );
+        assert_eq!(
+            app.get(&format!("/api/files/{photo}")).await.0,
+            StatusCode::NOT_FOUND,
+            "the variants' photos go with them"
         );
     }
 

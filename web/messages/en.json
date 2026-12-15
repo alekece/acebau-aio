@@ -277,6 +277,7 @@
 	"error_name_taken": "This name is already used; choose another one.",
 	"error_code_taken": "This code is already used in this list; choose another one.",
 	"error_unit_in_use": "This material has offers counted in its unit; its unit cannot change.",
+	"error_entry_in_use": "Items use this term; choose a term to replace it with before deleting it.",
 	"error_profile_taken": "This version already has a profile for this machine model and nozzle diameter.",
 	"error_variant_taken": "This version already has a variant with these options.",
 	"error_sku_taken": "Another variant of this version already has this SKU.",

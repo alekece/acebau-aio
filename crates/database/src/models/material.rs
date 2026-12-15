@@ -54,7 +54,7 @@ pub enum MaterialKind {
 pub struct Material {
     /// Unique among materials.
     pub name: NonBlank,
-    /// An entry of the material categories; deleting the entry empties it.
+    /// An entry of the material categories.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
     pub category_id: Option<ReferentialEntryId<MaterialCategories>>,
     pub unit: MaterialUnit,
