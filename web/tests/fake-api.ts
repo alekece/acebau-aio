@@ -38,6 +38,7 @@ type ProductPatch = components['schemas']['ProductPatch'];
 type ProductVersion = components['schemas']['ProductVersionRecord'];
 type NewProductVersion = components['schemas']['NewProductVersion'];
 type ProductVersionPatch = components['schemas']['ProductVersionPatch'];
+type ProductVariant = components['schemas']['ProductVariantRecord'];
 type ProductVersionFile = components['schemas']['ProductVersionFileRecord'];
 type NewProductVersionFile = components['schemas']['NewProductVersionFile'];
 type ProductVersionOption = components['schemas']['ProductVersionOptionRecord'];
@@ -132,6 +133,13 @@ export type StoredProduct = Product & {
 	versions: ProductVersion[];
 	files: ProductVersionFile[];
 	options: ProductVersionOption[];
+};
+
+/** A variant of a product's version, with the codes its SKU is made of, by part of a SKU pattern. */
+export type StoredVariant = Pick<ProductVariant, 'id' | 'sku' | 'archived'> & {
+	productId: number;
+	versionId: number;
+	codes: Record<string, string>;
 };
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
@@ -278,6 +286,7 @@ export class FakeApi {
 	readonly files = new Map<number, FakeFile>();
 	readonly pieces: StoredPiece[] = [];
 	readonly products: StoredProduct[] = [];
+	readonly variants: StoredVariant[] = [];
 	/** The print profiles of the models, named by piece and version as the API lists them. */
 	readonly printProfiles: Array<{
 		id: number;
@@ -486,6 +495,10 @@ export class FakeApi {
 			return this.#answerForReferentials(route, path);
 		if (path.startsWith('/api/files')) return this.#answerForFiles(route, path);
 		if (path.startsWith('/api/printed-pieces')) return this.#answerForPieces(route, path);
+		const variantRoute =
+			/^\/api\/products\/(\d+)\/versions\/(\d+)\/variants(?:\/(\d+)\/sku)?$/.exec(path);
+
+		if (variantRoute) return this.#answerForVariants(route, variantRoute);
 		if (path.startsWith('/api/products')) return this.#answerForProducts(route, path);
 		if (path === '/api/settings') return this.#answerForSettings(route);
 
@@ -1315,6 +1328,27 @@ export class FakeApi {
 		this.#seed(referential, [{ name: ref.name.trim() }]);
 
 		return referential.entries.at(-1)!.id;
+	}
+
+	/** The variants of a version, and the SKU a pattern makes for one, from its codes. */
+	#answerForVariants(route: Route, [, product, version, variant]: RegExpExecArray) {
+		const variants = this.variants.filter(
+			(item) => item.productId === Number(product) && item.versionId === Number(version)
+		);
+
+		if (variant === undefined) return route.fulfill({ json: variants });
+
+		const found = variants.find((item) => item.id === Number(variant));
+
+		if (!found) return FakeApi.#error(route, 404, 'not_found');
+
+		const pattern =
+			new URL(route.request().url()).searchParams.get('pattern') ?? this.settings.sku_pattern;
+		const sku = pattern.replace(/\{(\w+)\}/g, (_, part: string) => found.codes[part] ?? '');
+
+		return route.fulfill({
+			json: sku === found.sku ? { status: 'current' } : { status: 'free', sku }
+		});
 	}
 
 	/** The settings route: the settings, and a change to some of them; a page size must be a whole number above 0. */

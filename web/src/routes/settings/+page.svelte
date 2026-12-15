@@ -37,14 +37,6 @@
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 
-	import { currentVersion, products, skuOf } from '../products/example.svelte.js';
-	import {
-		DEFAULT_SKU_PATTERN,
-		settings,
-		skuParts,
-		type ShownCost,
-		type SkuPart
-	} from './example.svelte.js';
 	import {
 		addEntry,
 		addReferential,
@@ -66,9 +58,22 @@
 		type UserReferential,
 		type UserShape
 	} from './referentials.js';
+	import {
+		changeSettings,
+		DEFAULT_SKU_PATTERN,
+		findSampleVariant,
+		previewSku,
+		readSettings,
+		skuParts,
+		type SampleVariant,
+		type Settings,
+		type SettingsPatch,
+		type ShownCost,
+		type SkuPart
+	} from './settings.js';
 
-	// Each change is sent as soon as it is made; outside the referentials, the example stands in for the API.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	// Each change is sent as soon as it is made, by the field that makes it.
+	const autosave = new Autosave(() => Promise.resolve());
 
 	const partLabels: Record<SkuPart, () => string> = {
 		collection: m.product_collection,
@@ -180,14 +185,12 @@
 	let deleting = $state(false);
 	let patternField = $state<HTMLInputElement | null>(null);
 
-	// A variant of the example, to show what the parts make.
-	const sample = $derived.by(() => {
-		const product = products[0];
-		const version = currentVersion(product);
-		const variant = version.variants[0];
-
-		return variant ? skuOf(product, version, variant.options) : '';
-	});
+	/** The settings of the products and machines, once read. */
+	let settings = $state<Settings>();
+	/** A catalogue variant to show what the pattern makes, none while the catalogue has no variant. */
+	let sampleVariant = $state<SampleVariant>();
+	/** The SKU the pattern makes for the sample variant; empty when the pattern is refused. */
+	let sample = $state('');
 
 	/** The count with its word, in the singular for one. */
 	function count(
@@ -198,8 +201,32 @@
 		return (number === 1 ? one : other)({ count: number });
 	}
 
-	function save() {
-		void autosave.save();
+	void readSettings()
+		.then((read) => (settings = read))
+		.catch(failed);
+	void findSampleVariant()
+		.then((variant) => (sampleVariant = variant))
+		.catch(failed);
+
+	// Shows what the pattern makes as it is typed; an answer to an older pattern is ignored.
+	$effect(() => {
+		const variant = sampleVariant;
+		const pattern = settings?.sku_pattern;
+
+		if (!variant || pattern === undefined) return;
+
+		let current = true;
+
+		previewSku(variant, pattern)
+			.then((sku) => current && (sample = sku))
+			.catch(() => current && (sample = ''));
+
+		return () => (current = false);
+	});
+
+	/** Saves a change to the settings of the products and machines. */
+	function saveSettings(patch: SettingsPatch) {
+		void autosave.save(() => changeSettings(patch), '/api/settings');
 	}
 
 	/** The page sizes as typed, saved when their field is left. */
@@ -335,10 +362,12 @@
 
 	/** Puts a part where the cursor stands in the pattern, or at its end. */
 	function insertPart(part: SkuPart) {
-		const at = patternField?.selectionStart ?? settings.skuPattern.length;
+		if (!settings) return;
 
-		settings.skuPattern = `${settings.skuPattern.slice(0, at)}{${part}}${settings.skuPattern.slice(at)}`;
-		save();
+		const at = patternField?.selectionStart ?? settings.sku_pattern.length;
+
+		settings.sku_pattern = `${settings.sku_pattern.slice(0, at)}{${part}}${settings.sku_pattern.slice(at)}`;
+		saveSettings({ sku_pattern: settings.sku_pattern });
 		patternField?.focus();
 	}
 
@@ -512,14 +541,7 @@
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. A row
 		being added saves once confirmed, and the vocabularies' terms save each field themselves. -->
-		<form
-			class="mt-4"
-			onchange={(event) =>
-				(event.target as Element).closest('[data-pending], [data-saved-alone]')
-					? undefined
-					: save()}
-			onsubmit={(event) => event.preventDefault()}
-		>
+		<form class="mt-4" onsubmit={(event) => event.preventDefault()}>
 			<Tabs.Content value="reference-data" class="flex flex-col gap-8">
 				<Section collapsible title={m.settings_vocabularies()}>
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
@@ -589,136 +611,159 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="products" class="flex flex-col gap-8">
-				<Section title={m.settings_sku_section()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field class="lg:col-span-2">
-							<HintedLabel
-								for="sku-pattern"
-								label={m.settings_sku_template()}
-								hint={m.settings_sku_pattern_hint()}
-							/>
-							<div class="flex gap-2">
-								<Input
-									id="sku-pattern"
-									class="font-mono"
-									bind:ref={patternField}
-									bind:value={settings.skuPattern}
-								/>
-								{#if settings.skuPattern !== DEFAULT_SKU_PATTERN}
-									<IconButton
-										label={m.settings_sku_reset()}
-										onclick={() => {
-											settings.skuPattern = DEFAULT_SKU_PATTERN;
-											save();
-										}}
-									>
-										<RotateCcwIcon />
-									</IconButton>
-								{/if}
-							</div>
-							<!-- Each part goes in where the cursor stands, written in braces. -->
-							<div class="flex flex-wrap gap-2">
-								{#each skuParts as part (part)}
-									<Button variant="outline" size="sm" onclick={() => insertPart(part)}>
-										<PlusIcon />{partLabels[part]()}
-									</Button>
-								{/each}
-							</div>
-						</Field.Field>
-						<Field.Field>
-							<Field.Label for="sku-example">{m.settings_sku_example()}</Field.Label>
-							<!-- What the pattern makes for a variant of the example; it is shown, not typed. -->
-							<ShownValue id="sku-example" class="font-mono" value={sample} />
-						</Field.Field>
-					</div>
-				</Section>
-				<Section title={m.settings_costs()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field>
-							<HintedLabel
-								for="shown-cost"
-								label={m.settings_shown_cost()}
-								hint={m.settings_shown_cost_hint()}
-							/>
-							<Select.Root
-								type="single"
-								value={settings.shownCost}
-								onValueChange={(value: string) => {
-									settings.shownCost = value as ShownCost;
-									save();
-								}}
+				{#if settings}
+					<Section title={m.settings_sku_section()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field
+								class="lg:col-span-2"
+								data-saved-alone
+								onchange={() => saveSettings({ sku_pattern: settings!.sku_pattern })}
 							>
-								<Select.Trigger id="shown-cost" class="w-full">
-									{shownCosts[settings.shownCost]()}
-								</Select.Trigger>
-								<Select.Content>
-									{#each Object.entries(shownCosts) as [value, label] (value)}
-										<Select.Item {value} label={label()} />
+								<HintedLabel
+									for="sku-pattern"
+									label={m.settings_sku_template()}
+									hint={m.settings_sku_pattern_hint()}
+								/>
+								<div class="flex gap-2">
+									<Input
+										id="sku-pattern"
+										class="font-mono"
+										bind:ref={patternField}
+										bind:value={settings.sku_pattern}
+									/>
+									{#if settings.sku_pattern !== DEFAULT_SKU_PATTERN}
+										<IconButton
+											label={m.settings_sku_reset()}
+											onclick={() => {
+												settings!.sku_pattern = DEFAULT_SKU_PATTERN;
+												saveSettings({ sku_pattern: DEFAULT_SKU_PATTERN });
+											}}
+										>
+											<RotateCcwIcon />
+										</IconButton>
+									{/if}
+								</div>
+								<!-- Each part goes in where the cursor stands, written in braces. -->
+								<div class="flex flex-wrap gap-2">
+									{#each skuParts as part (part)}
+										<Button variant="outline" size="sm" onclick={() => insertPart(part)}>
+											<PlusIcon />{partLabels[part]()}
+										</Button>
 									{/each}
-								</Select.Content>
-							</Select.Root>
-						</Field.Field>
-						{@render rate(
-							'loss-rate',
-							m.settings_loss_rate(),
-							m.settings_loss_rate_hint(),
-							'lossRate'
-						)}
-						{@render rate(
-							'overhead-rate',
-							m.settings_overhead_rate(),
-							m.settings_overhead_rate_hint(),
-							'overheadRate'
-						)}
-					</div>
-				</Section>
-				<Section title={m.settings_margins()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field>
-							<HintedLabel
-								for="margin-direct"
-								label={m.variant_margin_direct()}
-								hint={m.settings_margin_hint()}
-							/>
-							<QuantityInput
-								id="margin-direct"
-								bind:value={settings.targetMargins.direct}
-								units={[{ label: '%', factor: 1 }]}
-							/>
-						</Field.Field>
-						<Field.Field>
-							<HintedLabel
-								for="margin-reseller"
-								label={m.variant_margin_reseller()}
-								hint={m.settings_margin_hint()}
-							/>
-							<QuantityInput
-								id="margin-reseller"
-								bind:value={settings.targetMargins.reseller}
-								units={[{ label: '%', factor: 1 }]}
-							/>
-						</Field.Field>
-					</div>
-				</Section>
+								</div>
+							</Field.Field>
+							<Field.Field>
+								<Field.Label for="sku-example">{m.settings_sku_example()}</Field.Label>
+								<!-- What the pattern makes for a variant of the catalogue; it is shown, not typed. -->
+								<ShownValue
+									id="sku-example"
+									class="font-mono"
+									value={sampleVariant ? sample : ''}
+								/>
+							</Field.Field>
+						</div>
+					</Section>
+					<Section title={m.settings_costs()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field>
+								<HintedLabel
+									for="shown-cost"
+									label={m.settings_shown_cost()}
+									hint={m.settings_shown_cost_hint()}
+								/>
+								<Select.Root
+									type="single"
+									value={settings.shown_cost}
+									onValueChange={(value: string) => {
+										settings!.shown_cost = value as ShownCost;
+										saveSettings({ shown_cost: settings!.shown_cost });
+									}}
+								>
+									<Select.Trigger id="shown-cost" class="w-full">
+										{shownCosts[settings.shown_cost]()}
+									</Select.Trigger>
+									<Select.Content>
+										{#each Object.entries(shownCosts) as [value, label] (value)}
+											<Select.Item {value} label={label()} />
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</Field.Field>
+							{@render rate(
+								'loss-rate',
+								m.settings_loss_rate(),
+								m.settings_loss_rate_hint(),
+								'loss_rate'
+							)}
+							{@render rate(
+								'overhead-rate',
+								m.settings_overhead_rate(),
+								m.settings_overhead_rate_hint(),
+								'overhead_rate'
+							)}
+						</div>
+					</Section>
+					<Section title={m.settings_margins()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field
+								data-saved-alone
+								onchange={() =>
+									saveSettings({ direct_target_margin: settings!.direct_target_margin })}
+							>
+								<HintedLabel
+									for="margin-direct"
+									label={m.variant_margin_direct()}
+									hint={m.settings_margin_hint()}
+								/>
+								<QuantityInput
+									id="margin-direct"
+									bind:value={settings.direct_target_margin}
+									units={[{ label: '%', factor: 0.01 }]}
+								/>
+							</Field.Field>
+							<Field.Field
+								data-saved-alone
+								onchange={() =>
+									saveSettings({ reseller_target_margin: settings!.reseller_target_margin })}
+							>
+								<HintedLabel
+									for="margin-reseller"
+									label={m.variant_margin_reseller()}
+									hint={m.settings_margin_hint()}
+								/>
+								<QuantityInput
+									id="margin-reseller"
+									bind:value={settings.reseller_target_margin}
+									units={[{ label: '%', factor: 0.01 }]}
+								/>
+							</Field.Field>
+						</div>
+					</Section>
+				{/if}
 			</Tabs.Content>
 
 			<Tabs.Content value="machines" class="flex flex-col gap-8">
-				<Section title={m.settings_machines_wear()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field>
-							<HintedLabel
-								for="lifetime-warning"
-								label={m.settings_lifetime_warning()}
-								hint={m.settings_lifetime_warning_hint()}
-							/>
-							<QuantityInput
-								id="lifetime-warning"
-								bind:value={settings.lifetimeWarning}
-								units={[{ label: '%', factor: 1 }]}
-							/>
-						</Field.Field>
-					</div>
-				</Section>
+				{#if settings}
+					<Section title={m.settings_machines_wear()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field
+								data-saved-alone
+								onchange={() => saveSettings({ lifetime_warning: settings!.lifetime_warning })}
+							>
+								<HintedLabel
+									for="lifetime-warning"
+									label={m.settings_lifetime_warning()}
+									hint={m.settings_lifetime_warning_hint()}
+								/>
+								<QuantityInput
+									id="lifetime-warning"
+									bind:value={settings.lifetime_warning}
+									units={[{ label: '%', factor: 0.01 }]}
+								/>
+							</Field.Field>
+						</div>
+					</Section>
+				{/if}
 			</Tabs.Content>
 
 			<Tabs.Content value="display" class="flex flex-col gap-8">
@@ -812,14 +857,12 @@
 			</Tabs.Content>
 		</form>
 	</Tabs.Root>
-
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-{#snippet rate(id: string, label: string, hint: string, key: 'lossRate' | 'overheadRate')}
-	<Field.Field>
+{#snippet rate(id: string, label: string, hint: string, key: 'loss_rate' | 'overhead_rate')}
+	<Field.Field data-saved-alone onchange={() => saveSettings({ [key]: settings![key] })}>
 		<HintedLabel for={id} {label} {hint} />
-		<QuantityInput {id} bind:value={settings[key]} units={[{ label: '%', factor: 1 }]} />
+		<QuantityInput {id} bind:value={settings![key]} units={[{ label: '%', factor: 0.01 }]} />
 	</Field.Field>
 {/snippet}
 
