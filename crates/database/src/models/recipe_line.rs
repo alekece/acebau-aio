@@ -165,31 +165,31 @@ struct RecipeElementColumns {
     quantity: Option<Positive<Scalar>>,
 }
 
-impl RecipeElement {
-    /// This element changed as `patch` says. Fails with [`RecipeLineError::OtherElement`] when `patch` is of the other
-    /// kind of element.
-    fn apply(self, patch: RecipeLinePatch) -> Result<Self, RecipeLineError> {
-        match (self, patch) {
+impl RecipeLinePatch {
+    /// `element` changed as this patch says. Fails with [`RecipeLineError::OtherElement`] when this patch is of the
+    /// other kind of element.
+    fn apply(self, element: RecipeElement) -> Result<RecipeElement, RecipeLineError> {
+        match (self, element) {
             (
                 Self::PrintedPiece {
+                    printed_piece_version_id: new_printed_piece_version_id,
+                    filament_id: new_filament_id,
+                    count: new_count,
+                },
+                RecipeElement::PrintedPiece {
                     printed_piece_id,
                     printed_piece_version_id,
                     filament_id,
                     count,
                 },
-                RecipeLinePatch::PrintedPiece {
-                    printed_piece_version_id: new_printed_piece_version_id,
-                    filament_id: new_filament_id,
-                    count: new_count,
-                },
-            ) => Ok(Self::PrintedPiece {
+            ) => Ok(RecipeElement::PrintedPiece {
                 printed_piece_id,
                 printed_piece_version_id: new_printed_piece_version_id.unwrap_or(printed_piece_version_id),
                 filament_id: new_filament_id.unwrap_or(filament_id),
                 count: new_count.unwrap_or(count),
             }),
-            (Self::Material { material_id, quantity }, RecipeLinePatch::Material { quantity: new_quantity }) => {
-                Ok(Self::Material {
+            (Self::Material { quantity: new_quantity }, RecipeElement::Material { material_id, quantity }) => {
+                Ok(RecipeElement::Material {
                     material_id,
                     quantity: new_quantity.unwrap_or(quantity),
                 })
@@ -498,7 +498,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
             .ok_or(Error::NotFound)?;
 
         let stored = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
-        let element = stored.element.apply(patch)?;
+        let element = patch.apply(stored.element)?;
 
         let columns = RecipeElementColumns::from(element);
 
@@ -576,11 +576,12 @@ mod tests {
         };
 
         assert_eq!(
-            piece.apply(RecipeLinePatch::PrintedPiece {
+            RecipeLinePatch::PrintedPiece {
                 printed_piece_version_id: None,
                 filament_id: None,
                 count: Some(count(2)),
-            }),
+            }
+            .apply(piece),
             Ok(RecipeElement::PrintedPiece {
                 printed_piece_id: PrintedPieceId(1),
                 printed_piece_version_id: PrintedPieceVersionId(2),
@@ -589,26 +590,29 @@ mod tests {
             })
         );
         assert_eq!(
-            material.apply(RecipeLinePatch::Material {
+            RecipeLinePatch::Material {
                 quantity: Some(quantity(dec!(2))),
-            }),
+            }
+            .apply(material),
             Ok(RecipeElement::Material {
                 material_id: MaterialId(4),
                 quantity: quantity(dec!(2)),
             })
         );
         assert_eq!(
-            piece.apply(RecipeLinePatch::Material {
+            RecipeLinePatch::Material {
                 quantity: Some(quantity(dec!(2))),
-            }),
+            }
+            .apply(piece),
             Err(RecipeLineError::OtherElement)
         );
         assert_eq!(
-            material.apply(RecipeLinePatch::PrintedPiece {
+            RecipeLinePatch::PrintedPiece {
                 printed_piece_version_id: None,
                 filament_id: Some(FilamentId(3)),
                 count: None,
-            }),
+            }
+            .apply(material),
             Err(RecipeLineError::OtherElement)
         );
     }
