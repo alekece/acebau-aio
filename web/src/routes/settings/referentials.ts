@@ -27,18 +27,27 @@ export function addReferential(body: NewReferential) {
 }
 
 export function renameReferential(id: number, name: string) {
-	const request = api.PATCH('/api/referentials/{id}', { params: { path: { id } }, body: { name } });
+	const request = api.PATCH('/api/referentials/{referential_id}', {
+		params: { path: { referential_id: id } },
+		body: { name }
+	});
 
 	return ApiError.unwrap(request);
 }
 
 export function deleteReferential(id: number) {
-	return ApiError.unwrap(api.DELETE('/api/referentials/{id}', { params: { path: { id } } }));
+	return ApiError.unwrap(
+		api.DELETE('/api/referentials/{referential_id}', { params: { path: { referential_id: id } } })
+	);
 }
 
 /** The entries of a referential, in their order. */
 export function listEntries(id: number) {
-	return ApiError.unwrap(api.GET('/api/referentials/{id}/entries', { params: { path: { id } } }));
+	return ApiError.unwrap(
+		api.GET('/api/referentials/{referential_id}/entries', {
+			params: { path: { referential_id: id } }
+		})
+	);
 }
 
 /** The entries of the built-in referential `builtin`, in their order. */
@@ -50,14 +59,17 @@ export async function listBuiltinEntries(builtin: BuiltinReferential) {
 }
 
 export function addEntry(id: number, body: NewEntry) {
-	const request = api.POST('/api/referentials/{id}/entries', { params: { path: { id } }, body });
+	const request = api.POST('/api/referentials/{referential_id}/entries', {
+		params: { path: { referential_id: id } },
+		body
+	});
 
 	return ApiError.unwrap(request);
 }
 
 export function changeEntry(id: number, entryId: number, body: EntryPatch) {
-	const request = api.PATCH('/api/referentials/{id}/entries/{entry_id}', {
-		params: { path: { id, entry_id: entryId } },
+	const request = api.PATCH('/api/referentials/{referential_id}/entries/{referential_entry_id}', {
+		params: { path: { referential_id: id, referential_entry_id: entryId } },
 		body
 	});
 
@@ -66,23 +78,28 @@ export function changeEntry(id: number, entryId: number, body: EntryPatch) {
 
 /** The names of the items using an entry. */
 export function entryUses(id: number, entryId: number) {
-	const request = api.GET('/api/referentials/{id}/entries/{entry_id}/uses', {
-		params: { path: { id, entry_id: entryId } }
-	});
+	const request = api.GET(
+		'/api/referentials/{referential_id}/entries/{referential_entry_id}/uses',
+		{
+			params: { path: { referential_id: id, referential_entry_id: entryId } }
+		}
+	);
 
 	return ApiError.unwrap(request).then((uses) => uses.map((use) => use.name));
 }
 
 /** The names of the items using an attribute: the options of product versions. */
 export function referentialUses(id: number) {
-	const request = api.GET('/api/referentials/{id}/uses', { params: { path: { id } } });
+	const request = api.GET('/api/referentials/{referential_id}/uses', {
+		params: { path: { referential_id: id } }
+	});
 
 	return ApiError.unwrap(request).then((uses) => uses.map((use) => use.name));
 }
 
 export function deleteEntry(id: number, entryId: number) {
-	const request = api.DELETE('/api/referentials/{id}/entries/{entry_id}', {
-		params: { path: { id, entry_id: entryId } }
+	const request = api.DELETE('/api/referentials/{referential_id}/entries/{referential_entry_id}', {
+		params: { path: { referential_id: id, referential_entry_id: entryId } }
 	});
 
 	return ApiError.unwrap(request);

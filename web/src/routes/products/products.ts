@@ -48,8 +48,8 @@ export async function listProducts(): Promise<ListedProduct[]> {
 /** The version `version` of the product `id`. */
 export function readVersion(id: number, version: number) {
 	return ApiError.unwrap(
-		api.GET('/api/products/{id}/versions/{version_id}', {
-			params: { path: { id, version_id: version } }
+		api.GET('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: id, product_version_id: version } }
 		})
 	);
 }
@@ -69,7 +69,9 @@ export async function listVocabularies(): Promise<Vocabularies> {
 
 		return referential
 			? ApiError.unwrap(
-					api.GET('/api/referentials/{id}/entries', { params: { path: { id: referential.id } } })
+					api.GET('/api/referentials/{referential_id}/entries', {
+						params: { path: { referential_id: referential.id } }
+					})
 				)
 			: Promise.resolve([]);
 	};
@@ -135,8 +137,8 @@ export async function createProduct(form: ProductForm) {
 
 	try {
 		await ApiError.unwrap(
-			api.POST('/api/products/{id}/versions', {
-				params: { path: { id: product.id } },
+			api.POST('/api/products/{product_id}/versions', {
+				params: { path: { product_id: product.id } },
 				body: {
 					price: form.price,
 					reseller_divider: form.divider,
@@ -154,14 +156,16 @@ export async function createProduct(form: ProductForm) {
 
 /** Deletes the product `id` for good, with its versions and their files. */
 export function deleteProduct(id: number) {
-	return ApiError.unwrap(api.DELETE('/api/products/{id}', { params: { path: { id } } }));
+	return ApiError.unwrap(
+		api.DELETE('/api/products/{product_id}', { params: { path: { product_id: id } } })
+	);
 }
 
 /** The files of the version `version` of the product `id`, by name. */
 export async function listVersionFiles(id: number, version: number): Promise<VersionFile[]> {
 	const files = await ApiError.unwrap(
-		api.GET('/api/products/{id}/versions/{version_id}/files', {
-			params: { path: { id, version_id: version } }
+		api.GET('/api/products/{product_id}/versions/{product_version_id}/files', {
+			params: { path: { product_id: id, product_version_id: version } }
 		})
 	);
 	const stored = await Promise.all(files.map((file) => readFile(file.id)));
@@ -176,8 +180,8 @@ export async function addVersionFile(id: number, version: number, file: File, ty
 	const stored = await uploadFile(file);
 
 	return ApiError.unwrap(
-		api.POST('/api/products/{id}/versions/{version_id}/files', {
-			params: { path: { id, version_id: version } },
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/files', {
+			params: { path: { product_id: id, product_version_id: version } },
 			body: { file_id: stored.id, file_type: { name: type } }
 		})
 	);
@@ -186,8 +190,8 @@ export async function addVersionFile(id: number, version: number, file: File, ty
 /** Removes the file `file` from the version `version` of the product `id` for good. */
 export function removeVersionFile(id: number, version: number, file: number) {
 	return ApiError.unwrap(
-		api.DELETE('/api/products/{id}/versions/{version_id}/files/{file_id}', {
-			params: { path: { id, version_id: version, file_id: file } }
+		api.DELETE('/api/products/{product_id}/versions/{product_version_id}/files/{file_id}', {
+			params: { path: { product_id: id, product_version_id: version, file_id: file } }
 		})
 	);
 }
@@ -197,8 +201,8 @@ export async function attachModel(id: number, version: number, file: File) {
 	const stored = await uploadFile(file);
 
 	return ApiError.unwrap(
-		api.PATCH('/api/products/{id}/versions/{version_id}', {
-			params: { path: { id, version_id: version } },
+		api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: id, product_version_id: version } },
 			body: { model_file_id: stored.id }
 		})
 	);

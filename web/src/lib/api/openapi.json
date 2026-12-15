@@ -132,7 +132,7 @@
         }
       }
     },
-    "/api/environments/{id}": {
+    "/api/environments/{environment_id}": {
       "get": {
         "tags": [
           "environments"
@@ -141,7 +141,7 @@
         "operationId": "get_environment",
         "parameters": [
           {
-            "name": "id",
+            "name": "environment_id",
             "in": "path",
             "description": "The environment's identifier",
             "required": true,
@@ -191,7 +191,7 @@
         "operationId": "delete_environment",
         "parameters": [
           {
-            "name": "id",
+            "name": "environment_id",
             "in": "path",
             "description": "The environment's identifier",
             "required": true,
@@ -234,7 +234,7 @@
         "operationId": "update_environment",
         "parameters": [
           {
-            "name": "id",
+            "name": "environment_id",
             "in": "path",
             "description": "The environment's identifier",
             "required": true,
@@ -497,7 +497,7 @@
         }
       }
     },
-    "/api/filaments/{id}": {
+    "/api/filaments/{filament_id}": {
       "get": {
         "tags": [
           "filaments"
@@ -506,7 +506,7 @@
         "operationId": "get_filament",
         "parameters": [
           {
-            "name": "id",
+            "name": "filament_id",
             "in": "path",
             "description": "The filament's identifier",
             "required": true,
@@ -556,7 +556,7 @@
         "operationId": "delete_filament",
         "parameters": [
           {
-            "name": "id",
+            "name": "filament_id",
             "in": "path",
             "description": "The filament's identifier",
             "required": true,
@@ -599,7 +599,7 @@
         "operationId": "update_filament",
         "parameters": [
           {
-            "name": "id",
+            "name": "filament_id",
             "in": "path",
             "description": "The filament's identifier",
             "required": true,
@@ -672,7 +672,7 @@
         }
       }
     },
-    "/api/filaments/{id}/offers": {
+    "/api/filaments/{filament_id}/offers": {
       "get": {
         "tags": [
           "filaments"
@@ -681,7 +681,7 @@
         "operationId": "list_filament_offers",
         "parameters": [
           {
-            "name": "id",
+            "name": "filament_id",
             "in": "path",
             "description": "The filament's identifier",
             "required": true,
@@ -734,7 +734,7 @@
         "operationId": "add_filament_offer",
         "parameters": [
           {
-            "name": "id",
+            "name": "filament_id",
             "in": "path",
             "description": "The filament's identifier",
             "required": true,
@@ -797,7 +797,7 @@
         }
       }
     },
-    "/api/filaments/{id}/offers/{offer_id}": {
+    "/api/filaments/{filament_id}/offers/{offer_id}": {
       "delete": {
         "tags": [
           "filaments"
@@ -806,7 +806,7 @@
         "operationId": "delete_filament_offer",
         "parameters": [
           {
-            "name": "id",
+            "name": "filament_id",
             "in": "path",
             "description": "The filament's identifier",
             "required": true,
@@ -858,7 +858,7 @@
         "operationId": "update_filament_offer",
         "parameters": [
           {
-            "name": "id",
+            "name": "filament_id",
             "in": "path",
             "description": "The filament's identifier",
             "required": true,
@@ -991,7 +991,7 @@
         }
       }
     },
-    "/api/files/{id}": {
+    "/api/files/{file_id}": {
       "get": {
         "tags": [
           "files"
@@ -1000,7 +1000,7 @@
         "operationId": "get_file",
         "parameters": [
           {
-            "name": "id",
+            "name": "file_id",
             "in": "path",
             "description": "The file's identifier",
             "required": true,
@@ -1043,7 +1043,7 @@
         }
       }
     },
-    "/api/files/{id}/content": {
+    "/api/files/{file_id}/content": {
       "get": {
         "tags": [
           "files"
@@ -1052,7 +1052,7 @@
         "operationId": "download_file",
         "parameters": [
           {
-            "name": "id",
+            "name": "file_id",
             "in": "path",
             "description": "The file's identifier",
             "required": true,
@@ -1102,7 +1102,7 @@
         "operationId": "replace_file",
         "parameters": [
           {
-            "name": "id",
+            "name": "file_id",
             "in": "path",
             "description": "The file's identifier",
             "required": true,
@@ -1321,7 +1321,7 @@
         }
       }
     },
-    "/api/machine-models/{id}": {
+    "/api/machine-models/{machine_model_id}": {
       "get": {
         "tags": [
           "machine-models"
@@ -1330,7 +1330,7 @@
         "operationId": "get_machine_model",
         "parameters": [
           {
-            "name": "id",
+            "name": "machine_model_id",
             "in": "path",
             "description": "The model's identifier",
             "required": true,
@@ -1380,7 +1380,7 @@
         "operationId": "delete_machine_model",
         "parameters": [
           {
-            "name": "id",
+            "name": "machine_model_id",
             "in": "path",
             "description": "The model's identifier",
             "required": true,
@@ -1423,7 +1423,7 @@
         "operationId": "update_machine_model",
         "parameters": [
           {
-            "name": "id",
+            "name": "machine_model_id",
             "in": "path",
             "description": "The model's identifier",
             "required": true,
@@ -1496,7 +1496,7 @@
         }
       }
     },
-    "/api/machine-models/{id}/print-profiles": {
+    "/api/machine-models/{machine_model_id}/print-profiles": {
       "get": {
         "tags": [
           "machine-models"
@@ -1505,7 +1505,7 @@
         "operationId": "list_machine_model_print_profiles",
         "parameters": [
           {
-            "name": "id",
+            "name": "machine_model_id",
             "in": "path",
             "description": "The model's identifier",
             "required": true,
@@ -1674,7 +1674,7 @@
         }
       }
     },
-    "/api/machines/{id}": {
+    "/api/machines/{machine_id}": {
       "get": {
         "tags": [
           "machines"
@@ -1683,7 +1683,7 @@
         "operationId": "get_machine",
         "parameters": [
           {
-            "name": "id",
+            "name": "machine_id",
             "in": "path",
             "description": "The machine's identifier",
             "required": true,
@@ -1733,7 +1733,7 @@
         "operationId": "delete_machine",
         "parameters": [
           {
-            "name": "id",
+            "name": "machine_id",
             "in": "path",
             "description": "The machine's identifier",
             "required": true,
@@ -1776,7 +1776,7 @@
         "operationId": "update_machine",
         "parameters": [
           {
-            "name": "id",
+            "name": "machine_id",
             "in": "path",
             "description": "The machine's identifier",
             "required": true,
@@ -1971,7 +1971,7 @@
         }
       }
     },
-    "/api/materials/{id}": {
+    "/api/materials/{material_id}": {
       "get": {
         "tags": [
           "materials"
@@ -1980,7 +1980,7 @@
         "operationId": "get_material",
         "parameters": [
           {
-            "name": "id",
+            "name": "material_id",
             "in": "path",
             "description": "The material's identifier",
             "required": true,
@@ -2030,7 +2030,7 @@
         "operationId": "delete_material",
         "parameters": [
           {
-            "name": "id",
+            "name": "material_id",
             "in": "path",
             "description": "The material's identifier",
             "required": true,
@@ -2073,7 +2073,7 @@
         "operationId": "update_material",
         "parameters": [
           {
-            "name": "id",
+            "name": "material_id",
             "in": "path",
             "description": "The material's identifier",
             "required": true,
@@ -2146,7 +2146,7 @@
         }
       }
     },
-    "/api/materials/{id}/offers": {
+    "/api/materials/{material_id}/offers": {
       "get": {
         "tags": [
           "materials"
@@ -2155,7 +2155,7 @@
         "operationId": "list_material_offers",
         "parameters": [
           {
-            "name": "id",
+            "name": "material_id",
             "in": "path",
             "description": "The material's identifier",
             "required": true,
@@ -2208,7 +2208,7 @@
         "operationId": "add_material_offer",
         "parameters": [
           {
-            "name": "id",
+            "name": "material_id",
             "in": "path",
             "description": "The material's identifier",
             "required": true,
@@ -2271,7 +2271,7 @@
         }
       }
     },
-    "/api/materials/{id}/offers/{offer_id}": {
+    "/api/materials/{material_id}/offers/{offer_id}": {
       "delete": {
         "tags": [
           "materials"
@@ -2280,7 +2280,7 @@
         "operationId": "delete_material_offer",
         "parameters": [
           {
-            "name": "id",
+            "name": "material_id",
             "in": "path",
             "description": "The material's identifier",
             "required": true,
@@ -2332,7 +2332,7 @@
         "operationId": "update_material_offer",
         "parameters": [
           {
-            "name": "id",
+            "name": "material_id",
             "in": "path",
             "description": "The material's identifier",
             "required": true,
@@ -2526,7 +2526,7 @@
         }
       }
     },
-    "/api/printed-pieces/{id}": {
+    "/api/printed-pieces/{printed_piece_id}": {
       "get": {
         "tags": [
           "printed pieces"
@@ -2535,7 +2535,7 @@
         "operationId": "get_printed_piece",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2585,7 +2585,7 @@
         "operationId": "delete_printed_piece",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2628,7 +2628,7 @@
         "operationId": "update_printed_piece",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2701,7 +2701,7 @@
         }
       }
     },
-    "/api/printed-pieces/{id}/versions": {
+    "/api/printed-pieces/{printed_piece_id}/versions": {
       "get": {
         "tags": [
           "printed pieces"
@@ -2710,7 +2710,7 @@
         "operationId": "list_printed_piece_versions",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2763,7 +2763,7 @@
         "operationId": "add_printed_piece_version",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2826,7 +2826,7 @@
         }
       }
     },
-    "/api/printed-pieces/{id}/versions/{version_id}": {
+    "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}": {
       "delete": {
         "tags": [
           "printed pieces"
@@ -2835,7 +2835,7 @@
         "operationId": "delete_printed_piece_version",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2844,7 +2844,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "printed_piece_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -2887,7 +2887,7 @@
         "operationId": "update_printed_piece_version",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2896,7 +2896,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "printed_piece_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -2959,7 +2959,7 @@
         }
       }
     },
-    "/api/printed-pieces/{id}/versions/{version_id}/profiles": {
+    "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles": {
       "get": {
         "tags": [
           "printed pieces"
@@ -2968,7 +2968,7 @@
         "operationId": "list_print_profiles",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -2977,7 +2977,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "printed_piece_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3030,7 +3030,7 @@
         "operationId": "add_print_profile",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -3039,7 +3039,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "printed_piece_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3112,7 +3112,7 @@
         }
       }
     },
-    "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}": {
+    "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles/{print_profile_id}": {
       "delete": {
         "tags": [
           "printed pieces"
@@ -3121,7 +3121,7 @@
         "operationId": "delete_print_profile",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -3130,7 +3130,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "printed_piece_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3139,7 +3139,7 @@
             }
           },
           {
-            "name": "profile_id",
+            "name": "print_profile_id",
             "in": "path",
             "description": "The print profile's identifier",
             "required": true,
@@ -3182,7 +3182,7 @@
         "operationId": "update_print_profile",
         "parameters": [
           {
-            "name": "id",
+            "name": "printed_piece_id",
             "in": "path",
             "description": "The printed piece's identifier",
             "required": true,
@@ -3191,7 +3191,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "printed_piece_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3200,7 +3200,7 @@
             }
           },
           {
-            "name": "profile_id",
+            "name": "print_profile_id",
             "in": "path",
             "description": "The print profile's identifier",
             "required": true,
@@ -3395,7 +3395,7 @@
         }
       }
     },
-    "/api/products/{id}": {
+    "/api/products/{product_id}": {
       "get": {
         "tags": [
           "products"
@@ -3404,7 +3404,7 @@
         "operationId": "get_product",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3454,7 +3454,7 @@
         "operationId": "delete_product",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3497,7 +3497,7 @@
         "operationId": "update_product",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3570,7 +3570,7 @@
         }
       }
     },
-    "/api/products/{id}/versions": {
+    "/api/products/{product_id}/versions": {
       "get": {
         "tags": [
           "products"
@@ -3579,7 +3579,7 @@
         "operationId": "list_product_versions",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3632,7 +3632,7 @@
         "operationId": "create_product_version",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3695,7 +3695,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}": {
+    "/api/products/{product_id}/versions/{product_version_id}": {
       "get": {
         "tags": [
           "products"
@@ -3704,7 +3704,7 @@
         "operationId": "get_product_version",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3713,7 +3713,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3763,7 +3763,7 @@
         "operationId": "update_product_version",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3772,7 +3772,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3835,7 +3835,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/files": {
+    "/api/products/{product_id}/versions/{product_version_id}/files": {
       "get": {
         "tags": [
           "products"
@@ -3844,7 +3844,7 @@
         "operationId": "list_product_version_files",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3853,7 +3853,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3906,7 +3906,7 @@
         "operationId": "add_product_version_file",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -3915,7 +3915,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -3988,7 +3988,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/files/{file_id}": {
+    "/api/products/{product_id}/versions/{product_version_id}/files/{file_id}": {
       "delete": {
         "tags": [
           "products"
@@ -3997,7 +3997,7 @@
         "operationId": "delete_product_version_file",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4006,7 +4006,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4058,7 +4058,7 @@
         "operationId": "update_product_version_file",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4067,7 +4067,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4139,7 +4139,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/options": {
+    "/api/products/{product_id}/versions/{product_version_id}/options": {
       "get": {
         "tags": [
           "products"
@@ -4148,7 +4148,7 @@
         "operationId": "list_product_version_options",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4157,7 +4157,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4210,7 +4210,7 @@
         "operationId": "add_product_version_option",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4219,7 +4219,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4282,7 +4282,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/options/{option_id}": {
+    "/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}": {
       "delete": {
         "tags": [
           "products"
@@ -4291,7 +4291,7 @@
         "operationId": "delete_product_version_option",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4300,7 +4300,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4309,7 +4309,7 @@
             }
           },
           {
-            "name": "option_id",
+            "name": "product_version_option_id",
             "in": "path",
             "description": "The option's identifier",
             "required": true,
@@ -4352,7 +4352,7 @@
         "operationId": "update_product_version_option",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4361,7 +4361,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4370,7 +4370,7 @@
             }
           },
           {
-            "name": "option_id",
+            "name": "product_version_option_id",
             "in": "path",
             "description": "The option's identifier",
             "required": true,
@@ -4433,7 +4433,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/variants": {
+    "/api/products/{product_id}/versions/{product_version_id}/variants": {
       "get": {
         "tags": [
           "products"
@@ -4442,7 +4442,7 @@
         "operationId": "list_product_variants",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4451,7 +4451,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4532,7 +4532,7 @@
         "operationId": "add_product_variant",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4541,7 +4541,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4614,7 +4614,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}": {
+    "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}": {
       "get": {
         "tags": [
           "products"
@@ -4623,7 +4623,7 @@
         "operationId": "get_product_variant",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4632,7 +4632,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4691,7 +4691,7 @@
         "operationId": "delete_product_variant",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4700,7 +4700,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4752,7 +4752,7 @@
         "operationId": "update_product_variant",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4761,7 +4761,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4843,7 +4843,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies": {
+    "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/copies": {
       "post": {
         "tags": [
           "products"
@@ -4852,7 +4852,7 @@
         "operationId": "copy_product_variant",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4861,7 +4861,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -4943,7 +4943,7 @@
         }
       }
     },
-    "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku": {
+    "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku": {
       "get": {
         "tags": [
           "products"
@@ -4952,7 +4952,7 @@
         "operationId": "get_product_variant_sku",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -4961,7 +4961,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -5020,7 +5020,7 @@
         "operationId": "regenerate_product_variant_sku",
         "parameters": [
           {
-            "name": "id",
+            "name": "product_id",
             "in": "path",
             "description": "The product's identifier",
             "required": true,
@@ -5029,7 +5029,7 @@
             }
           },
           {
-            "name": "version_id",
+            "name": "product_version_id",
             "in": "path",
             "description": "The version's identifier",
             "required": true,
@@ -5194,7 +5194,7 @@
         }
       }
     },
-    "/api/referentials/{id}": {
+    "/api/referentials/{referential_id}": {
       "get": {
         "tags": [
           "referentials"
@@ -5203,7 +5203,7 @@
         "operationId": "get_referential",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5253,7 +5253,7 @@
         "operationId": "delete_referential",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5306,7 +5306,7 @@
         "operationId": "update_referential",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5379,7 +5379,7 @@
         }
       }
     },
-    "/api/referentials/{id}/entries": {
+    "/api/referentials/{referential_id}/entries": {
       "get": {
         "tags": [
           "referentials"
@@ -5388,7 +5388,7 @@
         "operationId": "list_entries",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5441,7 +5441,7 @@
         "operationId": "create_entry",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5514,7 +5514,7 @@
         }
       }
     },
-    "/api/referentials/{id}/entries/{entry_id}": {
+    "/api/referentials/{referential_id}/entries/{referential_entry_id}": {
       "get": {
         "tags": [
           "referentials"
@@ -5523,7 +5523,7 @@
         "operationId": "get_entry",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5532,7 +5532,7 @@
             }
           },
           {
-            "name": "entry_id",
+            "name": "referential_entry_id",
             "in": "path",
             "description": "The entry's identifier",
             "required": true,
@@ -5582,7 +5582,7 @@
         "operationId": "delete_entry",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5591,7 +5591,7 @@
             }
           },
           {
-            "name": "entry_id",
+            "name": "referential_entry_id",
             "in": "path",
             "description": "The entry's identifier",
             "required": true,
@@ -5634,7 +5634,7 @@
         "operationId": "update_entry",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5643,7 +5643,7 @@
             }
           },
           {
-            "name": "entry_id",
+            "name": "referential_entry_id",
             "in": "path",
             "description": "The entry's identifier",
             "required": true,
@@ -5716,7 +5716,7 @@
         }
       }
     },
-    "/api/referentials/{id}/entries/{entry_id}/uses": {
+    "/api/referentials/{referential_id}/entries/{referential_entry_id}/uses": {
       "get": {
         "tags": [
           "referentials"
@@ -5725,7 +5725,7 @@
         "operationId": "list_entry_uses",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -5734,7 +5734,7 @@
             }
           },
           {
-            "name": "entry_id",
+            "name": "referential_entry_id",
             "in": "path",
             "description": "The entry's identifier",
             "required": true,
@@ -5780,7 +5780,7 @@
         }
       }
     },
-    "/api/referentials/{id}/uses": {
+    "/api/referentials/{referential_id}/uses": {
       "get": {
         "tags": [
           "referentials"
@@ -5789,7 +5789,7 @@
         "operationId": "list_referential_uses",
         "parameters": [
           {
-            "name": "id",
+            "name": "referential_id",
             "in": "path",
             "description": "The referential's identifier",
             "required": true,
@@ -6037,7 +6037,7 @@
         }
       }
     },
-    "/api/suppliers/{id}": {
+    "/api/suppliers/{supplier_id}": {
       "get": {
         "tags": [
           "suppliers"
@@ -6046,7 +6046,7 @@
         "operationId": "get_supplier",
         "parameters": [
           {
-            "name": "id",
+            "name": "supplier_id",
             "in": "path",
             "description": "The supplier's identifier",
             "required": true,
@@ -6096,7 +6096,7 @@
         "operationId": "delete_supplier",
         "parameters": [
           {
-            "name": "id",
+            "name": "supplier_id",
             "in": "path",
             "description": "The supplier's identifier",
             "required": true,
@@ -6139,7 +6139,7 @@
         "operationId": "update_supplier",
         "parameters": [
           {
-            "name": "id",
+            "name": "supplier_id",
             "in": "path",
             "description": "The supplier's identifier",
             "required": true,
@@ -6212,7 +6212,7 @@
         }
       }
     },
-    "/api/suppliers/{id}/offers": {
+    "/api/suppliers/{supplier_id}/offers": {
       "get": {
         "tags": [
           "suppliers"
@@ -6221,7 +6221,7 @@
         "operationId": "list_supplier_offers",
         "parameters": [
           {
-            "name": "id",
+            "name": "supplier_id",
             "in": "path",
             "description": "The supplier's identifier",
             "required": true,

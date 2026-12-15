@@ -81,7 +81,7 @@ export function newMachine(machine: Machine): MachineDraft {
 /** Saves the fields of `patch` on the machine `id`; gives the machine as saved, with its figures. */
 export function patchMachine(id: number, patch: MachinePatch) {
 	return ApiError.unwrap(
-		api.PATCH('/api/machines/{id}', { params: { path: { id } }, body: patch })
+		api.PATCH('/api/machines/{machine_id}', { params: { path: { machine_id: id } }, body: patch })
 	);
 }
 

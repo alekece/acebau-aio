@@ -276,10 +276,10 @@
 
 	/** The piece `id` with its versions and the file of its current version. */
 	async function readPiece(id: number): Promise<ShownPiece> {
-		const params = { params: { path: { id } } };
+		const params = { params: { path: { printed_piece_id: id } } };
 		const [record, versions] = await Promise.all([
-			ApiError.unwrap(api.GET('/api/printed-pieces/{id}', params)),
-			ApiError.unwrap(api.GET('/api/printed-pieces/{id}/versions', params))
+			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}', params)),
+			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}/versions', params))
 		]);
 		const current = record.current_version;
 
@@ -361,7 +361,10 @@
 
 		if (field === 'reference') {
 			const body = { reference: current.reference };
-			const request = api.PATCH('/api/printed-pieces/{id}', { params: { path: { id } }, body });
+			const request = api.PATCH('/api/printed-pieces/{printed_piece_id}', {
+				params: { path: { printed_piece_id: id } },
+				body
+			});
 			const updated = await ApiError.unwrap(request);
 
 			if (kind === 'pieces' && index === id && piece?.id === id) title = updated.reference;
@@ -369,8 +372,8 @@
 			const body = { description: pieceDescription(current) };
 
 			await ApiError.unwrap(
-				api.PATCH('/api/printed-pieces/{id}/versions/{version_id}', {
-					params: { path: { id, version_id: version } },
+				api.PATCH('/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}', {
+					params: { path: { printed_piece_id: id, printed_piece_version_id: version } },
 					body
 				})
 			);
@@ -389,7 +392,10 @@
 			const body = { current_version_id: version.id };
 
 			await ApiError.unwrap(
-				api.PATCH('/api/printed-pieces/{id}', { params: { path: { id } }, body })
+				api.PATCH('/api/printed-pieces/{printed_piece_id}', {
+					params: { path: { printed_piece_id: id } },
+					body
+				})
 			);
 			await refreshPiece(id);
 		});
@@ -398,8 +404,8 @@
 	/** Adds the piece's next version, blank or copied from `source` with its profiles, and shows it as current. */
 	function addVersion(source: PrintedPieceVersion | null) {
 		changePiece(async (id) => {
-			const request = api.POST('/api/printed-pieces/{id}/versions', {
-				params: { path: { id } },
+			const request = api.POST('/api/printed-pieces/{printed_piece_id}/versions', {
+				params: { path: { printed_piece_id: id } },
 				body: { copy_from: source?.id ?? null }
 			});
 			const added = await ApiError.unwrap(request);
@@ -426,9 +432,12 @@
 
 	/** Deletes the version for good; deleting the piece's last one deletes the piece, so the list opens instead. */
 	async function deleteVersion(id: number, version: PrintedPieceVersion, last: boolean) {
-		const request = api.DELETE('/api/printed-pieces/{id}/versions/{version_id}', {
-			params: { path: { id, version_id: version.id } }
-		});
+		const request = api.DELETE(
+			'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}',
+			{
+				params: { path: { printed_piece_id: id, printed_piece_version_id: version.id } }
+			}
+		);
 
 		await ApiError.unwrap(request).catch((error: unknown) => {
 			toast.error(ApiError.message(error));
@@ -444,7 +453,9 @@
 		const load = ++loads;
 		const read = async () => {
 			const [loaded, entries, offered, known] = await Promise.all([
-				ApiError.unwrap(api.GET('/api/materials/{id}', { params: { path: { id } } })),
+				ApiError.unwrap(
+					api.GET('/api/materials/{material_id}', { params: { path: { material_id: id } } })
+				),
 				listMaterialCategories(),
 				listOffers({ kind: 'materials', id }),
 				listSuppliers()
@@ -493,7 +504,10 @@
 		const body: MaterialPatch = {};
 		Object.assign(body, { [field]: fields[field] });
 
-		const request = api.PATCH('/api/materials/{id}', { params: { path: { id } }, body });
+		const request = api.PATCH('/api/materials/{material_id}', {
+			params: { path: { material_id: id } },
+			body
+		});
 		const updated = await ApiError.unwrap(request);
 
 		savedMaterials.set(id, { ...saved, [field]: current[field] });
@@ -518,7 +532,9 @@
 		const read = async () => {
 			const kinds = listFilamentKinds();
 			const [loaded, entries, choices, offered, known] = await Promise.all([
-				ApiError.unwrap(api.GET('/api/filaments/{id}', { params: { path: { id } } })),
+				ApiError.unwrap(
+					api.GET('/api/filaments/{filament_id}', { params: { path: { filament_id: id } } })
+				),
 				kinds,
 				kinds.then(listFilamentChoices),
 				listOffers({ kind: 'filaments', id }),
@@ -567,7 +583,9 @@
 
 		for (const field of changed) Object.assign(body, { [field]: values[field] });
 
-		await ApiError.unwrap(api.PATCH('/api/filaments/{id}', { params: { path: { id } }, body }));
+		await ApiError.unwrap(
+			api.PATCH('/api/filaments/{filament_id}', { params: { path: { filament_id: id } }, body })
+		);
 
 		const updated = { ...saved };
 
@@ -717,7 +735,9 @@
 		const load = ++loads;
 		const read = () =>
 			Promise.all([
-				ApiError.unwrap(api.GET('/api/suppliers/{id}', { params: { path: { id } } })),
+				ApiError.unwrap(
+					api.GET('/api/suppliers/{supplier_id}', { params: { path: { supplier_id: id } } })
+				),
 				listSupplierOffers(id),
 				listMaterials()
 			]);
@@ -797,7 +817,10 @@
 		const body: SupplierPatch = {};
 		Object.assign(body, { [field]: fields[field] });
 
-		const request = api.PATCH('/api/suppliers/{id}', { params: { path: { id } }, body });
+		const request = api.PATCH('/api/suppliers/{supplier_id}', {
+			params: { path: { supplier_id: id } },
+			body
+		});
 		const updated = await ApiError.unwrap(request);
 
 		savedSuppliers.set(id, { ...saved, [field]: current[field] });

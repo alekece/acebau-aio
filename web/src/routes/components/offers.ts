@@ -13,11 +13,13 @@ export type OfferedItem = { kind: 'materials'; id: number } | { kind: 'filaments
 
 /** The item's offers, from the oldest. */
 export function listOffers({ kind, id }: OfferedItem): Promise<Offer[]> {
-	const params = { params: { path: { id } } };
-
 	return kind === 'materials'
-		? ApiError.unwrap(api.GET('/api/materials/{id}/offers', params))
-		: ApiError.unwrap(api.GET('/api/filaments/{id}/offers', params));
+		? ApiError.unwrap(
+				api.GET('/api/materials/{material_id}/offers', { params: { path: { material_id: id } } })
+			)
+		: ApiError.unwrap(
+				api.GET('/api/filaments/{filament_id}/offers', { params: { path: { filament_id: id } } })
+			);
 }
 
 /** The item `offer` sells. */
@@ -29,34 +31,56 @@ export function offeredItem(offer: Offer): OfferedItem {
 
 /** The offers of the supplier `supplierId`, materials and filaments together, by item name. */
 export function listSupplierOffers(supplierId: number): Promise<SupplierOffer[]> {
-	const params = { params: { path: { id: supplierId } } };
+	const params = { params: { path: { supplier_id: supplierId } } };
 
-	return ApiError.unwrap(api.GET('/api/suppliers/{id}/offers', params));
+	return ApiError.unwrap(api.GET('/api/suppliers/{supplier_id}/offers', params));
 }
 
 /** Adds an offer to the item: a material's gives its brand and quantity per lot, a filament's is a spool of 1 kg. */
 export function addOffer(item: OfferedItem, body: NewOffer | NewFilamentOffer): Promise<Offer> {
-	const params = { path: { id: item.id } };
-
 	return item.kind === 'materials'
-		? ApiError.unwrap(api.POST('/api/materials/{id}/offers', { params, body: body as NewOffer }))
-		: ApiError.unwrap(api.POST('/api/filaments/{id}/offers', { params, body }));
+		? ApiError.unwrap(
+				api.POST('/api/materials/{material_id}/offers', {
+					params: { path: { material_id: item.id } },
+					body: body as NewOffer
+				})
+			)
+		: ApiError.unwrap(
+				api.POST('/api/filaments/{filament_id}/offers', {
+					params: { path: { filament_id: item.id } },
+					body
+				})
+			);
 }
 
 /** Changes the fields of the item's offer `offerId` that `body` holds. */
 export function changeOffer(item: OfferedItem, offerId: number, body: OfferPatch): Promise<Offer> {
-	const params = { path: { id: item.id, offer_id: offerId } };
-
 	return item.kind === 'materials'
-		? ApiError.unwrap(api.PATCH('/api/materials/{id}/offers/{offer_id}', { params, body }))
-		: ApiError.unwrap(api.PATCH('/api/filaments/{id}/offers/{offer_id}', { params, body }));
+		? ApiError.unwrap(
+				api.PATCH('/api/materials/{material_id}/offers/{offer_id}', {
+					params: { path: { material_id: item.id, offer_id: offerId } },
+					body
+				})
+			)
+		: ApiError.unwrap(
+				api.PATCH('/api/filaments/{filament_id}/offers/{offer_id}', {
+					params: { path: { filament_id: item.id, offer_id: offerId } },
+					body
+				})
+			);
 }
 
 /** Deletes the item's offer `offerId` for good. */
 export function deleteOffer(item: OfferedItem, offerId: number) {
-	const params = { params: { path: { id: item.id, offer_id: offerId } } };
-
 	return item.kind === 'materials'
-		? ApiError.unwrap(api.DELETE('/api/materials/{id}/offers/{offer_id}', params))
-		: ApiError.unwrap(api.DELETE('/api/filaments/{id}/offers/{offer_id}', params));
+		? ApiError.unwrap(
+				api.DELETE('/api/materials/{material_id}/offers/{offer_id}', {
+					params: { path: { material_id: item.id, offer_id: offerId } }
+				})
+			)
+		: ApiError.unwrap(
+				api.DELETE('/api/filaments/{filament_id}/offers/{offer_id}', {
+					params: { path: { filament_id: item.id, offer_id: offerId } }
+				})
+			);
 }

@@ -115,9 +115,9 @@ pub async fn create_printed_piece(
 /// Reads a printed piece with its current version.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{id}",
+    path = "/api/printed-pieces/{printed_piece_id}",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
         (status = OK, description = "The printed piece", body = PrintedPieceResponse),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
@@ -126,9 +126,12 @@ pub async fn create_printed_piece(
 )]
 pub async fn get_printed_piece(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    let piece = database.repository::<Expanded<PrintedPiece>>().fetch_by_id(id).await?;
+    let piece = database
+        .repository::<Expanded<PrintedPiece>>()
+        .fetch_by_id(printed_piece_id)
+        .await?;
 
     Ok(Json(piece.into()))
 }
@@ -137,9 +140,9 @@ pub async fn get_printed_piece(
 /// piece's own. An empty JSON object changes nothing and answers the printed piece as it is.
 #[utoipa::path(
     patch,
-    path = "/api/printed-pieces/{id}",
+    path = "/api/printed-pieces/{printed_piece_id}",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     request_body = PrintedPiecePatch,
     responses(
         (status = OK, description = "The printed piece as saved", body = PrintedPieceResponse),
@@ -151,12 +154,12 @@ pub async fn get_printed_piece(
 )]
 pub async fn update_printed_piece(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
     Json(patch): Json<PrintedPiecePatch>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
     let piece = database
         .repository::<PrintedPiece>()
-        .update_then_expand(id, patch)
+        .update_then_expand(printed_piece_id, patch)
         .await?;
 
     Ok(Json(piece.into()))
@@ -166,9 +169,9 @@ pub async fn update_printed_piece(
 /// piece's version holds one.
 #[utoipa::path(
     delete,
-    path = "/api/printed-pieces/{id}",
+    path = "/api/printed-pieces/{printed_piece_id}",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
         (status = NO_CONTENT, description = "The printed piece, its versions, their print profiles and their files are deleted"),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
@@ -178,11 +181,11 @@ pub async fn update_printed_piece(
 pub async fn delete_printed_piece(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<PrintedPiece>()
-        .delete_with_removed_file_keys(id)
+        .delete_with_removed_file_keys(printed_piece_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -193,9 +196,9 @@ pub async fn delete_printed_piece(
 /// Lists the versions of a printed piece, from the first.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{id}/versions",
+    path = "/api/printed-pieces/{printed_piece_id}/versions",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
         (status = OK, description = "The versions, from the first", body = Vec<PrintedPieceVersionRecord>),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
@@ -204,11 +207,11 @@ pub async fn delete_printed_piece(
 )]
 pub async fn list_printed_piece_versions(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
     let versions = database
         .repository::<PrintedPieceVersion>()
-        .find(PrintedPieceVersionFilter::from_printed_piece(id))
+        .find(PrintedPieceVersionFilter::from_printed_piece(printed_piece_id))
         .await?;
 
     // A piece always has a version.
@@ -224,9 +227,9 @@ pub async fn list_printed_piece_versions(
 /// a copy starts with copies of the print profiles unless asked not to.
 #[utoipa::path(
     post,
-    path = "/api/printed-pieces/{id}/versions",
+    path = "/api/printed-pieces/{printed_piece_id}/versions",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     request_body = NewPrintedPieceVersionBody,
     responses(
         (status = CREATED, description = "The added version, now current", body = PrintedPieceVersionRecord),
@@ -237,11 +240,11 @@ pub async fn list_printed_piece_versions(
 )]
 pub async fn add_printed_piece_version(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
     Json(body): Json<NewPrintedPieceVersionBody>,
 ) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
     let new = NewPrintedPieceVersion {
-        printed_piece_id: id,
+        printed_piece_id,
         copy_from: body.copy_from,
         copy_print_profiles: body.copy_print_profiles,
     };
@@ -255,11 +258,11 @@ pub async fn add_printed_piece_version(
 /// version gives up is deleted unless another version holds it.
 #[utoipa::path(
     patch,
-    path = "/api/printed-pieces/{id}/versions/{version_id}",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     request_body = PrintedPieceVersionPatch,
     responses(
@@ -272,12 +275,12 @@ pub async fn add_printed_piece_version(
 pub async fn update_printed_piece_version(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let (version, removed_file_keys) = database
         .repository::<PrintedPieceVersion>()
-        .update_of(id, version_id, patch)
+        .update_of(printed_piece_id, printed_piece_version_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -289,11 +292,11 @@ pub async fn update_printed_piece_version(
 /// current, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.
 #[utoipa::path(
     delete,
-    path = "/api/printed-pieces/{id}/versions/{version_id}",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     responses(
         (status = NO_CONTENT, description = "The version and its print profiles are deleted"),
@@ -304,11 +307,11 @@ pub async fn update_printed_piece_version(
 pub async fn delete_printed_piece_version(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<PrintedPieceVersion>()
-        .delete_of(id, version_id)
+        .delete_of(printed_piece_id, printed_piece_version_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -319,11 +322,11 @@ pub async fn delete_printed_piece_version(
 /// Lists the print profiles of a version of a printed piece, by machine model and nozzle diameter.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     responses(
         (status = OK, description = "The version's print profiles, by machine model and nozzle diameter", body = Vec<PrintProfileRecord>),
@@ -333,18 +336,18 @@ pub async fn delete_printed_piece_version(
 )]
 pub async fn list_print_profiles(
     State(mut database): State<Database>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<Json<Vec<PrintProfileRecord>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .fetch_of(id, version_id)
+        .fetch_of(printed_piece_id, printed_piece_version_id)
         .await?;
 
     let profiles = transaction
         .repository::<PrintProfile>()
-        .find(PrintProfileFilter::from_printed_piece_version(version_id))
+        .find(PrintProfileFilter::from_printed_piece_version(printed_piece_version_id))
         .await?;
 
     transaction.commit().await?;
@@ -355,11 +358,11 @@ pub async fn list_print_profiles(
 /// Adds a print profile to a version of a printed piece, for a machine model and nozzle diameter it has no profile for.
 #[utoipa::path(
     post,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     request_body = NewPrintProfile,
     responses(
@@ -372,19 +375,19 @@ pub async fn list_print_profiles(
 )]
 pub async fn add_print_profile(
     State(mut database): State<Database>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(new): Json<NewPrintProfile>,
 ) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .fetch_of(id, version_id)
+        .fetch_of(printed_piece_id, printed_piece_version_id)
         .await?;
 
     let profile = transaction
         .repository::<PrintProfile>()
-        .insert(&(version_id, new))
+        .insert(&(printed_piece_version_id, new))
         .await?;
 
     transaction.commit().await?;
@@ -396,12 +399,12 @@ pub async fn add_print_profile(
 /// as it is.
 #[utoipa::path(
     patch,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles/{print_profile_id}",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
-        ("profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("print_profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
     ),
     request_body = PrintProfilePatch,
     responses(
@@ -414,12 +417,16 @@ pub async fn add_print_profile(
 )]
 pub async fn update_print_profile(
     State(mut database): State<Database>,
-    Path((id, version_id, profile_id)): Path<(PrintedPieceId, PrintedPieceVersionId, PrintProfileId)>,
+    Path((printed_piece_id, printed_piece_version_id, print_profile_id)): Path<(
+        PrintedPieceId,
+        PrintedPieceVersionId,
+        PrintProfileId,
+    )>,
     Json(patch): Json<PrintProfilePatch>,
 ) -> Result<Json<PrintProfileRecord>, ErrorResponse> {
     let profile = database
         .repository::<PrintProfile>()
-        .update_of(id, version_id, profile_id, patch)
+        .update_of(printed_piece_id, printed_piece_version_id, print_profile_id, patch)
         .await?;
 
     Ok(Json(profile))
@@ -428,12 +435,12 @@ pub async fn update_print_profile(
 /// Deletes a print profile of a version for good.
 #[utoipa::path(
     delete,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles/{print_profile_id}",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
-        ("profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("print_profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
     ),
     responses(
         (status = NO_CONTENT, description = "The print profile is deleted"),
@@ -443,11 +450,15 @@ pub async fn update_print_profile(
 )]
 pub async fn delete_print_profile(
     State(mut database): State<Database>,
-    Path((id, version_id, profile_id)): Path<(PrintedPieceId, PrintedPieceVersionId, PrintProfileId)>,
+    Path((printed_piece_id, printed_piece_version_id, print_profile_id)): Path<(
+        PrintedPieceId,
+        PrintedPieceVersionId,
+        PrintProfileId,
+    )>,
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<PrintProfile>()
-        .delete_of(id, version_id, profile_id)
+        .delete_of(printed_piece_id, printed_piece_version_id, print_profile_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)

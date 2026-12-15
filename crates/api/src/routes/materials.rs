@@ -94,9 +94,9 @@ pub async fn create_material(
 /// Reads a material.
 #[utoipa::path(
     get,
-    path = "/api/materials/{id}",
+    path = "/api/materials/{material_id}",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     responses(
         (status = OK, description = "The material", body = MaterialResponse),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
@@ -105,9 +105,12 @@ pub async fn create_material(
 )]
 pub async fn get_material(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
-    let material = database.repository::<Expanded<Material>>().fetch_by_id(id).await?;
+    let material = database
+        .repository::<Expanded<Material>>()
+        .fetch_by_id(material_id)
+        .await?;
 
     Ok(Json(material.into()))
 }
@@ -117,9 +120,9 @@ pub async fn get_material(
 /// material as it is.
 #[utoipa::path(
     patch,
-    path = "/api/materials/{id}",
+    path = "/api/materials/{material_id}",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     request_body = MaterialPatch,
     responses(
         (status = OK, description = "The material as saved", body = MaterialResponse),
@@ -131,10 +134,13 @@ pub async fn get_material(
 )]
 pub async fn update_material(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
     Json(patch): Json<MaterialPatch>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
-    let material = database.repository::<Material>().update_then_expand(id, patch).await?;
+    let material = database
+        .repository::<Material>()
+        .update_then_expand(material_id, patch)
+        .await?;
 
     Ok(Json(material.into()))
 }
@@ -142,25 +148,28 @@ pub async fn update_material(
 /// Deletes a material for good, with its offers.
 #[utoipa::path(
     delete,
-    path = "/api/materials/{id}",
+    path = "/api/materials/{material_id}",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     responses(
         (status = NO_CONTENT, description = "The material is deleted"),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_material(database: State<Database>, id: Path<MaterialId>) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Material>(database, id).await
+pub async fn delete_material(
+    database: State<Database>,
+    material_id: Path<MaterialId>,
+) -> Result<StatusCode, ErrorResponse> {
+    crud::delete::<Material>(database, material_id).await
 }
 
 /// Lists the offers of a material, from the oldest.
 #[utoipa::path(
     get,
-    path = "/api/materials/{id}/offers",
+    path = "/api/materials/{material_id}/offers",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     responses(
         (status = OK, description = "The material's offers, from the oldest", body = Vec<OfferResponse>),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
@@ -169,14 +178,14 @@ pub async fn delete_material(database: State<Database>, id: Path<MaterialId>) ->
 )]
 pub async fn list_material_offers(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
 ) -> Result<Json<Vec<OfferResponse>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    transaction.repository::<Material>().ensure_exists(id).await?;
+    transaction.repository::<Material>().ensure_exists(material_id).await?;
 
     let filter = OfferFilter {
-        material_id: Some(id),
+        material_id: Some(material_id),
         ..OfferFilter::default()
     };
 
@@ -190,9 +199,9 @@ pub async fn list_material_offers(
 /// Adds an offer to a material, starting its price history. Its quantity per lot is in the material's unit.
 #[utoipa::path(
     post,
-    path = "/api/materials/{id}/offers",
+    path = "/api/materials/{material_id}/offers",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     request_body = NewOffer,
     responses(
         (status = CREATED, description = "The added offer", body = OfferResponse),
@@ -203,14 +212,14 @@ pub async fn list_material_offers(
 )]
 pub async fn add_material_offer(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
     Json(new): Json<NewOffer>,
 ) -> Result<(StatusCode, Json<OfferResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    transaction.repository::<Material>().ensure_exists(id).await?;
+    transaction.repository::<Material>().ensure_exists(material_id).await?;
 
-    let offer = new.offer(OfferItem::Material(id)).validate()?;
+    let offer = new.offer(OfferItem::Material(material_id)).validate()?;
     let offer = transaction.repository::<Offer>().insert(&offer).await?;
 
     transaction.commit().await?;
@@ -223,10 +232,10 @@ pub async fn add_material_offer(
 /// it is.
 #[utoipa::path(
     patch,
-    path = "/api/materials/{id}/offers/{offer_id}",
+    path = "/api/materials/{material_id}/offers/{offer_id}",
     tag = "materials",
     params(
-        ("id" = MaterialId, Path, description = "The material's identifier"),
+        ("material_id" = MaterialId, Path, description = "The material's identifier"),
         ("offer_id" = OfferId, Path, description = "The offer's identifier"),
     ),
     request_body = OfferPatch,
@@ -239,14 +248,14 @@ pub async fn add_material_offer(
 )]
 pub async fn update_material_offer(
     State(mut database): State<Database>,
-    Path((id, offer_id)): Path<(MaterialId, OfferId)>,
+    Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<OfferResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     let offer = transaction
         .repository::<Offer>()
-        .update_of(OfferItem::Material(id), offer_id, patch)
+        .update_of(OfferItem::Material(material_id), offer_id, patch)
         .await?;
 
     transaction.commit().await?;
@@ -257,10 +266,10 @@ pub async fn update_material_offer(
 /// Deletes an offer of a material and its price history for good.
 #[utoipa::path(
     delete,
-    path = "/api/materials/{id}/offers/{offer_id}",
+    path = "/api/materials/{material_id}/offers/{offer_id}",
     tag = "materials",
     params(
-        ("id" = MaterialId, Path, description = "The material's identifier"),
+        ("material_id" = MaterialId, Path, description = "The material's identifier"),
         ("offer_id" = OfferId, Path, description = "The offer's identifier"),
     ),
     responses(
@@ -271,11 +280,11 @@ pub async fn update_material_offer(
 )]
 pub async fn delete_material_offer(
     State(mut database): State<Database>,
-    Path((id, offer_id)): Path<(MaterialId, OfferId)>,
+    Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .delete_of(OfferItem::Material(id), offer_id)
+        .delete_of(OfferItem::Material(material_id), offer_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)

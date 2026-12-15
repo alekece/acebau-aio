@@ -378,7 +378,9 @@
 
 	/** Deletes the filament for good, with its offers, then lists what remains. */
 	async function deleteFilament(filament: Filament) {
-		const request = api.DELETE('/api/filaments/{id}', { params: { path: { id: filament.id } } });
+		const request = api.DELETE('/api/filaments/{filament_id}', {
+			params: { path: { filament_id: filament.id } }
+		});
 
 		await ApiError.unwrap(request).catch(failed);
 		filaments.deleted(filament.id);
@@ -387,8 +389,8 @@
 
 	/** Deletes the piece for good, with its versions and their files, then lists what remains. */
 	async function deletePiece(piece: PrintedPiece) {
-		const request = api.DELETE('/api/printed-pieces/{id}', {
-			params: { path: { id: piece.id } }
+		const request = api.DELETE('/api/printed-pieces/{printed_piece_id}', {
+			params: { path: { printed_piece_id: piece.id } }
 		});
 
 		await ApiError.unwrap(request).catch(failed);
@@ -398,7 +400,9 @@
 
 	/** Deletes the material for good, with its offers, then lists what remains. */
 	async function deleteMaterial(material: Material) {
-		const request = api.DELETE('/api/materials/{id}', { params: { path: { id: material.id } } });
+		const request = api.DELETE('/api/materials/{material_id}', {
+			params: { path: { material_id: material.id } }
+		});
 
 		await ApiError.unwrap(request).catch(failed);
 		materials.deleted(material.id);
@@ -423,7 +427,9 @@
 
 	/** Deletes the supplier for good, with its offers, then lists what remains and the prices left. */
 	async function deleteSupplier(supplier: Supplier) {
-		const request = api.DELETE('/api/suppliers/{id}', { params: { path: { id: supplier.id } } });
+		const request = api.DELETE('/api/suppliers/{supplier_id}', {
+			params: { path: { supplier_id: supplier.id } }
+		});
 
 		await ApiError.unwrap(request).catch(failed);
 		suppliers.deleted(supplier.id);

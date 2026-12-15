@@ -66,17 +66,20 @@ pub async fn create_product(
 /// Reads a product.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}",
+    path = "/api/products/{product_id}",
     tag = "products",
-    params(("id" = ProductId, Path, description = "The product's identifier")),
+    params(("product_id" = ProductId, Path, description = "The product's identifier")),
     responses(
         (status = OK, description = "The product", body = ProductRecord),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_product(database: State<Database>, id: Path<ProductId>) -> Result<Json<ProductRecord>, ErrorResponse> {
-    crud::get::<Product>(database, id).await
+pub async fn get_product(
+    database: State<Database>,
+    product_id: Path<ProductId>,
+) -> Result<Json<ProductRecord>, ErrorResponse> {
+    crud::get::<Product>(database, product_id).await
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
@@ -85,9 +88,9 @@ pub async fn get_product(database: State<Database>, id: Path<ProductId>) -> Resu
 /// sale. An empty JSON object changes nothing and answers the product as it is.
 #[utoipa::path(
     patch,
-    path = "/api/products/{id}",
+    path = "/api/products/{product_id}",
     tag = "products",
-    params(("id" = ProductId, Path, description = "The product's identifier")),
+    params(("product_id" = ProductId, Path, description = "The product's identifier")),
     request_body = ProductPatch,
     responses(
         (status = OK, description = "The product as saved", body = ProductRecord),
@@ -99,18 +102,18 @@ pub async fn get_product(database: State<Database>, id: Path<ProductId>) -> Resu
 )]
 pub async fn update_product(
     database: State<Database>,
-    id: Path<ProductId>,
+    product_id: Path<ProductId>,
     patch: Json<ProductPatch>,
 ) -> Result<Json<ProductRecord>, ErrorResponse> {
-    crud::update::<Product>(database, id, patch).await
+    crud::update::<Product>(database, product_id, patch).await
 }
 
 /// Deletes a product for good, with its versions and their variants, files, 3D models and photos.
 #[utoipa::path(
     delete,
-    path = "/api/products/{id}",
+    path = "/api/products/{product_id}",
     tag = "products",
-    params(("id" = ProductId, Path, description = "The product's identifier")),
+    params(("product_id" = ProductId, Path, description = "The product's identifier")),
     responses(
         (status = NO_CONTENT, description = "The product, its versions and their variants, files, 3D models and photos are deleted"),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
@@ -120,11 +123,11 @@ pub async fn update_product(
 pub async fn delete_product(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path(id): Path<ProductId>,
+    Path(product_id): Path<ProductId>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<Product>()
-        .delete_with_removed_file_keys(id)
+        .delete_with_removed_file_keys(product_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -135,9 +138,9 @@ pub async fn delete_product(
 /// Lists the versions of a product by number.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}/versions",
+    path = "/api/products/{product_id}/versions",
     tag = "products",
-    params(("id" = ProductId, Path, description = "The product's identifier")),
+    params(("product_id" = ProductId, Path, description = "The product's identifier")),
     responses(
         (status = OK, description = "The product's versions by number", body = Vec<ProductVersionRecord>),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
@@ -171,9 +174,9 @@ pub async fn list_product_versions(
 /// copies of its options whose values they take, and their photos as copies sharing their content.
 #[utoipa::path(
     post,
-    path = "/api/products/{id}/versions",
+    path = "/api/products/{product_id}/versions",
     tag = "products",
-    params(("id" = ProductId, Path, description = "The product's identifier")),
+    params(("product_id" = ProductId, Path, description = "The product's identifier")),
     request_body = NewProductVersion,
     responses(
         (status = CREATED, description = "The created version", body = ProductVersionRecord),
@@ -198,11 +201,11 @@ pub async fn create_product_version(
 /// Reads a version of a product.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}/versions/{version_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     responses(
         (status = OK, description = "The version", body = ProductVersionRecord),
@@ -212,9 +215,12 @@ pub async fn create_product_version(
 )]
 pub async fn get_product_version(
     State(mut database): State<Database>,
-    Path((product_id, id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
-    let record = database.repository::<ProductVersion>().fetch_of(product_id, id).await?;
+    let record = database
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, product_version_id)
+        .await?;
 
     Ok(Json(record))
 }
@@ -224,11 +230,11 @@ pub async fn get_product_version(
 /// answers the version as it is.
 #[utoipa::path(
     patch,
-    path = "/api/products/{id}/versions/{version_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     request_body = ProductVersionPatch,
     responses(
@@ -241,12 +247,12 @@ pub async fn get_product_version(
 pub async fn update_product_version(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((product_id, id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(patch): Json<ProductVersionPatch>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVersion>()
-        .update_of(product_id, id, patch)
+        .update_of(product_id, product_version_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -257,11 +263,11 @@ pub async fn update_product_version(
 /// Lists the files of a product version, by name.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}/versions/{version_id}/files",
+    path = "/api/products/{product_id}/versions/{product_version_id}/files",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     responses(
         (status = OK, description = "The version's files by name", body = Vec<ProductVersionFileRecord>),
@@ -271,18 +277,18 @@ pub async fn update_product_version(
 )]
 pub async fn list_product_version_files(
     State(mut database): State<Database>,
-    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
 ) -> Result<Json<Vec<ProductVersionFileRecord>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, version_id)
+        .fetch_of(product_id, product_version_id)
         .await?;
 
     let files = transaction
         .repository::<ProductVersionFile>()
-        .find(ProductVersionFileFilter::from_product_version(version_id))
+        .find(ProductVersionFileFilter::from_product_version(product_version_id))
         .await?;
 
     transaction.commit().await?;
@@ -294,11 +300,11 @@ pub async fn list_product_version_files(
 /// them.
 #[utoipa::path(
     post,
-    path = "/api/products/{id}/versions/{version_id}/files",
+    path = "/api/products/{product_id}/versions/{product_version_id}/files",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     request_body = NewProductVersionFile,
     responses(
@@ -311,19 +317,19 @@ pub async fn list_product_version_files(
 )]
 pub async fn add_product_version_file(
     State(mut database): State<Database>,
-    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVersionFile>,
 ) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, version_id)
+        .fetch_of(product_id, product_version_id)
         .await?;
 
     let record = transaction
         .repository::<ProductVersionFile>()
-        .insert(&(version_id, new))
+        .insert(&(product_version_id, new))
         .await?;
 
     transaction.commit().await?;
@@ -334,11 +340,11 @@ pub async fn add_product_version_file(
 /// Changes the type of a product version's file; a type given by a name the file types lack is added to them.
 #[utoipa::path(
     patch,
-    path = "/api/products/{id}/versions/{version_id}/files/{file_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}/files/{file_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("file_id" = FileId, Path, description = "The identifier of the version's file"),
     ),
     request_body = ProductVersionFilePatch,
@@ -351,12 +357,12 @@ pub async fn add_product_version_file(
 )]
 pub async fn update_product_version_file(
     State(mut database): State<Database>,
-    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, FileId)>,
+    Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
     Json(patch): Json<ProductVersionFilePatch>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let record = database
         .repository::<ProductVersionFile>()
-        .update_of(product_id, version_id, id, patch)
+        .update_of(product_id, product_version_id, file_id, patch)
         .await?;
 
     Ok(Json(record))
@@ -365,11 +371,11 @@ pub async fn update_product_version_file(
 /// Removes a file from a product version for good, and deletes it unless something else holds it.
 #[utoipa::path(
     delete,
-    path = "/api/products/{id}/versions/{version_id}/files/{file_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}/files/{file_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("file_id" = FileId, Path, description = "The identifier of the version's file"),
     ),
     responses(
@@ -381,11 +387,11 @@ pub async fn update_product_version_file(
 pub async fn delete_product_version_file(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, FileId)>,
+    Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVersionFile>()
-        .delete_of(product_id, version_id, id)
+        .delete_of(product_id, product_version_id, file_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -396,11 +402,11 @@ pub async fn delete_product_version_file(
 /// Lists the options of a product version, those without an attribute first, then from the first added.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}/versions/{version_id}/options",
+    path = "/api/products/{product_id}/versions/{product_version_id}/options",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     responses(
         (status = OK, description = "The version's options, those without an attribute first", body = Vec<ProductVersionOptionRecord>),
@@ -410,18 +416,18 @@ pub async fn delete_product_version_file(
 )]
 pub async fn list_product_version_options(
     State(mut database): State<Database>,
-    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
 ) -> Result<Json<Vec<ProductVersionOptionRecord>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, version_id)
+        .fetch_of(product_id, product_version_id)
         .await?;
 
     let options = transaction
         .repository::<ProductVersionOption>()
-        .find(ProductVersionOptionFilter::from_product_version(version_id))
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
     transaction.commit().await?;
@@ -432,11 +438,11 @@ pub async fn list_product_version_options(
 /// Adds an option to a product version: an attribute, under its name or a name of its own, with the values it uses.
 #[utoipa::path(
     post,
-    path = "/api/products/{id}/versions/{version_id}/options",
+    path = "/api/products/{product_id}/versions/{product_version_id}/options",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     request_body = NewProductVersionOption,
     responses(
@@ -448,19 +454,19 @@ pub async fn list_product_version_options(
 )]
 pub async fn add_product_version_option(
     State(mut database): State<Database>,
-    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVersionOption>,
 ) -> Result<(StatusCode, Json<ProductVersionOptionRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, version_id)
+        .fetch_of(product_id, product_version_id)
         .await?;
 
     let record = transaction
         .repository::<ProductVersionOption>()
-        .insert(&(version_id, new))
+        .insert(&(product_version_id, new))
         .await?;
 
     transaction.commit().await?;
@@ -474,12 +480,12 @@ pub async fn add_product_version_option(
 /// that option and value tells which beforehand.
 #[utoipa::path(
     patch,
-    path = "/api/products/{id}/versions/{version_id}/options/{option_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
-        ("option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_version_option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
     ),
     request_body = ProductVersionOptionPatch,
     responses(
@@ -492,12 +498,16 @@ pub async fn add_product_version_option(
 pub async fn update_product_version_option(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionOptionId)>,
+    Path((product_id, product_version_id, product_version_option_id)): Path<(
+        ProductId,
+        ProductVersionId,
+        ProductVersionOptionId,
+    )>,
     Json(patch): Json<ProductVersionOptionPatch>,
 ) -> Result<Json<ProductVersionOptionRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVersionOption>()
-        .update_of(product_id, version_id, id, patch)
+        .update_of(product_id, product_version_id, product_version_option_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -509,12 +519,12 @@ pub async fn update_product_version_option(
 /// unless something else holds them; listing the version's variants with that option tells which beforehand.
 #[utoipa::path(
     delete,
-    path = "/api/products/{id}/versions/{version_id}/options/{option_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
-        ("option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_version_option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
     ),
     responses(
         (status = NO_CONTENT, description = "The option, the variants taking one of its values and their photos are deleted"),
@@ -525,11 +535,15 @@ pub async fn update_product_version_option(
 pub async fn delete_product_version_option(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVersionOptionId)>,
+    Path((product_id, product_version_id, product_version_option_id)): Path<(
+        ProductId,
+        ProductVersionId,
+        ProductVersionOptionId,
+    )>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVersionOption>()
-        .delete_of(product_id, version_id, id)
+        .delete_of(product_id, product_version_id, product_version_option_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -541,11 +555,11 @@ pub async fn delete_product_version_option(
 /// such as for a confirmation before removing the option or unpicking the value.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}/versions/{version_id}/variants",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ProductVariantFilter,
     ),
     responses(
@@ -557,19 +571,19 @@ pub async fn delete_product_version_option(
 )]
 pub async fn list_product_variants(
     State(mut database): State<Database>,
-    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Query(filter): Query<ProductVariantFilter>,
 ) -> Result<Json<Vec<ProductVariantRecord>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, version_id)
+        .fetch_of(product_id, product_version_id)
         .await?;
 
     let variants = transaction
         .repository::<ProductVariant>()
-        .find(filter.with_product_version(version_id))
+        .find(filter.with_product_version(product_version_id))
         .await?;
 
     transaction.commit().await?;
@@ -583,11 +597,11 @@ pub async fn list_product_variants(
 /// options, joined by dashes; an empty part is left out with its separator.
 #[utoipa::path(
     post,
-    path = "/api/products/{id}/versions/{version_id}/variants",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     request_body = NewProductVariant,
     responses(
@@ -600,19 +614,19 @@ pub async fn list_product_variants(
 )]
 pub async fn add_product_variant(
     State(mut database): State<Database>,
-    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVariant>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, version_id)
+        .fetch_of(product_id, product_version_id)
         .await?;
 
     let record = transaction
         .repository::<ProductVariant>()
-        .insert(&(version_id, new))
+        .insert(&(product_version_id, new))
         .await?;
 
     transaction.commit().await?;
@@ -625,11 +639,11 @@ pub async fn add_product_variant(
 /// copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`.
 #[utoipa::path(
     post,
-    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/copies",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/copies",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The identifier of the variant to copy"),
     ),
     request_body = ProductVariantCopy,
@@ -643,12 +657,12 @@ pub async fn add_product_variant(
 )]
 pub async fn copy_product_variant(
     State(mut database): State<Database>,
-    Path((product_id, version_id, id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let record = database
         .repository::<ProductVariant>()
-        .copy_of(product_id, version_id, id, copy)
+        .copy_of(product_id, product_version_id, product_variant_id, copy)
         .await?;
 
     Ok((StatusCode::CREATED, Json(record)))
@@ -657,11 +671,11 @@ pub async fn copy_product_variant(
 /// Reads a variant of a product version.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     responses(
@@ -672,13 +686,13 @@ pub async fn copy_product_variant(
 )]
 pub async fn get_product_variant(
     State(mut database): State<Database>,
-    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     let record = transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, version_id, product_variant_id)
+        .fetch_of(product_id, product_version_id, product_variant_id)
         .await?;
 
     transaction.commit().await?;
@@ -692,11 +706,11 @@ pub async fn get_product_variant(
 /// and answers the variant as it is.
 #[utoipa::path(
     patch,
-    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     request_body = ProductVariantPatch,
@@ -711,12 +725,12 @@ pub async fn get_product_variant(
 pub async fn update_product_variant(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVariant>()
-        .update_of(product_id, version_id, product_variant_id, patch)
+        .update_of(product_id, product_version_id, product_variant_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -727,11 +741,11 @@ pub async fn update_product_variant(
 /// Deletes a variant of a product version for good, with its photo unless something else holds it.
 #[utoipa::path(
     delete,
-    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     responses(
@@ -743,11 +757,11 @@ pub async fn update_product_variant(
 pub async fn delete_product_variant(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVariant>()
-        .delete_of(product_id, version_id, product_variant_id)
+        .delete_of(product_id, product_version_id, product_variant_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -760,11 +774,11 @@ pub async fn delete_product_variant(
 /// none when an option of the version lacks its value.
 #[utoipa::path(
     get,
-    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     responses(
@@ -775,13 +789,13 @@ pub async fn delete_product_variant(
 )]
 pub async fn get_product_variant_sku(
     State(mut database): State<Database>,
-    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
 ) -> Result<Json<MadeSku>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     let made = transaction
         .repository::<ProductVariant>()
-        .made_sku_of(product_id, version_id, product_variant_id)
+        .made_sku_of(product_id, product_version_id, product_variant_id)
         .await?;
 
     transaction.commit().await?;
@@ -793,11 +807,11 @@ pub async fn get_product_variant_sku(
 /// variant already having it stays as it is.
 #[utoipa::path(
     put,
-    path = "/api/products/{id}/versions/{version_id}/variants/{product_variant_id}/sku",
+    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku",
     tag = "products",
     params(
-        ("id" = ProductId, Path, description = "The product's identifier"),
-        ("version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     responses(
@@ -810,11 +824,11 @@ pub async fn get_product_variant_sku(
 )]
 pub async fn regenerate_product_variant_sku(
     State(mut database): State<Database>,
-    Path((product_id, version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
+    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let record = database
         .repository::<ProductVariant>()
-        .regenerate_sku_of(product_id, version_id, product_variant_id)
+        .regenerate_sku_of(product_id, product_version_id, product_variant_id)
         .await?;
 
     Ok(Json(record))

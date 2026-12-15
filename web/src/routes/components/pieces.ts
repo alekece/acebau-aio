@@ -37,8 +37,8 @@ export async function attachFile(id: number, version: number, file: File) {
 	const stored = await uploadFile(file);
 
 	return ApiError.unwrap(
-		api.PATCH('/api/printed-pieces/{id}/versions/{version_id}', {
-			params: { path: { id, version_id: version } },
+		api.PATCH('/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}', {
+			params: { path: { printed_piece_id: id, printed_piece_version_id: version } },
 			body: { file_id: stored.id }
 		})
 	);
@@ -47,13 +47,16 @@ export async function attachFile(id: number, version: number, file: File) {
 /** Replaces the content and name of the stored file `id` with `file`; resolves to it as replaced. */
 export function replaceFile(id: number, file: File) {
 	return ApiError.unwrap(
-		api.PUT('/api/files/{id}/content', { params: { path: { id } }, ...fileForm(file) })
+		api.PUT('/api/files/{file_id}/content', {
+			params: { path: { file_id: id } },
+			...fileForm(file)
+		})
 	);
 }
 
 /** The stored file `id`, without its content. */
 export function readFile(id: number) {
-	return ApiError.unwrap(api.GET('/api/files/{id}', { params: { path: { id } } }));
+	return ApiError.unwrap(api.GET('/api/files/{file_id}', { params: { path: { file_id: id } } }));
 }
 
 /** Where the content of the stored file `id` downloads from, under the name it was stored with. */
