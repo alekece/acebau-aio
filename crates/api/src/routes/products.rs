@@ -4,16 +4,18 @@
 use acebau_database::{
     Connection, Database, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
-        FileId, MadeSku, MadeSkuQuery, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
-        NewProductVersionOption, NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
-        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
-        ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        FileId, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile, NewProductVersionOption,
+        NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
+        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
+        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview,
+        ProductVersionOptionsExt, ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
+        SkuPreview, SkuPreviewRequest,
     },
+    types::SkuBuilder,
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
-        ProductVersionFigures, ProductVersionFiguresFilter,
+        ProductVersionFigures, ProductVersionFiguresFilter, SkuSpec, SkuSpecFilter,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -705,6 +707,40 @@ pub async fn add_product_variant(
         .fetch_of(product_id, product_version_id)
         .await?;
 
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = options
+        .sort_values(&new.values)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
+
+    let spec = transaction
+        .view::<SkuSpec>()
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .embed_others(),
+        )
+        .await?
+        .pop()
+        .ok_or(Error::NotFound)?;
+
+    let others = spec.others.unwrap_or_default();
+
+    let sku = SkuBuilder::new(&spec.pattern)
+        .collection(spec.collection)
+        .category(spec.category)
+        .name(spec.name)
+        .values(spec.values)
+        .numbered(&others.skus)
+        .build()
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let new = NewProductVariant { sku: Some(sku), ..new };
+
     let record = transaction
         .repository::<ProductVariant>()
         .insert(&(product_version_id, new))
@@ -715,9 +751,11 @@ pub async fn add_product_variant(
     Ok((StatusCode::CREATED, Json(record)))
 }
 
-/// Tells the SKU values make for a variant to add to a product version, as adding it would: the SKU it would get,
-/// numbered when another variant of the version has the SKU the values make, the SKU they make when another variant
-/// takes these values, or none when an option of the version lacks its value. Nothing is stored.
+/// Tells the SKU values make for a variant of a product version, from the settings' pattern or the `pattern` given,
+/// leaving out of the checks the variant `excluded_variant_id` gives: the SKU when no other variant of the version has
+/// it, which adding the variant or regenerating its SKU gives; the SKU adding the variant would get, numbered, when
+/// another variant has the SKU the values make; the SKU they make when another variant takes these values; or none when
+/// an option of the version lacks its value or the pattern makes a blank SKU. Nothing is stored.
 #[utoipa::path(
     post,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/sku",
@@ -726,29 +764,64 @@ pub async fn add_product_variant(
         ("product_id" = ProductId, Path, description = "The product's identifier"),
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
-    request_body(content = Vec<ProductVariantValue>, description = "The values of the variant to add, at most one of each option of the version that uses values"),
+    request_body = SkuPreviewRequest,
     responses(
-        (status = OK, description = "The SKU the values make, and whether adding the variant would give it", body = SkuPreview),
+        (status = OK, description = "The SKU the values make, and whether the variant could have it", body = SkuPreview),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value is not among those its option uses, or two values are of the same option", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the pattern is blank or names an unknown part in braces, a value is not among those its option uses, or two values are of the same option", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn preview_product_variant_sku(
     State(mut database): State<Database>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
-    Json(values): Json<Vec<ProductVariantValue>>,
+    Json(request): Json<SkuPreviewRequest>,
 ) -> Result<Json<SkuPreview>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    let sku_preview = transaction
-        .repository::<ProductVariant>()
-        .preview_sku(product_id, product_version_id, &values)
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, product_version_id)
         .await?;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let Some(values) = options.sort_values(&request.values).map_err(Error::from)? else {
+        return Ok(Json(SkuPreview::None));
+    };
+
+    let spec = transaction
+        .view::<SkuSpec>()
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .excluding(request.excluded_variant_id)
+                .embed_others(),
+        )
+        .await?
+        .pop()
+        .ok_or(Error::NotFound)?;
+
+    let pattern = request.pattern.unwrap_or(spec.pattern);
 
     transaction.commit().await?;
 
-    Ok(Json(sku_preview))
+    let others = spec.others.unwrap_or_default();
+
+    let builder = SkuBuilder::new(&pattern)
+        .collection(spec.collection)
+        .category(spec.category)
+        .name(spec.name)
+        .values(spec.values);
+
+    Ok(Json(SkuPreview::new(
+        builder.build(),
+        builder.numbered(&others.skus).build(),
+        others.values_taken,
+    )))
 }
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
@@ -778,10 +851,53 @@ pub async fn copy_product_variant(
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
-    let record = database
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVariant>()
+        .fetch_of(product_id, product_version_id, product_variant_id)
+        .await?;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = options
+        .sort_values(&copy.values)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
+
+    let spec = transaction
+        .view::<SkuSpec>()
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .embed_others(),
+        )
+        .await?
+        .pop()
+        .ok_or(Error::NotFound)?;
+
+    let others = spec.others.unwrap_or_default();
+
+    let sku = SkuBuilder::new(&spec.pattern)
+        .collection(spec.collection)
+        .category(spec.category)
+        .name(spec.name)
+        .values(spec.values)
+        .numbered(&others.skus)
+        .build()
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let copy = ProductVariantCopy { sku: Some(sku), ..copy };
+
+    let record = transaction
         .repository::<ProductVariant>()
         .copy_of(product_id, product_version_id, product_variant_id, copy)
         .await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -887,44 +1003,6 @@ pub async fn delete_product_variant(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Tells the SKU a variant's values make now, from the settings' pattern, or the `pattern` given to preview another
-/// one, and the codes of its product and its values: the SKU it has, another one no other variant of the version has,
-/// which regenerating with the settings' pattern gives it, another one a variant of the version has, or none when an
-/// option of the version lacks its value.
-#[utoipa::path(
-    get,
-    path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku",
-    tag = "products",
-    params(
-        ("product_id" = ProductId, Path, description = "The product's identifier"),
-        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
-        ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
-        MadeSkuQuery,
-    ),
-    responses(
-        (status = OK, description = "The SKU the variant's values make, compared with its own", body = MadeSku),
-        (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The pattern is blank or names an unknown part in braces", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
-    ),
-)]
-pub async fn get_product_variant_sku(
-    State(mut database): State<Database>,
-    Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
-    Query(query): Query<MadeSkuQuery>,
-) -> Result<Json<MadeSku>, ErrorResponse> {
-    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-
-    let made = transaction
-        .repository::<ProductVariant>()
-        .made_sku_of(product_id, product_version_id, product_variant_id, query)
-        .await?;
-
-    transaction.commit().await?;
-
-    Ok(Json(made))
-}
-
 /// Regenerates a variant's SKU: gives it the SKU the settings' pattern makes from its values now, when no other variant
 /// of the version has it. A variant already having it stays as it is.
 #[utoipa::path(
@@ -948,10 +1026,49 @@ pub async fn regenerate_product_variant_sku(
     State(mut database): State<Database>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
-    let record = database
+    let mut transaction = database.begin().await?;
+
+    let variant = transaction
         .repository::<ProductVariant>()
-        .regenerate_sku_of(product_id, product_version_id, product_variant_id)
+        .fetch_of(product_id, product_version_id, product_variant_id)
         .await?;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = options
+        .sort_values(&variant.values)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let spec = transaction
+        .view::<SkuSpec>()
+        .find(SkuSpecFilter::from_product_version(product_version_id).for_values(&values))
+        .await?
+        .pop()
+        .ok_or(Error::NotFound)?;
+
+    let sku = SkuBuilder::new(&spec.pattern)
+        .collection(spec.collection)
+        .category(spec.category)
+        .name(spec.name)
+        .values(spec.values)
+        .build()
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let patch = ProductVariantPatch {
+        sku: Some(sku),
+        ..Default::default()
+    };
+
+    let (record, _) = transaction
+        .repository::<ProductVariant>()
+        .update_of(product_id, product_version_id, product_variant_id, patch)
+        .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(record))
 }
@@ -2251,6 +2368,21 @@ mod tests {
         (variant, uri)
     }
 
+    /// What previewing the SKU of the variant at `variant_uri` of the version at `version_uri` answers, from its
+    /// values and the pattern `pattern` or else the settings' one, leaving the variant out.
+    async fn sku_preview(
+        app: &TestApp,
+        version_uri: &str,
+        variant_uri: &str,
+        pattern: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let (_, variant) = app.get(variant_uri).await;
+
+        let request = json!({ "values": variant["values"], "pattern": pattern, "excluded_variant_id": variant["id"] });
+
+        app.json("POST", &format!("{version_uri}/variants/sku"), &request).await
+    }
+
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn variants_keep_their_sku_unique_within_their_version_until_regenerated(pool: PgPool) {
         let app = TestApp::new(pool);
@@ -2378,13 +2510,19 @@ mod tests {
             "changing the values keeps the SKU"
         );
         assert_eq!(
-            app.get(&format!("{l_cafe_uri}/sku")).await.1,
+            sku_preview(&app, &v2, &l_cafe_uri, None).await.1,
             json!({ "status": "free", "sku": "OND-LAM-L-LI" })
         );
         assert_eq!(
-            app.get(&format!("{l_ble_uri}/sku")).await.1,
-            json!({ "status": "taken", "sku": "OND-LAM-L-CA" })
+            sku_preview(&app, &v2, &l_ble_uri, None).await.1,
+            json!({ "status": "numbered", "sku": "OND-LAM-L-CA-2" }),
+            "another variant has the SKU its values make"
         );
+
+        let (status, unchanged) = app.json("PATCH", &l_ble_uri, &json!({ "sku": "OND-X" })).await;
+
+        assert_eq!(status, StatusCode::OK, "{unchanged}");
+        assert_eq!(unchanged["sku"], "OND-LAM-L-BL", "a client cannot set a SKU");
 
         let (status, error) = app.json("PUT", &format!("{l_ble_uri}/sku"), &json!({})).await;
 
@@ -2396,11 +2534,12 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{regenerated}");
         assert_eq!(regenerated["sku"], "OND-LAM-L-LI");
         assert_eq!(
-            app.get(&format!("{l_cafe_uri}/sku")).await.1,
-            json!({ "status": "current" })
+            sku_preview(&app, &v2, &l_cafe_uri, None).await.1,
+            json!({ "status": "free", "sku": "OND-LAM-L-LI" }),
+            "the values make the SKU the variant has"
         );
         assert_eq!(
-            app.get(&format!("{l_ble_uri}/sku")).await.1,
+            sku_preview(&app, &v2, &l_ble_uri, None).await.1,
             json!({ "status": "free", "sku": "OND-LAM-L-CA" }),
             "a regenerated SKU frees the previous one"
         );
@@ -2434,9 +2573,7 @@ mod tests {
 
         assert_eq!(m_cafe["sku"], "VAL-LAM-NOV-M-CA");
 
-        let (status, preview) = app
-            .get(&format!("{m_cafe_uri}/sku?pattern=AC/{{category}}/{{options}}"))
-            .await;
+        let (status, preview) = sku_preview(&app, &version, &m_cafe_uri, Some("AC/{category}/{options}")).await;
 
         assert_eq!(status, StatusCode::OK, "{preview}");
         assert_eq!(
@@ -2445,7 +2582,7 @@ mod tests {
             "a pattern shows the SKU it would make"
         );
         assert_eq!(
-            app.get(&format!("{m_cafe_uri}/sku?pattern={{size}}")).await.0,
+            sku_preview(&app, &version, &m_cafe_uri, Some("{size}")).await.0,
             StatusCode::UNPROCESSABLE_ENTITY
         );
 
@@ -2471,7 +2608,7 @@ mod tests {
             "changing the pattern keeps the existing SKUs"
         );
         assert_eq!(
-            app.get(&format!("{m_cafe_uri}/sku")).await.1,
+            sku_preview(&app, &version, &m_cafe_uri, None).await.1,
             json!({ "status": "free", "sku": "AC/LAM/M-CA" })
         );
 
@@ -2487,9 +2624,9 @@ mod tests {
             "a SKU another variant has takes the first free number"
         );
         assert_eq!(
-            app.get(&format!("{l_cafe_uri}/sku")).await.1,
-            json!({ "status": "taken", "sku": "AC-NOV" }),
-            "regenerating is not numbered"
+            sku_preview(&app, &version, &l_cafe_uri, None).await.1,
+            json!({ "status": "numbered", "sku": "AC-NOV-2" }),
+            "another variant has the SKU its values make"
         );
 
         let (status, error) = app.json("PUT", &format!("{l_cafe_uri}/sku"), &json!({})).await;
@@ -2521,10 +2658,10 @@ mod tests {
         )
         .await;
         let sku_uri = format!("{version}/variants/sku");
-        let l_cafe = json!([value(&size, &sizes[1]), value(&colour, &colours[0])]);
-        let l_ble = json!([value(&size, &sizes[1]), value(&colour, &colours[1])]);
+        let l_cafe = json!({ "values": [value(&size, &sizes[1]), value(&colour, &colours[0])] });
+        let l_ble = json!({ "values": [value(&size, &sizes[1]), value(&colour, &colours[1])] });
 
-        add_variant(&app, &version, json!({ "values": l_cafe })).await;
+        let (l_cafe_variant, _) = add_variant(&app, &version, l_cafe.clone()).await;
 
         let (status, free) = app.json("POST", &sku_uri, &l_ble).await;
 
@@ -2535,12 +2672,27 @@ mod tests {
             json!({ "status": "values_taken", "sku": "NUV-LAM-L-CA" })
         );
         assert_eq!(
-            app.json("POST", &sku_uri, &json!([value(&size, &sizes[1])])).await.1,
+            app.json(
+                "POST",
+                &sku_uri,
+                &json!({ "values": l_cafe["values"], "excluded_variant_id": l_cafe_variant["id"] })
+            )
+            .await
+            .1,
+            json!({ "status": "free", "sku": "NUV-LAM-L-CA" }),
+            "the variant left out takes neither the values nor the SKU"
+        );
+        assert_eq!(
+            app.json("POST", &sku_uri, &json!({ "values": [value(&size, &sizes[1])] }))
+                .await
+                .1,
             json!({ "status": "none" }),
             "an option lacking its value makes no SKU"
         );
         assert_eq!(
-            app.json("POST", &sku_uri, &json!([value(&size, &colours[1])])).await.0,
+            app.json("POST", &sku_uri, &json!({ "values": [value(&size, &colours[1])] }))
+                .await
+                .0,
             StatusCode::UNPROCESSABLE_ENTITY,
             "a value its option does not use is refused"
         );
@@ -2562,8 +2714,8 @@ mod tests {
         )
         .await;
 
-        let m_cafe = json!([value(&size, &sizes[0]), value(&colour, &colours[0])]);
-        let (m_cafe, _) = add_variant(&app, &version, json!({ "values": m_cafe })).await;
+        let m_cafe = json!({ "values": [value(&size, &sizes[0]), value(&colour, &colours[0])] });
+        let (m_cafe, _) = add_variant(&app, &version, m_cafe).await;
 
         assert_eq!(m_cafe["sku"], "NUV-LAM");
 
@@ -2681,7 +2833,7 @@ mod tests {
         );
         assert_eq!(variant["sku"], "OND-LAM-L-CA", "changing a code keeps the SKU");
         assert_eq!(
-            app.get(&format!("{variant_uri}/sku")).await.1,
+            sku_preview(&app, &lampe, &variant_uri, None).await.1,
             json!({ "status": "free", "sku": "OND-LAM-L-MO" })
         );
 
@@ -2695,7 +2847,7 @@ mod tests {
         .await;
 
         assert_eq!(
-            app.get(&format!("{variant_uri}/sku")).await.1,
+            sku_preview(&app, &lampe, &variant_uri, None).await.1,
             json!({ "status": "none" }),
             "an option given after the variant leaves it without a value"
         );

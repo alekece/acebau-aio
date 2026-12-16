@@ -1,6 +1,6 @@
 //! The values read, aggregated or computed from the database rather than stored as records of their own: the brands
 //! and colour names filaments use, the price history of offers, the offers of suppliers with their items, what
-//! product variants cost to make, and what they sell for and the margins they leave.
+//! product variants cost to make, what they sell for and the margins they leave, and what their SKUs are made from.
 
 mod filament_brand;
 mod filament_colour;
@@ -8,6 +8,7 @@ mod offer_price;
 mod product_variant_cost;
 mod product_variant_figures;
 mod product_version_figures;
+mod sku_spec;
 mod supplier_offer;
 
 use crate::Error;
@@ -20,6 +21,7 @@ pub use crate::views::{
     },
     product_variant_figures::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
     product_version_figures::{ProductVersionFigures, ProductVersionFiguresFilter, Span},
+    sku_spec::{OtherVariants, SkuSpec, SkuSpecFilter},
     supplier_offer::{SupplierOffer, SupplierOfferFilter},
 };
 

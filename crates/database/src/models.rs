@@ -53,8 +53,8 @@ pub use crate::models::{
     },
     product::{NewProduct, Product, ProductId, ProductPatch},
     product_variant::{
-        MadeSku, MadeSkuQuery, NewProductVariant, ProductVariant, ProductVariantCopy, ProductVariantError,
-        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview,
+        NewProductVariant, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
+        ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview, SkuPreviewRequest,
     },
     product_version::{
         NewProductVersion, ProductVersion, ProductVersionError, ProductVersionFilter, ProductVersionId,
@@ -65,7 +65,7 @@ pub use crate::models::{
     },
     product_version_option::{
         NewProductVersionOption, ProductVersionOption, ProductVersionOptionError, ProductVersionOptionFilter,
-        ProductVersionOptionId, ProductVersionOptionPatch,
+        ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptionsExt,
     },
     recipe_line::{
         NewRecipeLine, RecipeElement, RecipeLine, RecipeLineError, RecipeLineFilter, RecipeLineId, RecipeLinePatch,

@@ -46,6 +46,7 @@ type NewProductVariant = components['schemas']['NewProductVariant'];
 type ProductVariantPatch = components['schemas']['ProductVariantPatch'];
 type ProductVariantCopy = components['schemas']['ProductVariantCopy'];
 type ProductVariantValue = components['schemas']['ProductVariantValue'];
+type SkuPreviewRequest = components['schemas']['SkuPreviewRequest'];
 type RecipeLine = components['schemas']['RecipeLineRecord'];
 type NewRecipeLine = components['schemas']['NewRecipeLine'];
 type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
@@ -1592,20 +1593,21 @@ export class FakeApi {
 		}
 
 		if (variantId === 'sku') {
-			const values = request.postDataJSON() as ProductVariantValue[];
+			const { values, pattern, excluded_variant_id } = request.postDataJSON() as SkuPreviewRequest;
+			const others = variants.filter((item) => item.id !== excluded_variant_id);
 
 			if (this.#valuesRefusal(product, version, values, false))
 				return FakeApi.#error(route, 422, 'invalid_input');
 
-			const sku = this.#madeSku(product, version, values);
+			const sku = this.#madeSku(product, version, values, pattern ?? undefined);
 
 			if (sku === undefined) return route.fulfill({ json: { status: 'none' } });
 
-			if (this.#valuesTaken(variants, values)) {
+			if (this.#valuesTaken(others, values)) {
 				return route.fulfill({ json: { status: 'values_taken', sku } });
 			}
 
-			const numbered = FakeApi.#numbered(variants, sku);
+			const numbered = FakeApi.#numbered(others, sku);
 
 			return route.fulfill({
 				json: numbered === sku ? { status: 'free', sku } : { status: 'numbered', sku: numbered }
@@ -1640,25 +1642,15 @@ export class FakeApi {
 		}
 
 		if (action === 'sku') {
-			const pattern = new URL(request.url()).searchParams.get('pattern') ?? undefined;
-			const sku = this.#madeSku(product, version, variant.values, pattern);
-			const taken = variants.some((other) => other !== variant && other.sku === sku);
+			const sku = this.#madeSku(product, version, variant.values);
 
-			if (method === 'PUT') {
-				if (sku === undefined) return FakeApi.#error(route, 422, 'invalid_input');
-				if (taken) return FakeApi.#error(route, 409, 'sku_taken');
+			if (sku === undefined) return FakeApi.#error(route, 422, 'invalid_input');
+			if (variants.some((other) => other !== variant && other.sku === sku))
+				return FakeApi.#error(route, 409, 'sku_taken');
 
-				variant.sku = sku;
+			variant.sku = sku;
 
-				return route.fulfill({ json: variant });
-			}
-
-			if (sku === undefined) return route.fulfill({ json: { status: 'none' } });
-
-			return route.fulfill({
-				json:
-					sku === variant.sku ? { status: 'current' } : { status: taken ? 'taken' : 'free', sku }
-			});
+			return route.fulfill({ json: variant });
 		}
 
 		if (method === 'GET') return route.fulfill({ json: variant });

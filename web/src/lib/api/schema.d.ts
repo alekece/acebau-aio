@@ -788,9 +788,11 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Tells the SKU values make for a variant to add to a product version, as adding it would: the SKU it would get,
-		 *     numbered when another variant of the version has the SKU the values make, the SKU they make when another variant
-		 *     takes these values, or none when an option of the version lacks its value. Nothing is stored.
+		 * Tells the SKU values make for a variant of a product version, from the settings' pattern or the `pattern` given,
+		 *     leaving out of the checks the variant `excluded_variant_id` gives: the SKU when no other variant of the version has
+		 *     it, which adding the variant or regenerating its SKU gives; the SKU adding the variant would get, numbered, when
+		 *     another variant has the SKU the values make; the SKU they make when another variant takes these values; or none when
+		 *     an option of the version lacks its value or the pattern makes a blank SKU. Nothing is stored.
 		 */
 		post: operations['preview_product_variant_sku'];
 		delete?: never;
@@ -946,13 +948,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/**
-		 * Tells the SKU a variant's values make now, from the settings' pattern, or the `pattern` given to preview another
-		 *     one, and the codes of its product and its values: the SKU it has, another one no other variant of the version has,
-		 *     which regenerating with the settings' pattern gives it, another one a variant of the version has, or none when an
-		 *     option of the version lacks its value.
-		 */
-		get: operations['get_product_variant_sku'];
+		get?: never;
 		/**
 		 * Regenerates a variant's SKU: gives it the SKU the settings' pattern makes from its values now, when no other variant
 		 *     of the version has it. A variant already having it stays as it is.
@@ -1473,26 +1469,6 @@ export interface components {
 		 * @enum {string}
 		 */
 		MachineState: 'available' | 'maintenance' | 'broken';
-		/** @description The SKU a variant's values make now, compared with the SKU it keeps. */
-		MadeSku:
-			| {
-					/** @enum {string} */
-					status: 'current';
-			  }
-			| {
-					sku: components['schemas']['NonBlank'];
-					/** @enum {string} */
-					status: 'free';
-			  }
-			| {
-					sku: components['schemas']['NonBlank'];
-					/** @enum {string} */
-					status: 'taken';
-			  }
-			| {
-					/** @enum {string} */
-					status: 'none';
-			  };
 		/** @description What making something costs, excluding VAT, with each printed piece at best price and at best quality. */
 		ManufacturingCost: {
 			/** @description Each printed piece on the profile and machine that print it for least. */
@@ -2043,7 +2019,7 @@ export interface components {
 		ProductVariantId: number;
 		/**
 		 * @description The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
-		 *     variant its version's price or clears a packed dimension. Its SKU is kept.
+		 *     variant its version's price or clears a packed dimension. Its SKU is kept unless the server regenerates it.
 		 */
 		ProductVariantPatch: {
 			/** @description `true` archives the variant, `false` restores it. */
@@ -2070,7 +2046,7 @@ export interface components {
 			 * @description Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its
 			 *     product and its values, and kept when they change.
 			 */
-			sku: components['schemas']['NonBlank'];
+			sku: components['schemas']['Sku'];
 			/**
 			 * @description Its values, one per option of its version, in the order of the options. An option has none when it was given
 			 *     values after the variant; deleting a value deletes the variants taking it.
@@ -2400,6 +2376,8 @@ export interface components {
 		 * @enum {string}
 		 */
 		ShownCost: 'best_price' | 'best_quality';
+		/** @description The SKU of a product variant, such as `VAL-LAM-NOV-M-CA`: text that is not blank and holds no NUL character. */
+		Sku: string;
 		/**
 		 * @description The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, holds
 		 *     no NUL character, and in which each part in braces names a [`SkuPart`]. Building or deserializing one trims its
@@ -2407,22 +2385,23 @@ export interface components {
 		 */
 		SkuPattern: string;
 		/**
-		 * @description A preview of the SKU that adding a variant with some values to a version would give, from the settings' pattern;
-		 *     nothing is stored. `ValuesTaken` means adding would fail, because another variant of the version has these values.
+		 * @description A preview of the SKU some values make for a variant of a version, from a pattern, and of whether the variant could
+		 *     have it; nothing is stored. `ValuesTaken` means adding a variant with these values would fail, because another
+		 *     variant of the version has them.
 		 */
 		SkuPreview:
 			| {
-					sku: components['schemas']['NonBlank'];
+					sku: components['schemas']['Sku'];
 					/** @enum {string} */
 					status: 'free';
 			  }
 			| {
-					sku: components['schemas']['NonBlank'];
+					sku: components['schemas']['Sku'];
 					/** @enum {string} */
 					status: 'numbered';
 			  }
 			| {
-					sku: components['schemas']['NonBlank'];
+					sku: components['schemas']['Sku'];
 					/** @enum {string} */
 					status: 'values_taken';
 			  }
@@ -2430,6 +2409,16 @@ export interface components {
 					/** @enum {string} */
 					status: 'none';
 			  };
+		/**
+		 * @description The values of a variant whose SKU to preview, the pattern to make it from, and the variant to leave out of the
+		 *     checks.
+		 */
+		SkuPreviewRequest: {
+			excluded_variant_id?: components['schemas']['ProductVariantId'] | null;
+			pattern?: components['schemas']['SkuPattern'] | null;
+			/** @description The variant's values, at most one of each option of the version that uses values. */
+			values: components['schemas']['ProductVariantValue'][];
+		};
 		/** @description The lowest and the highest of several values. */
 		Span_Margin: {
 			/** @description The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price. */
@@ -6117,14 +6106,13 @@ export interface operations {
 			};
 			cookie?: never;
 		};
-		/** @description The values of the variant to add, at most one of each option of the version that uses values */
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['ProductVariantValue'][];
+				'application/json': components['schemas']['SkuPreviewRequest'];
 			};
 		};
 		responses: {
-			/** @description The SKU the values make, and whether adding the variant would give it */
+			/** @description The SKU the values make, and whether the variant could have it */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -6142,7 +6130,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value is not among those its option uses, or two values are of the same option */
+			/** @description The body is malformed, the pattern is blank or names an unknown part in braces, a value is not among those its option uses, or two values are of the same option */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -6663,63 +6651,6 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`) */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	get_product_variant_sku: {
-		parameters: {
-			query?: {
-				/** @description The pattern to make the SKU from instead of the settings' one. */
-				pattern?: components['schemas']['SkuPattern'];
-			};
-			header?: never;
-			path: {
-				/** @description The product's identifier */
-				product_id: components['schemas']['ProductId'];
-				/** @description The version's identifier */
-				product_version_id: components['schemas']['ProductVersionId'];
-				/** @description The variant's identifier */
-				product_variant_id: components['schemas']['ProductVariantId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The SKU the variant's values make, compared with its own */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['MadeSku'];
-				};
-			};
-			/** @description No version of this product has this identifier, or the version has no such variant */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The pattern is blank or names an unknown part in braces */
 			422: {
 				headers: {
 					[name: string]: unknown;

@@ -14,7 +14,7 @@ export type ProductVariant = components['schemas']['ProductVariantRecord'];
 export type ProductVariantValue = components['schemas']['ProductVariantValue'];
 export type ProductVariantPatch = components['schemas']['ProductVariantPatch'];
 export type SkuPreview = components['schemas']['SkuPreview'];
-export type MadeSku = components['schemas']['MadeSku'];
+export type SkuPreviewRequest = components['schemas']['SkuPreviewRequest'];
 export type RecipeLine = components['schemas']['RecipeLineRecord'];
 export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
 type NewRecipeLine = components['schemas']['NewRecipeLine'];
@@ -372,12 +372,15 @@ export function listVariants(
 	);
 }
 
-/** The SKU adding a variant with these values to the version `version` of the product `id` would give it. */
-export function previewVariantSku(id: number, version: number, values: ProductVariantValue[]) {
+/**
+ * The SKU the values `request` gives make for a variant of the version `version` of the product `id`, and whether the
+ * variant could have it, leaving out the variant it excludes.
+ */
+export function previewVariantSku(id: number, version: number, request: SkuPreviewRequest) {
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants/sku', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: values
+			body: request
 		})
 	);
 }
@@ -464,16 +467,6 @@ export function deleteVariant(id: number, version: number, variant: number) {
 	return ApiError.unwrap(
 		api.DELETE(
 			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
-			variantPath(id, version, variant)
-		)
-	);
-}
-
-/** The SKU the values of the variant `variant` of the version `version` of the product `id` make now. */
-export function readMadeSku(id: number, version: number, variant: number) {
-	return ApiError.unwrap(
-		api.GET(
-			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku',
 			variantPath(id, version, variant)
 		)
 	);

@@ -3,7 +3,12 @@ use std::collections::HashSet;
 use derive_more::Display;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
+use sqlx::{
+    Database, Decode, Encode, Type,
+    encode::IsNull,
+    error::BoxDynError,
+    postgres::{PgHasArrayType, PgTypeInfo},
+};
 use thiserror::Error;
 
 use crate::{TryFromSql, types::NonBlank};
@@ -109,6 +114,16 @@ where
 
     fn compatible(type_info: &DB::TypeInfo) -> bool {
         String::compatible(type_info)
+    }
+}
+
+impl PgHasArrayType for Code {
+    fn array_type_info() -> PgTypeInfo {
+        String::array_type_info()
+    }
+
+    fn array_compatible(type_info: &PgTypeInfo) -> bool {
+        String::array_compatible(type_info)
     }
 }
 

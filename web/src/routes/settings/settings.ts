@@ -14,12 +14,14 @@ export type SkuPart = (typeof skuParts)[number];
 /** The pattern SKUs follow unless another is set. */
 export const DEFAULT_SKU_PATTERN = '{collection}-{category}-{name}-{options}';
 
+type ProductVariantValue = components['schemas']['ProductVariantValue'];
+
 /** A variant of the catalogue, to show what a pattern makes. */
 export type SampleVariant = {
 	productId: number;
 	versionId: number;
 	variantId: number;
-	sku: string;
+	values: ProductVariantValue[];
 };
 
 export function readSettings() {
@@ -51,30 +53,19 @@ export async function findSampleVariant(): Promise<SampleVariant | undefined> {
 				productId: product.id,
 				versionId: product.current_version_id,
 				variantId: variant.id,
-				sku: variant.sku
+				values: variant.values
 			};
 	}
 }
 
 /** The SKU `pattern` makes for `variant`, empty when it makes none. */
 export async function previewSku(variant: SampleVariant, pattern: string) {
-	const made = await ApiError.unwrap(
-		api.GET(
-			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku',
-			{
-				params: {
-					path: {
-						product_id: variant.productId,
-						product_version_id: variant.versionId,
-						product_variant_id: variant.variantId
-					},
-					query: { pattern }
-				}
-			}
-		)
+	const preview = await ApiError.unwrap(
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants/sku', {
+			params: { path: { product_id: variant.productId, product_version_id: variant.versionId } },
+			body: { values: variant.values, pattern, excluded_variant_id: variant.variantId }
+		})
 	);
 
-	if (made.status === 'current') return variant.sku;
-
-	return made.status === 'none' ? '' : made.sku;
+	return preview.status === 'none' ? '' : preview.sku;
 }

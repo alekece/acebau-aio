@@ -690,11 +690,9 @@
 		skuPreview = undefined;
 		if (!shown || !current) return;
 
-		const answer = await previewVariantSku(
-			shown.id,
-			current.id,
-			$state.snapshot(draftValues)
-		).catch(failed);
+		const answer = await previewVariantSku(shown.id, current.id, {
+			values: $state.snapshot(draftValues)
+		}).catch(failed);
 
 		if (preview === previews) skuPreview = answer;
 	}

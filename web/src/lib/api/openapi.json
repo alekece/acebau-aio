@@ -4732,7 +4732,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells the SKU values make for a variant to add to a product version, as adding it would: the SKU it would get,\nnumbered when another variant of the version has the SKU the values make, the SKU they make when another variant\ntakes these values, or none when an option of the version lacks its value. Nothing is stored.",
+        "summary": "Tells the SKU values make for a variant of a product version, from the settings' pattern or the `pattern` given,\nleaving out of the checks the variant `excluded_variant_id` gives: the SKU when no other variant of the version has\nit, which adding the variant or regenerating its SKU gives; the SKU adding the variant would get, numbered, when\nanother variant has the SKU the values make; the SKU they make when another variant takes these values; or none when\nan option of the version lacks its value or the pattern makes a blank SKU. Nothing is stored.",
         "operationId": "preview_product_variant_sku",
         "parameters": [
           {
@@ -4755,14 +4755,10 @@
           }
         ],
         "requestBody": {
-          "description": "The values of the variant to add, at most one of each option of the version that uses values",
           "content": {
             "application/json": {
               "schema": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ProductVariantValue"
-                }
+                "$ref": "#/components/schemas/SkuPreviewRequest"
               }
             }
           },
@@ -4770,7 +4766,7 @@
         },
         "responses": {
           "200": {
-            "description": "The SKU the values make, and whether adding the variant would give it",
+            "description": "The SKU the values make, and whether the variant could have it",
             "content": {
               "application/json": {
                 "schema": {
@@ -4790,7 +4786,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value is not among those its option uses, or two values are of the same option",
+            "description": "The body is malformed, the pattern is blank or names an unknown part in braces, a value is not among those its option uses, or two values are of the same option",
             "content": {
               "application/json": {
                 "schema": {
@@ -5612,93 +5608,6 @@
       }
     },
     "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/sku": {
-      "get": {
-        "tags": [
-          "products"
-        ],
-        "summary": "Tells the SKU a variant's values make now, from the settings' pattern, or the `pattern` given to preview another\none, and the codes of its product and its values: the SKU it has, another one no other variant of the version has,\nwhich regenerating with the settings' pattern gives it, another one a variant of the version has, or none when an\noption of the version lacks its value.",
-        "operationId": "get_product_variant_sku",
-        "parameters": [
-          {
-            "name": "product_id",
-            "in": "path",
-            "description": "The product's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ProductId"
-            }
-          },
-          {
-            "name": "product_version_id",
-            "in": "path",
-            "description": "The version's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ProductVersionId"
-            }
-          },
-          {
-            "name": "product_variant_id",
-            "in": "path",
-            "description": "The variant's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ProductVariantId"
-            }
-          },
-          {
-            "name": "pattern",
-            "in": "query",
-            "description": "The pattern to make the SKU from instead of the settings' one.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/SkuPattern"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The SKU the variant's values make, compared with its own",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MadeSku"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No version of this product has this identifier, or the version has no such variant",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The pattern is blank or names an unknown part in braces",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
       "put": {
         "tags": [
           "products"
@@ -7932,79 +7841,6 @@
           "broken"
         ]
       },
-      "MadeSku": {
-        "oneOf": [
-          {
-            "type": "object",
-            "description": "They make the SKU the variant has.",
-            "required": [
-              "status"
-            ],
-            "properties": {
-              "status": {
-                "type": "string",
-                "enum": [
-                  "current"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "They make another SKU, which no other variant of the version has: regenerating gives it to the variant.",
-            "required": [
-              "sku",
-              "status"
-            ],
-            "properties": {
-              "sku": {
-                "$ref": "#/components/schemas/NonBlank"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "free"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "They make another SKU, which another variant of the version has.",
-            "required": [
-              "sku",
-              "status"
-            ],
-            "properties": {
-              "sku": {
-                "$ref": "#/components/schemas/NonBlank"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "taken"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "They make none: an option of the version lacks its value, or the pattern makes a blank SKU.",
-            "required": [
-              "status"
-            ],
-            "properties": {
-              "status": {
-                "type": "string",
-                "enum": [
-                  "none"
-                ]
-              }
-            }
-          }
-        ],
-        "description": "The SKU a variant's values make now, compared with the SKU it keeps."
-      },
       "ManufacturingCost": {
         "type": "object",
         "description": "What making something costs, excluding VAT, with each printed piece at best price and at best quality.",
@@ -9651,7 +9487,7 @@
       },
       "ProductVariantPatch": {
         "type": "object",
-        "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the\nvariant its version's price or clears a packed dimension. Its SKU is kept.",
+        "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the\nvariant its version's price or clears a packed dimension. Its SKU is kept unless the server regenerates it.",
         "properties": {
           "archived": {
             "type": "boolean",
@@ -9791,7 +9627,7 @@
                 "description": "The version it is a variant of; it never changes."
               },
               "sku": {
-                "$ref": "#/components/schemas/NonBlank",
+                "$ref": "#/components/schemas/Sku",
                 "description": "Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its\nproduct and its values, and kept when they change."
               },
               "values": {
@@ -10759,6 +10595,10 @@
           "best_quality"
         ]
       },
+      "Sku": {
+        "type": "string",
+        "description": "The SKU of a product variant, such as `VAL-LAM-NOV-M-CA`: text that is not blank and holds no NUL character."
+      },
       "SkuPattern": {
         "type": "string",
         "description": "The pattern SKUs are made from, such as `{collection}-{category}-{name}-{options}`: text that is not blank, holds\nno NUL character, and in which each part in braces names a [`SkuPart`]. Building or deserializing one trims its\nsurrounding whitespace; one read from the database keeps the stored text exactly."
@@ -10767,14 +10607,14 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "They make this SKU, which no variant of the version has: adding the variant gives it.",
+            "description": "They make this SKU, which no other variant of the version has: adding the variant or regenerating its SKU\ngives it.",
             "required": [
               "sku",
               "status"
             ],
             "properties": {
               "sku": {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/Sku"
               },
               "status": {
                 "type": "string",
@@ -10786,14 +10626,14 @@
           },
           {
             "type": "object",
-            "description": "They make a SKU another variant of the version has: adding the variant gives this one, the SKU they make\nfollowed by the smallest number from 2 that keeps it unique.",
+            "description": "They make a SKU another variant of the version has: adding the variant gives this one, the SKU they make\nfollowed by the smallest number from 2 that keeps it unique, and regenerating its SKU fails.",
             "required": [
               "sku",
               "status"
             ],
             "properties": {
               "sku": {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/Sku"
               },
               "status": {
                 "type": "string",
@@ -10812,7 +10652,7 @@
             ],
             "properties": {
               "sku": {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/Sku"
               },
               "status": {
                 "type": "string",
@@ -10838,7 +10678,45 @@
             }
           }
         ],
-        "description": "A preview of the SKU that adding a variant with some values to a version would give, from the settings' pattern;\nnothing is stored. `ValuesTaken` means adding would fail, because another variant of the version has these values."
+        "description": "A preview of the SKU some values make for a variant of a version, from a pattern, and of whether the variant could\nhave it; nothing is stored. `ValuesTaken` means adding a variant with these values would fail, because another\nvariant of the version has them."
+      },
+      "SkuPreviewRequest": {
+        "type": "object",
+        "description": "The values of a variant whose SKU to preview, the pattern to make it from, and the variant to leave out of the\nchecks.",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "excluded_variant_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProductVariantId",
+                "description": "A variant of the version whose values and SKU the checks leave out, such as the one these values are for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pattern": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkuPattern",
+                "description": "The pattern to make the SKU from instead of the settings' one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantValue"
+            },
+            "description": "The variant's values, at most one of each option of the version that uses values."
+          }
+        }
       },
       "Span_Margin": {
         "type": "object",
