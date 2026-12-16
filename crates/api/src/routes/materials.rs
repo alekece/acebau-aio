@@ -856,7 +856,11 @@ mod tests {
     ) {
         let app = TestApp::new(pool);
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
-        let cord = create(&app, json!({ "name": "Cordon", "unit": "metre" })).await;
+        let tape = create(
+            &app,
+            json!({ "name": "Ruban adhésif", "unit": "metre", "kind": "packaging" }),
+        )
+        .await;
         let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
         let supplier = app.create("/api/suppliers", &json!({ "name": "Leroy Merlin" })).await;
         let cable_uri = format!("/api/materials/{}", cable["id"]);
@@ -908,14 +912,14 @@ mod tests {
             assert_eq!(error["code"], code, "{patch}");
         }
 
-        let patch = json!({ "kind": "material", "material_id": cord["id"] });
+        let patch = json!({ "kind": "material", "material_id": tape["id"] });
         let (status, moved) = app.json("PATCH", &line_uri, &patch).await;
 
         assert_eq!(status, StatusCode::OK, "{moved}");
         assert_eq!(
-            (&moved["material_id"], &moved["quantity"]),
-            (&cord["id"], &json!("1.5")),
-            "a line takes another material of its unit and keeps its quantity"
+            (&moved["material_id"], &moved["quantity"], &moved["packaging"]),
+            (&tape["id"], &json!("1.5"), &json!(true)),
+            "a line takes another material of its unit, keeps its quantity and takes the material's kind"
         );
         assert_eq!(
             app.get(&format!("{cable_uri}/impact")).await,
@@ -928,7 +932,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{lines}");
         assert_eq!(lines.as_array().unwrap().len(), 1);
-        assert_eq!(lines[0]["material_id"], cord["id"], "the moved line stays");
+        assert_eq!(lines[0], moved, "the moved line stays as the change answered");
 
         let (status, offers) = app.get(&format!("/api/suppliers/{}/offers", supplier["id"])).await;
 

@@ -557,12 +557,11 @@ impl<C: Connection> Repository<RecipeLine> for C {
         .execute(transaction.executor())
         .await?;
 
+        let record = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
+
         transaction.commit().await?;
 
-        Ok(Record {
-            id,
-            data: RecipeLine { element, ..stored.data },
-        })
+        Ok(record)
     }
 
     /// Deletes the line for good.
