@@ -66,8 +66,7 @@ pub struct ProductVersion {
     pub reseller_divider: ResellerDivider,
     /// The working time its variants take to make; unknown until set.
     pub labour_time: Option<NonNegative<Time>>,
-    /// The environment its variants are made in, whose labour rate pays their labour time; none until chosen or once
-    /// deleted.
+    /// The environment its variants are made in, whose labour rate pays their labour time; none until chosen.
     pub environment_id: Option<EnvironmentId>,
     pub description: Option<NonBlank>,
     /// Its assembled 3D model, a 3MF, STEP or STL file, when it has one.

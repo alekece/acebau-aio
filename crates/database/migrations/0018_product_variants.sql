@@ -78,10 +78,10 @@ JOIN product_variants ON product_variants.id = variant_values.variant_id
 JOIN versions ON versions.id = product_variants.product_version_id;
 
 -- The working time its variants take to make, unknown until set so that the versions already stored keep their data,
--- and the environment they are made in, whose labour rate the working time is paid at. Deleting the environment leaves
--- the versions made in it without one.
+-- and the environment they are made in, whose labour rate the working time is paid at. An environment is deleted only
+-- once the versions made in it are.
 ALTER TABLE product_versions
     ADD COLUMN labour_time numeric CHECK (labour_time >= 0),
-    ADD COLUMN environment_id bigint REFERENCES environments ON DELETE SET NULL;
+    ADD COLUMN environment_id bigint REFERENCES environments ON DELETE RESTRICT;
 
 CREATE INDEX product_versions_environment_id ON product_versions (environment_id);

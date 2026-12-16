@@ -9,6 +9,7 @@ mod entity;
 mod error;
 mod expand;
 pub mod handle;
+mod impact;
 mod isolation;
 pub mod models;
 mod page;
@@ -32,6 +33,7 @@ pub use crate::{
     error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,
+    impact::{Impact, ItemKind, ReferenceField, TakenItem},
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,

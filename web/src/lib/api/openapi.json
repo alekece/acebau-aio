@@ -187,7 +187,7 @@
         "tags": [
           "environments"
         ],
-        "summary": "Deletes an environment for good.",
+        "summary": "Deletes an environment for good, with its machines and the product versions made there, as deleting each version\ndoes.",
         "operationId": "delete_environment",
         "parameters": [
           {
@@ -202,7 +202,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The environment is deleted"
+            "description": "The environment, its machines and the product versions made there are deleted"
           },
           "404": {
             "description": "No environment has this identifier",
@@ -286,6 +286,61 @@
           },
           "422": {
             "description": "The body is malformed or a value breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/environments/{environment_id}/impact": {
+      "get": {
+        "tags": [
+          "environments"
+        ],
+        "summary": "Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming\n`environment_id`, which keeps it when given another environment first. A version takes its variants along, and its\nproduct when every version of the product is made there.",
+        "operationId": "get_environment_impact",
+        "parameters": [
+          {
+            "name": "environment_id",
+            "in": "path",
+            "description": "The environment's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the environment deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No environment has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -7492,6 +7547,51 @@
           }
         ]
       },
+      "Impact": {
+        "type": "object",
+        "description": "An item a deletion touches, deleted with the item to delete.",
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "takes"
+        ],
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/ReferenceField",
+            "description": "The field through which it refers to the item to delete, when it refers to it rather than belonging to it: it\nis kept when this field takes another value before the deletion."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its identifier among the items of its kind."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "label": {
+            "type": "string",
+            "description": "What names it to a person, such as its name."
+          },
+          "takes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TakenItem"
+            },
+            "description": "The items deleted with it, by kind then label."
+          }
+        }
+      },
+      "ItemKind": {
+        "type": "string",
+        "description": "The kind of an item a deletion touches.",
+        "enum": [
+          "machine",
+          "product",
+          "product_variant",
+          "product_version"
+        ]
+      },
       "LifetimeStatus": {
         "type": "string",
         "description": "How much of its average lifetime a machine has printed.",
@@ -9986,7 +10086,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/EnvironmentId",
-                    "description": "The environment its variants are made in, whose labour rate pays their labour time; none until chosen or once\ndeleted."
+                    "description": "The environment its variants are made in, whose labour rate pays their labour time; none until chosen."
                   },
                   {
                     "type": "null"
@@ -10234,6 +10334,13 @@
               }
             }
           }
+        ]
+      },
+      "ReferenceField": {
+        "type": "string",
+        "description": "The field through which an item refers to the item to delete.",
+        "enum": [
+          "environment_id"
         ]
       },
       "ReferentialEntryId": {
@@ -11010,6 +11117,29 @@
             "type": "integer",
             "description": "How many values the whole list holds.",
             "minimum": 0
+          }
+        }
+      },
+      "TakenItem": {
+        "type": "object",
+        "description": "An item deleted with an item a deletion touches.",
+        "required": [
+          "kind",
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its identifier among the items of its kind."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "label": {
+            "type": "string",
+            "description": "What names it to a person, such as its name."
           }
         }
       },

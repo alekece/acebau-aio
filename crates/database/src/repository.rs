@@ -1,7 +1,8 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
+    Connection, Entity, Error, Expandable, Expanded, Identity, Impact, IsolationLevel, Page, PageQuery, Record,
+    Transaction,
 };
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
@@ -91,6 +92,22 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// What deleting the record `id` deletes with it, each item with what it takes along, by kind then label: by
+    /// default nothing, so a type whose deletion touches no other record need not implement it. Fails with
+    /// [`Error::NotFound`] when it does not exist, and may fail with [`Error::IsolationLevel`] inside a transaction
+    /// weaker than repeatable read.
+    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send
+    where
+        Self: Send,
+        E::Id: Send,
+    {
+        async move {
+            self.ensure_exists(id).await?;
+
+            Ok(Vec::new())
+        }
+    }
 
     /// Stores a new record and reads it back expanded; nothing is stored when it cannot be read. Fails as
     /// [`Repository::insert`] does.

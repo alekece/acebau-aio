@@ -44,6 +44,7 @@ impl Default for Routes {
                     environments::update_environment,
                     environments::delete_environment
                 ))
+                .routes(routes!(environments::get_environment_impact))
                 .routes(routes!(filaments::list_filaments, filaments::create_filament))
                 .routes(routes!(filaments::list_filament_brands))
                 .routes(routes!(filaments::list_filament_colours))
