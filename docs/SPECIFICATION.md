@@ -47,11 +47,16 @@ Every screen follows the same rules, so what is learnt on one works on the other
   then the new item's page opens to fill in the rest. Duplicating opens the same dialog filled with a copy, named
   with « (copie) »; nothing exists until it is confirmed.
 - **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and is permanent.
-  It deletes everything that depends on the item: what belongs to it, what refers to it, and what those take with
-  them. The confirmation lists them grouped by kind. There, an item referring to the deleted one can take another
-  value of the same kind instead, and is then kept; a value its own rules refuse, such as one making
-  two products alike, is not saved and the confirmation says why. What depends on an item never prevents its
-  deletion.
+  What is part of the item, such as a version's variants or a material's offers, is deleted with it. What needs
+  it, such as a machine its environment or a product its collection, is deleted too, and what only uses it, such
+  as a material its category, loses the value. Records, such as sales, invoices or stock movements, keep their own
+  copy of the name, SKU, price and quantities and lose only the link; an issued one is never deleted but cancelled
+  by another, such as a credit note. The confirmation lists what is deleted and what loses a value, grouped by kind,
+  a deleted row unfolding what it takes; each row opens its item's page in a new tab, and the list is read again
+  when the window regains focus. When items refer to the deleted one, « Remplacer par… » names another item of its
+  kind: they move to it, then the item is deleted with its parts. A replacement its rules refuse, such as a material
+  of another unit or one making two products alike, changes nothing, and the confirmation shows the conflicting
+  items in red with the reason. What links to an item never prevents its deletion.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
   as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
   hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a

@@ -17,8 +17,7 @@ CREATE TABLE product_variants (
 
 CREATE INDEX product_variants_photo_file_id ON product_variants (photo_file_id);
 
--- The value a variant takes for an option of its version, one the option uses. A value the option stops using, or an
--- option removed, leaves the variant without it. Deleting a variant deletes its values.
+-- The value a variant takes for an option of its version, one the option uses. Deleting a variant deletes its values.
 CREATE TABLE product_variant_values (
     variant_id bigint NOT NULL REFERENCES product_variants ON DELETE CASCADE,
     option_id bigint NOT NULL,
