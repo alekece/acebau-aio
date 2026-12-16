@@ -9,7 +9,7 @@ use num_rational::BigRational;
 
 use crate::{
     Decimal, EnergyUnit, MassUnit, Metric, ParseError, PeriodUnit, PricePerEnergy, PricePerMass, PricePerPeriod,
-    PricePerTime, PriceUnit, TimeUnit, Unit,
+    PricePerTime, PriceUnit, TimePerPeriod, TimeUnit, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -109,6 +109,12 @@ impl PricePerPeriod {
 impl PricePerMass {
     pub fn from_euros_per_kilogram(value: impl Into<Decimal>) -> Self {
         Self::with_units(value, PriceUnit::Euro, MassUnit::Kilogram)
+    }
+}
+
+impl TimePerPeriod {
+    pub fn from_hours_per_year(value: impl Into<Decimal>) -> Self {
+        Self::with_units(value, TimeUnit::Hour, PeriodUnit::Year)
     }
 }
 

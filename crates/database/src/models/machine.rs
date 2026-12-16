@@ -2,9 +2,7 @@
 
 use std::num::{NonZeroU32, NonZeroUsize};
 
-use acebau_unit::{
-    Decimal, Exact, InexactError, Length, PeriodUnit, Price, PricePerTime, Scalar, Time, TimePerPeriod, TimeUnit,
-};
+use acebau_unit::{Decimal, Exact, InexactError, Length, Price, PricePerTime, Scalar, Time, TimePerPeriod};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
@@ -101,12 +99,8 @@ impl Expanded<Machine> {
 
         let hour = Exact::from(Time::from_hours(1));
 
-        let expected_hours = Exact::from(TimePerPeriod::with_units(
-            HOURS_PER_YEAR,
-            TimeUnit::Hour,
-            PeriodUnit::Year,
-        ))
-        .scaled(environment.usage.value());
+        let expected_hours =
+            Exact::from(TimePerPeriod::from_hours_per_year(HOURS_PER_YEAR)).scaled(environment.usage.value());
 
         let electricity = Exact::from(*environment.electricity_price)
             .times(Exact::from(*machine_model.power_consumption).during(hour.clone()))
@@ -467,7 +461,7 @@ impl<C: Connection> Repository<Machine> for C {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::{Power, PricePerEnergy, PricePerPeriod, PriceUnit};
+    use acebau_unit::{PeriodUnit, Power, PricePerEnergy, PricePerPeriod, PriceUnit};
     use rust_decimal::dec;
     use sqlx::PgPool;
 
