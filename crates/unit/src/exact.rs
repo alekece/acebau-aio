@@ -66,7 +66,7 @@ impl<U: Unit> Exact<Metric<U>> {
     /// The quantity in the dimension's smallest unit, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Metric<U>, InexactError> {
-        self.value.carry().to_decimal().map(Metric::from_stored)
+        self.value.carry().to_decimal().map(Metric::with_default_unit)
     }
 }
 
@@ -87,7 +87,7 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
         (self.value * D::largest().factor().to_rational())
             .carry()
             .to_decimal()
-            .map(Ratio::from_stored)
+            .map(Ratio::with_default_units)
     }
 }
 

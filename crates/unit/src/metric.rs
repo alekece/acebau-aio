@@ -78,8 +78,8 @@ impl<U: Unit> Metric<U> {
         self.convert_to(U::default())
     }
 
-    /// A quantity of `value` in the dimension's smallest unit, the one it is stored in.
-    pub(crate) fn from_stored(value: Decimal) -> Self {
+    /// A quantity of `value` in the dimension's default unit, its smallest.
+    pub(crate) fn with_default_unit(value: Decimal) -> Self {
         Self::with_unit(value, U::default())
     }
 
@@ -169,7 +169,7 @@ pub(crate) mod serde {
 
     impl<'de, U: Unit> Deserialize<'de> for Metric<U> {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            deserialize_decimal(deserializer).map(Self::from_stored)
+            deserialize_decimal(deserializer).map(Self::with_default_unit)
         }
     }
 
@@ -214,7 +214,7 @@ mod sqlx {
         Decimal: Decode<'r, DB>,
     {
         fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-            <Decimal as Decode<'r, DB>>::decode(value).map(Self::from_stored)
+            <Decimal as Decode<'r, DB>>::decode(value).map(Self::with_default_unit)
         }
     }
 }

@@ -77,8 +77,8 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
         }
     }
 
-    /// A rate of `value` in the units it is stored in: the numerator's smallest per the denominator's largest.
-    pub(crate) fn from_stored(value: Decimal) -> Self {
+    /// A rate of `value` in its default units: the numerator's smallest per the denominator's largest.
+    pub(crate) fn with_default_units(value: Decimal) -> Self {
         Self::with_units(value, N::default(), D::largest())
     }
 
@@ -121,7 +121,7 @@ impl TimePerPeriod {
 /// A rate of zero.
 impl<N: Unit, D: Unit> Default for Ratio<N, D> {
     fn default() -> Self {
-        Self::from_stored(Decimal::ZERO)
+        Self::with_default_units(Decimal::ZERO)
     }
 }
 
@@ -203,7 +203,7 @@ mod serde {
 
     impl<'de, N: Unit, D: Unit> Deserialize<'de> for Ratio<N, D> {
         fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
-            deserialize_decimal(deserializer).map(Self::from_stored)
+            deserialize_decimal(deserializer).map(Self::with_default_units)
         }
     }
 }
@@ -241,7 +241,7 @@ mod sqlx {
         Decimal: Decode<'r, DB>,
     {
         fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-            <Decimal as Decode<'r, DB>>::decode(value).map(Self::from_stored)
+            <Decimal as Decode<'r, DB>>::decode(value).map(Self::with_default_units)
         }
     }
 }
