@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use derive_more::Display;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::postgres::{PgHasArrayType, PgTypeInfo};
 
 use crate::types::{Code, NonBlank, NonBlankError, SkuPart, SkuPattern};
 
@@ -33,6 +34,16 @@ impl Sku {
 
     pub fn as_str(&self) -> &str {
         self.0.as_str()
+    }
+}
+
+impl PgHasArrayType for Sku {
+    fn array_type_info() -> PgTypeInfo {
+        String::array_type_info()
+    }
+
+    fn array_compatible(type_info: &PgTypeInfo) -> bool {
+        String::array_compatible(type_info)
     }
 }
 

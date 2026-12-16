@@ -21,7 +21,7 @@ pub use crate::views::{
     },
     product_variant_figures::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
     product_version_figures::{ProductVersionFigures, ProductVersionFiguresFilter, Span},
-    sku_spec::{SkuSpec, SkuSpecFilter},
+    sku_spec::{SkuSpec, SkuSpecFilter, SkuTaken},
     supplier_offer::{SupplierOffer, SupplierOfferFilter},
 };
 
