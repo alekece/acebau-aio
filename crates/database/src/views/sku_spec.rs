@@ -62,14 +62,18 @@ type SkuSpecRow = (
 );
 
 impl SkuSpecFilter {
-    /// The spec of the version `product_version_id` for a variant with `values`, in their order.
-    pub fn from_variant(product_version_id: ProductVersionId, values: &[ProductVariantValue]) -> Self {
+    /// The spec of the version `product_version_id`.
+    pub fn from_product_version(product_version_id: ProductVersionId) -> Self {
         Self {
             product_version: Some(product_version_id),
-            values: values.to_vec(),
-            embed_taken: false,
-            excluded_variant: None,
+            ..Self::default()
         }
+    }
+
+    /// This filter, for a variant with `values`, whose codes the specs carry in their order.
+    pub fn for_values(mut self, values: &[ProductVariantValue]) -> Self {
+        self.values = values.to_vec();
+        self
     }
 
     /// This filter, asking the specs to also tell what the version's other variants take.
@@ -98,7 +102,8 @@ impl<C: Connection> View<SkuSpec> for C {
 
         let rows: Vec<SkuSpecRow> = sqlx::query_as(
             "WITH given AS ( \
-                 SELECT * FROM unnest($2::bigint[], $3::bigint[]) WITH ORDINALITY AS given (option_id, entry_id, position) \
+                 SELECT * FROM unnest($2::bigint[], $3::bigint[]) \
+                     WITH ORDINALITY AS given (option_id, entry_id, position) \
              ), \
              others AS ( \
                  SELECT * FROM product_variants WHERE id IS DISTINCT FROM $4::bigint \
@@ -120,12 +125,14 @@ impl<C: Connection> View<SkuSpec> for C {
                      AND NOT EXISTS ( \
                          ( \
                              SELECT option_id, entry_id FROM product_variant_values WHERE variant_id = others.id \
-                             EXCEPT SELECT option_id, entry_id FROM given \
+                             EXCEPT \
+                             SELECT option_id, entry_id FROM given \
                          ) \
                          UNION ALL \
                          ( \
                              SELECT option_id, entry_id FROM given \
-                             EXCEPT SELECT option_id, entry_id FROM product_variant_values WHERE variant_id = others.id \
+                             EXCEPT \
+                             SELECT option_id, entry_id FROM product_variant_values WHERE variant_id = others.id \
                          ) \
                      ) \
                  ) END \
@@ -315,7 +322,7 @@ mod tests {
         assert_view_contract(
             &mut database,
             &[desk_spec, unnamed_spec.clone()],
-            SkuSpecFilter::from_variant(unnamed_version.id, &[]),
+            SkuSpecFilter::from_product_version(unnamed_version.id),
             &[unnamed_spec],
         )
         .await;
@@ -357,7 +364,7 @@ mod tests {
 
         let spec = database
             .view::<SkuSpec>()
-            .find(SkuSpecFilter::from_variant(desk_version_id, &[mist, wood, amber]))
+            .find(SkuSpecFilter::from_product_version(desk_version_id).for_values(&[mist, wood, amber]))
             .await
             .unwrap()
             .pop()
@@ -399,9 +406,10 @@ mod tests {
             database
                 .view::<SkuSpec>()
                 .find(
-                    SkuSpecFilter::from_variant(desk_version_id, values)
-                        .embed_taken()
-                        .excluding(excluded_variant),
+                    SkuSpecFilter::from_product_version(desk_version_id)
+                        .for_values(values)
+                        .excluding(excluded_variant)
+                        .embed_taken(),
                 )
                 .await
                 .unwrap()
@@ -427,7 +435,7 @@ mod tests {
 
         let spec = database
             .view::<SkuSpec>()
-            .find(SkuSpecFilter::from_variant(desk_version_id, &[amber]))
+            .find(SkuSpecFilter::from_product_version(desk_version_id).for_values(&[amber]))
             .await
             .unwrap()
             .pop()

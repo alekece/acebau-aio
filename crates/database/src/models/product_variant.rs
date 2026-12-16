@@ -18,7 +18,7 @@ use crate::{
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, RecipeLine, ReferentialEntryId,
+        ProductVersionOptionId, ProductVersionOptions, RecipeLine, ReferentialEntryId,
     },
     types::{NonNegative, Positive, Sku, SkuPattern},
 };
@@ -294,35 +294,6 @@ impl ProductVariant {
         .bind(filter.option)
         .bind(filter.value)
     }
-
-    /// `values` in the order of `options`, the options of a version; none when an option that uses values lacks its
-    /// value. Fails with [`ProductVariantError::InvalidValues`] unless each value is one its option uses, at most one
-    /// per option.
-    pub fn order_values(
-        values: &[ProductVariantValue],
-        options: &[Record<ProductVersionOption>],
-    ) -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError> {
-        let options: Vec<_> = options.iter().filter(|option| !option.value_ids.is_empty()).collect();
-
-        let ordered = options
-            .iter()
-            .filter_map(|option| {
-                let mut given = values.iter().filter(|value| value.option_id == option.id);
-
-                match (given.next(), given.next()) {
-                    (None, _) => None,
-                    (Some(value), None) if option.value_ids.contains(&value.value_id) => Some(Ok(*value)),
-                    _ => Some(Err(ProductVariantError::InvalidValues)),
-                }
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-
-        if ordered.len() != values.len() {
-            return Err(ProductVariantError::InvalidValues);
-        }
-
-        Ok((ordered.len() == options.len()).then_some(ordered))
-    }
 }
 
 impl FromRow<'_, PgRow> for ProductVariant {
@@ -385,7 +356,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .find(ProductVersionOptionFilter::from_product_version(product_version_id))
             .await?;
 
-        let ordered = ProductVariant::order_values(values, &options)?.ok_or(ProductVariantError::InvalidValues)?;
+        let ordered = options.try_sort(values)?.ok_or(ProductVariantError::InvalidValues)?;
 
         let variants = self
             .repository::<ProductVariant>()
@@ -922,52 +893,9 @@ mod tests {
         Database,
         models::{
             NewProductVersion, NewProductVersionOption, NewReferentialEntry, Product, Referential, ReferentialEntry,
-            ReferentialId,
         },
         testing::{assert_repository_contract, name, product, referential},
     };
-
-    #[test]
-    fn a_variant_takes_one_used_value_of_each_option_with_values() {
-        let option = |id, value_ids: &[i64]| Record {
-            id: ProductVersionOptionId(id),
-            data: ProductVersionOption {
-                product_version_id: ProductVersionId(1),
-                referential_id: ReferentialId(1),
-                name: None,
-                value_ids: value_ids.iter().copied().map(ReferentialEntryId::new).collect(),
-            },
-        };
-        let value = |option_id, value_id| ProductVariantValue {
-            option_id: ProductVersionOptionId(option_id),
-            value_id: ReferentialEntryId::new(value_id),
-        };
-        let options = [option(1, &[10, 11]), option(2, &[]), option(3, &[30])];
-
-        assert_eq!(
-            ProductVariant::order_values(&[value(3, 30), value(1, 11)], &options),
-            Ok(Some(vec![value(1, 11), value(3, 30)])),
-            "values follow the options, and an option without values takes none"
-        );
-        assert_eq!(
-            ProductVariant::order_values(&[value(1, 11)], &options),
-            Ok(None),
-            "an option lacks its value"
-        );
-
-        for values in [
-            vec![value(1, 11), value(1, 10), value(3, 30)],
-            vec![value(1, 30), value(3, 30)],
-            vec![value(1, 11), value(2, 11), value(3, 30)],
-            vec![value(1, 11), value(3, 30), value(4, 40)],
-        ] {
-            assert_eq!(
-                ProductVariant::order_values(&values, &options),
-                Err(ProductVariantError::InvalidValues),
-                "{values:?}"
-            );
-        }
-    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {

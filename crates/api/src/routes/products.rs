@@ -9,8 +9,8 @@ use acebau_database::{
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
         ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview,
-        SkuPreviewRequest,
+        ProductVersionOptions, ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
+        SkuPreview, SkuPreviewRequest,
     },
     types::SkuBuilder,
     views::{
@@ -712,13 +712,18 @@ pub async fn add_product_variant(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let values = ProductVariant::order_values(&new.values, &options)
+    let values = options
+        .try_sort(&new.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::InvalidValues))?;
 
     let spec = transaction
         .view::<SkuSpec>()
-        .find(SkuSpecFilter::from_variant(product_version_id, &values).embed_taken())
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .embed_taken(),
+        )
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
@@ -784,16 +789,17 @@ pub async fn preview_product_variant_sku(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let Some(values) = ProductVariant::order_values(&request.values, &options).map_err(Error::from)? else {
+    let Some(values) = options.try_sort(&request.values).map_err(Error::from)? else {
         return Ok(Json(SkuPreview::None));
     };
 
     let spec = transaction
         .view::<SkuSpec>()
         .find(
-            SkuSpecFilter::from_variant(product_version_id, &values)
-                .embed_taken()
-                .excluding(request.excluded_variant_id),
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .excluding(request.excluded_variant_id)
+                .embed_taken(),
         )
         .await?
         .pop()
@@ -857,13 +863,18 @@ pub async fn copy_product_variant(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let values = ProductVariant::order_values(&copy.values, &options)
+    let values = options
+        .try_sort(&copy.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::InvalidValues))?;
 
     let spec = transaction
         .view::<SkuSpec>()
-        .find(SkuSpecFilter::from_variant(product_version_id, &values).embed_taken())
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .embed_taken(),
+        )
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
@@ -1027,13 +1038,14 @@ pub async fn regenerate_product_variant_sku(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let values = ProductVariant::order_values(&variant.values, &options)
+    let values = options
+        .try_sort(&variant.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 
     let spec = transaction
         .view::<SkuSpec>()
-        .find(SkuSpecFilter::from_variant(product_version_id, &values))
+        .find(SkuSpecFilter::from_product_version(product_version_id).for_values(&values))
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
