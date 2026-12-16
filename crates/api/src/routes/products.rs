@@ -9,7 +9,7 @@ use acebau_database::{
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
         ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionOptions, ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
+        ProductVersionOptionsExt, ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
         SkuPreview, SkuPreviewRequest,
     },
     types::SkuBuilder,
@@ -713,7 +713,7 @@ pub async fn add_product_variant(
         .await?;
 
     let values = options
-        .try_sort(&new.values)
+        .sort_values(&new.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::InvalidValues))?;
 
@@ -722,20 +722,20 @@ pub async fn add_product_variant(
         .find(
             SkuSpecFilter::from_product_version(product_version_id)
                 .for_values(&values)
-                .embed_taken(),
+                .embed_others(),
         )
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
 
-    let taken = spec.taken.unwrap_or_default();
+    let others = spec.others.unwrap_or_default();
 
     let sku = SkuBuilder::new(&spec.pattern)
         .collection(spec.collection)
         .category(spec.category)
         .name(spec.name)
         .values(spec.values)
-        .numbered(&taken.skus)
+        .numbered(&others.skus)
         .build()
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 
@@ -789,7 +789,7 @@ pub async fn preview_product_variant_sku(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let Some(values) = options.try_sort(&request.values).map_err(Error::from)? else {
+    let Some(values) = options.sort_values(&request.values).map_err(Error::from)? else {
         return Ok(Json(SkuPreview::None));
     };
 
@@ -799,7 +799,7 @@ pub async fn preview_product_variant_sku(
             SkuSpecFilter::from_product_version(product_version_id)
                 .for_values(&values)
                 .excluding(request.excluded_variant_id)
-                .embed_taken(),
+                .embed_others(),
         )
         .await?
         .pop()
@@ -809,7 +809,7 @@ pub async fn preview_product_variant_sku(
 
     transaction.commit().await?;
 
-    let taken = spec.taken.unwrap_or_default();
+    let others = spec.others.unwrap_or_default();
 
     let builder = SkuBuilder::new(&pattern)
         .collection(spec.collection)
@@ -819,8 +819,8 @@ pub async fn preview_product_variant_sku(
 
     Ok(Json(SkuPreview::new(
         builder.build(),
-        builder.numbered(&taken.skus).build(),
-        taken.values,
+        builder.numbered(&others.skus).build(),
+        others.values_taken,
     )))
 }
 
@@ -864,7 +864,7 @@ pub async fn copy_product_variant(
         .await?;
 
     let values = options
-        .try_sort(&copy.values)
+        .sort_values(&copy.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::InvalidValues))?;
 
@@ -873,20 +873,20 @@ pub async fn copy_product_variant(
         .find(
             SkuSpecFilter::from_product_version(product_version_id)
                 .for_values(&values)
-                .embed_taken(),
+                .embed_others(),
         )
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
 
-    let taken = spec.taken.unwrap_or_default();
+    let others = spec.others.unwrap_or_default();
 
     let sku = SkuBuilder::new(&spec.pattern)
         .collection(spec.collection)
         .category(spec.category)
         .name(spec.name)
         .values(spec.values)
-        .numbered(&taken.skus)
+        .numbered(&others.skus)
         .build()
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 
@@ -1039,7 +1039,7 @@ pub async fn regenerate_product_variant_sku(
         .await?;
 
     let values = options
-        .try_sort(&variant.values)
+        .sort_values(&variant.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 

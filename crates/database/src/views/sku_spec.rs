@@ -24,16 +24,16 @@ pub struct SkuSpec {
     /// The codes of the filter's values, in their order, those without a code left out.
     pub values: Vec<Code>,
     /// What the version's variants, but the filter's excluded one, take; none unless the filter asks for it.
-    pub taken: Option<SkuTaken>,
+    pub others: Option<OtherVariants>,
 }
 
 /// What the other variants of a product version take.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct SkuTaken {
+pub struct OtherVariants {
     /// Their SKUs.
     pub skus: HashSet<Sku>,
     /// Whether one of them has exactly the filter's values.
-    pub values: bool,
+    pub values_taken: bool,
 }
 
 /// Which versions' specs to find, every version's or only a version's, for which variant's values.
@@ -44,22 +44,23 @@ pub struct SkuSpecFilter {
     /// The values of a variant, whose codes the specs carry in this order; none by default.
     pub values: Vec<ProductVariantValue>,
     /// Whether the specs also tell what the version's other variants take.
-    pub embed_taken: bool,
+    pub embed_others: bool,
     /// The variant whose SKU and values the specs leave out of those the version's variants take.
     pub excluded_variant: Option<ProductVariantId>,
 }
 
 /// A version with its product's codes, the codes of the filter's values and what its other variants take.
-type SkuSpecRow = (
-    ProductVersionId,
-    Option<SkuPattern>,
-    Option<Code>,
-    Option<Code>,
-    Option<Code>,
-    Vec<Code>,
-    Option<Vec<Sku>>,
-    Option<bool>,
-);
+#[derive(sqlx::FromRow)]
+struct SkuSpecRow {
+    product_version_id: ProductVersionId,
+    sku_pattern: Option<SkuPattern>,
+    collection: Option<Code>,
+    category: Option<Code>,
+    name: Option<Code>,
+    values: Vec<Code>,
+    skus: Option<Vec<Sku>>,
+    values_taken: Option<bool>,
+}
 
 impl SkuSpecFilter {
     /// The spec of the version `product_version_id`.
@@ -77,8 +78,8 @@ impl SkuSpecFilter {
     }
 
     /// This filter, asking the specs to also tell what the version's other variants take.
-    pub const fn embed_taken(mut self) -> Self {
-        self.embed_taken = true;
+    pub const fn embed_others(mut self) -> Self {
+        self.embed_others = true;
         self
     }
 
@@ -108,17 +109,18 @@ impl<C: Connection> View<SkuSpec> for C {
              others AS ( \
                  SELECT * FROM product_variants WHERE id IS DISTINCT FROM $4::bigint \
              ) \
-             SELECT product_versions.id, settings.sku_pattern, collections.code, categories.code, products.code, \
+             SELECT product_versions.id AS product_version_id, settings.sku_pattern, collections.code AS collection, \
+                 categories.code AS category, products.code AS name, \
                  ARRAY( \
                      SELECT entries.code \
                      FROM given \
                      JOIN referential_entries AS entries ON entries.id = given.entry_id \
                      WHERE entries.code IS NOT NULL \
                      ORDER BY given.position \
-                 ), \
+                 ) AS \"values\", \
                  CASE WHEN $5 THEN \
                      ARRAY(SELECT others.sku FROM others WHERE others.product_version_id = product_versions.id) \
-                 END, \
+                 END AS skus, \
                  CASE WHEN $5 THEN EXISTS ( \
                      SELECT FROM others \
                      WHERE others.product_version_id = product_versions.id \
@@ -135,7 +137,7 @@ impl<C: Connection> View<SkuSpec> for C {
                              SELECT option_id, entry_id FROM product_variant_values WHERE variant_id = others.id \
                          ) \
                      ) \
-                 ) END \
+                 ) END AS values_taken \
              FROM product_versions \
              JOIN products ON products.id = product_versions.product_id \
              JOIN referential_entries AS collections ON collections.id = products.collection_id \
@@ -148,26 +150,27 @@ impl<C: Connection> View<SkuSpec> for C {
         .bind(option_ids)
         .bind(entry_ids)
         .bind(filter.excluded_variant)
-        .bind(filter.embed_taken)
+        .bind(filter.embed_others)
         .fetch_all(self.executor())
         .await?;
 
         let specs = rows
             .into_iter()
-            .map(
-                |(product_version_id, pattern, collection, category, name, values, skus, values_taken)| SkuSpec {
-                    product_version_id,
-                    pattern: pattern.unwrap_or_default(),
-                    collection,
-                    category,
-                    name,
-                    values,
-                    taken: skus.zip(values_taken).map(|(skus, values)| SkuTaken {
+            .map(|row| SkuSpec {
+                product_version_id: row.product_version_id,
+                pattern: row.sku_pattern.unwrap_or_default(),
+                collection: row.collection,
+                category: row.category,
+                name: row.name,
+                values: row.values,
+                others: row
+                    .skus
+                    .zip(row.values_taken)
+                    .map(|(skus, values_taken)| OtherVariants {
                         skus: skus.into_iter().collect(),
-                        values,
+                        values_taken,
                     }),
-                },
-            )
+            })
             .collect();
 
         Ok(specs)
@@ -310,7 +313,7 @@ mod tests {
             category: category.shape.code().cloned(),
             name: desk.code.clone(),
             values: Vec::new(),
-            taken: None,
+            others: None,
         };
         let unnamed_spec = SkuSpec {
             product_version_id: unnamed_version.id,
@@ -409,7 +412,7 @@ mod tests {
                     SkuSpecFilter::from_product_version(desk_version_id)
                         .for_values(values)
                         .excluding(excluded_variant)
-                        .embed_taken(),
+                        .embed_others(),
                 )
                 .await
                 .unwrap()
@@ -418,20 +421,20 @@ mod tests {
         };
 
         assert_eq!(
-            find(&[amber], None).await.taken,
-            Some(SkuTaken {
+            find(&[amber], None).await.others,
+            Some(OtherVariants {
                 skus: HashSet::from([sku("DESK-AM"), sku("DESK-BR")]),
-                values: true,
+                values_taken: true,
             })
         );
         assert_eq!(
-            find(&[amber], Some(variant_ids[0])).await.taken,
-            Some(SkuTaken {
+            find(&[amber], Some(variant_ids[0])).await.others,
+            Some(OtherVariants {
                 skus: HashSet::from([sku("DESK-BR")]),
-                values: false,
+                values_taken: false,
             })
         );
-        assert!(find(&[mist], Some(variant_ids[0])).await.taken.unwrap().values);
+        assert!(find(&[mist], Some(variant_ids[0])).await.others.unwrap().values_taken);
 
         let spec = database
             .view::<SkuSpec>()
@@ -441,6 +444,6 @@ mod tests {
             .pop()
             .unwrap();
 
-        assert_eq!(spec.taken, None);
+        assert_eq!(spec.others, None);
     }
 }

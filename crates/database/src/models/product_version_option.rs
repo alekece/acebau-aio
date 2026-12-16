@@ -102,12 +102,14 @@ pub struct ProductVersionOptionFilter {
     pub product_version: Option<ProductVersionId>,
 }
 
-/// The options of a product version, in their order.
-pub trait ProductVersionOptions {
+/// What the options of a product version, in their order, do with a variant's values.
+pub trait ProductVersionOptionsExt {
     /// `values` sorted in the order of these options; none when an option that uses values lacks its value. Fails with
     /// [`ProductVariantError::InvalidValues`] unless each value is one its option uses, at most one per option.
-    fn try_sort(&self, values: &[ProductVariantValue])
-    -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError>;
+    fn sort_values(
+        &self,
+        values: &[ProductVariantValue],
+    ) -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError>;
 }
 
 impl ProductVersionOptionFilter {
@@ -158,14 +160,14 @@ impl ProductVersionOption {
     }
 }
 
-impl ProductVersionOptions for [Record<ProductVersionOption>] {
-    fn try_sort(
+impl ProductVersionOptionsExt for [Record<ProductVersionOption>] {
+    fn sort_values(
         &self,
         values: &[ProductVariantValue],
     ) -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError> {
         let options: Vec<_> = self.iter().filter(|option| !option.value_ids.is_empty()).collect();
 
-        let ordered = options
+        let sorted = options
             .iter()
             .filter_map(|option| {
                 let mut given = values.iter().filter(|value| value.option_id == option.id);
@@ -178,11 +180,11 @@ impl ProductVersionOptions for [Record<ProductVersionOption>] {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
-        if ordered.len() != values.len() {
+        if sorted.len() != values.len() {
             return Err(ProductVariantError::InvalidValues);
         }
 
-        Ok((ordered.len() == options.len()).then_some(ordered))
+        Ok((sorted.len() == options.len()).then_some(sorted))
     }
 }
 
@@ -582,11 +584,15 @@ mod tests {
         let options = [option(1, &[10, 11]), option(2, &[]), option(3, &[30])];
 
         assert_eq!(
-            options.try_sort(&[value(3, 30), value(1, 11)]),
+            options.sort_values(&[value(3, 30), value(1, 11)]),
             Ok(Some(vec![value(1, 11), value(3, 30)])),
             "values follow the options, and an option without values takes none"
         );
-        assert_eq!(options.try_sort(&[value(1, 11)]), Ok(None), "an option lacks its value");
+        assert_eq!(
+            options.sort_values(&[value(1, 11)]),
+            Ok(None),
+            "an option lacks its value"
+        );
 
         for values in [
             vec![value(1, 11), value(1, 10), value(3, 30)],
@@ -595,7 +601,7 @@ mod tests {
             vec![value(1, 11), value(3, 30), value(4, 40)],
         ] {
             assert_eq!(
-                options.try_sort(&values),
+                options.sort_values(&values),
                 Err(ProductVariantError::InvalidValues),
                 "{values:?}"
             );
