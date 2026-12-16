@@ -18,7 +18,7 @@ use crate::{
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, ProductVersionOptions, RecipeLine, ReferentialEntryId,
+        ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
     },
     types::{NonNegative, Positive, Sku, SkuPattern},
 };
@@ -356,7 +356,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .find(ProductVersionOptionFilter::from_product_version(product_version_id))
             .await?;
 
-        let ordered = options.try_sort(values)?.ok_or(ProductVariantError::InvalidValues)?;
+        let sorted = options.sort_values(values)?.ok_or(ProductVariantError::InvalidValues)?;
 
         let variants = self
             .repository::<ProductVariant>()
@@ -365,14 +365,14 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
         if variants
             .iter()
-            .any(|variant| Some(variant.id) != variant_id && variant.values == ordered)
+            .any(|variant| Some(variant.id) != variant_id && variant.values == sorted)
         {
             return Err(Error::UniqueViolation {
                 constraint: "product_variants_values_key".to_owned(),
             });
         }
 
-        Ok(ordered)
+        Ok(sorted)
     }
 
     /// Stores `variant` with its values and returns its identifier. Fails with [`Error::UniqueViolation`] when another

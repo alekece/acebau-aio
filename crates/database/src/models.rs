@@ -65,7 +65,7 @@ pub use crate::models::{
     },
     product_version_option::{
         NewProductVersionOption, ProductVersionOption, ProductVersionOptionError, ProductVersionOptionFilter,
-        ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptions,
+        ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptionsExt,
     },
     recipe_line::{
         NewRecipeLine, RecipeElement, RecipeLine, RecipeLineError, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
