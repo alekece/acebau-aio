@@ -311,7 +311,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Referential>> for C {
 
 impl<C: Connection> Repository<Referential> for C {
     /// Stores a new referential the user created, without entries. Fails with [`Error::InvalidValue`] when it is
-    /// plain, and [`Error::NameTaken`] when another referential has its name.
+    /// plain, and [`Error::UniqueViolation`] when another referential has its name.
     async fn insert(&mut self, new: &NewReferential) -> Result<Record<Referential>, Error> {
         let referential = Referential {
             kind: ReferentialKind::Custom(new.name.clone()),
@@ -332,7 +332,7 @@ impl<C: Connection> Repository<Referential> for C {
     }
 
     /// Renames a referential the user created; its shape is kept. Fails with [`Error::NotFound`] when it does not
-    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::NameTaken`] when another referential has the
+    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::UniqueViolation`] when another referential has the
     /// name.
     async fn update(&mut self, id: ReferentialId, patch: ReferentialPatch) -> Result<Record<Referential>, Error> {
         let mut transaction = self.begin().await?;

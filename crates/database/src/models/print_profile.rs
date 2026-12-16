@@ -285,8 +285,8 @@ impl<C: Connection> ReadOnlyRepository<PrintProfile> for C {
 }
 
 impl<C: Connection> Repository<PrintProfile> for C {
-    /// Stores a new profile of a version. Fails with [`Error::ProfileTaken`] when the version has a profile for its
-    /// machine model and nozzle diameter, and [`Error::UnknownReference`] when the version or the machine model does
+    /// Stores a new profile of a version. Fails with [`Error::UniqueViolation`] when the version has a profile for its
+    /// machine model and nozzle diameter, and [`Error::ForeignKeyViolation`] when the version or the machine model does
     /// not exist.
     async fn insert(
         &mut self,

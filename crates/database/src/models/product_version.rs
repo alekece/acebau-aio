@@ -300,7 +300,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     /// Adds a version to the product, numbered after the last number it gave and starting from its current version,
     /// and makes it current.
     /// Fails with [`Error::NotFound`] when the product does not exist, with [`Error::InvalidValue`] when its first
-    /// version comes without a price, and with [`Error::UnknownReference`] when the environment does not exist.
+    /// version comes without a price, and with [`Error::ForeignKeyViolation`] when the environment does not exist.
     async fn insert(
         &mut self,
         (product_id, new): &(ProductId, NewProductVersion),
@@ -401,7 +401,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
 
     /// Changes the version as [`Repository::update`] does, deleting the 3D model it gives up unless something else
     /// holds it. Fails with [`Error::InvalidValue`] when the 3D model is not a 3MF, STEP or STL file, and with
-    /// [`Error::UnknownReference`] when it or the environment does not exist.
+    /// [`Error::ForeignKeyViolation`] when it or the environment does not exist.
     async fn update(
         &mut self,
         id: ProductVersionId,

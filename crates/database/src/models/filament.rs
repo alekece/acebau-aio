@@ -219,7 +219,7 @@ impl<C: Connection> ReadOnlyRepository<Filament> for C {
 
 impl<C: Connection> Repository<Filament> for C {
     /// Stores a new filament, adding a kind given by name to the filament kinds when they lack it. Fails with
-    /// [`Error::NameTaken`] when another filament has its brand, kind and colour, and [`Error::UnknownReference`]
+    /// [`Error::UniqueViolation`] when another filament has its brand, kind and colour, and [`Error::ForeignKeyViolation`]
     /// when its kind is no filament kind.
     async fn insert(&mut self, new: &NewFilament) -> Result<Record<Filament>, Error> {
         let mut transaction = self.begin().await?;

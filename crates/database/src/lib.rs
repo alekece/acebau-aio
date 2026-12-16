@@ -29,7 +29,7 @@ pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
-    error::Error,
+    error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,
     isolation::IsolationLevel,

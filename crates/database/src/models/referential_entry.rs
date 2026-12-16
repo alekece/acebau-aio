@@ -428,7 +428,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
     /// attribute are deleted, with their photos unless something else holds them. Fails with [`Error::NotFound`] when
     /// the entry does not exist, [`Error::InvalidValue`] when items use an entry of a built-in referential and no
     /// replacement is given, when the replacement is not another entry of its referential, or when one is given for
-    /// the value of an attribute, and [`Error::NameTaken`] when the replacement would make two products or two
+    /// the value of an attribute, and [`Error::UniqueViolation`] when the replacement would make two products or two
     /// filaments alike. After the outermost transaction commits, check which keys are still kept before discarding
     /// contents.
     pub async fn delete_with_removed_file_keys(
@@ -615,7 +615,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     /// Stores a new entry after its referential's other entries, coded from its name when its referential gives codes
     /// and it has none. Fails with [`Error::NotFound`] when its referential does not exist, [`Error::InvalidValue`]
     /// when it breaks a rule of its referential's shape or its name cannot make a code, and
-    /// [`Error::NameTaken`] or [`Error::CodeTaken`] when another entry of its referential has its name or code.
+    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
     async fn insert(&mut self, new: &NewReferentialEntry) -> Result<Record<ReferentialEntry>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -671,7 +671,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
 
     /// Changes the fields of the entry `id` that `patch` holds and keeps the others. Fails with [`Error::NotFound`]
     /// when it does not exist, [`Error::InvalidValue`] when it would break a rule of its referential's shape, and
-    /// [`Error::NameTaken`] or [`Error::CodeTaken`] when another entry of its referential has its name or code.
+    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
     async fn update(
         &mut self,
         id: ReferentialEntryId,
@@ -826,7 +826,7 @@ mod tests {
         .await;
 
         assert!(
-            matches!(Error::from(foreign_category.unwrap_err()), Error::UnknownReference),
+            matches!(Error::from(foreign_category.unwrap_err()), Error::ForeignKeyViolation),
             "a material's category is a material category"
         );
     }

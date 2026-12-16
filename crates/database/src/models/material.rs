@@ -252,7 +252,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Material>> for C {
 
 impl<C: Connection> Repository<Material> for C {
     /// Stores a new material, adding a category given by name to the material categories when they lack it.
-    /// Fails with [`Error::NameTaken`] when another material has its name, and [`Error::UnknownReference`] when its
+    /// Fails with [`Error::UniqueViolation`] when another material has its name, and [`Error::ForeignKeyViolation`] when its
     /// category is no material category.
     async fn insert(&mut self, new: &NewMaterial) -> Result<Record<Material>, Error> {
         let mut transaction = self.begin().await?;

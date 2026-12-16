@@ -209,8 +209,8 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
 }
 
 impl<C: Connection> Repository<PrintedPiece> for C {
-    /// Stores a new piece with its version 1, which is current. Fails with [`Error::NameTaken`] when another piece
-    /// has its reference, and [`Error::UnknownReference`] when the file does not exist.
+    /// Stores a new piece with its version 1, which is current. Fails with [`Error::UniqueViolation`] when another piece
+    /// has its reference, and [`Error::ForeignKeyViolation`] when the file does not exist.
     async fn insert(&mut self, new: &NewPrintedPiece) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -238,8 +238,8 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(record)
     }
 
-    /// Changes the piece as [`Repository::update`] does. Fails with [`Error::UnknownReference`] when the current
-    /// version is none of its own, and [`Error::NameTaken`] when another piece has its reference.
+    /// Changes the piece as [`Repository::update`] does. Fails with [`Error::ForeignKeyViolation`] when the current
+    /// version is none of its own, and [`Error::UniqueViolation`] when another piece has its reference.
     async fn update(&mut self, id: PrintedPieceId, patch: PrintedPiecePatch) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
 

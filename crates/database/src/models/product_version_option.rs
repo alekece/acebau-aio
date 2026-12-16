@@ -192,7 +192,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
     /// Checks the rules of `option` against the stored attributes, keeping its attribute until the transaction ends.
     /// Fails with [`ProductVersionOptionError::InvalidValues`] when it repeats a value or has a value of another
     /// referential, with [`ProductVersionOptionError::BuiltinAttribute`] for a built-in referential, and with
-    /// [`Error::UnknownReference`] for an attribute that does not exist.
+    /// [`Error::ForeignKeyViolation`] for an attribute that does not exist.
     async fn validate(mut self, option: &ProductVersionOption) -> Result<(), Error> {
         let distinct: HashSet<_> = option.value_ids.iter().collect();
 
@@ -208,7 +208,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
 
         match is_custom {
             None => {
-                return Err(Error::UnknownReference);
+                return Err(Error::ForeignKeyViolation);
             }
             Some(false) => return Err(ProductVersionOptionError::BuiltinAttribute.into()),
             Some(true) => {}
@@ -474,7 +474,7 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionOption> for C {
 
 impl<C: Connection> Repository<ProductVersionOption> for C {
     /// Adds an option to the version. Fails with [`Error::InvalidValue`] when its attribute is built in or a value is
-    /// none of its attribute's or repeated, and with [`Error::UnknownReference`] when the version or the attribute does
+    /// none of its attribute's or repeated, and with [`Error::ForeignKeyViolation`] when the version or the attribute does
     /// not exist.
     async fn insert(
         &mut self,

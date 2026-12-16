@@ -275,8 +275,8 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionFile> for C {
 
 impl<C: Connection> Repository<ProductVersionFile> for C {
     /// Adds a file to the version, adding a type given by name to the file types when they lack it. Fails with
-    /// [`Error::UnknownReference`] when the version or the file does not exist, or the type is no file type, and
-    /// with [`Error::FileTaken`] when the file already belongs to a version.
+    /// [`Error::ForeignKeyViolation`] when the version or the file does not exist, or the type is no file type, and
+    /// with [`Error::UniqueViolation`] when the file already belongs to a version.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVersionFile),
@@ -311,7 +311,7 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
     }
 
     /// Changes the file as [`Repository::update`] does, adding a type given by name to the file types when they lack
-    /// it. Fails with [`Error::UnknownReference`] when the type is no file type.
+    /// it. Fails with [`Error::ForeignKeyViolation`] when the type is no file type.
     async fn update(
         &mut self,
         id: FileId,

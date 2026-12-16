@@ -1,3 +1,4 @@
+use derive_more::Display;
 use sqlx::error::ErrorKind;
 use thiserror::Error as ThisError;
 
@@ -23,27 +24,10 @@ pub enum Error {
     /// A write would refer to a record that does not exist, or to an entry of another referential than its field
     /// takes.
     #[error("the record referred to does not exist")]
-    UnknownReference,
-    /// A write would give a record the name of another record of its kind; for a machine model its brand and name,
-    /// for a filament its brand, kind and colour, and for a product its category, collection and name.
-    #[error("another record has this name")]
-    NameTaken,
-    /// A write would give an entry the code of another entry of its referential, or a product the code of another
-    /// product.
-    #[error("another record has this code")]
-    CodeTaken,
-    /// A write would give a printed piece version a second print profile for one machine model and nozzle diameter.
-    #[error("the version has a profile for this machine model and nozzle diameter")]
-    ProfileTaken,
-    /// A write would give a product variant the values another variant of its version takes.
-    #[error("another variant of the version takes these values")]
-    VariantTaken,
-    /// A write would give a product variant the SKU of another variant of its version.
-    #[error("another variant of the version has this SKU")]
-    SkuTaken,
-    /// A write would add a file to a product version while it already belongs to one.
-    #[error("the file already belongs to a product version")]
-    FileTaken,
+    ForeignKeyViolation,
+    /// A write would duplicate a value that must stay unique, of the kind it carries.
+    #[error("{0}")]
+    UniqueViolation(UniqueViolationKind),
     /// A write would change the unit of a material while offers or recipe lines count quantities in it.
     #[error("quantities are counted in the material's unit")]
     UnitInUse,
@@ -59,6 +43,30 @@ pub enum Error {
     /// Any other failed query, or a stored value its type refuses.
     #[error("database query failed")]
     Query(#[source] sqlx::Error),
+}
+
+/// Which value a write would duplicate.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq)]
+pub enum UniqueViolationKind {
+    /// The name of another record of its kind; for a machine model its brand and name, for a filament its brand,
+    /// kind and colour, and for a product its category, collection and name.
+    #[display("another record has this name")]
+    Name,
+    /// The code of another entry of its referential, or of another product.
+    #[display("another record has this code")]
+    Code,
+    /// A printed piece version's print profile for one machine model and nozzle diameter.
+    #[display("the version has a profile for this machine model and nozzle diameter")]
+    Profile,
+    /// The values another variant of a product version takes.
+    #[display("another variant of the version takes these values")]
+    VariantValues,
+    /// The SKU of another variant of a product version.
+    #[display("another variant of the version has this SKU")]
+    Sku,
+    /// A file that already belongs to a product version.
+    #[display("the file already belongs to a product version")]
+    File,
 }
 
 impl Error {
@@ -79,17 +87,21 @@ impl Error {
                 | "printed_pieces_reference_key"
                 | "products_category_id_collection_id_name_key"
                 | "products_unnamed",
-            ) => Self::NameTaken,
+            ) => Self::UniqueViolation(UniqueViolationKind::Name),
             (ErrorKind::UniqueViolation, "referential_entries_referential_id_code_key" | "products_code_key") => {
-                Self::CodeTaken
+                Self::UniqueViolation(UniqueViolationKind::Code)
             }
-            (ErrorKind::UniqueViolation, "print_profiles_machine_model_nozzle_key") => Self::ProfileTaken,
-            (ErrorKind::UniqueViolation, "product_variants_sku_key") => Self::SkuTaken,
-            (ErrorKind::UniqueViolation, "product_version_files_pkey") => Self::FileTaken,
+            (ErrorKind::UniqueViolation, "print_profiles_machine_model_nozzle_key") => {
+                Self::UniqueViolation(UniqueViolationKind::Profile)
+            }
+            (ErrorKind::UniqueViolation, "product_variants_sku_key") => Self::UniqueViolation(UniqueViolationKind::Sku),
+            (ErrorKind::UniqueViolation, "product_version_files_pkey") => {
+                Self::UniqueViolation(UniqueViolationKind::File)
+            }
             (ErrorKind::ForeignKeyViolation, "offers_material_unit_fkey" | "recipe_lines_material_unit_fkey") => {
                 Self::UnitInUse
             }
-            (ErrorKind::ForeignKeyViolation, _) => Self::UnknownReference,
+            (ErrorKind::ForeignKeyViolation, _) => Self::ForeignKeyViolation,
             _ => return None,
         };
 
@@ -200,8 +212,6 @@ impl From<FileNameError> for Error {
 
 #[cfg(test)]
 mod tests {
-    use std::mem::discriminant;
-
     use sqlx::{
         PgPool,
         error::ErrorKind::{ForeignKeyViolation, UniqueViolation},
@@ -228,20 +238,36 @@ mod tests {
         let units = ["offers_material_unit_fkey", "recipe_lines_material_unit_fkey"];
 
         for (kind, constraints, expected) in [
-            (UniqueViolation, &names[..], Error::NameTaken),
-            (UniqueViolation, &codes, Error::CodeTaken),
+            (
+                UniqueViolation,
+                &names[..],
+                Error::UniqueViolation(UniqueViolationKind::Name),
+            ),
+            (
+                UniqueViolation,
+                &codes,
+                Error::UniqueViolation(UniqueViolationKind::Code),
+            ),
             (
                 UniqueViolation,
                 &["print_profiles_machine_model_nozzle_key"],
-                Error::ProfileTaken,
+                Error::UniqueViolation(UniqueViolationKind::Profile),
             ),
-            (UniqueViolation, &["product_variants_sku_key"], Error::SkuTaken),
-            (UniqueViolation, &["product_version_files_pkey"], Error::FileTaken),
+            (
+                UniqueViolation,
+                &["product_variants_sku_key"],
+                Error::UniqueViolation(UniqueViolationKind::Sku),
+            ),
+            (
+                UniqueViolation,
+                &["product_version_files_pkey"],
+                Error::UniqueViolation(UniqueViolationKind::File),
+            ),
             (ForeignKeyViolation, &units, Error::UnitInUse),
             (
                 ForeignKeyViolation,
                 &["offers_supplier_id_fkey"],
-                Error::UnknownReference,
+                Error::ForeignKeyViolation,
             ),
         ] {
             for constraint in constraints {
@@ -256,8 +282,8 @@ mod tests {
 
                 assert!(exists, "{constraint} exists");
                 assert_eq!(
-                    Error::from_violation(&kind, constraint).map(|error| discriminant(&error)),
-                    Some(discriminant(&expected)),
+                    Error::from_violation(&kind, constraint).map(|error| format!("{error:?}")),
+                    Some(format!("{expected:?}")),
                     "{constraint}"
                 );
             }
@@ -275,7 +301,10 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert!(matches!(Error::from(taken_name), Error::NameTaken));
+        assert!(matches!(
+            Error::from(taken_name),
+            Error::UniqueViolation(UniqueViolationKind::Name)
+        ));
         assert!(matches!(Error::from(second_builtin), Error::Query(_)));
     }
 }
