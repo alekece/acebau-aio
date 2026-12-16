@@ -3947,7 +3947,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's\nfigures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants\nthat have it.",
+        "summary": "Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's\nfigures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants\nthat have it, a cost or a margin only among those whose recipe lines all have a cost.",
         "operationId": "get_product_version_figures",
         "parameters": [
           {
@@ -5197,7 +5197,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine of the version's environment\nwith a profile for its model and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are\nexact, carried to ten decimal places only once added up.",
+        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, or why it has no cost, its labour, and\nthe sum of the lines that have a cost and the labour, a minimum when a line has none. Each printed piece is costed\non its own, on every available machine of the version's environment\nwith a profile for its model and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are\nexact, carried to ten decimal places only once added up.",
         "operationId": "get_product_variant_cost",
         "parameters": [
           {
@@ -5267,7 +5267,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the\nmanufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for\ndirect sales and resellers, each its price less the cost over its price, saying when it is under the settings'\ntarget margin. A variant has no cost nor margins until each line of its recipe has a cost.",
+        "summary": "Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the\nmanufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for\ndirect sales and resellers, each its price less the cost over its price, saying when it is under the settings'\ntarget margin. When a line of its recipe has no cost, the cost leaves it out and is a minimum, and the margins are\nmaximums.",
         "operationId": "get_product_variant_figures",
         "parameters": [
           {
@@ -7972,8 +7972,11 @@
             "description": "The share, up to 1, negative when the price does not cover the cost."
           },
           "under_target": {
-            "type": "boolean",
-            "description": "Whether it is under the settings' target margin for its sales channel."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it is under the settings' target margin for its sales channel; none when the margin is a maximum at or\nabove the target."
           }
         }
       },
@@ -8138,6 +8141,17 @@
           "piece",
           "metre",
           "gram"
+        ]
+      },
+      "MissingCost": {
+        "type": "string",
+        "description": "Why a line of a variant's recipe has no cost.",
+        "enum": [
+          "material_without_offer",
+          "filament_without_offer",
+          "piece_without_profile",
+          "no_machine_can_print",
+          "too_large"
         ]
       },
       "NewFilament": {
@@ -9470,10 +9484,15 @@
         "required": [
           "product_variant_id",
           "manufacturing_cost",
+          "complete",
           "labour_cost",
           "recipe_lines"
         ],
         "properties": {
+          "complete": {
+            "type": "boolean",
+            "description": "Whether each line of its recipe has a cost; when not, its manufacturing cost is a minimum."
+          },
           "labour_cost": {
             "oneOf": [
               {
@@ -9489,7 +9508,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ManufacturingCost",
-                "description": "Its recipe lines and its labour; none until each line has a cost, or when too large to be calculated."
+                "description": "Its recipe lines that have a cost and its labour; none when too large to be calculated."
               },
               {
                 "type": "null"
@@ -9516,10 +9535,15 @@
           "price",
           "reseller_price",
           "manufacturing_cost",
+          "complete",
           "direct_margin",
           "reseller_margin"
         ],
         "properties": {
+          "complete": {
+            "type": "boolean",
+            "description": "Whether each line of its recipe has a cost; when not, its manufacturing cost is a minimum and its margins are\nmaximums."
+          },
           "direct_margin": {
             "oneOf": [
               {
@@ -9535,7 +9559,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CostSplit",
-                "description": "The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe has a\ncost, or when too large to be calculated."
+                "description": "The manufacturing cost the settings show, split by what it pays for: its recipe lines that have a cost and its\nlabour; none when too large to be calculated."
               },
               {
                 "type": "null"
@@ -9779,7 +9803,7 @@
       },
       "ProductVersionFigures": {
         "type": "object",
-        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants, and the variants without the figure.",
+        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants and the variants without the figure, and a span of costs or\nmargins those whose recipe has a line without a cost.",
         "required": [
           "product_version_id",
           "variants",
@@ -10181,14 +10205,26 @@
         "description": "What a line of a variant's recipe costs.",
         "required": [
           "recipe_line_id",
-          "cost"
+          "cost",
+          "missing"
         ],
         "properties": {
           "cost": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ManufacturingCost",
-                "description": "What the line's element costs, its count or quantity included; none while its material or filament has no\noffer, or no available machine of its version's environment has a profile for its piece, or when too large to\nbe calculated."
+                "description": "What the line's element costs, its count or quantity included; none when it cannot be calculated."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MissingCost",
+                "description": "Why the line has no cost; none when it has one."
               },
               {
                 "type": "null"
@@ -10806,8 +10842,11 @@
                 "description": "The share, up to 1, negative when the price does not cover the cost."
               },
               "under_target": {
-                "type": "boolean",
-                "description": "Whether it is under the settings' target margin for its sales channel."
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether it is under the settings' target margin for its sales channel; none when the margin is a maximum at or\nabove the target."
               }
             }
           },
@@ -10824,8 +10863,11 @@
                 "description": "The share, up to 1, negative when the price does not cover the cost."
               },
               "under_target": {
-                "type": "boolean",
-                "description": "Whether it is under the settings' target margin for its sales channel."
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether it is under the settings' target margin for its sales channel; none when the margin is a maximum at or\nabove the target."
               }
             }
           }

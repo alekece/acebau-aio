@@ -680,7 +680,7 @@ export interface paths {
 		/**
 		 * Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
 		 *     figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
-		 *     that have it.
+		 *     that have it, a cost or a margin only among those whose recipe lines all have a cost.
 		 */
 		get: operations['get_product_version_figures'];
 		put?: never;
@@ -880,8 +880,9 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of
-		 *     them has a cost. Each printed piece is costed on its own, on every available machine of the version's environment
+		 * Tells what a variant costs to make, excluding VAT: each line of its recipe, or why it has no cost, its labour, and
+		 *     the sum of the lines that have a cost and the labour, a minimum when a line has none. Each printed piece is costed
+		 *     on its own, on every available machine of the version's environment
 		 *     with a profile for its model and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
 		 *     rated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,
 		 *     at its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best
@@ -908,7 +909,8 @@ export interface paths {
 		 * Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
 		 *     manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
 		 *     direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
-		 *     target margin. A variant has no cost nor margins until each line of its recipe has a cost.
+		 *     target margin. When a line of its recipe has no cost, the cost leaves it out and is a minimum, and the margins are
+		 *     maximums.
 		 */
 		get: operations['get_product_variant_figures'];
 		put?: never;
@@ -1528,8 +1530,11 @@ export interface components {
 		Margin: {
 			/** @description The share, up to 1, negative when the price does not cover the cost. */
 			rate: components['schemas']['Scalar'];
-			/** @description Whether it is under the settings' target margin for its sales channel. */
-			under_target: boolean;
+			/**
+			 * @description Whether it is under the settings' target margin for its sales channel; none when the margin is a maximum at or
+			 *     above the target.
+			 */
+			under_target: boolean | null;
 		};
 		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
 		Material: {
@@ -1577,6 +1582,16 @@ export interface components {
 		 * @enum {string}
 		 */
 		MaterialUnit: 'piece' | 'metre' | 'gram';
+		/**
+		 * @description Why a line of a variant's recipe has no cost.
+		 * @enum {string}
+		 */
+		MissingCost:
+			| 'material_without_offer'
+			| 'filament_without_offer'
+			| 'piece_without_profile'
+			| 'no_machine_can_print'
+			| 'too_large';
 		/** @description A filament to create. */
 		NewFilament: {
 			brand: components['schemas']['NonBlank'];
@@ -2045,6 +2060,8 @@ export interface components {
 		};
 		/** @description What a variant costs to make, excluding VAT. */
 		ProductVariantCost: {
+			/** @description Whether each line of its recipe has a cost; when not, its manufacturing cost is a minimum. */
+			complete: boolean;
 			labour_cost: components['schemas']['Price'] | null;
 			manufacturing_cost: components['schemas']['ManufacturingCost'] | null;
 			product_variant_id: components['schemas']['ProductVariantId'];
@@ -2053,6 +2070,11 @@ export interface components {
 		};
 		/** @description What a variant sells for and the margins it leaves, excluding VAT. */
 		ProductVariantFigures: {
+			/**
+			 * @description Whether each line of its recipe has a cost; when not, its manufacturing cost is a minimum and its margins are
+			 *     maximums.
+			 */
+			complete: boolean;
 			direct_margin: components['schemas']['Margin'] | null;
 			manufacturing_cost: components['schemas']['CostSplit'] | null;
 			/** @description Its price, its version's when it has none of its own. */
@@ -2115,7 +2137,8 @@ export interface components {
 		};
 		/**
 		 * @description What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-		 *     their span. A span leaves out the archived variants, and the variants without the figure.
+		 *     their span. A span leaves out the archived variants and the variants without the figure, and a span of costs or
+		 *     margins those whose recipe has a line without a cost.
 		 */
 		ProductVersionFigures: {
 			direct_margin: components['schemas']['Span_Margin'] | null;
@@ -2235,6 +2258,7 @@ export interface components {
 		/** @description What a line of a variant's recipe costs. */
 		RecipeLineCost: {
 			cost: components['schemas']['ManufacturingCost'] | null;
+			missing: components['schemas']['MissingCost'] | null;
 			recipe_line_id: components['schemas']['RecipeLineId'];
 		};
 		/**
@@ -2485,15 +2509,21 @@ export interface components {
 			highest: {
 				/** @description The share, up to 1, negative when the price does not cover the cost. */
 				rate: components['schemas']['Scalar'];
-				/** @description Whether it is under the settings' target margin for its sales channel. */
-				under_target: boolean;
+				/**
+				 * @description Whether it is under the settings' target margin for its sales channel; none when the margin is a maximum at or
+				 *     above the target.
+				 */
+				under_target: boolean | null;
 			};
 			/** @description The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price. */
 			lowest: {
 				/** @description The share, up to 1, negative when the price does not cover the cost. */
 				rate: components['schemas']['Scalar'];
-				/** @description Whether it is under the settings' target margin for its sales channel. */
-				under_target: boolean;
+				/**
+				 * @description Whether it is under the settings' target margin for its sales channel; none when the margin is a maximum at or
+				 *     above the target.
+				 */
+				under_target: boolean | null;
 			};
 		};
 		/** @description The lowest and the highest of several values. */

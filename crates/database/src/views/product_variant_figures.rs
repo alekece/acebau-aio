@@ -19,8 +19,10 @@ use crate::{
 pub struct Margin {
     /// The share, up to 1, negative when the price does not cover the cost.
     pub rate: Scalar,
-    /// Whether it is under the settings' target margin for its sales channel.
-    pub under_target: bool,
+    /// Whether it is under the settings' target margin for its sales channel; none when the margin is a maximum at or
+    /// above the target.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub under_target: Option<bool>,
 }
 
 /// What a variant sells for and the margins it leaves, excluding VAT.
@@ -33,10 +35,13 @@ pub struct ProductVariantFigures {
     pub price: Price,
     /// Its price over its version's reseller divider.
     pub reseller_price: Price,
-    /// The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe has a
-    /// cost, or when too large to be calculated.
+    /// The manufacturing cost the settings show, split by what it pays for: its recipe lines that have a cost and its
+    /// labour; none when too large to be calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub manufacturing_cost: Option<CostSplit>,
+    /// Whether each line of its recipe has a cost; when not, its manufacturing cost is a minimum and its margins are
+    /// maximums.
+    pub complete: bool,
     /// The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub direct_margin: Option<Margin>,
@@ -55,20 +60,22 @@ pub struct ProductVariantFiguresFilter {
 }
 
 impl Margin {
-    /// The margin a sale at `price` leaves over `cost`, compared with `target`; none at a price of 0.
-    fn new(price: Exact<Price>, cost: Exact<Price>, target: Percentage) -> Option<Self> {
+    /// The margin a sale at `price` leaves over `cost`, compared with `target`, a maximum unless `cost` is `complete`;
+    /// none at a price of 0.
+    fn new(price: Exact<Price>, cost: Exact<Price>, complete: bool, target: Percentage) -> Option<Self> {
         let rate = (price.clone() - cost).checked_fraction_of(price).ok()?;
+        let under_target = rate < Exact::from(*target);
 
         Some(Self {
-            under_target: rate < Exact::from(*target),
+            under_target: (complete || under_target).then_some(under_target),
             rate: rate.carried().ok()?,
         })
     }
 }
 
 impl ProductVariantFigures {
-    /// The figures of `variant`, of `version`, whose manufacturing cost the settings show is `cost`, its margins
-    /// compared with the targets of `settings`.
+    /// The figures of `variant`, of `version`, whose manufacturing cost the settings show is `cost`, a minimum unless
+    /// `complete`, its margins compared with the targets of `settings`.
     #[expect(
         clippy::expect_used,
         reason = "a price divided by a divider of at least 1 is a smaller decimal"
@@ -77,6 +84,7 @@ impl ProductVariantFigures {
         variant: &Record<ProductVariant>,
         version: &ProductVersion,
         cost: Option<CostSplit<Exact<Price>>>,
+        complete: bool,
         settings: &Settings,
     ) -> Self {
         let price = *variant.price.unwrap_or(version.price);
@@ -86,7 +94,7 @@ impl ProductVariantFigures {
             .expect("a reseller divider is at least 1");
 
         let total = cost.as_ref().map(|cost| cost.total.clone());
-        let margin = |price: Exact<Price>, target| Margin::new(price, total.clone()?, target);
+        let margin = |price: Exact<Price>, target| Margin::new(price, total.clone()?, complete, target);
 
         Self {
             product_variant_id: variant.id,
@@ -95,6 +103,7 @@ impl ProductVariantFigures {
             reseller_margin: margin(reseller_price.clone(), settings.reseller_target_margin),
             reseller_price: reseller_price.carried().expect("a reseller price is at most its price"),
             manufacturing_cost: cost.and_then(|cost| cost.carried().ok()),
+            complete,
         }
     }
 }
@@ -156,6 +165,7 @@ impl<C: Connection> View<ProductVariantFigures> for C {
                     variant,
                     version,
                     basis.cost_split(variant, settings.shown_cost),
+                    basis.complete(variant),
                     &settings,
                 ))
             })
@@ -170,10 +180,11 @@ mod tests {
 
     use super::*;
 
-    fn margin(price: Decimal, cost: Decimal, target: Decimal) -> Option<Margin> {
+    fn margin(price: Decimal, cost: Decimal, complete: bool, target: Decimal) -> Option<Margin> {
         Margin::new(
             Exact::from(Price::from_euros(price)),
             Exact::from(Price::from_euros(cost)),
+            complete,
             Percentage::new(Scalar::from_number(target)).unwrap(),
         )
     }
@@ -181,32 +192,51 @@ mod tests {
     #[test]
     fn a_margin_is_the_price_less_the_cost_over_the_price_and_warns_under_its_target() {
         assert_eq!(
-            margin(dec!(120), dec!(30), dec!(0.7)),
+            margin(dec!(120), dec!(30), true, dec!(0.7)),
             Some(Margin {
                 rate: Scalar::from_number(dec!(0.75)),
-                under_target: false,
+                under_target: Some(false),
             })
         );
         assert_eq!(
-            margin(dec!(100), dec!(30), dec!(0.7)).map(|margin| margin.under_target),
-            Some(false),
+            margin(dec!(100), dec!(30), true, dec!(0.7)).map(|margin| margin.under_target),
+            Some(Some(false)),
             "a margin at its target is not under it"
         );
         assert_eq!(
-            margin(dec!(30), dec!(10), dec!(0.7)),
+            margin(dec!(30), dec!(10), true, dec!(0.7)),
             Some(Margin {
                 rate: Scalar::from_number(dec!(0.6666666667)),
-                under_target: true,
+                under_target: Some(true),
             })
         );
         assert_eq!(
-            margin(dec!(10), dec!(15), dec!(0)),
+            margin(dec!(10), dec!(15), true, dec!(0)),
             Some(Margin {
                 rate: Scalar::from_number(dec!(-0.5)),
-                under_target: true,
+                under_target: Some(true),
             }),
             "a price under the cost leaves a negative margin"
         );
-        assert_eq!(margin(dec!(0), dec!(15), dec!(0.7)), None);
+        assert_eq!(margin(dec!(0), dec!(15), true, dec!(0.7)), None);
+    }
+
+    #[test]
+    fn a_margin_over_a_minimum_cost_warns_only_when_under_its_target() {
+        assert_eq!(
+            margin(dec!(30), dec!(10), false, dec!(0.7)),
+            Some(Margin {
+                rate: Scalar::from_number(dec!(0.6666666667)),
+                under_target: Some(true),
+            })
+        );
+
+        for price in [dec!(100), dec!(120)] {
+            assert_eq!(
+                margin(price, dec!(30), false, dec!(0.7)).map(|margin| margin.under_target),
+                Some(None),
+                "a maximum at or above its target does not tell"
+            );
+        }
     }
 }

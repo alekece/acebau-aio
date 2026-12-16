@@ -22,6 +22,9 @@ use crate::{
     types::{NonNegative, Rating},
 };
 
+/// What a recipe line costs, exactly, or why it has no cost.
+type ExactLineCost = Result<ManufacturingCost<Exact<Price>>, MissingCost>;
+
 /// What making something costs, excluding VAT, with each printed piece at best price and at best quality.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
@@ -33,17 +36,35 @@ pub struct ManufacturingCost<P = Price> {
     pub best_quality: P,
 }
 
+/// Why a line of a variant's recipe has no cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
+pub enum MissingCost {
+    /// Its material has no offer.
+    MaterialWithoutOffer,
+    /// Its piece's filament has no offer.
+    FilamentWithoutOffer,
+    /// Its piece's version has no print profile.
+    PieceWithoutProfile,
+    /// No available machine of its version's environment has a profile for its piece.
+    NoMachineCanPrint,
+    /// Its cost is too large to be calculated.
+    TooLarge,
+}
+
 /// What a line of a variant's recipe costs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RecipeLineCost {
     pub recipe_line_id: RecipeLineId,
-    /// What the line's element costs, its count or quantity included; none while its material or filament has no
-    /// offer, or no available machine of its version's environment has a profile for its piece, or when too large to
-    /// be calculated.
+    /// What the line's element costs, its count or quantity included; none when it cannot be calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub cost: Option<ManufacturingCost>,
+    /// Why the line has no cost; none when it has one.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub missing: Option<MissingCost>,
 }
 
 /// What a variant costs to make, excluding VAT.
@@ -52,9 +73,11 @@ pub struct RecipeLineCost {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVariantCost {
     pub product_variant_id: ProductVariantId,
-    /// Its recipe lines and its labour; none until each line has a cost, or when too large to be calculated.
+    /// Its recipe lines that have a cost and its labour; none when too large to be calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub manufacturing_cost: Option<ManufacturingCost>,
+    /// Whether each line of its recipe has a cost; when not, its manufacturing cost is a minimum.
+    pub complete: bool,
     /// Its version's labour time at the labour rate of the version's environment; none when too large to be
     /// calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
@@ -205,22 +228,21 @@ impl CostBasis {
         self.recipes.get(&variant.id).map_or(&[], Vec::as_slice)
     }
 
-    /// What `element` costs when made in the environment `environment_id`; none while its material or filament has no
-    /// offer, or no available machine of that environment has a profile for its piece.
-    fn element_cost(
-        &self,
-        element: &RecipeElement,
-        environment_id: EnvironmentId,
-    ) -> Option<ManufacturingCost<Exact<Price>>> {
+    /// What `element` costs when made in the environment `environment_id`, an unknown one having no machine, or why it
+    /// has no cost.
+    fn element_cost(&self, element: &RecipeElement, environment_id: Option<EnvironmentId>) -> ExactLineCost {
         match *element {
             RecipeElement::Material { material_id, quantity } => {
-                let price = self.material_prices.get(&material_id)?;
+                let price = self
+                    .material_prices
+                    .get(&material_id)
+                    .ok_or(MissingCost::MaterialWithoutOffer)?;
 
                 Exact::from(*price.lot_price)
                     .scaled(quantity.value())
                     .checked_divided_by(price.quantity_per_lot.value())
-                    .ok()
                     .map(ManufacturingCost::same)
+                    .map_err(|_| MissingCost::TooLarge)
             }
             RecipeElement::PrintedPiece {
                 printed_piece_version_id,
@@ -228,15 +250,22 @@ impl CostBasis {
                 count,
                 ..
             } => {
-                let price = self.filament_prices.get(&filament_id)?;
+                let price = self
+                    .filament_prices
+                    .get(&filament_id)
+                    .ok_or(MissingCost::FilamentWithoutOffer)?;
+
+                let profiles = self
+                    .profiles
+                    .get(&printed_piece_version_id)
+                    .filter(|profiles| !profiles.is_empty())
+                    .ok_or(MissingCost::PieceWithoutProfile)?;
 
                 let price_per_mass = Exact::from(*price.lot_price)
                     .checked_per(Exact::from(Mass::from_grams(price.quantity_per_lot.value())))
-                    .ok()?;
+                    .map_err(|_| MissingCost::TooLarge)?;
 
-                let costs: Vec<(Rating, Exact<Price>)> = self
-                    .profiles
-                    .get(&printed_piece_version_id)?
+                let costs: Vec<(Rating, Exact<Price>)> = profiles
                     .iter()
                     .flat_map(|profile| {
                         let filament = price_per_mass
@@ -247,7 +276,7 @@ impl CostBasis {
                         self.machines
                             .iter()
                             .filter(|machine| {
-                                machine.environment_id == environment_id
+                                Some(machine.environment_id) == environment_id
                                     && machine.machine_model_id == profile.machine_model_id
                                     && machine.nozzle_diameter == *profile.nozzle_diameter
                             })
@@ -259,15 +288,22 @@ impl CostBasis {
                     })
                     .collect();
 
-                let best_price = costs.iter().map(|(_, cost)| cost).min()?;
+                let best_price = costs
+                    .iter()
+                    .map(|(_, cost)| cost)
+                    .min()
+                    .ok_or(MissingCost::NoMachineCanPrint)?;
 
-                let (_, best_quality) = costs.iter().max_by(|(quality, cost), (other_quality, other_cost)| {
-                    quality.cmp(other_quality).then(other_cost.cmp(cost))
-                })?;
+                let (_, best_quality) = costs
+                    .iter()
+                    .max_by(|(quality, cost), (other_quality, other_cost)| {
+                        quality.cmp(other_quality).then(other_cost.cmp(cost))
+                    })
+                    .ok_or(MissingCost::NoMachineCanPrint)?;
 
                 let count = Decimal::from(*count);
 
-                Some(ManufacturingCost {
+                Ok(ManufacturingCost {
                     best_price: best_price.clone().scaled(count),
                     best_quality: best_quality.clone().scaled(count),
                 })
@@ -275,16 +311,40 @@ impl CostBasis {
         }
     }
 
-    /// The cost `shown_cost` picks of `variant`, split between its printed pieces, its other materials, its packaging
-    /// and its labour; none until each line of its recipe has a cost.
+    /// What each line of `variant`'s recipe costs, or why it has no cost, in the recipe's order. A line too large for a
+    /// decimal has no cost.
+    fn line_costs<'a>(
+        &'a self,
+        variant: &Record<ProductVariant>,
+    ) -> impl Iterator<Item = (&'a Record<RecipeLine>, ExactLineCost)> {
+        let environment_id = self
+            .productions
+            .get(&variant.product_version_id)
+            .map(|production| production.environment_id);
+
+        self.recipe(variant).iter().map(move |line| {
+            let cost = self
+                .element_cost(&line.element, environment_id)
+                .and_then(|cost| cost.clone().carried().map(|_| cost).map_err(|_| MissingCost::TooLarge));
+
+            (line, cost)
+        })
+    }
+
+    /// Whether each line of `variant`'s recipe has a cost.
+    pub(crate) fn complete(&self, variant: &Record<ProductVariant>) -> bool {
+        self.line_costs(variant).all(|(_, cost)| cost.is_ok())
+    }
+
+    /// The cost `shown_cost` picks of `variant`'s recipe lines that have a cost and its labour, split between its
+    /// printed pieces, its other materials, its packaging and its labour.
     pub(crate) fn cost_split(
         &self,
         variant: &Record<ProductVariant>,
         shown_cost: ShownCost,
     ) -> Option<CostSplit<Exact<Price>>> {
         let zero = || Exact::from(Price::default());
-        let production = self.productions.get(&variant.product_version_id)?;
-        let labour = production.labour_cost.clone();
+        let labour = self.productions.get(&variant.product_version_id)?.labour_cost.clone();
 
         let mut split = CostSplit {
             total: labour.clone(),
@@ -294,10 +354,9 @@ impl CostBasis {
             labour,
         };
 
-        for line in self.recipe(variant) {
-            let cost = self
-                .element_cost(&line.element, production.environment_id)?
-                .shown(shown_cost);
+        for (line, cost) in self.line_costs(variant) {
+            let Ok(cost) = cost else { continue };
+            let cost = cost.shown(shown_cost);
 
             let part = match line.element {
                 RecipeElement::PrintedPiece { .. } => &mut split.printing,
@@ -314,37 +373,34 @@ impl CostBasis {
 
     /// What `variant` costs, its labour included.
     fn variant_cost(&self, variant: &Record<ProductVariant>) -> ProductVariantCost {
-        let production = self.productions.get(&variant.product_version_id);
-        let labour_cost = production.map(|production| &production.labour_cost);
+        let labour_cost = self
+            .productions
+            .get(&variant.product_version_id)
+            .map(|production| production.labour_cost.clone());
 
-        let line_costs: Vec<(RecipeLineId, Option<ManufacturingCost<Exact<Price>>>)> = self
-            .recipe(variant)
-            .iter()
-            .map(|line| {
-                let cost =
-                    production.and_then(|production| self.element_cost(&line.element, production.environment_id));
+        let line_costs: Vec<_> = self.line_costs(variant).collect();
 
-                (line.id, cost)
+        let manufacturing_cost = labour_cost
+            .clone()
+            .map(|labour_cost| {
+                line_costs
+                    .iter()
+                    .filter_map(|(_, cost)| cost.clone().ok())
+                    .fold(ManufacturingCost::same(labour_cost), Add::add)
             })
-            .collect();
-
-        let manufacturing_cost = line_costs
-            .iter()
-            .map(|(_, cost)| cost.clone())
-            .chain([labour_cost.cloned().map(ManufacturingCost::same)])
-            .collect::<Option<Vec<_>>>()
-            .and_then(|costs| costs.into_iter().reduce(Add::add))
             .and_then(|cost| cost.carried().ok());
 
         ProductVariantCost {
             product_variant_id: variant.id,
             manufacturing_cost,
-            labour_cost: labour_cost.and_then(|cost| cost.clone().carried().ok()),
+            complete: line_costs.iter().all(|(_, cost)| cost.is_ok()),
+            labour_cost: labour_cost.and_then(|cost| cost.carried().ok()),
             recipe_lines: line_costs
                 .into_iter()
-                .map(|(recipe_line_id, cost)| RecipeLineCost {
-                    recipe_line_id,
-                    cost: cost.and_then(|cost| cost.carried().ok()),
+                .map(|(line, cost)| RecipeLineCost {
+                    recipe_line_id: line.id,
+                    cost: cost.clone().ok().and_then(|cost| cost.carried().ok()),
+                    missing: cost.err(),
                 })
                 .collect(),
         }
@@ -660,25 +716,31 @@ mod tests {
         // On the model 1: 100 g × 0.02 €/g × 1.05 + 2 h × 1 €/h = 4.1 €. On the model 2: 80 g × 0.02 €/g × 1.05
         // + 3 h × 1 €/h = 4.68 €, or 5.28 € on the dearer machine.
         assert_eq!(
-            basis.element_cost(&pieces(1), WORKSHOP),
-            Some(ManufacturingCost {
+            basis.element_cost(&pieces(1), Some(WORKSHOP)),
+            Ok(ManufacturingCost {
                 best_price: Exact::from(Price::from_euros(dec!(4.1))),
                 best_quality: Exact::from(Price::from_euros(dec!(4.68))),
             })
         );
         assert_eq!(
-            basis.element_cost(&pieces(2), WORKSHOP),
-            Some(ManufacturingCost {
+            basis.element_cost(&pieces(2), Some(WORKSHOP)),
+            Ok(ManufacturingCost {
                 best_price: Exact::from(Price::from_euros(dec!(8.2))),
                 best_quality: Exact::from(Price::from_euros(dec!(9.36))),
             })
         );
         // Only on the model 1 in the annex: 100 g × 0.02 €/g × 1.05 + 2 h × 0.1 €/h = 2.3 €.
         assert_eq!(
-            basis.element_cost(&pieces(1), ANNEX),
-            Some(ManufacturingCost::same(Exact::from(Price::from_euros(dec!(2.3)))))
+            basis.element_cost(&pieces(1), Some(ANNEX)),
+            Ok(ManufacturingCost::same(Exact::from(Price::from_euros(dec!(2.3)))))
         );
-        assert_eq!(basis.element_cost(&pieces(1), EnvironmentId(3)), None);
+
+        for environment_id in [Some(EnvironmentId(3)), None] {
+            assert_eq!(
+                basis.element_cost(&pieces(1), environment_id),
+                Err(MissingCost::NoMachineCanPrint)
+            );
+        }
     }
 
     #[test]
@@ -695,19 +757,23 @@ mod tests {
                 product_variant_id: VARIANT,
                 // 8.2 + 1.935 + 0.3 + 10 and 9.36 + 1.935 + 0.3 + 10.
                 manufacturing_cost: cost(dec!(20.435), dec!(21.595)),
+                complete: true,
                 labour_cost: Some(Price::from_euros(10)),
                 recipe_lines: vec![
                     RecipeLineCost {
                         recipe_line_id: RecipeLineId(1),
                         cost: cost(dec!(8.2), dec!(9.36)),
+                        missing: None,
                     },
                     RecipeLineCost {
                         recipe_line_id: RecipeLineId(2),
                         cost: cost(dec!(1.935), dec!(1.935)),
+                        missing: None,
                     },
                     RecipeLineCost {
                         recipe_line_id: RecipeLineId(3),
                         cost: cost(dec!(0.3), dec!(0.3)),
+                        missing: None,
                     },
                 ],
             }
@@ -735,11 +801,22 @@ mod tests {
     }
 
     #[test]
-    fn a_variant_has_no_cost_until_each_line_has_one() {
+    fn a_variant_adds_up_the_lines_that_have_a_cost_and_tells_why_the_others_have_none() {
         let lines = [line(1, pieces(1)), line(2, material(CABLE, dec!(1.5)))];
 
-        let mut unpriced = basis(&lines);
-        unpriced.material_prices.clear();
+        let mut unpriced_material = basis(&lines);
+        unpriced_material.material_prices.clear();
+
+        let mut huge_material = basis(&lines);
+        huge_material
+            .material_prices
+            .insert(CABLE, unit_price(Decimal::MAX, dec!(1)));
+
+        let mut unpriced_filament = basis(&lines);
+        unpriced_filament.filament_prices.clear();
+
+        let mut unprofiled = basis(&lines);
+        unprofiled.profiles.insert(PIECE_VERSION, Vec::new());
 
         let mut unprintable = basis(&lines);
         unprintable
@@ -749,14 +826,42 @@ mod tests {
         let mut elsewhere = basis(&lines);
         elsewhere.productions.get_mut(&VERSION).unwrap().environment_id = EnvironmentId(3);
 
-        for (basis, unknown_line) in [(unpriced, 1), (unprintable, 0), (elsewhere, 0)] {
+        // The piece, 4.1 € or 4.68 €, and the labour; or the cable, 1.935 €, and the labour.
+        let without_cable = (1, cost(dec!(14.1), dec!(14.68)));
+        let without_piece = (0, cost(dec!(11.935), dec!(11.935)));
+
+        for (basis, missing, (missing_line, manufacturing_cost)) in [
+            (unpriced_material, MissingCost::MaterialWithoutOffer, without_cable),
+            (huge_material, MissingCost::TooLarge, without_cable),
+            (unpriced_filament, MissingCost::FilamentWithoutOffer, without_piece),
+            (unprofiled, MissingCost::PieceWithoutProfile, without_piece),
+            (unprintable, MissingCost::NoMachineCanPrint, without_piece),
+            (elsewhere, MissingCost::NoMachineCanPrint, without_piece),
+        ] {
             let variant_cost = basis.variant_cost(&variant());
 
-            assert_eq!(variant_cost.manufacturing_cost, None);
-            assert_eq!(basis.cost_split(&variant(), ShownCost::BestQuality), None);
+            assert_eq!(
+                (variant_cost.manufacturing_cost, variant_cost.complete),
+                (manufacturing_cost, false),
+                "{missing:?}"
+            );
+            assert_eq!(
+                basis
+                    .cost_split(&variant(), ShownCost::BestQuality)
+                    .and_then(|split| split.carried().ok())
+                    .map(|split| split.total),
+                manufacturing_cost.map(|cost| cost.best_quality)
+            );
+            assert!(!basis.complete(&variant()));
 
             for (index, line) in variant_cost.recipe_lines.iter().enumerate() {
-                assert_eq!(line.cost.is_none(), index == unknown_line, "{basis:?}");
+                let without_cost = index == missing_line;
+
+                assert_eq!(
+                    (line.cost.is_none(), line.missing),
+                    (without_cost, without_cost.then_some(missing)),
+                    "{missing:?}"
+                );
             }
         }
     }
@@ -839,6 +944,7 @@ mod tests {
         let labour_only = |product_variant_id| ProductVariantCost {
             product_variant_id,
             manufacturing_cost: cost(dec!(20), dec!(20)),
+            complete: true,
             labour_cost: Some(Price::from_euros(20)),
             recipe_lines: Vec::new(),
         };
