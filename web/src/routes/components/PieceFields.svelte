@@ -1,6 +1,5 @@
 <script lang="ts">
 	import FileDrop from '#lib/components/FileDrop.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -34,17 +33,14 @@
 		: ''}"
 >
 	<Field.Field>
-		<HintedLabel
-			for="piece-reference"
-			required
-			label={m.piece_reference()}
-			hint={m.piece_reference_hint()}
-		/>
+		<Field.Label for="piece-reference" required hint={m.piece_reference_hint()}>
+			{m.piece_reference()}
+		</Field.Label>
 		<Input id="piece-reference" class="font-mono" required bind:value={piece.reference} />
 	</Field.Field>
 	{#if creating}
 		<Field.Field>
-			<HintedLabel for="piece-file" label={m.piece_file()} hint={m.piece_file_hint()} />
+			<Field.Label for="piece-file" hint={m.piece_file_hint()}>{m.piece_file()}</Field.Label>
 			<FileDrop
 				id="piece-file"
 				accept=".3mf"

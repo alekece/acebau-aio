@@ -28,7 +28,6 @@
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
@@ -903,11 +902,9 @@
 									{m.option_source()}
 								</Table.Head>
 								<Table.Head class="w-56 min-w-56">
-									<HintedLabel
-										for="option-0-name"
-										label={m.option_name()}
-										hint={m.option_name_hint()}
-									/>
+									<Field.Label for="option-0-name" hint={m.option_name_hint()}>
+										{m.option_name()}
+									</Field.Label>
 								</Table.Head>
 								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
 								<Table.Head class="w-28 min-w-28">
@@ -1108,7 +1105,7 @@
 		<Field.Group>
 			<VariantFields bind:values={draftValues} options={variantChoices} onchange={previewSku} />
 			<Field.Field>
-				<HintedLabel for="variant-sku" label={m.variant_sku()} hint={m.variant_sku_hint()} />
+				<Field.Label for="variant-sku" hint={m.variant_sku_hint()}>{m.variant_sku()}</Field.Label>
 				<ShownValue
 					id="variant-sku"
 					class="font-mono"
