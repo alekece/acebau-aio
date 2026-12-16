@@ -3594,6 +3594,22 @@ mod tests {
             "a copy takes its source's recipe, keeping its piece versions"
         );
 
+        let (status, error) = app
+            .json(
+                "PATCH",
+                &format!("{wheat_uri}/recipe-lines/{}", base["id"]),
+                &json!({ "kind": "printed_piece", "count": 5 }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+        assert_eq!(error["code"], "not_found");
+        assert_eq!(
+            recipe(&app, &moka_uri).await,
+            recipe_of_moka,
+            "a line is changed only through its own variant"
+        );
+
         let (status, linen) = app
             .json(
                 "POST",
