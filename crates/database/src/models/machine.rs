@@ -778,6 +778,37 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_machine_touches_nothing(pool: PgPool) {
+        sqlx::raw_sql(
+            "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
+             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             VALUES ('Lorient', 0.2, 0.5, 20)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut database = Database::from(pool);
+        let new = machine(549, 45, 0).validate().unwrap();
+
+        let inserted = database.repository::<Machine>().insert(&new).await.unwrap();
+
+        assert_eq!(
+            database
+                .repository::<Machine>()
+                .deletion_impact(inserted.id)
+                .await
+                .unwrap(),
+            []
+        );
+        assert!(matches!(
+            database.repository::<Machine>().deletion_impact(MachineId(0)).await,
+            Err(Error::NotFound)
+        ));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn expanded_machines_are_read_by_their_ids_and_page_by_page(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \

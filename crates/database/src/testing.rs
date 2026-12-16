@@ -316,7 +316,7 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
     expected: &[Impact],
 ) where
     E: Entity,
-    E::Id: Copy + Debug,
+    E::Id: Copy + Debug + Send,
     Database: Repository<E>,
     for<'a> Transaction<'a>: Repository<E>,
 {

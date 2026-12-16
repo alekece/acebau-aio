@@ -111,7 +111,11 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
     }
 
     /// See [`Repository::deletion_impact`].
-    pub fn deletion_impact(self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send {
+    pub fn deletion_impact(self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send
+    where
+        C: Send,
+        E::Id: Send,
+    {
         self.connection.deletion_impact(id)
     }
 

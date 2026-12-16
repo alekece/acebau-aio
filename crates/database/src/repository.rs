@@ -1,4 +1,4 @@
-use std::{any::type_name, future::Future, num::NonZeroUsize};
+use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
     Connection, Entity, Error, Expandable, Expanded, Identity, Impact, IsolationLevel, Page, PageQuery, Record,
@@ -93,15 +93,20 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
 
-    /// What deleting the record `id` deletes with it, each item with what it takes along, by kind then label.
-    /// Fails with [`Error::NotFound`] when it does not exist, and with [`Error::IsolationLevel`] inside a transaction
+    /// What deleting the record `id` deletes with it, each item with what it takes along, by kind then label: by
+    /// default nothing, so a type whose deletion touches no other record need not implement it. Fails with
+    /// [`Error::NotFound`] when it does not exist, and may fail with [`Error::IsolationLevel`] inside a transaction
     /// weaker than repeatable read.
-    ///
-    /// # Panics
-    ///
-    /// When the type does not list its deletion impact yet.
-    fn deletion_impact(&mut self, _id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send {
-        async { unimplemented!("{} does not list its deletion impact yet", type_name::<E>()) }
+    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send
+    where
+        Self: Send,
+        E::Id: Send,
+    {
+        async move {
+            self.ensure_exists(id).await?;
+
+            Ok(Vec::new())
+        }
     }
 
     /// Stores a new record and reads it back expanded; nothing is stored when it cannot be read. Fails as
