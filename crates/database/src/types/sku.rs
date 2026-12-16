@@ -83,12 +83,10 @@ impl<'a> SkuBuilder<'a> {
     /// The SKU the pattern makes from the codes, each part without a code left out with its separator, the options
     /// being the codes of the values joined by dashes; none when it is blank.
     pub fn build(&self) -> Option<Sku> {
-        let code_text = |code: &Option<Code>| code.as_ref().map(Code::to_string).unwrap_or_default();
-
         let text = self.pattern.fill(|part| match part {
-            SkuPart::Collection => code_text(&self.collection),
-            SkuPart::Category => code_text(&self.category),
-            SkuPart::Name => code_text(&self.name),
+            SkuPart::Collection => self.collection.as_ref().map(Code::to_string).unwrap_or_default(),
+            SkuPart::Category => self.category.as_ref().map(Code::to_string).unwrap_or_default(),
+            SkuPart::Name => self.name.as_ref().map(Code::to_string).unwrap_or_default(),
             SkuPart::Options => self.values.iter().map(Code::to_string).collect::<Vec<_>>().join("-"),
         });
 
