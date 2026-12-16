@@ -1,8 +1,6 @@
 //! The products the brand sells, their versions, the versions' files, options and variants, and the variants'
 //! recipes, what they cost to make and the margins they leave.
 
-use std::collections::HashSet;
-
 use acebau_database::{
     Connection, Database, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
@@ -11,10 +9,10 @@ use acebau_database::{
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
         ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview,
-        SkuPreviewRequest,
+        ProductVersionOptions, ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
+        SkuPreview, SkuPreviewRequest,
     },
-    types::{Sku, SkuBuilder},
+    types::SkuBuilder,
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
         ProductVersionFigures, ProductVersionFiguresFilter, SkuSpec, SkuSpecFilter,
@@ -714,30 +712,30 @@ pub async fn add_product_variant(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let values = ProductVariant::order_values(&new.values, &options)
+    let values = options
+        .try_sort(&new.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::InvalidValues))?;
 
     let spec = transaction
         .view::<SkuSpec>()
-        .find(SkuSpecFilter::from_variant(product_version_id, &values))
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .embed_taken(),
+        )
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
 
-    let variants = transaction
-        .repository::<ProductVariant>()
-        .find(ProductVariantFilter::from_product_version(product_version_id))
-        .await?;
-
-    let taken: HashSet<Sku> = variants.into_iter().map(|variant| variant.data.sku).collect();
+    let taken = spec.taken.unwrap_or_default();
 
     let sku = SkuBuilder::new(&spec.pattern)
         .collection(spec.collection)
         .category(spec.category)
         .name(spec.name)
         .values(spec.values)
-        .numbered(&taken)
+        .numbered(&taken.skus)
         .build()
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 
@@ -791,33 +789,27 @@ pub async fn preview_product_variant_sku(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let Some(values) = ProductVariant::order_values(&request.values, &options).map_err(Error::from)? else {
+    let Some(values) = options.try_sort(&request.values).map_err(Error::from)? else {
         return Ok(Json(SkuPreview::None));
     };
 
     let spec = transaction
         .view::<SkuSpec>()
-        .find(SkuSpecFilter::from_variant(product_version_id, &values))
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .excluding(request.excluded_variant_id)
+                .embed_taken(),
+        )
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
 
     let pattern = request.pattern.unwrap_or(spec.pattern);
 
-    let variants = transaction
-        .repository::<ProductVariant>()
-        .find(ProductVariantFilter::from_product_version(product_version_id))
-        .await?;
-
     transaction.commit().await?;
 
-    let others: Vec<_> = variants
-        .into_iter()
-        .filter(|variant| Some(variant.id) != request.excluded_variant_id)
-        .collect();
-
-    let values_taken = others.iter().any(|variant| variant.values == values);
-    let taken: HashSet<Sku> = others.into_iter().map(|variant| variant.data.sku).collect();
+    let taken = spec.taken.unwrap_or_default();
 
     let builder = SkuBuilder::new(&pattern)
         .collection(spec.collection)
@@ -827,8 +819,8 @@ pub async fn preview_product_variant_sku(
 
     Ok(Json(SkuPreview::new(
         builder.build(),
-        builder.numbered(&taken).build(),
-        values_taken,
+        builder.numbered(&taken.skus).build(),
+        taken.values,
     )))
 }
 
@@ -871,30 +863,30 @@ pub async fn copy_product_variant(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let values = ProductVariant::order_values(&copy.values, &options)
+    let values = options
+        .try_sort(&copy.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::InvalidValues))?;
 
     let spec = transaction
         .view::<SkuSpec>()
-        .find(SkuSpecFilter::from_variant(product_version_id, &values))
+        .find(
+            SkuSpecFilter::from_product_version(product_version_id)
+                .for_values(&values)
+                .embed_taken(),
+        )
         .await?
         .pop()
         .ok_or(Error::NotFound)?;
 
-    let variants = transaction
-        .repository::<ProductVariant>()
-        .find(ProductVariantFilter::from_product_version(product_version_id))
-        .await?;
-
-    let taken: HashSet<Sku> = variants.into_iter().map(|variant| variant.data.sku).collect();
+    let taken = spec.taken.unwrap_or_default();
 
     let sku = SkuBuilder::new(&spec.pattern)
         .collection(spec.collection)
         .category(spec.category)
         .name(spec.name)
         .values(spec.values)
-        .numbered(&taken)
+        .numbered(&taken.skus)
         .build()
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 
@@ -1046,13 +1038,14 @@ pub async fn regenerate_product_variant_sku(
         .find(ProductVersionOptionFilter::from_product_version(product_version_id))
         .await?;
 
-    let values = ProductVariant::order_values(&variant.values, &options)
+    let values = options
+        .try_sort(&variant.values)
         .map_err(Error::from)?
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 
     let spec = transaction
         .view::<SkuSpec>()
-        .find(SkuSpecFilter::from_variant(product_version_id, &values))
+        .find(SkuSpecFilter::from_product_version(product_version_id).for_values(&values))
         .await?
         .pop()
         .ok_or(Error::NotFound)?;

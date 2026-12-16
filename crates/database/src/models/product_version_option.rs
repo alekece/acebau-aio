@@ -13,7 +13,10 @@ use thiserror::Error;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{ProductId, ProductVariant, ProductVersionId, ReferentialEntryId, ReferentialId},
+    models::{
+        ProductId, ProductVariant, ProductVariantError, ProductVariantValue, ProductVersionId, ReferentialEntryId,
+        ReferentialId,
+    },
     types::NonBlank,
 };
 
@@ -99,6 +102,14 @@ pub struct ProductVersionOptionFilter {
     pub product_version: Option<ProductVersionId>,
 }
 
+/// The options of a product version, in their order.
+pub trait ProductVersionOptions {
+    /// `values` sorted in the order of these options; none when an option that uses values lacks its value. Fails with
+    /// [`ProductVariantError::InvalidValues`] unless each value is one its option uses, at most one per option.
+    fn try_sort(&self, values: &[ProductVariantValue])
+    -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError>;
+}
+
 impl ProductVersionOptionFilter {
     /// The options of the version `product_version_id`.
     pub fn from_product_version(product_version_id: ProductVersionId) -> Self {
@@ -144,6 +155,34 @@ impl ProductVersionOption {
         .bind(ids)
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
+    }
+}
+
+impl ProductVersionOptions for [Record<ProductVersionOption>] {
+    fn try_sort(
+        &self,
+        values: &[ProductVariantValue],
+    ) -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError> {
+        let options: Vec<_> = self.iter().filter(|option| !option.value_ids.is_empty()).collect();
+
+        let ordered = options
+            .iter()
+            .filter_map(|option| {
+                let mut given = values.iter().filter(|value| value.option_id == option.id);
+
+                match (given.next(), given.next()) {
+                    (None, _) => None,
+                    (Some(value), None) if option.value_ids.contains(&value.value_id) => Some(Ok(*value)),
+                    _ => Some(Err(ProductVariantError::InvalidValues)),
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        if ordered.len() != values.len() {
+            return Err(ProductVariantError::InvalidValues);
+        }
+
+        Ok((ordered.len() == options.len()).then_some(ordered))
     }
 }
 
@@ -523,6 +562,44 @@ mod tests {
     thread_local! {
         /// The values a patch gives, which the contract's plain functions read.
         static PATCHED_VALUES: Cell<Option<ReferentialEntryId>> = const { Cell::new(None) };
+    }
+
+    #[test]
+    fn a_variant_takes_one_used_value_of_each_option_with_values() {
+        let option = |id, value_ids: &[i64]| Record {
+            id: ProductVersionOptionId(id),
+            data: ProductVersionOption {
+                product_version_id: ProductVersionId(1),
+                referential_id: ReferentialId(1),
+                name: None,
+                value_ids: value_ids.iter().copied().map(ReferentialEntryId::new).collect(),
+            },
+        };
+        let value = |option_id, value_id| ProductVariantValue {
+            option_id: ProductVersionOptionId(option_id),
+            value_id: ReferentialEntryId::new(value_id),
+        };
+        let options = [option(1, &[10, 11]), option(2, &[]), option(3, &[30])];
+
+        assert_eq!(
+            options.try_sort(&[value(3, 30), value(1, 11)]),
+            Ok(Some(vec![value(1, 11), value(3, 30)])),
+            "values follow the options, and an option without values takes none"
+        );
+        assert_eq!(options.try_sort(&[value(1, 11)]), Ok(None), "an option lacks its value");
+
+        for values in [
+            vec![value(1, 11), value(1, 10), value(3, 30)],
+            vec![value(1, 30), value(3, 30)],
+            vec![value(1, 11), value(2, 11), value(3, 30)],
+            vec![value(1, 11), value(3, 30), value(4, 40)],
+        ] {
+            assert_eq!(
+                options.try_sort(&values),
+                Err(ProductVariantError::InvalidValues),
+                "{values:?}"
+            );
+        }
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
