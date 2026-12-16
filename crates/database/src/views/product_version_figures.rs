@@ -22,8 +22,7 @@ pub struct Span<T> {
 }
 
 /// What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-/// their span. A span leaves out the archived variants and the variants without the figure, and a span of costs or
-/// margins those whose recipe has a line without a cost.
+/// their span. A span leaves out the archived variants and the variants without the figure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -46,6 +45,9 @@ pub struct ProductVersionFigures {
     /// None without an active variant that has one.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub reseller_margin: Option<Span<Margin>>,
+    /// Whether each active variant's recipe lines all have a cost; when not, the span of the manufacturing costs counts
+    /// some as minimums and the spans of the margins some as maximums.
+    pub complete: bool,
 }
 
 /// Which versions' figures to find: every version's, or only those of a version, of the current version of each
@@ -88,15 +90,18 @@ impl ProductVersionFigures {
             .map(|(_, figures)| figures)
             .collect();
 
-        let costed = || active.iter().filter(|figures| figures.complete);
-
         Self {
             product_version_id,
             price: Span::new(active.iter().map(|figures| figures.price)),
             reseller_price: Span::new(active.iter().map(|figures| figures.reseller_price)),
-            manufacturing_cost: Span::new(costed().filter_map(|figures| Some(figures.manufacturing_cost?.total))),
-            direct_margin: Span::new(costed().filter_map(|figures| figures.direct_margin)),
-            reseller_margin: Span::new(costed().filter_map(|figures| figures.reseller_margin)),
+            manufacturing_cost: Span::new(
+                active
+                    .iter()
+                    .filter_map(|figures| Some(figures.manufacturing_cost?.total)),
+            ),
+            direct_margin: Span::new(active.iter().filter_map(|figures| figures.direct_margin)),
+            reseller_margin: Span::new(active.iter().filter_map(|figures| figures.reseller_margin)),
+            complete: active.iter().all(|figures| figures.complete),
             variants: variants.into_iter().map(|(_, figures)| figures).collect(),
         }
     }

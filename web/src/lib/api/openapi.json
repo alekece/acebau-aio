@@ -3947,7 +3947,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's\nfigures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants\nthat have it, a cost or a margin only among those whose recipe lines all have a cost.",
+        "summary": "Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's\nfigures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants\nthat have it, saying when a variant's cost among them is a minimum.",
         "operationId": "get_product_version_figures",
         "parameters": [
           {
@@ -9803,7 +9803,7 @@
       },
       "ProductVersionFigures": {
         "type": "object",
-        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants and the variants without the figure, and a span of costs or\nmargins those whose recipe has a line without a cost.",
+        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants and the variants without the figure.",
         "required": [
           "product_version_id",
           "variants",
@@ -9811,9 +9811,14 @@
           "reseller_price",
           "manufacturing_cost",
           "direct_margin",
-          "reseller_margin"
+          "reseller_margin",
+          "complete"
         ],
         "properties": {
+          "complete": {
+            "type": "boolean",
+            "description": "Whether each active variant's recipe lines all have a cost; when not, the span of the manufacturing costs counts\nsome as minimums and the spans of the margins some as maximums."
+          },
           "direct_margin": {
             "oneOf": [
               {
