@@ -303,7 +303,7 @@ pub async fn delete_product_version(
 
 /// Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
 /// figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
-/// that have it, a cost or a margin only among those whose recipe lines all have a cost.
+/// that have it, saying when a variant's cost among them is a minimum.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/figures",
@@ -4392,6 +4392,7 @@ mod tests {
                 "manufacturing_cost": null,
                 "direct_margin": null,
                 "reseller_margin": null,
+                "complete": true,
             })
         );
 
@@ -4529,21 +4530,36 @@ mod tests {
                 &figures["manufacturing_cost"],
                 &figures["direct_margin"],
                 &figures["reseller_margin"],
+                &figures["complete"],
             ),
             (
                 &span(json!("90"), json!("150")),
                 &span(json!("40.9090909091"), json!("68.1818181818")),
-                &span(json!("12.235"), json!("12.88")),
+                &span(json!("10"), json!("12.88")),
                 &span(
-                    margin("0.8980416667", json!(false)),
+                    margin("0.8888888889", Value::Null),
                     margin("0.9141333333", json!(false))
                 ),
                 &span(
-                    margin("0.7756916667", json!(true)),
+                    margin("0.7555555556", json!(true)),
                     margin("0.8110933333", json!(false))
                 ),
+                &json!(false),
             ),
-            "spans leave out the archived variant, and from the cost and the margins the one with a line without a cost"
+            "spans leave out the archived variant, and count the one with a line without a cost at its minimum cost and \
+             maximum margins"
+        );
+
+        let (status, body) = app.json("PATCH", &linen_uri, &json!({ "archived": true })).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let figures = app.get(&figures_uri).await.1;
+
+        assert_eq!(
+            (&figures["manufacturing_cost"], &figures["complete"]),
+            (&span(json!("12.235"), json!("12.88")), &json!(true)),
+            "an archived variant leaves the spans and their completeness alone"
         );
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/figures")).await.0,

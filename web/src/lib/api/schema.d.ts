@@ -680,7 +680,7 @@ export interface paths {
 		/**
 		 * Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
 		 *     figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
-		 *     that have it, a cost or a margin only among those whose recipe lines all have a cost.
+		 *     that have it, saying when a variant's cost among them is a minimum.
 		 */
 		get: operations['get_product_version_figures'];
 		put?: never;
@@ -2137,10 +2137,14 @@ export interface components {
 		};
 		/**
 		 * @description What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-		 *     their span. A span leaves out the archived variants and the variants without the figure, and a span of costs or
-		 *     margins those whose recipe has a line without a cost.
+		 *     their span. A span leaves out the archived variants and the variants without the figure.
 		 */
 		ProductVersionFigures: {
+			/**
+			 * @description Whether each active variant's recipe lines all have a cost; when not, the span of the manufacturing costs counts
+			 *     some as minimums and the spans of the margins some as maximums.
+			 */
+			complete: boolean;
 			direct_margin: components['schemas']['Span_Margin'] | null;
 			manufacturing_cost: components['schemas']['Span_Price'] | null;
 			price: components['schemas']['Span_Price'] | null;

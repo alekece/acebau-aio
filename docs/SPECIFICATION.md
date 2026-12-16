@@ -120,7 +120,8 @@ Each screen's design refines these rules.
   profile and machine that print it for least, and at **best quality**, each piece on its best rated profile, then
   for least. When a line of its recipe has no cost, such as a material without an offer or a piece no machine of its
   environment can print, the line tells why and the variant's cost adds up its other lines and its labour: it is a
-  minimum, and its margins are maximums, which warn only when under their target.
+  minimum, and its margins are maximums, which warn only when under their target. A figure over several variants
+  counts such a variant at its minimum cost and maximum margins, and says it does.
 - The **labour** is one all-in time required on the product version, from starting the machines to packing, at the
   labour rate of the environment the version is made in.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
@@ -268,9 +269,9 @@ its own page under it.
   and for the environment when there is more than one. A copy starts from the labour time and environment of its
   source's current version.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
-  price (the reseller price on hover), the manufacturing cost and both margins. Archived variants, and for a cost or
-  a margin the variants whose cost is a minimum, are left out. Then the version with its assembled 3D model, the
-  fields, the options, the variants and the files (a notice, a visual, a label…, each with a type).
+  price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
+  the version with its assembled 3D model, the fields, the options, the variants and the files (a notice, a visual, a
+  label…, each with a type).
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.
