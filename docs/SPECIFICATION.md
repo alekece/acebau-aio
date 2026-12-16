@@ -49,7 +49,7 @@ Every screen follows the same rules, so what is learnt on one works on the other
 - **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and is permanent.
   It deletes everything that depends on the item: what belongs to it, what refers to it, and what those take with
   them. The confirmation lists them grouped by kind. There, an item referring to the deleted one can take another
-  value of the same kind instead, saved at once, and is then kept; a value its own rules refuse, such as one making
+  value of the same kind instead, and is then kept; a value its own rules refuse, such as one making
   two products alike, is not saved and the confirmation says why. What depends on an item never prevents its
   deletion.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
