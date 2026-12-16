@@ -1,6 +1,8 @@
 //! The products the brand sells, their versions, the versions' files, options and variants, and the variants'
 //! recipes, what they cost to make and the margins they leave.
 
+use std::collections::HashSet;
+
 use acebau_database::{
     Connection, Database, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
@@ -9,10 +11,10 @@ use acebau_database::{
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
         ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, Settings, SkuPreview,
-        SkuPreviewRequest,
+        ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, ReferentialEntry,
+        ReferentialEntryId, Settings, SkuPreview, SkuPreviewRequest,
     },
-    types::SkuBuilder,
+    types::{Sku, SkuBuilder},
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
         ProductVersionFigures, ProductVersionFiguresFilter,
@@ -707,6 +709,58 @@ pub async fn add_product_variant(
         .fetch_of(product_id, product_version_id)
         .await?;
 
+    let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = ProductVariant::order_values(&new.values, &options)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
+
+    let product = transaction.repository::<Product>().fetch_by_id(product_id).await?;
+
+    let collection = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.collection_id))
+        .await?;
+
+    let category = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.category_id))
+        .await?;
+
+    let mut value_codes = Vec::new();
+
+    for value in &values {
+        let entry = transaction
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(value.value_id)
+            .await?;
+
+        value_codes.extend(entry.shape.code().cloned());
+    }
+
+    let variants = transaction
+        .repository::<ProductVariant>()
+        .find(ProductVariantFilter::from_product_version(product_version_id))
+        .await?;
+
+    let taken: HashSet<Sku> = variants.into_iter().map(|variant| variant.data.sku).collect();
+
+    let sku = SkuBuilder::new(&pattern)
+        .collection(collection.shape.code().cloned())
+        .category(category.shape.code().cloned())
+        .name(product.code.clone())
+        .values(value_codes)
+        .numbered(&taken)
+        .build()
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let new = NewProductVariant { sku: Some(sku), ..new };
+
     let record = transaction
         .repository::<ProductVariant>()
         .insert(&(product_version_id, new))
@@ -745,14 +799,74 @@ pub async fn preview_product_variant_sku(
 ) -> Result<Json<SkuPreview>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    let sku_preview = transaction
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, product_version_id)
+        .await?;
+
+    let pattern = match request.pattern {
+        Some(pattern) => pattern,
+        None => transaction.singleton::<Settings>().fetch().await?.sku_pattern,
+    };
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let Some(values) = ProductVariant::order_values(&request.values, &options).map_err(Error::from)? else {
+        return Ok(Json(SkuPreview::None));
+    };
+
+    let product = transaction.repository::<Product>().fetch_by_id(product_id).await?;
+
+    let collection = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.collection_id))
+        .await?;
+
+    let category = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.category_id))
+        .await?;
+
+    let mut value_codes = Vec::new();
+
+    for value in &values {
+        let entry = transaction
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(value.value_id)
+            .await?;
+
+        value_codes.extend(entry.shape.code().cloned());
+    }
+
+    let variants = transaction
         .repository::<ProductVariant>()
-        .preview_sku(product_id, product_version_id, &request)
+        .find(ProductVariantFilter::from_product_version(product_version_id))
         .await?;
 
     transaction.commit().await?;
 
-    Ok(Json(sku_preview))
+    let others: Vec<_> = variants
+        .into_iter()
+        .filter(|variant| Some(variant.id) != request.excluded_variant_id)
+        .collect();
+
+    let values_taken = others.iter().any(|variant| variant.values == values);
+    let taken: HashSet<Sku> = others.into_iter().map(|variant| variant.data.sku).collect();
+
+    let builder = SkuBuilder::new(&pattern)
+        .collection(collection.shape.code().cloned())
+        .category(category.shape.code().cloned())
+        .name(product.code.clone())
+        .values(value_codes);
+
+    Ok(Json(SkuPreview::new(
+        builder.build(),
+        builder.numbered(&taken).build(),
+        values_taken,
+    )))
 }
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
@@ -782,10 +896,71 @@ pub async fn copy_product_variant(
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
-    let record = database
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVariant>()
+        .fetch_of(product_id, product_version_id, product_variant_id)
+        .await?;
+
+    let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
+
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = ProductVariant::order_values(&copy.values, &options)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
+
+    let product = transaction.repository::<Product>().fetch_by_id(product_id).await?;
+
+    let collection = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.collection_id))
+        .await?;
+
+    let category = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.category_id))
+        .await?;
+
+    let mut value_codes = Vec::new();
+
+    for value in &values {
+        let entry = transaction
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(value.value_id)
+            .await?;
+
+        value_codes.extend(entry.shape.code().cloned());
+    }
+
+    let variants = transaction
+        .repository::<ProductVariant>()
+        .find(ProductVariantFilter::from_product_version(product_version_id))
+        .await?;
+
+    let taken: HashSet<Sku> = variants.into_iter().map(|variant| variant.data.sku).collect();
+
+    let sku = SkuBuilder::new(&pattern)
+        .collection(collection.shape.code().cloned())
+        .category(category.shape.code().cloned())
+        .name(product.code.clone())
+        .values(value_codes)
+        .numbered(&taken)
+        .build()
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let copy = ProductVariantCopy { sku: Some(sku), ..copy };
+
+    let record = transaction
         .repository::<ProductVariant>()
         .copy_of(product_id, product_version_id, product_variant_id, copy)
         .await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -923,12 +1098,44 @@ pub async fn regenerate_product_variant_sku(
 
     let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
 
-    let sku = transaction
-        .repository::<ProductVariant>()
-        .sku_builder(&pattern, product_version_id, &variant.values)
-        .await?
-        .as_ref()
-        .and_then(SkuBuilder::build)
+    let options = transaction
+        .repository::<ProductVersionOption>()
+        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .await?;
+
+    let values = ProductVariant::order_values(&variant.values, &options)
+        .map_err(Error::from)?
+        .ok_or(Error::from(ProductVariantError::NoSku))?;
+
+    let product = transaction.repository::<Product>().fetch_by_id(product_id).await?;
+
+    let collection = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.collection_id))
+        .await?;
+
+    let category = transaction
+        .repository::<ReferentialEntry>()
+        .fetch_by_id(ReferentialEntryId::new(*product.category_id))
+        .await?;
+
+    let mut value_codes = Vec::new();
+
+    for value in &values {
+        let entry = transaction
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(value.value_id)
+            .await?;
+
+        value_codes.extend(entry.shape.code().cloned());
+    }
+
+    let sku = SkuBuilder::new(&pattern)
+        .collection(collection.shape.code().cloned())
+        .category(category.shape.code().cloned())
+        .name(product.code.clone())
+        .values(value_codes)
+        .build()
         .ok_or(Error::from(ProductVariantError::NoSku))?;
 
     let patch = ProductVariantPatch {

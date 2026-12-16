@@ -64,7 +64,7 @@ mod tests {
             ProductVariant, ProductVariantValue, ProductVersion, ProductVersionOption, Referential, ReferentialEntry,
         },
         testing::{assert_view_contract, name, product, referential},
-        types::NonNegative,
+        types::{NonNegative, Sku},
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -135,6 +135,7 @@ mod tests {
                     height: None,
                     weight: None,
                     copy_recipe_from: None,
+                    sku: Some(Sku::new("DESK-TI").unwrap()),
                 },
             ))
             .await

@@ -200,7 +200,7 @@ mod tests {
         Database,
         models::{NewProductVariant, NewProductVersion, ProductId},
         testing::product,
-        types::NonNegative,
+        types::{NonNegative, Sku},
     };
 
     /// Adds to `product` a version, which becomes its current one, with one variant, and gives their identifiers.
@@ -230,6 +230,7 @@ mod tests {
                     height: None,
                     weight: None,
                     copy_recipe_from: None,
+                    sku: Some(Sku::new("DESK").unwrap()),
                 },
             ))
             .await

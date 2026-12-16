@@ -1,10 +1,7 @@
 //! The variants of product versions, each a combination of the version's options with its SKU, and their PostgreSQL
 //! storage.
 
-use std::{
-    collections::{HashMap, HashSet},
-    num::NonZeroUsize,
-};
+use std::{collections::HashMap, num::NonZeroUsize};
 
 use acebau_unit::{Length, Mass, Price};
 #[cfg(feature = "serde")]
@@ -21,9 +18,9 @@ use crate::{
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, RecipeLine, ReferentialEntryId, Settings,
+        ProductVersionOptionId, RecipeLine, ReferentialEntryId,
     },
-    types::{Code, NonNegative, Positive, Sku, SkuBuilder, SkuPattern},
+    types::{NonNegative, Positive, Sku, SkuPattern},
 };
 
 /// Why a variant of a product version breaks a rule.
@@ -108,6 +105,9 @@ pub struct NewProductVariant {
     /// A variant whose recipe it starts from, as copies of its lines; without it, its recipe starts empty.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_recipe_from: Option<ProductVariantId>,
+    /// Its SKU, which only the server sets.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub sku: Option<Sku>,
 }
 
 /// A copy of a variant to add to its version, with values of its own, which gets the SKU they make.
@@ -127,6 +127,9 @@ pub struct ProductVariantCopy {
     /// Whether it takes copies of its source's recipe lines; `true` by default.
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_recipe: bool,
+    /// Its SKU, which only the server sets.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub sku: Option<Sku>,
 }
 
 /// The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
@@ -239,6 +242,19 @@ impl ProductVariantFilter {
     }
 }
 
+impl SkuPreview {
+    /// The preview of `sku`, the SKU some values make, given `numbered`, the SKU a new variant with them would get,
+    /// and whether another variant takes these values.
+    pub fn new(sku: Option<Sku>, numbered: Option<Sku>, values_taken: bool) -> Self {
+        match (sku, numbered) {
+            (None, _) => Self::None,
+            (Some(sku), _) if values_taken => Self::ValuesTaken { sku },
+            (Some(sku), Some(numbered)) if numbered != sku => Self::Numbered { sku: numbered },
+            (Some(sku), _) => Self::Free { sku },
+        }
+    }
+}
+
 impl Identity for ProductVariant {
     type Id = ProductVariantId;
 }
@@ -279,22 +295,24 @@ impl ProductVariant {
         .bind(filter.value)
     }
 
-    /// `values` in the order of `options`, the options of a version. Fails with
-    /// [`ProductVariantError::InvalidValues`] unless they give one value of each option that uses values, among those
-    /// it uses, and nothing else.
-    fn order_values(
+    /// `values` in the order of `options`, the options of a version; none when an option that uses values lacks its
+    /// value. Fails with [`ProductVariantError::InvalidValues`] unless each value is one its option uses, at most one
+    /// per option.
+    pub fn order_values(
         values: &[ProductVariantValue],
         options: &[Record<ProductVersionOption>],
-    ) -> Result<Vec<ProductVariantValue>, ProductVariantError> {
+    ) -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError> {
+        let options: Vec<_> = options.iter().filter(|option| !option.value_ids.is_empty()).collect();
+
         let ordered = options
             .iter()
-            .filter(|option| !option.value_ids.is_empty())
-            .map(|option| {
+            .filter_map(|option| {
                 let mut given = values.iter().filter(|value| value.option_id == option.id);
 
                 match (given.next(), given.next()) {
-                    (Some(value), None) if option.value_ids.contains(&value.value_id) => Ok(*value),
-                    _ => Err(ProductVariantError::InvalidValues),
+                    (None, _) => None,
+                    (Some(value), None) if option.value_ids.contains(&value.value_id) => Some(Ok(*value)),
+                    _ => Some(Err(ProductVariantError::InvalidValues)),
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -303,7 +321,7 @@ impl ProductVariant {
             return Err(ProductVariantError::InvalidValues);
         }
 
-        Ok(ordered)
+        Ok((ordered.len() == options.len()).then_some(ordered))
     }
 }
 
@@ -353,8 +371,9 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     }
 
     /// `values` checked for a variant of the version `product_version_id` and in the order of its options. Fails with
-    /// [`ProductVariantError::InvalidValues`] as [`ProductVariant::order_values`] does, and with
-    /// [`Error::VariantTaken`] when another variant of the version than `variant_id` takes them.
+    /// [`ProductVariantError::InvalidValues`] unless they give one value of each option that uses values, among those
+    /// it uses, and nothing else, and with [`Error::VariantTaken`] when another variant of the version than
+    /// `variant_id` takes them.
     async fn check_values(
         mut self,
         product_version_id: ProductVersionId,
@@ -366,114 +385,21 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .find(ProductVersionOptionFilter::from_product_version(product_version_id))
             .await?;
 
-        let ordered = ProductVariant::order_values(values, &options)?;
-
-        if self
-            .repository::<ProductVariant>()
-            .values_taken(product_version_id, variant_id, &ordered)
-            .await?
-        {
-            return Err(Error::VariantTaken);
-        }
-
-        Ok(ordered)
-    }
-
-    /// Whether a variant of the version `product_version_id` other than `variant_id` takes the values `values`.
-    async fn values_taken(
-        mut self,
-        product_version_id: ProductVersionId,
-        variant_id: Option<ProductVariantId>,
-        values: &[ProductVariantValue],
-    ) -> Result<bool, Error> {
-        let given: HashSet<_> = values.iter().collect();
+        let ordered = ProductVariant::order_values(values, &options)?.ok_or(ProductVariantError::InvalidValues)?;
 
         let variants = self
             .repository::<ProductVariant>()
             .find(ProductVariantFilter::from_product_version(product_version_id))
             .await?;
 
-        Ok(variants
+        if variants
             .iter()
-            .any(|variant| Some(variant.id) != variant_id && variant.values.iter().collect::<HashSet<_>>() == given))
-    }
-
-    /// The builder of the SKUs `pattern` makes for a variant of the version `product_version_id` taking the values
-    /// `values`, holding the codes of the version's product and of the values in the order of the version's options;
-    /// none when an option of the version that uses values lacks its value or a value no longer exists. Fails with
-    /// [`ProductVariantError::InvalidValues`] when a value is not among those its option uses or two values are of the
-    /// same option.
-    pub async fn sku_builder<'p>(
-        mut self,
-        pattern: &'p SkuPattern,
-        product_version_id: ProductVersionId,
-        values: &[ProductVariantValue],
-    ) -> Result<Option<SkuBuilder<'p>>, Error> {
-        let options = self
-            .repository::<ProductVersionOption>()
-            .find(ProductVersionOptionFilter::from_product_version(product_version_id))
-            .await?;
-
-        let (given, missing): (Vec<_>, Vec<_>) = options
-            .into_iter()
-            .filter(|option| !option.value_ids.is_empty())
-            .partition(|option| values.iter().any(|value| value.option_id == option.id));
-
-        let values = ProductVariant::order_values(values, &given)?;
-
-        if !missing.is_empty() {
-            return Ok(None);
+            .any(|variant| Some(variant.id) != variant_id && variant.values == ordered)
+        {
+            return Err(Error::VariantTaken);
         }
 
-        let (collection, category, name) = sqlx::query_as(
-            "SELECT collection.code, category.code, products.code FROM product_versions \
-             JOIN products ON products.id = product_versions.product_id \
-             JOIN referential_entries AS collection ON collection.id = products.collection_id \
-             JOIN referential_entries AS category ON category.id = products.category_id \
-             WHERE product_versions.id = $1",
-        )
-        .bind(product_version_id)
-        .fetch_one(self.executor())
-        .await?;
-
-        let value_ids: Vec<ReferentialEntryId> = values.iter().map(|value| value.value_id).collect();
-
-        let value_codes: Vec<Code> = sqlx::query_scalar(
-            "SELECT entries.code FROM unnest($1::bigint[]) WITH ORDINALITY AS given (id, position) \
-             JOIN referential_entries AS entries ON entries.id = given.id ORDER BY given.position",
-        )
-        .bind(&value_ids)
-        .fetch_all(self.executor())
-        .await?;
-
-        if value_codes.len() < value_ids.len() {
-            return Ok(None);
-        }
-
-        let builder = SkuBuilder::new(pattern)
-            .collection(collection)
-            .category(category)
-            .name(name)
-            .values(value_codes);
-
-        Ok(Some(builder))
-    }
-
-    /// The SKUs of the variants of the version `product_version_id`, except the variant `excluded_variant_id`.
-    async fn skus(
-        mut self,
-        product_version_id: ProductVersionId,
-        excluded_variant_id: Option<ProductVariantId>,
-    ) -> Result<HashSet<Sku>, Error> {
-        let skus = sqlx::query_scalar(
-            "SELECT sku FROM product_variants WHERE product_version_id = $1 AND id IS DISTINCT FROM $2",
-        )
-        .bind(product_version_id)
-        .bind(excluded_variant_id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(skus.into_iter().collect())
+        Ok(ordered)
     }
 
     /// Stores `variant` with its values and returns its identifier. Fails with [`Error::SkuTaken`] when another
@@ -629,65 +555,8 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         Ok(variant)
     }
 
-    /// The SKU the values `request` gives make for a variant of the version `product_version_id` of the product
-    /// `product_id`, from the pattern it gives or else the settings' one, and whether the variant could have it, leaving
-    /// out the variant it excludes; nothing is stored. Fails with [`Error::NotFound`] when the product has no such
-    /// version, and with [`ProductVariantError::InvalidValues`] when a value is not among those its option uses or two
-    /// values are of the same option.
-    pub async fn preview_sku(
-        mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
-        request: &SkuPreviewRequest,
-    ) -> Result<SkuPreview, Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction
-            .repository::<ProductVersion>()
-            .fetch_of(product_id, product_version_id)
-            .await?;
-
-        let pattern = match &request.pattern {
-            Some(pattern) => pattern.clone(),
-            None => transaction.singleton::<Settings>().fetch().await?.sku_pattern,
-        };
-
-        let builder = transaction
-            .repository::<ProductVariant>()
-            .sku_builder(&pattern, product_version_id, &request.values)
-            .await?;
-
-        let sku_preview = match builder.as_ref().and_then(SkuBuilder::build) {
-            None => SkuPreview::None,
-            Some(sku) => {
-                let values_taken = transaction
-                    .repository::<ProductVariant>()
-                    .values_taken(product_version_id, request.excluded_variant_id, &request.values)
-                    .await?;
-
-                if values_taken {
-                    SkuPreview::ValuesTaken { sku }
-                } else {
-                    let taken = transaction
-                        .repository::<ProductVariant>()
-                        .skus(product_version_id, request.excluded_variant_id)
-                        .await?;
-
-                    match builder.and_then(|builder| builder.numbered(&taken).build()) {
-                        Some(numbered) if numbered != sku => SkuPreview::Numbered { sku: numbered },
-                        _ => SkuPreview::Free { sku },
-                    }
-                }
-            }
-        };
-
-        transaction.commit().await?;
-
-        Ok(sku_preview)
-    }
-
     /// Adds to the version `product_version_id` of the product `product_id` a copy of its variant `id`, as `copy`
-    /// describes, with the SKU its values make. Fails with [`Error::NotFound`] when the product has no such version or
+    /// describes, with the SKU it gives. Fails with [`Error::NotFound`] when the product has no such version or
     /// the version no such variant, and otherwise as [`Repository::insert`] does.
     pub async fn copy_of(
         mut self,
@@ -717,6 +586,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 height: source.height,
                 weight: source.weight,
                 copy_recipe_from: copy.copy_recipe.then_some(id),
+                sku: copy.sku,
             }
         } else {
             NewProductVariant {
@@ -728,6 +598,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 height: None,
                 weight: None,
                 copy_recipe_from: copy.copy_recipe.then_some(id),
+                sku: copy.sku,
             }
         };
 
@@ -952,12 +823,11 @@ impl<C: Connection> ReadOnlyRepository<ProductVariant> for C {
 }
 
 impl<C: Connection> Repository<ProductVariant> for C {
-    /// Adds a variant to the version, with the SKU the settings' pattern makes from its values, followed by the
-    /// smallest number from 2 that keeps it unique within the version when another variant already has it. Fails with
-    /// [`Error::NotFound`] when the version does not exist, with [`Error::InvalidValue`] when its values are not one of
-    /// each option of the version that uses values, among those it uses, or make no SKU, with
-    /// [`Error::VariantTaken`] when another variant of the version takes its values, and with
-    /// [`Error::UnknownReference`] when its photo or the variant whose recipe it starts from does not exist.
+    /// Adds a variant to the version, with the SKU it gives. Fails with [`Error::NotFound`] when the version does not
+    /// exist, with [`Error::InvalidValue`] when its values are not one of each option of the version that uses values,
+    /// among those it uses, or it gives no SKU, with [`Error::VariantTaken`] when another variant of the version takes
+    /// its values, with [`Error::SkuTaken`] when one has its SKU, and with [`Error::UnknownReference`] when its photo or
+    /// the variant whose recipe it starts from does not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVariant),
@@ -974,19 +844,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .check_values(*product_version_id, None, &new.values)
             .await?;
 
-        let pattern = transaction.singleton::<Settings>().fetch().await?.sku_pattern;
-
-        let taken = transaction
-            .repository::<ProductVariant>()
-            .skus(*product_version_id, None)
-            .await?;
-
-        let sku = transaction
-            .repository::<ProductVariant>()
-            .sku_builder(&pattern, *product_version_id, &values)
-            .await?
-            .and_then(|builder| builder.numbered(&taken).build())
-            .ok_or(ProductVariantError::NoSku)?;
+        let sku = new.sku.clone().ok_or(ProductVariantError::NoSku)?;
 
         let variant = ProductVariant {
             product_version_id: *product_version_id,
@@ -1084,12 +942,16 @@ mod tests {
 
         assert_eq!(
             ProductVariant::order_values(&[value(3, 30), value(1, 11)], &options),
-            Ok(vec![value(1, 11), value(3, 30)]),
+            Ok(Some(vec![value(1, 11), value(3, 30)])),
             "values follow the options, and an option without values takes none"
+        );
+        assert_eq!(
+            ProductVariant::order_values(&[value(1, 11)], &options),
+            Ok(None),
+            "an option lacks its value"
         );
 
         for values in [
-            vec![value(1, 11)],
             vec![value(1, 11), value(1, 10), value(3, 30)],
             vec![value(1, 30), value(3, 30)],
             vec![value(1, 11), value(2, 11), value(3, 30)],
@@ -1160,6 +1022,7 @@ mod tests {
                 option_id: option.id,
                 value_id,
             }];
+            let sku = Sku::new(&format!("OND-LAM-DES-{code}")).unwrap();
 
             (
                 (
@@ -1173,12 +1036,13 @@ mod tests {
                         height: None,
                         weight: None,
                         copy_recipe_from: None,
+                        sku: Some(sku.clone()),
                     },
                 ),
                 ProductVariant {
                     product_version_id: version.id,
                     values,
-                    sku: Sku::new(&format!("OND-LAM-DES-{code}")).unwrap(),
+                    sku,
                     photo_file_id: None,
                     price: None,
                     length: None,

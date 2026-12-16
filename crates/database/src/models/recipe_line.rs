@@ -561,7 +561,7 @@ mod tests {
             ProductVersion,
         },
         testing::{assert_repository_contract, name, piece, product, store_filaments},
-        types::NonNegative,
+        types::{NonNegative, Sku},
     };
 
     fn count(count: i32) -> Positive<i32> {
@@ -657,6 +657,7 @@ mod tests {
                     height: None,
                     weight: None,
                     copy_recipe_from: None,
+                    sku: Some(Sku::new("DESK").unwrap()),
                 },
             ))
             .await

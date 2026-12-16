@@ -779,6 +779,7 @@ mod tests {
                         height: None,
                         weight: None,
                         copy_recipe_from: None,
+                        sku: Some(Sku::new("DESK").unwrap()),
                     },
                 ))
                 .await
