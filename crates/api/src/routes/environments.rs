@@ -94,8 +94,8 @@ pub async fn update_environment(
 }
 
 /// Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming
-/// `environment_id`, which keeps it when given another environment first. A version takes its variants along, and its
-/// product when every version of the product is made there.
+/// `environment_id`, which a replacement given to the deletion takes instead. A version takes its variants along, and
+/// its product when every version of the product is made there.
 #[utoipa::path(
     get,
     path = "/api/environments/{environment_id}/impact",
@@ -115,15 +115,19 @@ pub async fn get_environment_impact(
 }
 
 /// Deletes an environment for good, with its machines and the product versions made there, as deleting each version
-/// does.
+/// does, unless a replacement takes them.
 #[utoipa::path(
     delete,
     path = "/api/environments/{environment_id}",
     tag = "environments",
-    params(("environment_id" = EnvironmentId, Path, description = "The environment's identifier")),
+    params(
+        ("environment_id" = EnvironmentId, Path, description = "The environment's identifier"),
+        ("replacement_id" = Option<EnvironmentId>, Query, description = "Another environment, which the deleted environment's machines and product versions take instead"),
+    ),
     responses(
-        (status = NO_CONTENT, description = "The environment, its machines and the product versions made there are deleted"),
+        (status = NO_CONTENT, description = "The environment is deleted, its machines and the product versions made there moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another environment (`unknown_reference`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -131,7 +135,17 @@ pub async fn delete_environment(
     State(mut database): State<Database>,
     State(files): State<Files>,
     Path(environment_id): Path<EnvironmentId>,
+    Query(query): Query<crud::Replacement<EnvironmentId>>,
 ) -> Result<StatusCode, ErrorResponse> {
+    if let Some(replacement_id) = query.replacement_id {
+        database
+            .repository::<Environment>()
+            .delete_replacing(environment_id, replacement_id)
+            .await?;
+
+        return Ok(StatusCode::NO_CONTENT);
+    }
+
     let removed_file_keys = database
         .repository::<Environment>()
         .delete_with_removed_file_keys(environment_id)
@@ -589,28 +603,62 @@ mod tests {
         }
 
         let (status, impact) = app.get(&format!("{uri}/impact")).await;
+        let desk_parents = json!([
+            { "kind": "product", "id": versions[0].0["id"] },
+            { "kind": "product_version", "id": versions[0].1["id"] },
+        ]);
 
         assert_eq!(status, StatusCode::OK, "{impact}");
         assert_eq!(
             impact,
             json!([
-                { "kind": "machine", "id": machines[1]["id"], "label": "Alpha", "field": "environment_id", "takes": [] },
-                { "kind": "machine", "id": machines[0]["id"], "label": "Bambi", "field": "environment_id", "takes": [] },
+                {
+                    "kind": "machine",
+                    "id": machines[1]["id"],
+                    "label": "Alpha",
+                    "parents": [],
+                    "effect": "deleted",
+                    "field": "environment_id",
+                    "takes": [],
+                },
+                {
+                    "kind": "machine",
+                    "id": machines[0]["id"],
+                    "label": "Bambi",
+                    "parents": [],
+                    "effect": "deleted",
+                    "field": "environment_id",
+                    "takes": [],
+                },
                 {
                     "kind": "product_version",
                     "id": versions[0].1["id"],
                     "label": "Lamp Ondra Desk v1",
+                    "parents": [{ "kind": "product", "id": versions[0].0["id"] }],
+                    "effect": "deleted",
                     "field": "environment_id",
                     "takes": [
-                        { "kind": "product", "id": versions[0].0["id"], "label": "Lamp Ondra Desk" },
-                        { "kind": "product_variant", "id": variants[1]["id"], "label": "OND-LAM-DES-L" },
-                        { "kind": "product_variant", "id": variants[0]["id"], "label": "OND-LAM-DES-M" },
+                        { "kind": "product", "id": versions[0].0["id"], "label": "Lamp Ondra Desk", "parents": [] },
+                        {
+                            "kind": "product_variant",
+                            "id": variants[1]["id"],
+                            "label": "OND-LAM-DES-L",
+                            "parents": desk_parents,
+                        },
+                        {
+                            "kind": "product_variant",
+                            "id": variants[0]["id"],
+                            "label": "OND-LAM-DES-M",
+                            "parents": desk_parents,
+                        },
                     ],
                 },
                 {
                     "kind": "product_version",
                     "id": versions[2].1["id"],
                     "label": "Lamp Ondra Floor v2",
+                    "parents": [{ "kind": "product", "id": versions[2].0["id"] }],
+                    "effect": "deleted",
                     "field": "environment_id",
                     "takes": [],
                 },
@@ -651,5 +699,49 @@ mod tests {
 
         assert_eq!(app.get(&format!("{uri}/impact")).await, (StatusCode::OK, json!([])));
         assert_eq!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_replacement_takes_the_machines_and_product_versions_of_a_deleted_environment(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, [product, version, _]) = app.create_variant("Desk").await;
+        let environment_id = &version["environment_id"];
+        let uri = format!("/api/environments/{environment_id}");
+        let annex = create(&app, "/api/environments", &environment("Annexe")).await;
+        let model =
+            json!({ "brand": "Bambu Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
+        let model = create(&app, "/api/machine-models", &model).await;
+        let machine = json!({
+            "nickname": "Bambi",
+            "machine_model_id": model["id"],
+            "environment_id": environment_id,
+            "purchase_price": "549",
+            "nozzle_diameter": "400",
+            "printed_time": "0",
+        });
+        let machine = create(&app, "/api/machines", &machine).await;
+
+        for replacement_id in [environment_id.clone(), json!(999)] {
+            let (status, error) = app.delete(&format!("{uri}?replacement_id={replacement_id}")).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+            assert_eq!(error["code"], "unknown_reference");
+        }
+
+        let (status, body) = app.delete(&format!("{uri}?replacement_id={}", annex["id"])).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(app.get(&uri).await.0, StatusCode::NOT_FOUND);
+
+        let (_, machine) = app.get(&format!("/api/machines/{}", machine["id"])).await;
+        let (_, version) = app
+            .get(&format!("/api/products/{}/versions/{}", product["id"], version["id"]))
+            .await;
+
+        assert_eq!(
+            (&machine["environment_id"], &version["environment_id"]),
+            (&annex["id"], &annex["id"]),
+            "the machine and the version move to the replacement"
+        );
     }
 }

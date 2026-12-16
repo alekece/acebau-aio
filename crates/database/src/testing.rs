@@ -7,9 +7,10 @@
 //! rows must sort before the two survivors. Choose values whose natural order differs from insertion order.
 //!
 //! Call `assert_expanded_repository_contract` for every expanded representation, `assert_view_contract`
-//! for every view, `assert_singleton_contract` for every singleton, and `assert_deletion_impact_contract` for
-//! every repository that lists its deletion impact. To audit omissions, compare these calls against
-//! `rg '^impl.*(Repository|View|Singleton)<|fn deletion_impact' crates/database/src/{models,views}`.
+//! for every view, `assert_singleton_contract` for every singleton, `assert_deletion_impact_contract` for every
+//! repository that lists its deletion impact, and `assert_replacement_contract` for every replaceable kind. To audit
+//! omissions, compare these calls against
+//! `rg '^impl.*(Repository|View|Singleton|Replace)<|fn deletion_impact' crates/database/src/{models,views}`.
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
@@ -17,14 +18,15 @@ use acebau_unit::{DataSize, Decimal, Price, PricePerEnergy, PricePerTime, Scalar
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Database, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, ItemKind,
-    PageQuery, ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
+    Connection, Database, Effect, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel,
+    ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, Replace, ReplacementError, Repository,
+    Singleton, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
-        NewProductVersion, NewReferential, Offer, OfferId, OfferItem, ReferentialEntryRef, ReferentialShape,
-        SupplierId,
+        NewProductVariant, NewProductVersion, NewReferential, Offer, OfferId, OfferItem, PrintedPiece, Product,
+        ProductVariant, ProductVersion, ReferentialEntryRef, ReferentialShape, SupplierId,
     },
-    types::{FileName, NonBlank, NonNegative, Percentage, Positive, Shade},
+    types::{FileName, NonBlank, NonNegative, Percentage, Positive, Shade, Sku},
 };
 
 pub(crate) struct RepositoryRows<E: Entity> {
@@ -309,7 +311,8 @@ pub(crate) async fn assert_singleton_contract<T: Default + Debug + Eq, P>(
 }
 
 /// Checks that deleting `id` touches the `expected` items, read in a repeatable-read snapshot only, that `untouched`
-/// touches none, and that the deletion takes every touched item along, with what each takes.
+/// touches none, and that the deletion deletes every item it says it deletes, with what each takes, and keeps the items
+/// it clears.
 pub(crate) async fn assert_deletion_impact_contract<E>(
     database: &mut Database,
     untouched: E::Id,
@@ -346,27 +349,143 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
         Err(Error::NotFound)
     ));
 
-    let items = expected.iter().flat_map(|impact| {
-        [(impact.kind, impact.id)]
-            .into_iter()
-            .chain(impact.takes.iter().map(|taken| (taken.kind, taken.id)))
-    });
+    for impact in expected {
+        let kept = impact.effect == Effect::Cleared;
 
-    for (kind, item_id) in items {
-        let query = match kind {
-            ItemKind::Machine => "SELECT EXISTS (SELECT FROM machines WHERE id = $1)",
-            ItemKind::Product => "SELECT EXISTS (SELECT FROM products WHERE id = $1)",
-            ItemKind::ProductVariant => "SELECT EXISTS (SELECT FROM product_variants WHERE id = $1)",
-            ItemKind::ProductVersion => "SELECT EXISTS (SELECT FROM product_versions WHERE id = $1)",
-        };
+        for (kind, item_id) in impact.items() {
+            assert_eq!(
+                item_exists(database, kind, item_id).await,
+                kept,
+                "{kind:?} {item_id} is {} by deleting {}",
+                if kept { "kept" } else { "deleted" },
+                type_name::<E>()
+            );
+        }
+    }
+}
 
-        let exists: bool = sqlx::query_scalar(query)
-            .bind(item_id)
-            .fetch_one(database.executor())
+/// Checks that deleting `id` refuses itself and `unknown` as its replacement and that deleting `unknown` fails as not
+/// found, then that deleting `id` replaced by `replacement_id` keeps every touched item naming a field, now touched by
+/// deleting the replacement, deletes the others with what they take, and deletes `id`.
+pub(crate) async fn assert_replacement_contract<E>(
+    database: &mut Database,
+    id: E::Id,
+    replacement_id: E::Id,
+    unknown: E::Id,
+) where
+    E: Entity,
+    E::Id: Copy + Debug + Send,
+    Database: Replace<E>,
+    for<'a> Transaction<'a>: Repository<E>,
+{
+    let impacts = database.repository::<E>().deletion_impact(id).await.unwrap();
+
+    for refused in [id, unknown] {
+        let error = database
+            .repository::<E>()
+            .delete_replacing(id, refused)
             .await
-            .unwrap();
+            .unwrap_err();
 
-        assert!(!exists, "{kind:?} {item_id} is deleted with {}", type_name::<E>());
+        assert!(
+            matches!(&error, Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Unknown)),
+            "{refused:?} cannot replace {id:?}: {error:?}"
+        );
+    }
+
+    assert!(matches!(
+        database
+            .repository::<E>()
+            .delete_replacing(unknown, replacement_id)
+            .await,
+        Err(Error::NotFound)
+    ));
+    assert_eq!(database.repository::<E>().deletion_impact(id).await.unwrap(), impacts);
+
+    database
+        .repository::<E>()
+        .delete_replacing(id, replacement_id)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        database.repository::<E>().deletion_impact(id).await,
+        Err(Error::NotFound)
+    ));
+
+    let replacement_impacts = database
+        .repository::<E>()
+        .deletion_impact(replacement_id)
+        .await
+        .unwrap();
+
+    for impact in &impacts {
+        let moved = impact.field.is_some();
+
+        assert_eq!(
+            replacement_impacts
+                .iter()
+                .any(|kept| (kept.kind, kept.id) == (impact.kind, impact.id)),
+            moved,
+            "{:?} {} moves to the replacement only when it names a field",
+            impact.kind,
+            impact.id
+        );
+
+        for (kind, item_id) in impact.items() {
+            assert_eq!(item_exists(database, kind, item_id).await, moved, "{kind:?} {item_id}");
+        }
+    }
+}
+
+/// Whether the item `id` of the kind `kind` exists.
+async fn item_exists(database: &mut Database, kind: ItemKind, id: i64) -> bool {
+    let query = match kind {
+        ItemKind::Filament => "SELECT EXISTS (SELECT FROM filaments WHERE id = $1)",
+        ItemKind::Machine => "SELECT EXISTS (SELECT FROM machines WHERE id = $1)",
+        ItemKind::Material => "SELECT EXISTS (SELECT FROM materials WHERE id = $1)",
+        ItemKind::Offer => "SELECT EXISTS (SELECT FROM offers WHERE id = $1)",
+        ItemKind::PrintProfile => "SELECT EXISTS (SELECT FROM print_profiles WHERE id = $1)",
+        ItemKind::PrintedPiece => "SELECT EXISTS (SELECT FROM printed_pieces WHERE id = $1)",
+        ItemKind::PrintedPieceVersion => "SELECT EXISTS (SELECT FROM printed_piece_versions WHERE id = $1)",
+        ItemKind::Product => "SELECT EXISTS (SELECT FROM products WHERE id = $1)",
+        ItemKind::ProductVariant => "SELECT EXISTS (SELECT FROM product_variants WHERE id = $1)",
+        ItemKind::ProductVersion => "SELECT EXISTS (SELECT FROM product_versions WHERE id = $1)",
+        ItemKind::RecipeLine => "SELECT EXISTS (SELECT FROM recipe_lines WHERE id = $1)",
+    };
+
+    sqlx::query_scalar(query)
+        .bind(id)
+        .fetch_one(database.executor())
+        .await
+        .unwrap()
+}
+
+impl Impact {
+    /// The kinds and identifiers of the touched item and of the items it takes.
+    fn items(&self) -> impl Iterator<Item = (ItemKind, i64)> + '_ {
+        [(self.kind, self.id)]
+            .into_iter()
+            .chain(self.takes.iter().map(|taken| (taken.kind, taken.id)))
+    }
+}
+
+/// An item a deletion deletes that takes nothing along, belonging to `parents`, outermost first.
+pub(crate) fn touched(
+    kind: ItemKind,
+    id: i64,
+    label: &str,
+    parents: &[(ItemKind, i64)],
+    field: Option<ReferenceField>,
+) -> Impact {
+    Impact {
+        kind,
+        id,
+        label: label.to_owned(),
+        effect: Effect::Deleted,
+        field,
+        parents: parents.iter().map(|&(kind, id)| Parent { kind, id }).collect(),
+        takes: Vec::new(),
     }
 }
 
@@ -496,4 +615,115 @@ pub(crate) async fn store_offer_dependencies(database: &mut Database) {
     .execute(database.executor())
     .await
     .unwrap();
+}
+
+/// The identifiers of what [`store_catalogue`] stores.
+pub(crate) struct Catalogue {
+    pub(crate) product: i64,
+    pub(crate) product_version: i64,
+    pub(crate) product_variant: i64,
+    pub(crate) printed_piece: i64,
+    pub(crate) printed_piece_version: i64,
+    pub(crate) machine: i64,
+    pub(crate) print_profile: i64,
+    pub(crate) material_offer: i64,
+    pub(crate) filament_offer: i64,
+    pub(crate) material_line: i64,
+    pub(crate) piece_line: i64,
+}
+
+/// Stores a catalogue where the first of each pair of items is used and the second is not: the machine models 1, Bambu
+/// Lab P1S, and 2, A1; the materials 1, Câble textile in metres, and 2, Box by the piece; the filaments of
+/// [`store_filaments`]; and the suppliers 1, Leroy Merlin, and 2, Amazon. The P1S has the machine Bambi and the print
+/// profile at a 0.4 mm nozzle of the first version of the piece DESK-FOOT. Leroy Merlin offers the material 1 and the
+/// filament 1, and the variant DESK-A of the first version of the product Lamp Ondra Desk takes the material 1 and the
+/// piece printed in the filament 1.
+pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
+    store_filaments(database).await;
+
+    let environment_id = store_environment(database, "Atelier").await;
+    let product = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+
+    let version = database
+        .repository::<ProductVersion>()
+        .insert(&(product.id, first_version(environment_id)))
+        .await
+        .unwrap();
+
+    let variant = database
+        .repository::<ProductVariant>()
+        .insert(&(
+            version.id,
+            NewProductVariant {
+                values: Vec::new(),
+                photo_file_id: None,
+                price: None,
+                length: None,
+                width: None,
+                height: None,
+                weight: None,
+                copy_recipe_from: None,
+                sku: Some(Sku::new("DESK-A").unwrap()),
+            },
+        ))
+        .await
+        .unwrap();
+
+    let piece = database
+        .repository::<PrintedPiece>()
+        .insert(&piece("DESK-FOOT"))
+        .await
+        .unwrap();
+
+    let (machine, print_profile, material_offer, filament_offer, material_line, piece_line) = sqlx::query_as(
+        "WITH models AS ( \
+             INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
+             VALUES ('Bambu Lab', 'P1S', 1, 1), ('Bambu Lab', 'A1', 1, 1) RETURNING id \
+         ), machine AS ( \
+             INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
+             printed_time) SELECT 'Bambi', min(id), $1, 0, 400, 0 FROM models RETURNING id \
+         ), profile AS ( \
+             INSERT INTO print_profiles (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, \
+             filament_mass, pieces_per_plate, quality) SELECT $3, min(id), 400, 1, 1, 1, 1 FROM models RETURNING id \
+         ), suppliers AS ( \
+             INSERT INTO suppliers (name) VALUES ('Leroy Merlin'), ('Amazon') RETURNING id \
+         ), materials AS ( \
+             INSERT INTO materials (name, unit) VALUES ('Câble textile', 'metre'), ('Box', 'piece') RETURNING id \
+         ), material_offer AS ( \
+             INSERT INTO offers (material_id, material_unit, supplier_id, lot_price, quantity_per_lot) \
+             SELECT (SELECT min(id) FROM materials), 'metre', min(id), 10, 5 FROM suppliers RETURNING id \
+         ), filament_offer AS ( \
+             INSERT INTO offers (filament_id, supplier_id, lot_price, quantity_per_lot) \
+             SELECT 1, min(id), 20, 1000 FROM suppliers RETURNING id \
+         ), material_line AS ( \
+             INSERT INTO recipe_lines (product_variant_id, material_id, material_unit, quantity) \
+             SELECT $2, min(id), 'metre', 1.5 FROM materials RETURNING id \
+         ), piece_line AS ( \
+             INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
+             count) VALUES ($2, $4, $3, 1, 2) RETURNING id \
+         ) \
+         SELECT machine.id, profile.id, material_offer.id, filament_offer.id, material_line.id, piece_line.id \
+         FROM machine, profile, material_offer, filament_offer, material_line, piece_line",
+    )
+    .bind(environment_id)
+    .bind(variant.id)
+    .bind(piece.current_version_id)
+    .bind(piece.id)
+    .fetch_one(database.executor())
+    .await
+    .unwrap();
+
+    Catalogue {
+        product: product.id.0,
+        product_version: version.id.0,
+        product_variant: variant.id.0,
+        printed_piece: piece.id.0,
+        printed_piece_version: piece.current_version_id.0,
+        machine,
+        print_profile,
+        material_offer,
+        filament_offer,
+        material_line,
+        piece_line,
+    }
 }

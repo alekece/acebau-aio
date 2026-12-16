@@ -1,7 +1,7 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Connection, Database, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, Entity, Expanded, Impact, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId, OfferItem,
         OfferPatch,
@@ -208,23 +208,48 @@ pub async fn update_filament(
     Ok(Json(filament.into()))
 }
 
-/// Deletes a filament for good, with its offers and the recipe lines using it.
+/// Lists what deleting a filament deletes with it: its offers, which are part of it, and the recipe lines using it,
+/// which name `filament_id`, which a replacement given to the deletion takes instead.
+#[utoipa::path(
+    get,
+    path = "/api/filaments/{filament_id}/impact",
+    tag = "filaments",
+    params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
+    responses(
+        (status = OK, description = "What deleting the filament deletes with it, by kind then label", body = Vec<Impact>),
+        (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_filament_impact(
+    database: State<Database>,
+    filament_id: Path<FilamentId>,
+) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+    crud::deletion_impact::<Filament>(database, filament_id).await
+}
+
+/// Deletes a filament for good, with its offers and the recipe lines using it, unless a replacement takes the lines.
 #[utoipa::path(
     delete,
     path = "/api/filaments/{filament_id}",
     tag = "filaments",
-    params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
+    params(
+        ("filament_id" = FilamentId, Path, description = "The filament's identifier"),
+        ("replacement_id" = Option<FilamentId>, Query, description = "Another filament, which the recipe lines using the deleted one take instead"),
+    ),
     responses(
-        (status = NO_CONTENT, description = "The filament is deleted with its offers, their price history and the recipe lines using it"),
+        (status = NO_CONTENT, description = "The filament is deleted with its offers and their price history, the recipe lines using it moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another filament (`unknown_reference`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_filament(
     database: State<Database>,
     filament_id: Path<FilamentId>,
+    replacement: Query<crud::Replacement<FilamentId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Filament>(database, filament_id).await
+    crud::delete_replacing::<Filament>(database, filament_id, replacement).await
 }
 
 /// Lists the offers of a filament, from the oldest, each with its price history.
@@ -792,6 +817,125 @@ mod tests {
             app.get(&format!("/api/filaments/{}/offers", blanc["id"])).await.1,
             json!([]),
             "a filament lists only its own offers and their history"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_filament_lists_then_deletes_its_offers_and_the_recipe_lines_using_it(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cafe = create_cafe(&app).await;
+        let other = create(
+            &app,
+            json!({ "brand": "Elegoo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
+        )
+        .await;
+        let cafe_uri = format!("/api/filaments/{}", cafe["id"]);
+        let supplier = create_supplier(&app, "Amazon").await;
+        let offer = app
+            .create(
+                &format!("{cafe_uri}/offers"),
+                &json!({ "supplier_id": supplier, "lot_price": "14.39" }),
+            )
+            .await;
+        let piece = app
+            .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
+            .await;
+        let (variant_uri, [product, version, variant]) = app.create_variant("Desk").await;
+        let lines_uri = format!("{variant_uri}/recipe-lines");
+        let line =
+            json!({ "kind": "printed_piece", "printed_piece_id": piece["id"], "filament_id": cafe["id"], "count": 1 });
+        let line = app.create(&lines_uri, &line).await;
+        let (status, impact) = app.get(&format!("{cafe_uri}/impact")).await;
+
+        assert_eq!(status, StatusCode::OK, "{impact}");
+        assert_eq!(
+            impact,
+            json!([
+                {
+                    "kind": "offer",
+                    "id": offer["id"],
+                    "label": "Elegoo PLA Matte Café · Amazon",
+                    "parents": [{ "kind": "filament", "id": cafe["id"] }],
+                    "effect": "deleted",
+                    "takes": [],
+                },
+                {
+                    "kind": "recipe_line",
+                    "id": line["id"],
+                    "label": format!("Lamp Ondra Desk v1 · {} · DESK-FOOT", variant["sku"].as_str().unwrap()),
+                    "parents": [
+                        { "kind": "product", "id": product["id"] },
+                        { "kind": "product_version", "id": version["id"] },
+                        { "kind": "product_variant", "id": variant["id"] },
+                    ],
+                    "effect": "deleted",
+                    "field": "filament_id",
+                    "takes": [],
+                },
+            ])
+        );
+        assert_eq!(
+            app.get(&format!("/api/filaments/{}/impact", other["id"])).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(app.delete(&cafe_uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&lines_uri).await, (StatusCode::OK, json!([])));
+        assert_eq!(
+            app.get(&format!("/api/suppliers/{supplier}/offers")).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(app.get(&format!("{cafe_uri}/impact")).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_replacement_takes_the_recipe_lines_of_a_deleted_filament(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cafe = create_cafe(&app).await;
+        let pearl = create(
+            &app,
+            json!({ "brand": "Elegoo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
+        )
+        .await;
+        let cafe_uri = format!("/api/filaments/{}", cafe["id"]);
+        let supplier = create_supplier(&app, "Amazon").await;
+
+        app.create(
+            &format!("{cafe_uri}/offers"),
+            &json!({ "supplier_id": supplier, "lot_price": "14.39" }),
+        )
+        .await;
+
+        let piece = app
+            .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
+            .await;
+        let (variant_uri, _) = app.create_variant("Desk").await;
+        let lines_uri = format!("{variant_uri}/recipe-lines");
+        let line =
+            json!({ "kind": "printed_piece", "printed_piece_id": piece["id"], "filament_id": cafe["id"], "count": 1 });
+        let line = app.create(&lines_uri, &line).await;
+        let (status, error) = app.delete(&format!("{cafe_uri}?replacement_id=999")).await;
+
+        assert_eq!(
+            (status, &error["code"]),
+            (StatusCode::UNPROCESSABLE_ENTITY, &json!("unknown_reference"))
+        );
+
+        let (status, body) = app.delete(&format!("{cafe_uri}?replacement_id={}", pearl["id"])).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(app.get(&cafe_uri).await.0, StatusCode::NOT_FOUND);
+
+        let (_, lines) = app.get(&lines_uri).await;
+
+        assert_eq!(
+            (&lines[0]["id"], &lines[0]["filament_id"]),
+            (&line["id"], &pearl["id"]),
+            "the line takes the replacement"
+        );
+        assert_eq!(
+            app.get(&format!("/api/suppliers/{supplier}/offers")).await,
+            (StatusCode::OK, json!([])),
+            "the offers go with the filament"
         );
     }
 }

@@ -14,6 +14,7 @@ mod isolation;
 pub mod models;
 mod page;
 mod record;
+mod replacement;
 mod repository;
 #[cfg(feature = "serde")]
 pub mod serde;
@@ -33,10 +34,11 @@ pub use crate::{
     error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,
-    impact::{Impact, ItemKind, ReferenceField, TakenItem},
+    impact::{Effect, Impact, Item, ItemKind, Parent, ReferenceField},
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
+    replacement::{Replace, ReplacementError},
     repository::{ReadOnlyRepository, Repository},
     singleton::Singleton,
     sql::TryFromSql,

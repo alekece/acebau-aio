@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, ReadOnlyRepository,
+    Record, Replace, Repository, SqlCompat,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
 };
@@ -310,6 +310,53 @@ impl<C: Connection> Repository<Filament> for C {
 
         Ok(())
     }
+
+    /// Its offers, which are part of it, and the recipe lines using it, which name `filament_id`.
+    async fn deletion_impact(&mut self, id: FilamentId) -> Result<Vec<Impact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Filament>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(
+            "SELECT items.*, 'deleted' AS effect, NULL AS field \
+             FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
+             WHERE offers.filament_id = $1 \
+             UNION ALL SELECT items.*, 'deleted', 'filament_id' FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.filament_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Impact::from_rows(rows))
+    }
+}
+
+impl<C: Connection> Replace<Filament> for C {
+    /// Gives the recipe lines using it the replacement filament, then deletes it with its offers.
+    async fn delete_replacing(&mut self, id: FilamentId, replacement_id: FilamentId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction
+            .repository::<Filament>()
+            .ensure_replaceable(id, replacement_id)
+            .await?;
+
+        sqlx::query("UPDATE recipe_lines SET filament_id = $2 WHERE filament_id = $1")
+            .bind(id)
+            .bind(replacement_id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.repository::<Filament>().delete(id).await?;
+        transaction.commit().await?;
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -318,8 +365,11 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, name},
+        Database, ItemKind, ReferenceField,
+        testing::{
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_replacement_contract,
+            assert_repository_contract, name, store_catalogue, touched,
+        },
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -365,5 +415,46 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_filament_takes_its_offers_and_the_recipe_lines_using_it(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        assert_deletion_impact_contract::<Filament>(
+            &mut database,
+            FilamentId(2),
+            FilamentId(1),
+            &[
+                touched(
+                    ItemKind::Offer,
+                    catalogue.filament_offer,
+                    "Polymaker PLA Silver · Leroy Merlin",
+                    &[(ItemKind::Filament, 1)],
+                    None,
+                ),
+                touched(
+                    ItemKind::RecipeLine,
+                    catalogue.piece_line,
+                    "Lamp Ondra Desk v1 · DESK-A · DESK-FOOT",
+                    &[
+                        (ItemKind::Product, catalogue.product),
+                        (ItemKind::ProductVersion, catalogue.product_version),
+                        (ItemKind::ProductVariant, catalogue.product_variant),
+                    ],
+                    Some(ReferenceField::FilamentId),
+                ),
+            ],
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_takes_the_recipe_lines_of_a_deleted_filament(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store_catalogue(&mut database).await;
+        assert_replacement_contract::<Filament>(&mut database, FilamentId(1), FilamentId(2), FilamentId(999)).await;
     }
 }

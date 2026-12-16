@@ -3,7 +3,7 @@ use sqlx::error::ErrorKind;
 use thiserror::Error as ThisError;
 
 use crate::{
-    IsolationLevel,
+    IsolationLevel, ReplacementError,
     models::{
         EnvironmentError, OfferError, ProductVariantError, ProductVersionError, ProductVersionOptionError,
         RecipeLineError, ReferentialEntryError, ReferentialError,
@@ -182,6 +182,12 @@ impl From<ProductVersionOptionError> for Error {
 
 impl From<RecipeLineError> for Error {
     fn from(error: RecipeLineError) -> Self {
+        Self::InvalidValue(Box::new(error))
+    }
+}
+
+impl From<ReplacementError> for Error {
+    fn from(error: ReplacementError) -> Self {
         Self::InvalidValue(Box::new(error))
     }
 }
