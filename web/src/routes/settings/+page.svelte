@@ -16,7 +16,6 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import ColorInput from '#lib/components/ColorInput.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
@@ -654,11 +653,9 @@
 								data-saved-alone
 								onchange={() => saveSettings({ sku_pattern: settings!.sku_pattern })}
 							>
-								<HintedLabel
-									for="sku-pattern"
-									label={m.settings_sku_template()}
-									hint={m.settings_sku_pattern_hint()}
-								/>
+								<Field.Label for="sku-pattern" hint={m.settings_sku_pattern_hint()}>
+									{m.settings_sku_template()}
+								</Field.Label>
 								<div class="flex gap-2">
 									<Input
 										id="sku-pattern"
@@ -701,11 +698,9 @@
 					<Section title={m.settings_costs()} padded>
 						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
 							<Field.Field>
-								<HintedLabel
-									for="shown-cost"
-									label={m.settings_shown_cost()}
-									hint={m.settings_shown_cost_hint()}
-								/>
+								<Field.Label for="shown-cost" hint={m.settings_shown_cost_hint()}>
+									{m.settings_shown_cost()}
+								</Field.Label>
 								<Select.Root
 									type="single"
 									value={settings.shown_cost}
@@ -745,11 +740,9 @@
 								onchange={() =>
 									saveSettings({ direct_target_margin: settings!.direct_target_margin })}
 							>
-								<HintedLabel
-									for="margin-direct"
-									label={m.variant_margin_direct()}
-									hint={m.settings_margin_hint()}
-								/>
+								<Field.Label for="margin-direct" hint={m.settings_margin_hint()}>
+									{m.variant_margin_direct()}
+								</Field.Label>
 								<QuantityInput
 									id="margin-direct"
 									bind:value={settings.direct_target_margin}
@@ -761,11 +754,9 @@
 								onchange={() =>
 									saveSettings({ reseller_target_margin: settings!.reseller_target_margin })}
 							>
-								<HintedLabel
-									for="margin-reseller"
-									label={m.variant_margin_reseller()}
-									hint={m.settings_margin_hint()}
-								/>
+								<Field.Label for="margin-reseller" hint={m.settings_margin_hint()}>
+									{m.variant_margin_reseller()}
+								</Field.Label>
 								<QuantityInput
 									id="margin-reseller"
 									bind:value={settings.reseller_target_margin}
@@ -785,11 +776,9 @@
 								data-saved-alone
 								onchange={() => saveSettings({ lifetime_warning: settings!.lifetime_warning })}
 							>
-								<HintedLabel
-									for="lifetime-warning"
-									label={m.settings_lifetime_warning()}
-									hint={m.settings_lifetime_warning_hint()}
-								/>
+								<Field.Label for="lifetime-warning" hint={m.settings_lifetime_warning_hint()}>
+									{m.settings_lifetime_warning()}
+								</Field.Label>
 								<QuantityInput
 									id="lifetime-warning"
 									bind:value={settings.lifetime_warning}
@@ -852,11 +841,9 @@
 							/>
 						</Field.Field>
 						<Field.Field data-saved-alone onchange={() => savePageSize('table_rows_per_page')}>
-							<HintedLabel
-								for="nested-page-size"
-								label={m.settings_nested_page_size()}
-								hint={m.settings_nested_page_size_hint()}
-							/>
+							<Field.Label for="nested-page-size" hint={m.settings_nested_page_size_hint()}>
+								{m.settings_nested_page_size()}
+							</Field.Label>
 							<QuantityInput
 								id="nested-page-size"
 								bind:value={pageSizes.table_rows_per_page}
@@ -896,7 +883,7 @@
 
 {#snippet rate(id: string, label: string, hint: string, key: 'loss_rate' | 'overhead_rate')}
 	<Field.Field data-saved-alone onchange={() => saveSettings({ [key]: settings![key] })}>
-		<HintedLabel for={id} {label} {hint} />
+		<Field.Label for={id} {hint}>{label}</Field.Label>
 		<QuantityInput {id} bind:value={settings![key]} units={[{ label: '%', factor: 0.01 }]} />
 	</Field.Field>
 {/snippet}

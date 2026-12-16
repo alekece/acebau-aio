@@ -1,5 +1,4 @@
 <script lang="ts">
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import { display } from '#lib/display.svelte.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -49,12 +48,9 @@
 			/>
 		</Field.Field>
 		<Field.Field>
-			<HintedLabel
-				for="model-lifetime"
-				required
-				label={m.model_lifetime()}
-				hint={m.model_lifetime_hint()}
-			/>
+			<Field.Label for="model-lifetime" required hint={m.model_lifetime_hint()}>
+				{m.model_lifetime()}
+			</Field.Label>
 			<QuantityInput
 				id="model-lifetime"
 				required

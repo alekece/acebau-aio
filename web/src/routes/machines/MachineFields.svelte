@@ -1,5 +1,4 @@
 <script lang="ts">
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -105,12 +104,9 @@
 			/>
 		</Field.Field>
 		<Field.Field>
-			<HintedLabel
-				for="machine-printed-hours"
-				required
-				label={m.machine_printed_hours()}
-				hint={m.machine_printed_hours_hint()}
-			/>
+			<Field.Label for="machine-printed-hours" required hint={m.machine_printed_hours_hint()}>
+				{m.machine_printed_hours()}
+			</Field.Label>
 			<QuantityInput
 				id="machine-printed-hours"
 				required

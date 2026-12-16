@@ -26,7 +26,7 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
@@ -1186,11 +1186,9 @@
 								{m.piece_filament()}
 							</Table.Head>
 							<Table.Head class="w-36 min-w-36">
-								<HintedLabel
-									for="profile-0-plate"
-									label={m.profile_per_plate()}
-									hint={m.profile_per_plate_hint()}
-								/>
+								<Field.Label for="profile-0-plate" hint={m.profile_per_plate_hint()}>
+									{m.profile_per_plate()}
+								</Field.Label>
 							</Table.Head>
 							<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
 							<Table.Head class="w-28 min-w-28">

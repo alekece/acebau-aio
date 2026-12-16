@@ -1,5 +1,4 @@
 <script lang="ts">
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import { display } from '#lib/display.svelte.js';
@@ -76,12 +75,9 @@
 </div>
 <div class="grid grid-cols-2 gap-4">
 	<Field.Field>
-		<HintedLabel
-			for="profile-plate"
-			required
-			label={m.profile_per_plate()}
-			hint={m.profile_per_plate_hint()}
-		/>
+		<Field.Label for="profile-plate" required hint={m.profile_per_plate_hint()}>
+			{m.profile_per_plate()}
+		</Field.Label>
 		<QuantityInput
 			id="profile-plate"
 			required
@@ -90,11 +86,9 @@
 		/>
 	</Field.Field>
 	<Field.Field>
-		<HintedLabel
-			for="profile-quality"
-			label={m.profile_quality()}
-			hint={m.profile_quality_hint()}
-		/>
+		<Field.Label for="profile-quality" hint={m.profile_quality_hint()}>
+			{m.profile_quality()}
+		</Field.Label>
 		<QualityRating id="profile-quality" editable bind:value={profile.quality} />
 	</Field.Field>
 </div>

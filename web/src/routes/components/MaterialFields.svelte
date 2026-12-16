@@ -1,6 +1,5 @@
 <script lang="ts">
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -31,12 +30,9 @@
 
 {#snippet unit()}
 	<Field.Field>
-		<HintedLabel
-			for="material-unit"
-			required
-			label={m.material_unit()}
-			hint={m.material_unit_hint()}
-		/>
+		<Field.Label for="material-unit" required hint={m.material_unit_hint()}>
+			{m.material_unit()}
+		</Field.Label>
 		<Select.Root
 			type="single"
 			value={material.unit}
