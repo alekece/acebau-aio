@@ -33,8 +33,8 @@ pub struct ProductVariantFigures {
     pub price: Price,
     /// Its price over its version's reseller divider.
     pub reseller_price: Price,
-    /// The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe and
-    /// its labour have a cost, or when too large to be calculated.
+    /// The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe has a
+    /// cost, or when too large to be calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub manufacturing_cost: Option<CostSplit>,
     /// The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0.

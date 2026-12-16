@@ -25,6 +25,12 @@ pub enum ProductVersionError {
     /// A product's first version comes without a price to start from.
     #[error("a product's first version needs a price")]
     MissingPrice,
+    /// A product's first version comes without a labour time to start from.
+    #[error("a product's first version needs a labour time")]
+    MissingLabourTime,
+    /// A product's first version comes without an environment while there is not exactly one to take.
+    #[error("a product's first version needs an environment when there is not exactly one")]
+    MissingEnvironment,
     /// A reseller divider is not an exact decimal number of at least 1.
     #[error("a reseller divider is an exact decimal number of at least 1")]
     InvalidResellerDivider,
@@ -64,10 +70,11 @@ pub struct ProductVersion {
     /// Its price excluding VAT.
     pub price: NonNegative<Price>,
     pub reseller_divider: ResellerDivider,
-    /// The working time its variants take to make; unknown until set.
-    pub labour_time: Option<NonNegative<Time>>,
-    /// The environment its variants are made in, whose labour rate pays their labour time; none until chosen.
-    pub environment_id: Option<EnvironmentId>,
+    /// The working time its variants take to make, printing and packing included.
+    pub labour_time: NonNegative<Time>,
+    /// The environment its variants are made in, whose available machines print their pieces and whose labour rate
+    /// pays their labour time.
+    pub environment_id: EnvironmentId,
     pub description: Option<NonBlank>,
     /// Its assembled 3D model, a 3MF, STEP or STL file, when it has one.
     pub model_file_id: Option<FileId>,
@@ -75,7 +82,7 @@ pub struct ProductVersion {
 
 /// A version to add to a product, which becomes its current version. A field left out takes the value of the current
 /// version until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there
-/// is only one environment, that one.
+/// is exactly one environment, that one.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -93,14 +100,20 @@ pub struct NewProductVersion {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
-    /// Its labour time; `null` leaves it unknown.
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub labour_time: Option<Option<NonNegative<Time>>>,
-    /// The environment its variants are made in; `null` leaves it unchosen.
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub environment_id: Option<Option<EnvironmentId>>,
+    /// Its labour time, required for the product's first version.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub labour_time: Option<NonNegative<Time>>,
+    /// The environment its variants are made in, required for the product's first version unless there is exactly one.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub environment_id: Option<EnvironmentId>,
     /// Its description; `null` gives it none.
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
@@ -118,8 +131,8 @@ pub struct NewProductVersion {
     pub copy_variants: bool,
 }
 
-/// The fields of a product version to change; a field left out keeps its value, and `null` clears the labour time, the
-/// environment or the description, or removes the 3D model.
+/// The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
+/// removes the 3D model.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -136,12 +149,18 @@ pub struct ProductVersionPatch {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub labour_time: Option<Option<NonNegative<Time>>>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub environment_id: Option<Option<EnvironmentId>>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub labour_time: Option<NonNegative<Time>>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub environment_id: Option<EnvironmentId>,
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
@@ -299,7 +318,8 @@ impl<C: Connection> Repository<ProductVersion> for C {
     /// Adds a version to the product, numbered after the last number it gave and starting from its current version,
     /// and makes it current.
     /// Fails with [`Error::NotFound`] when the product does not exist, with [`Error::InvalidValue`] when its first
-    /// version comes without a price, and with [`Error::ForeignKeyViolation`] when the environment does not exist.
+    /// version comes without a price, without a labour time, or without an environment while there is not exactly one,
+    /// and with [`Error::ForeignKeyViolation`] when the environment does not exist.
     async fn insert(
         &mut self,
         (product_id, new): &(ProductId, NewProductVersion),
@@ -334,13 +354,14 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .unwrap_or(ResellerDivider::DEFAULT),
             labour_time: new
                 .labour_time
-                .unwrap_or_else(|| source.as_ref().and_then(|version| version.labour_time)),
+                .or(source.as_ref().map(|version| version.labour_time))
+                .ok_or(ProductVersionError::MissingLabourTime)?,
             environment_id: match (new.environment_id, &source) {
                 (Some(environment_id), _) => environment_id,
                 (None, Some(source)) => source.environment_id,
                 (None, None) => match transaction.repository::<Environment>().find(()).await?.as_slice() {
-                    [only] => Some(only.id),
-                    _ => None,
+                    [only] => only.id,
+                    _ => return Err(ProductVersionError::MissingEnvironment.into()),
                 },
             },
             description: new
@@ -580,7 +601,7 @@ mod tests {
     use crate::{
         Database,
         models::{NewProductVariant, NewProductVersionFile, ProductVariant, ReferentialEntryRef},
-        testing::{assert_repository_contract, file, name, product},
+        testing::{assert_repository_contract, file, first_version, name, product, store_environment},
         types::Sku,
     };
 
@@ -602,13 +623,10 @@ mod tests {
     async fn deleting_a_version_deletes_its_files_its_model_and_its_variants_photos(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
-        let first = NewProductVersion {
-            price: Some(NonNegative::new(Price::new(50)).unwrap()),
-            ..Default::default()
-        };
+        let workshop = store_environment(&mut database, "Workshop").await;
         let v1 = database
             .repository::<ProductVersion>()
-            .insert(&(desk.id, first))
+            .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
         let mut file_ids = Vec::new();
@@ -681,9 +699,84 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_first_version_needs_a_labour_time_and_takes_the_environment_only_when_there_is_one(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let refusal = |result: Result<Record<ProductVersion>, Error>| match result {
+            Err(Error::InvalidValue(error)) => error.downcast_ref::<ProductVersionError>().copied(),
+            _ => None,
+        };
+        let unplaced = NewProductVersion {
+            environment_id: None,
+            ..first_version(EnvironmentId(0))
+        };
+
+        let without_environment = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, unplaced.clone()))
+            .await;
+
+        assert_eq!(
+            refusal(without_environment),
+            Some(ProductVersionError::MissingEnvironment)
+        );
+
+        let workshop = store_environment(&mut database, "Workshop").await;
+        let untimed = NewProductVersion {
+            labour_time: None,
+            ..first_version(workshop)
+        };
+
+        let without_labour_time = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, untimed))
+            .await;
+
+        assert_eq!(
+            refusal(without_labour_time),
+            Some(ProductVersionError::MissingLabourTime)
+        );
+
+        let v1 = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, unplaced.clone()))
+            .await
+            .unwrap();
+
+        assert_eq!(v1.environment_id, workshop, "the only environment");
+
+        store_environment(&mut database, "Annex").await;
+        let floor = database
+            .repository::<Product>()
+            .insert(&product("Floor"))
+            .await
+            .unwrap();
+
+        let among_two = database
+            .repository::<ProductVersion>()
+            .insert(&(floor.id, unplaced))
+            .await;
+
+        assert_eq!(refusal(among_two), Some(ProductVersionError::MissingEnvironment));
+
+        let v2 = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, NewProductVersion::default()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (v2.environment_id, v2.labour_time),
+            (workshop, v1.labour_time),
+            "a next version starts from the current one"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let workshop = store_environment(&mut database, "Workshop").await;
         let versions = [(1, 50), (2, 60), (3, 70)].map(|(number, price)| {
             let price = NonNegative::new(Price::new(price)).unwrap();
 
@@ -692,7 +785,7 @@ mod tests {
                     desk.id,
                     NewProductVersion {
                         price: Some(price),
-                        ..Default::default()
+                        ..first_version(workshop)
                     },
                 ),
                 ProductVersion {
@@ -700,8 +793,8 @@ mod tests {
                     number: Positive::new(number).unwrap(),
                     price,
                     reseller_divider: ResellerDivider::DEFAULT,
-                    labour_time: None,
-                    environment_id: None,
+                    labour_time: NonNegative::new(Time::from_hours(1)).unwrap(),
+                    environment_id: workshop,
                     description: None,
                     model_file_id: None,
                 },

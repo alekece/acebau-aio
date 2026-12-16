@@ -53,34 +53,28 @@ impl<C: Connection> View<ReferentialEntryUse> for C {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::Price;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database,
         models::{
-            NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferentialEntry, Product,
-            ProductVariant, ProductVariantValue, ProductVersion, ProductVersionOption, Referential, ReferentialEntry,
+            NewProductVariant, NewProductVersionOption, NewReferentialEntry, Product, ProductVariant,
+            ProductVariantValue, ProductVersion, ProductVersionOption, Referential, ReferentialEntry,
         },
-        testing::{assert_view_contract, name, product, referential},
-        types::{NonNegative, Sku},
+        testing::{assert_view_contract, first_version, name, product, referential, store_environment},
+        types::Sku,
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_view_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+        let workshop = store_environment(&mut database, "Workshop").await;
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
 
         let version = database
             .repository::<ProductVersion>()
-            .insert(&(
-                desk.id,
-                NewProductVersion {
-                    price: Some(NonNegative::new(Price::new(50)).unwrap()),
-                    ..Default::default()
-                },
-            ))
+            .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
 

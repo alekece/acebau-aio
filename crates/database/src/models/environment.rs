@@ -293,8 +293,10 @@ mod tests {
     use super::*;
     use crate::{
         Database, ItemKind, ReferenceField, TakenItem,
-        models::{NewProductVariant, NewProductVersion, Product, ProductVariant},
-        testing::{assert_deletion_impact_contract, assert_repository_contract, name, product, validated},
+        models::{NewProductVariant, Product, ProductVariant},
+        testing::{
+            assert_deletion_impact_contract, assert_repository_contract, first_version, name, product, validated,
+        },
         types::Sku,
     };
 
@@ -435,15 +437,9 @@ mod tests {
                 .id;
 
             for environment_id in environment_ids {
-                let new = NewProductVersion {
-                    price: Some(NonNegative::new(acebau_unit::Price::new(50)).unwrap()),
-                    environment_id: Some(Some(environment_id)),
-                    ..Default::default()
-                };
-
                 let version = database
                     .repository::<ProductVersion>()
-                    .insert(&(product_id, new))
+                    .insert(&(product_id, first_version(environment_id)))
                     .await
                     .unwrap();
 

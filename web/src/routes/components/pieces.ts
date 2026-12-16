@@ -4,14 +4,9 @@ import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 import { exactly } from '#lib/format.js';
-import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
-import {
-	MICROMETRES_PER_MILLIMETRE,
-	SECONDS_PER_HOUR,
-	SECONDS_PER_MINUTE
-} from '../machines/machines.js';
+import { MICROMETRES_PER_MILLIMETRE, SECONDS_PER_MINUTE, timeUnits } from '../machines/machines.js';
 
 export type PrintedPiece = components['schemas']['PrintedPieceResponse'];
 export type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
@@ -46,10 +41,7 @@ export const PROFILE_FIELDS = [
 /** The units a profile's nozzle diameter, printing time and filament mass are entered in. */
 export const profileUnits = {
 	nozzle: () => [{ label: 'mm', factor: MICROMETRES_PER_MILLIMETRE }],
-	time: () => [
-		{ name: 'min', label: m.unit_minute(), factor: SECONDS_PER_MINUTE },
-		{ name: 'h', label: m.unit_hour(), factor: SECONDS_PER_HOUR }
-	],
+	time: timeUnits,
 	mass: () => [
 		{ name: 'g', label: 'g', factor: 1 },
 		{ name: 'kg', label: 'kg', factor: 1000 }

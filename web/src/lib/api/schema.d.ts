@@ -629,11 +629,12 @@ export interface paths {
 		/**
 		 * Adds a version to a product, numbered one more than the last number the product gave, which becomes its current
 		 *     version. A field the body leaves out takes the value of the current version until then, or for the first version,
-		 *     no description, a reseller divider of 2.2 and, when there is only one environment, that one. With `copy_files`, it starts with copies of the files and the 3D model
-		 *     of the current version, sharing their content, which either version can replace without changing the other. With
-		 *     `copy_options`, it starts with copies of the options of the current version, with their values. With
-		 *     `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their
-		 *     recipes, along with copies of its options whose values they take, and their photos as copies sharing their content.
+		 *     no description, a reseller divider of 2.2 and, when there is exactly one environment, that one. With `copy_files`,
+		 *     it starts with copies of the files and the 3D model of the current version, sharing their content, which either
+		 *     version can replace without changing the other. With `copy_options`, it starts with copies of the options of the
+		 *     current version, with their values. With `copy_variants`, it starts with copies of the variants of the current
+		 *     version, which keep their SKUs and their recipes, along with copies of its options whose values they take, and their
+		 *     photos as copies sharing their content.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -662,9 +663,9 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the labour time, the environment or the
-		 *     description, or removes the 3D model. A 3D model the version gives up is deleted unless something else holds it. An
-		 *     empty JSON object changes nothing and answers the version as it is.
+		 * Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A 3D
+		 *     model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and
+		 *     answers the version as it is.
 		 */
 		patch: operations['update_product_version'];
 		trace?: never;
@@ -880,8 +881,8 @@ export interface paths {
 		};
 		/**
 		 * Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of
-		 *     them has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model
-		 *     and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
+		 *     them has a cost. Each printed piece is costed on its own, on every available machine of the version's environment
+		 *     with a profile for its model and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
 		 *     rated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,
 		 *     at its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best
 		 *     offer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are
@@ -907,7 +908,7 @@ export interface paths {
 		 * Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
 		 *     manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
 		 *     direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
-		 *     target margin. A variant has no cost nor margins until each line of its recipe and its labour have a cost.
+		 *     target margin. A variant has no cost nor margins until each line of its recipe has a cost.
 		 */
 		get: operations['get_product_variant_figures'];
 		put?: never;
@@ -1660,7 +1661,7 @@ export interface components {
 		/**
 		 * @description A version to add to a product, which becomes its current version. A field left out takes the value of the current
 		 *     version until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there
-		 *     is only one environment, that one.
+		 *     is exactly one environment, that one.
 		 */
 		NewProductVersion: {
 			/**
@@ -1676,8 +1677,10 @@ export interface components {
 			 */
 			copy_variants?: boolean;
 			description?: components['schemas']['NonBlank'] | null;
-			environment_id?: components['schemas']['EnvironmentId'] | null;
-			labour_time?: components['schemas']['NonNegative_Time'] | null;
+			/** @description The environment its variants are made in, required for the product's first version unless there is exactly one. */
+			environment_id?: components['schemas']['EnvironmentId'];
+			/** @description Its labour time, required for the product's first version. */
+			labour_time?: components['schemas']['NonNegative_Time'];
 			/** @description Its price excluding VAT, required for the product's first version. */
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
@@ -2168,21 +2171,26 @@ export interface components {
 			id: components['schemas']['ProductVersionOptionId'];
 		};
 		/**
-		 * @description The fields of a product version to change; a field left out keeps its value, and `null` clears the labour time, the
-		 *     environment or the description, or removes the 3D model.
+		 * @description The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
+		 *     removes the 3D model.
 		 */
 		ProductVersionPatch: {
 			description?: components['schemas']['NonBlank'] | null;
-			environment_id?: components['schemas']['EnvironmentId'] | null;
-			labour_time?: components['schemas']['NonNegative_Time'] | null;
+			environment_id?: components['schemas']['EnvironmentId'];
+			labour_time?: components['schemas']['NonNegative_Time'];
 			model_file_id?: components['schemas']['FileId'] | null;
 			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
 		ProductVersionRecord: {
 			description?: components['schemas']['NonBlank'] | null;
-			environment_id?: components['schemas']['EnvironmentId'] | null;
-			labour_time?: components['schemas']['NonNegative_Time'] | null;
+			/**
+			 * @description The environment its variants are made in, whose available machines print their pieces and whose labour rate
+			 *     pays their labour time.
+			 */
+			environment_id: components['schemas']['EnvironmentId'];
+			/** @description The working time its variants take to make, printing and packing included. */
+			labour_time: components['schemas']['NonNegative_Time'];
 			model_file_id?: components['schemas']['FileId'] | null;
 			/**
 			 * @description Its number among the product's versions: 1 for the first, then one more than the last number the product
@@ -5464,7 +5472,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, the product's first version comes without a price, or the environment does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

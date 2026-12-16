@@ -4,6 +4,7 @@ import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 
 import { fileContent, readFile, uploadFile, type StoredFile } from '../components/pieces.js';
+import type { Environment } from '../machines/machines.js';
 import { listEntries, listReferentials, type Entry } from '../settings/referentials.js';
 
 export type ProductRecord = components['schemas']['ProductRecord'];
@@ -42,6 +43,15 @@ export type ProductForm = {
 	price: string;
 	divider: string;
 	description: string;
+};
+
+/**
+ * A new product as its dialog edits it, with its first version's labour time and environment, none to let the API
+ * take the only one.
+ */
+export type NewProductForm = ProductForm & {
+	labour_time: string;
+	environment_id: number | null;
 };
 
 /** An attribute, such as Couleur, with its values in their order. */
@@ -150,11 +160,16 @@ export function optional(text: string) {
 	return text.trim() === '' ? null : text;
 }
 
+/** Every environment, ordered by name. */
+export function listEnvironments(): Promise<Environment[]> {
+	return ApiError.unwrap(api.GET('/api/environments')).then((page) => page.records);
+}
+
 /**
  * Creates the product of the form with its first version, then resolves to it; when the version is refused, the
  * product is deleted again, so nothing exists until both are.
  */
-export async function createProduct(form: ProductForm) {
+export async function createProduct(form: NewProductForm) {
 	const product = await ApiError.unwrap(
 		api.POST('/api/products', {
 			body: {
@@ -172,6 +187,8 @@ export async function createProduct(form: ProductForm) {
 				body: {
 					price: form.price,
 					reseller_divider: form.divider,
+					labour_time: form.labour_time,
+					...(form.environment_id === null ? {} : { environment_id: form.environment_id }),
 					description: optional(form.description)
 				}
 			})

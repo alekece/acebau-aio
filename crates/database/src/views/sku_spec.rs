@@ -179,19 +179,17 @@ impl<C: Connection> View<SkuSpec> for C {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::Price;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database,
         models::{
-            NewProduct, NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferentialEntry, Product,
-            ProductVariant, ProductVersion, ProductVersionOption, Referential, ReferentialEntry, ReferentialEntryId,
-            ReferentialId, ReferentialShape, Settings, SettingsPatch,
+            NewProduct, NewProductVariant, NewProductVersionOption, NewReferentialEntry, Product, ProductVariant,
+            ProductVersion, ProductVersionOption, Referential, ReferentialEntry, ReferentialEntryId, ReferentialId,
+            ReferentialShape, Settings, SettingsPatch,
         },
-        testing::{assert_view_contract, name, product, referential},
-        types::NonNegative,
+        testing::{assert_view_contract, first_version, name, product, referential, store_environment},
     };
 
     fn code(text: &str) -> Code {
@@ -200,13 +198,6 @@ mod tests {
 
     fn sku(text: &str) -> Sku {
         Sku::new(text).unwrap()
-    }
-
-    fn version() -> NewProductVersion {
-        NewProductVersion {
-            price: Some(NonNegative::new(Price::new(50)).unwrap()),
-            ..NewProductVersion::default()
-        }
     }
 
     async fn insert_entry(
@@ -231,10 +222,11 @@ mod tests {
     /// A desk's version with an option of tints using Ambre, coded `AM`, and Brume, coded `BR`, and these values.
     async fn store_desk(database: &mut Database) -> (ProductVersionId, ProductVariantValue, ProductVariantValue) {
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let workshop = store_environment(database, "Workshop").await;
 
         let desk_version = database
             .repository::<ProductVersion>()
-            .insert(&(desk.id, version()))
+            .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
 
@@ -271,6 +263,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_view_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+        let workshop = store_environment(&mut database, "Workshop").await;
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
 
         let unnamed = database
@@ -284,13 +277,13 @@ mod tests {
 
         let desk_version = database
             .repository::<ProductVersion>()
-            .insert(&(desk.id, version()))
+            .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
 
         let unnamed_version = database
             .repository::<ProductVersion>()
-            .insert(&(unnamed.id, version()))
+            .insert(&(unnamed.id, first_version(workshop)))
             .await
             .unwrap();
 

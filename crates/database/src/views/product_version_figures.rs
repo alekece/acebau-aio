@@ -192,28 +192,26 @@ impl<C: Connection> View<ProductVersionFigures> for C {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::Price;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database,
-        models::{NewProductVariant, NewProductVersion, ProductId},
-        testing::product,
-        types::{NonNegative, Sku},
+        models::{EnvironmentId, NewProductVariant, ProductId},
+        testing::{first_version, product, store_environment},
+        types::Sku,
     };
 
-    /// Adds to `product` a version, which becomes its current one, with one variant, and gives their identifiers.
-    async fn add_version(database: &mut Database, product_id: ProductId) -> (ProductVersionId, ProductVariantId) {
+    /// Adds to `product` a version made in the environment `environment_id`, which becomes its current one, with one
+    /// variant, and gives their identifiers.
+    async fn add_version(
+        database: &mut Database,
+        product_id: ProductId,
+        environment_id: EnvironmentId,
+    ) -> (ProductVersionId, ProductVariantId) {
         let version = database
             .repository::<ProductVersion>()
-            .insert(&(
-                product_id,
-                NewProductVersion {
-                    price: Some(NonNegative::new(Price::new(50)).unwrap()),
-                    ..NewProductVersion::default()
-                },
-            ))
+            .insert(&(product_id, first_version(environment_id)))
             .await
             .unwrap();
 
@@ -244,9 +242,10 @@ mod tests {
         let mut database = Database::from(pool);
         let lamp = database.repository::<Product>().insert(&product("Lamp")).await.unwrap();
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
-        let first_lamp = add_version(&mut database, lamp.id).await;
-        let second_lamp = add_version(&mut database, lamp.id).await;
-        let first_desk = add_version(&mut database, desk.id).await;
+        let workshop = store_environment(&mut database, "Workshop").await;
+        let first_lamp = add_version(&mut database, lamp.id, workshop).await;
+        let second_lamp = add_version(&mut database, lamp.id, workshop).await;
+        let first_desk = add_version(&mut database, desk.id, workshop).await;
 
         let mut found = async |filter| {
             database

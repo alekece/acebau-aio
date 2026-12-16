@@ -358,7 +358,13 @@ export class FakeApi {
 				name
 			});
 
-			for (const price of prices) this.#addProductVersion(product, { price });
+			// Seeded versions take 30 minutes of labour in the first environment, or in one the list leaves out.
+			for (const price of prices)
+				this.#addProductVersion(product, {
+					price,
+					labour_time: '1800',
+					environment_id: this.#environments.items[0]?.id ?? 0
+				});
 
 			const version = product.versions.at(-1);
 
@@ -1168,11 +1174,25 @@ export class FakeApi {
 			const body = request.postDataJSON() as NewProductVersion;
 			const previous = this.currentVersionOf(product);
 
-			if (!previous && body.price === undefined) return FakeApi.#error(route, 422, 'invalid_input');
+			const environments = this.#environments.items;
+			const labourTime = body.labour_time ?? previous?.labour_time;
+			const environmentId =
+				body.environment_id ??
+				previous?.environment_id ??
+				(environments.length === 1 ? environments[0].id : undefined);
+
+			if (
+				(!previous && body.price === undefined) ||
+				labourTime === undefined ||
+				environmentId === undefined
+			)
+				return FakeApi.#error(route, 422, 'invalid_input');
 
 			const added = this.#addProductVersion(product, {
 				price: body.price ?? previous?.price,
 				reseller_divider: body.reseller_divider ?? previous?.reseller_divider,
+				labour_time: labourTime,
+				environment_id: environmentId,
 				description: body.description === undefined ? previous?.description : body.description
 			});
 
@@ -1501,7 +1521,8 @@ export class FakeApi {
 	/** Adds the product's version numbered after the last number it gave, which becomes current. */
 	#addProductVersion(
 		product: StoredProduct,
-		fields: Pick<ProductVersionPatch, 'price' | 'reseller_divider' | 'description'>
+		fields: Pick<ProductVersionPatch, 'price' | 'reseller_divider' | 'description'> &
+			Pick<ProductVersion, 'labour_time' | 'environment_id'>
 	) {
 		const version: ProductVersion = {
 			id: this.#nextProductVersionId++,
@@ -1509,6 +1530,8 @@ export class FakeApi {
 			number: (product.last_version_number ?? 0) + 1,
 			price: fields.price ?? '0',
 			reseller_divider: fields.reseller_divider ?? '2.2',
+			labour_time: fields.labour_time,
+			environment_id: fields.environment_id,
 			description: fields.description?.trim() || null,
 			model_file_id: null
 		};

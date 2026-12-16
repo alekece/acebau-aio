@@ -549,19 +549,17 @@ impl<C: Connection> Repository<RecipeLine> for C {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::Price;
     use rust_decimal::dec;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database,
-        models::{
-            Material, MaterialKind, NewMaterial, NewProductVariant, NewProductVersion, PrintedPiece, Product,
-            ProductVersion,
+        models::{Material, MaterialKind, NewMaterial, NewProductVariant, PrintedPiece, Product, ProductVersion},
+        testing::{
+            assert_repository_contract, first_version, name, piece, product, store_environment, store_filaments,
         },
-        testing::{assert_repository_contract, name, piece, product, store_filaments},
-        types::{NonNegative, Sku},
+        types::Sku,
     };
 
     fn count(count: i32) -> Positive<i32> {
@@ -630,17 +628,12 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+        let workshop = store_environment(&mut database, "Workshop").await;
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
 
         let version = database
             .repository::<ProductVersion>()
-            .insert(&(
-                desk.id,
-                NewProductVersion {
-                    price: Some(NonNegative::new(Price::new(50)).unwrap()),
-                    ..Default::default()
-                },
-            ))
+            .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
 
