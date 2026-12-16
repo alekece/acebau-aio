@@ -8,10 +8,9 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Validated,
     handle::AsRepository,
-    impact::ImpactRow,
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
 };
@@ -207,40 +206,27 @@ impl<C: Connection> Repository<Environment> for C {
     /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
     /// and its product when every version of the product is made there.
     async fn deletion_impact(&mut self, id: EnvironmentId) -> Result<Vec<Impact>, Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        transaction.repository::<Environment>().ensure_exists(id).await?;
-
-        let rows: Vec<ImpactRow> = sqlx::query_as(
-            "WITH versions AS ( \
-                 SELECT versions.id, versions.product_id, \
-                 concat_ws(' ', category.name, collection.name, products.name) AS product_label, \
-                 concat_ws(' ', category.name, collection.name, products.name, 'v' || versions.number) AS label \
-                 FROM product_versions AS versions \
-                 JOIN products ON products.id = versions.product_id \
-                 JOIN referential_entries AS category ON category.id = products.category_id \
-                 JOIN referential_entries AS collection ON collection.id = products.collection_id \
-                 WHERE versions.environment_id = $1 \
-             ) \
-             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, 'machine' AS kind, id, nickname AS label, \
-             'environment_id' AS field FROM machines WHERE environment_id = $1 \
-             UNION ALL SELECT NULL, NULL, 'product_version', id, label, 'environment_id' FROM versions \
-             UNION ALL SELECT 'product_version', versions.id, 'product_variant', variants.id, variants.sku, NULL \
-             FROM product_variants AS variants JOIN versions ON versions.id = variants.product_version_id \
-             UNION ALL SELECT 'product_version', versions.id, 'product', versions.product_id, versions.product_label, \
-             NULL FROM versions WHERE NOT EXISTS ( \
+        Impact::read::<Environment, _>(
+            self,
+            id,
+            "WITH versions AS (SELECT id, product_id FROM product_versions WHERE environment_id = $1) \
+             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'environment_id' AS field \
+             FROM impact_items AS items JOIN machines ON items.kind = 'machine' AND items.id = machines.id \
+             WHERE machines.environment_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'environment_id' \
+             FROM impact_items AS items JOIN versions ON items.kind = 'product_version' AND items.id = versions.id \
+             UNION ALL SELECT 'product_version', versions.id, items.*, NULL FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             JOIN versions ON versions.id = variants.product_version_id \
+             UNION ALL SELECT 'product_version', versions.id, items.*, NULL \
+             FROM impact_items AS items JOIN versions ON items.kind = 'product' AND items.id = versions.product_id \
+             WHERE NOT EXISTS ( \
                  SELECT FROM product_versions AS others \
                  WHERE others.product_id = versions.product_id AND others.environment_id IS DISTINCT FROM $1 \
              ) \
              ORDER BY kind, label, id",
         )
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(Impact::from_rows(rows))
+        .await
     }
 }
 
@@ -292,7 +278,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind, ReferenceField, TakenItem,
+        Database, ItemKind, Parent, ReferenceField, TakenItem,
         models::{NewProductVariant, Product, ProductVariant},
         testing::{
             assert_deletion_impact_contract, assert_repository_contract, first_version, name, product, validated,
@@ -480,39 +466,62 @@ mod tests {
             .await
             .unwrap();
 
-        let item = |kind, id, label: &str| TakenItem {
+        let parent = |kind, id| Parent { kind, id };
+        let item = |kind, id, label: &str, parents| TakenItem {
             kind,
             id,
             label: label.to_owned(),
+            parents,
         };
-        let referring = |kind, id, label: &str, takes| Impact {
+        let referring = |kind, id, label: &str, parents, takes| Impact {
             kind,
             id,
             label: label.to_owned(),
+            parents,
             field: Some(ReferenceField::EnvironmentId),
             takes,
         };
-        let desk_item = item(ItemKind::Product, desk.0, "Lamp Ondra Desk");
+        let desk_item = item(ItemKind::Product, desk.0, "Lamp Ondra Desk", vec![]);
+        let desk_parents = vec![parent(ItemKind::Product, desk.0)];
 
         assert_deletion_impact_contract::<Environment>(
             &mut database,
             unused,
             workshop,
             &[
-                referring(ItemKind::Machine, machine_id, "Bambi", vec![]),
+                referring(ItemKind::Machine, machine_id, "Bambi", vec![], vec![]),
                 referring(
                     ItemKind::ProductVersion,
                     desk_v1.0,
                     "Lamp Ondra Desk v1",
+                    desk_parents.clone(),
                     vec![desk_item.clone()],
                 ),
                 referring(
                     ItemKind::ProductVersion,
                     desk_v2.0,
                     "Lamp Ondra Desk v2",
-                    vec![desk_item, item(ItemKind::ProductVariant, variant.id.0, "DESK-A")],
+                    desk_parents.clone(),
+                    vec![
+                        desk_item,
+                        item(
+                            ItemKind::ProductVariant,
+                            variant.id.0,
+                            "DESK-A",
+                            vec![
+                                parent(ItemKind::Product, desk.0),
+                                parent(ItemKind::ProductVersion, desk_v2.0),
+                            ],
+                        ),
+                    ],
                 ),
-                referring(ItemKind::ProductVersion, floor_v2.0, "Lamp Ondra Floor v2", vec![]),
+                referring(
+                    ItemKind::ProductVersion,
+                    floor_v2.0,
+                    "Lamp Ondra Floor v2",
+                    vec![parent(ItemKind::Product, floor.0)],
+                    vec![],
+                ),
             ],
         )
         .await;

@@ -1,7 +1,7 @@
 //! The suppliers materials and filaments are bought from.
 
 use acebau_database::{
-    Connection, Database, IsolationLevel, Page, PageQuery, Record, Validated,
+    Connection, Database, Impact, IsolationLevel, Page, PageQuery, Record, Validated,
     models::{Supplier, SupplierId, SupplierPatch},
     types::NonBlank,
     views::{SupplierOffer, SupplierOfferFilter},
@@ -118,6 +118,26 @@ pub async fn update_supplier(
     patch: Json<SupplierPatch>,
 ) -> Result<Json<SupplierRecord>, ErrorResponse> {
     crud::update::<Supplier>(database, supplier_id, patch).await
+}
+
+/// Lists what deleting a supplier deletes with it: its offers, each naming `supplier_id`, which keeps it when given
+/// another supplier first.
+#[utoipa::path(
+    get,
+    path = "/api/suppliers/{supplier_id}/impact",
+    tag = "suppliers",
+    params(("supplier_id" = SupplierId, Path, description = "The supplier's identifier")),
+    responses(
+        (status = OK, description = "What deleting the supplier deletes with it, by kind then label", body = Vec<Impact>),
+        (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_supplier_impact(
+    database: State<Database>,
+    supplier_id: Path<SupplierId>,
+) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+    crud::deletion_impact::<Supplier>(database, supplier_id).await
 }
 
 /// Deletes a supplier for good.
@@ -391,5 +411,67 @@ mod tests {
         assert_eq!((&first["total"], &first["next"]), (&json!(3), &json!(2)));
         assert_eq!(names(&last), ["Leroy Merlin"]);
         assert_eq!(last.get("next"), None, "the last page has no next offset");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_supplier_lists_then_deletes_its_offers(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let leroy_merlin = app.create("/api/suppliers", &json!({ "name": "Leroy Merlin" })).await;
+        let amazon = app.create("/api/suppliers", &json!({ "name": "Amazon" })).await;
+        let supplier_uri = format!("/api/suppliers/{}", leroy_merlin["id"]);
+        let cable = json!({ "name": "Câble textile", "unit": "metre" });
+        let cable = app.create("/api/materials", &cable).await;
+        let filament = json!({ "brand": "Elegoo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" });
+        let filament = app.create("/api/filaments", &filament).await;
+        let cable_offer = json!({ "supplier_id": leroy_merlin["id"], "lot_price": "12.90", "quantity_per_lot": "10" });
+        let cable_offer = app
+            .create(&format!("/api/materials/{}/offers", cable["id"]), &cable_offer)
+            .await;
+        let filament_offer = json!({ "supplier_id": leroy_merlin["id"], "lot_price": "14.39" });
+        let filament_offer = app
+            .create(&format!("/api/filaments/{}/offers", filament["id"]), &filament_offer)
+            .await;
+
+        assert_eq!(
+            app.get(&format!("{supplier_uri}/impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    {
+                        "kind": "offer",
+                        "id": cable_offer["id"],
+                        "label": "Câble textile · Leroy Merlin",
+                        "parents": [{ "kind": "material", "id": cable["id"] }],
+                        "field": "supplier_id",
+                        "takes": [],
+                    },
+                    {
+                        "kind": "offer",
+                        "id": filament_offer["id"],
+                        "label": "Elegoo PLA Pearl · Leroy Merlin",
+                        "parents": [{ "kind": "filament", "id": filament["id"] }],
+                        "field": "supplier_id",
+                        "takes": [],
+                    },
+                ])
+            )
+        );
+        assert_eq!(
+            app.get(&format!("/api/suppliers/{}/impact", amazon["id"])).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(app.delete(&supplier_uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("/api/materials/{}/offers", cable["id"])).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(
+            app.get(&format!("/api/filaments/{}/offers", filament["id"])).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(
+            app.get(&format!("{supplier_uri}/impact")).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 }

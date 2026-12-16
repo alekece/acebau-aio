@@ -589,28 +589,58 @@ mod tests {
         }
 
         let (status, impact) = app.get(&format!("{uri}/impact")).await;
+        let desk_parents = json!([
+            { "kind": "product", "id": versions[0].0["id"] },
+            { "kind": "product_version", "id": versions[0].1["id"] },
+        ]);
 
         assert_eq!(status, StatusCode::OK, "{impact}");
         assert_eq!(
             impact,
             json!([
-                { "kind": "machine", "id": machines[1]["id"], "label": "Alpha", "field": "environment_id", "takes": [] },
-                { "kind": "machine", "id": machines[0]["id"], "label": "Bambi", "field": "environment_id", "takes": [] },
+                {
+                    "kind": "machine",
+                    "id": machines[1]["id"],
+                    "label": "Alpha",
+                    "parents": [],
+                    "field": "environment_id",
+                    "takes": [],
+                },
+                {
+                    "kind": "machine",
+                    "id": machines[0]["id"],
+                    "label": "Bambi",
+                    "parents": [],
+                    "field": "environment_id",
+                    "takes": [],
+                },
                 {
                     "kind": "product_version",
                     "id": versions[0].1["id"],
                     "label": "Lamp Ondra Desk v1",
+                    "parents": [{ "kind": "product", "id": versions[0].0["id"] }],
                     "field": "environment_id",
                     "takes": [
-                        { "kind": "product", "id": versions[0].0["id"], "label": "Lamp Ondra Desk" },
-                        { "kind": "product_variant", "id": variants[1]["id"], "label": "OND-LAM-DES-L" },
-                        { "kind": "product_variant", "id": variants[0]["id"], "label": "OND-LAM-DES-M" },
+                        { "kind": "product", "id": versions[0].0["id"], "label": "Lamp Ondra Desk", "parents": [] },
+                        {
+                            "kind": "product_variant",
+                            "id": variants[1]["id"],
+                            "label": "OND-LAM-DES-L",
+                            "parents": desk_parents,
+                        },
+                        {
+                            "kind": "product_variant",
+                            "id": variants[0]["id"],
+                            "label": "OND-LAM-DES-M",
+                            "parents": desk_parents,
+                        },
                     ],
                 },
                 {
                     "kind": "product_version",
                     "id": versions[2].1["id"],
                     "label": "Lamp Ondra Floor v2",
+                    "parents": [{ "kind": "product", "id": versions[2].0["id"] }],
                     "field": "environment_id",
                     "takes": [],
                 },

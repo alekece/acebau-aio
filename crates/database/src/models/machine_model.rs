@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Apply, Connection, Entity, Error, Executor, Identity, Impact, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Validated,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -183,6 +184,22 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         Ok(())
     }
+
+    /// Its machines, each naming `machine_model_id`, and its print profiles.
+    async fn deletion_impact(&mut self, id: MachineModelId) -> Result<Vec<Impact>, Error> {
+        Impact::read::<MachineModel, _>(
+            self,
+            id,
+            "SELECT items.*, 'machine_model_id' AS field \
+             FROM impact_items AS items JOIN machines ON items.kind = 'machine' AND items.id = machines.id \
+             WHERE machines.machine_model_id = $1 \
+             UNION ALL SELECT items.*, NULL FROM impact_items AS items \
+             JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
+             WHERE profiles.machine_model_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .await
+    }
 }
 
 #[cfg(test)]
@@ -193,8 +210,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_repository_contract, name, validated},
+        Database, ItemKind, ReferenceField,
+        testing::{
+            assert_deletion_impact_contract, assert_repository_contract, name, store_catalogue, touched, validated,
+        },
     };
 
     #[cfg(feature = "serde")]
@@ -267,6 +286,38 @@ mod tests {
             },
             |row| row.name = name("X1"),
             |row| &row.name,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_model_takes_its_machines_and_print_profiles(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        assert_deletion_impact_contract::<MachineModel>(
+            &mut database,
+            MachineModelId(2),
+            MachineModelId(1),
+            &[
+                touched(
+                    ItemKind::Machine,
+                    catalogue.machine,
+                    "Bambi",
+                    &[],
+                    Some(ReferenceField::MachineModelId),
+                ),
+                touched(
+                    ItemKind::PrintProfile,
+                    catalogue.print_profile,
+                    "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+                    &[
+                        (ItemKind::PrintedPiece, catalogue.printed_piece),
+                        (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),
+                    ],
+                    None,
+                ),
+            ],
         )
         .await;
     }

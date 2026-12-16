@@ -53,6 +53,7 @@ impl Default for Routes {
                     filaments::update_filament,
                     filaments::delete_filament
                 ))
+                .routes(routes!(filaments::get_filament_impact))
                 .routes(routes!(filaments::list_filament_offers, filaments::add_filament_offer))
                 .routes(routes!(
                     filaments::update_filament_offer,
@@ -67,6 +68,7 @@ impl Default for Routes {
                     machine_models::update_machine_model,
                     machine_models::delete_machine_model
                 ))
+                .routes(routes!(machine_models::get_machine_model_impact))
                 .routes(routes!(machine_models::list_machine_model_print_profiles))
                 .routes(routes!(machines::list_machines, machines::create_machine))
                 .routes(routes!(
@@ -80,6 +82,7 @@ impl Default for Routes {
                     materials::update_material,
                     materials::delete_material
                 ))
+                .routes(routes!(materials::get_material_impact))
                 .routes(routes!(materials::list_material_offers, materials::add_material_offer))
                 .routes(routes!(
                     materials::update_material_offer,
@@ -179,6 +182,7 @@ impl Default for Routes {
                     suppliers::update_supplier,
                     suppliers::delete_supplier
                 ))
+                .routes(routes!(suppliers::get_supplier_impact))
                 .routes(routes!(suppliers::list_supplier_offers))
                 .routes(routes!(files::get_file))
                 .routes(routes!(files::download_file))

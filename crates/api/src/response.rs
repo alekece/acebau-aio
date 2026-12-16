@@ -58,6 +58,8 @@ pub enum ErrorCode {
     /// The change is of the other kind of element than the recipe line's: a printed piece's on a material's line, or
     /// the reverse.
     RecipeLineKindMismatch,
+    /// The material is counted in another unit than the recipe line's quantity.
+    MaterialUnitMismatch,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
     /// The browser says a page of another origin sent this request, and the API refuses such requests when they
@@ -168,6 +170,10 @@ impl ErrorResponse {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::RecipeLineKindMismatch)
     }
 
+    pub fn material_unit_mismatch() -> Self {
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::MaterialUnitMismatch)
+    }
+
     pub fn file_too_large() -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
     }
@@ -198,14 +204,20 @@ impl From<DatabaseError> for ErrorResponse {
                 };
             }
             DatabaseError::UnitInUse => return Self::unit_in_use(),
-            DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
-                return Self::recipe_line_kind_mismatch();
+            DatabaseError::InvalidValue(source) => {
+                if let Some(error) = source.downcast_ref::<RecipeLineError>() {
+                    return match error {
+                        RecipeLineError::OtherElement => Self::recipe_line_kind_mismatch(),
+                        RecipeLineError::OtherUnit => Self::material_unit_mismatch(),
+                    };
+                }
+
+                return match source.downcast_ref::<ReferentialEntryError>() {
+                    Some(ReferentialEntryError::InUse) => Self::entry_in_use(),
+                    Some(ReferentialEntryError::UnknownReplacement) => Self::unknown_reference(),
+                    _ => Self::invalid_input(),
+                };
             }
-            DatabaseError::InvalidValue(source) => match source.downcast_ref::<ReferentialEntryError>() {
-                Some(ReferentialEntryError::InUse) => return Self::entry_in_use(),
-                Some(ReferentialEntryError::UnknownReplacement) => return Self::unknown_reference(),
-                _ => return Self::invalid_input(),
-            },
             _ => {}
         }
 

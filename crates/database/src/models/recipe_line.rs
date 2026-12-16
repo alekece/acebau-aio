@@ -29,6 +29,9 @@ pub enum RecipeLineError {
     /// The change is of the other kind of element: a piece's on a material's line, or the reverse.
     #[error("the change is of the other kind of element than the line's")]
     OtherElement,
+    /// The material the change gives is counted in another unit than the line's quantity.
+    #[error("the material is counted in another unit than the line's")]
+    OtherUnit,
 }
 
 /// The identifier of a line of a variant's recipe.
@@ -69,7 +72,7 @@ pub enum RecipeElement {
 pub struct RecipeLine {
     /// The variant whose recipe it is in; it never changes.
     pub product_variant_id: ProductVariantId,
-    /// What it uses; the piece or the material never changes.
+    /// What it uses; the piece never changes, and the material only for one counted in the same unit.
     #[sqlx(flatten)]
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub element: RecipeElement,
@@ -137,8 +140,15 @@ pub enum RecipeLinePatch {
         #[cfg_attr(feature = "utoipa", schema(nullable = false, value_type = Option<i32>, minimum = 1))]
         count: Option<Positive<i32>>,
     },
-    /// The quantity of a line of a material.
+    /// The material and the quantity of a line of a material.
     Material {
+        /// Another material counted in the same unit as the line's, which keeps its quantity.
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+        )]
+        #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+        material_id: Option<MaterialId>,
         #[cfg_attr(
             feature = "serde",
             serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -190,12 +200,16 @@ impl RecipeLinePatch {
                 filament_id: new_filament_id.unwrap_or(filament_id),
                 count: new_count.unwrap_or(count),
             }),
-            (Self::Material { quantity: new_quantity }, RecipeElement::Material { material_id, quantity }) => {
-                Ok(RecipeElement::Material {
-                    material_id,
-                    quantity: new_quantity.unwrap_or(quantity),
-                })
-            }
+            (
+                Self::Material {
+                    material_id: new_material_id,
+                    quantity: new_quantity,
+                },
+                RecipeElement::Material { material_id, quantity },
+            ) => Ok(RecipeElement::Material {
+                material_id: new_material_id.unwrap_or(material_id),
+                quantity: new_quantity.unwrap_or(quantity),
+            }),
             _ => Err(RecipeLineError::OtherElement),
         }
     }
@@ -496,30 +510,49 @@ impl<C: Connection> Repository<RecipeLine> for C {
     }
 
     /// Changes the line as [`Repository::update`] does. Fails with [`Error::InvalidValue`] when the change is of the other
-    /// kind of element than the line's, and with [`Error::ForeignKeyViolation`] when the filament does not exist or the
-    /// version is not one of the piece's.
+    /// kind of element than the line's or gives a material counted in another unit, and with
+    /// [`Error::ForeignKeyViolation`] when the filament or the material does not exist or the version is not one of the
+    /// piece's.
     async fn update(&mut self, id: RecipeLineId, patch: RecipeLinePatch) -> Result<Record<RecipeLine>, Error> {
         let mut transaction = self.begin().await?;
 
-        sqlx::query_scalar::<_, RecipeLineId>("SELECT id FROM recipe_lines WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+        let material_unit: Option<MaterialUnit> =
+            sqlx::query_scalar("SELECT material_unit FROM recipe_lines WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::NotFound)?;
 
         let stored = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
         let element = patch.apply(stored.element)?;
 
         let columns = RecipeElementColumns::from(element);
 
+        if let RecipeLinePatch::Material {
+            material_id: Some(material_id),
+            ..
+        } = patch
+        {
+            let unit: MaterialUnit = sqlx::query_scalar("SELECT unit FROM materials WHERE id = $1")
+                .bind(material_id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::ForeignKeyViolation)?;
+
+            if Some(unit) != material_unit {
+                return Err(RecipeLineError::OtherUnit.into());
+            }
+        }
+
         sqlx::query(
-            "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, quantity = $5 \
-             WHERE id = $1",
+            "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, material_id = $5, \
+             quantity = $6 WHERE id = $1",
         )
         .bind(id)
         .bind(columns.printed_piece_version_id)
         .bind(columns.filament_id)
         .bind(columns.count)
+        .bind(columns.material_id)
         .bind(columns.quantity)
         .execute(transaction.executor())
         .await?;
@@ -599,6 +632,7 @@ mod tests {
         );
         assert_eq!(
             RecipeLinePatch::Material {
+                material_id: None,
                 quantity: Some(quantity(dec!(2))),
             }
             .apply(material),
@@ -609,6 +643,18 @@ mod tests {
         );
         assert_eq!(
             RecipeLinePatch::Material {
+                material_id: Some(MaterialId(5)),
+                quantity: None,
+            }
+            .apply(material),
+            Ok(RecipeElement::Material {
+                material_id: MaterialId(5),
+                quantity: quantity(dec!(1.5)),
+            })
+        );
+        assert_eq!(
+            RecipeLinePatch::Material {
+                material_id: None,
                 quantity: Some(quantity(dec!(2))),
             }
             .apply(piece),

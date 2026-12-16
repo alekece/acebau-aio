@@ -1,7 +1,7 @@
 //! The printer machine models machines are bought as.
 
 use acebau_database::{
-    Connection, Database, IsolationLevel, Page, PageQuery, Record, Validated,
+    Connection, Database, Impact, IsolationLevel, Page, PageQuery, Record, Validated,
     models::{MachineModel, MachineModelId, MachineModelPatch},
     views::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
 };
@@ -92,6 +92,26 @@ pub async fn update_machine_model(
     patch: Json<MachineModelPatch>,
 ) -> Result<Json<ModelRecord>, ErrorResponse> {
     crud::update::<MachineModel>(database, machine_model_id, patch).await
+}
+
+/// Lists what deleting a model deletes with it: its machines, each naming `machine_model_id`, which keeps it when given
+/// another model first, and its print profiles.
+#[utoipa::path(
+    get,
+    path = "/api/machine-models/{machine_model_id}/impact",
+    tag = "machine-models",
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
+    responses(
+        (status = OK, description = "What deleting the model deletes with it, by kind then label", body = Vec<Impact>),
+        (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_machine_model_impact(
+    database: State<Database>,
+    machine_model_id: Path<MachineModelId>,
+) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+    crud::deletion_impact::<MachineModel>(database, machine_model_id).await
 }
 
 /// Deletes a model for good.
@@ -342,5 +362,70 @@ mod tests {
                 assert_eq!(error["code"], "not_found", "{uri}");
             }
         }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_model_lists_then_deletes_its_machines_and_print_profiles(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = app.create("/api/machine-models", &model("Bambu Lab", "P1S")).await;
+        let a1 = app.create("/api/machine-models", &model("Bambu Lab", "A1")).await;
+        let p1s_uri = format!("/api/machine-models/{}", p1s["id"]);
+        let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
+        let environment = app.create("/api/environments", &environment).await;
+        let machine = json!({
+            "nickname": "Bambi",
+            "machine_model_id": p1s["id"],
+            "environment_id": environment["id"],
+            "purchase_price": "549",
+            "nozzle_diameter": "400",
+            "printed_time": "0",
+        });
+        let machine = app.create("/api/machines", &machine).await;
+        let piece = app
+            .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
+            .await;
+        let piece_version = &piece["current_version"]["id"];
+        let profiles_uri = format!("/api/printed-pieces/{}/versions/{piece_version}/profiles", piece["id"]);
+        let profile = json!({
+            "machine_model_id": p1s["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
+        });
+        let profile = app.create(&profiles_uri, &profile).await;
+
+        assert_eq!(
+            app.get(&format!("{p1s_uri}/impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    {
+                        "kind": "machine",
+                        "id": machine["id"],
+                        "label": "Bambi",
+                        "parents": [],
+                        "field": "machine_model_id",
+                        "takes": [],
+                    },
+                    {
+                        "kind": "print_profile",
+                        "id": profile["id"],
+                        "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+                        "parents": [
+                            { "kind": "printed_piece", "id": piece["id"] },
+                            { "kind": "printed_piece_version", "id": piece_version },
+                        ],
+                        "takes": [],
+                    },
+                ])
+            )
+        );
+        assert_eq!(
+            app.get(&format!("/api/machine-models/{}/impact", a1["id"])).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(app.delete(&p1s_uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("/api/machines/{}", machine["id"])).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(app.get(&profiles_uri).await, (StatusCode::OK, json!([])));
     }
 }

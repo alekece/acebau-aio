@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, ReadOnlyRepository, Record,
+    Repository, SqlCompat,
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
 };
@@ -344,6 +344,22 @@ impl<C: Connection> Repository<Material> for C {
 
         Ok(())
     }
+
+    /// Its offers, and the recipe lines using it, each naming `material_id`.
+    async fn deletion_impact(&mut self, id: MaterialId) -> Result<Vec<Impact>, Error> {
+        Impact::read::<Material, _>(
+            self,
+            id,
+            "SELECT items.*, NULL AS field \
+             FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
+             WHERE offers.material_id = $1 \
+             UNION ALL SELECT items.*, 'material_id' FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.material_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .await
+    }
 }
 
 #[cfg(test)]
@@ -352,8 +368,11 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, name},
+        Database, ItemKind, ReferenceField,
+        testing::{
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_repository_contract, name,
+            store_catalogue, touched,
+        },
     };
 
     fn material(label: &str) -> NewMaterial {
@@ -394,5 +413,38 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_material_takes_its_offers_and_the_recipe_lines_using_it(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        assert_deletion_impact_contract::<Material>(
+            &mut database,
+            MaterialId(2),
+            MaterialId(1),
+            &[
+                touched(
+                    ItemKind::Offer,
+                    catalogue.material_offer,
+                    "Câble textile · Leroy Merlin",
+                    &[(ItemKind::Material, 1)],
+                    None,
+                ),
+                touched(
+                    ItemKind::RecipeLine,
+                    catalogue.material_line,
+                    "Lamp Ondra Desk v1 · DESK-A · Câble textile",
+                    &[
+                        (ItemKind::Product, catalogue.product),
+                        (ItemKind::ProductVersion, catalogue.product_version),
+                        (ItemKind::ProductVariant, catalogue.product_variant),
+                    ],
+                    Some(ReferenceField::MaterialId),
+                ),
+            ],
+        )
+        .await;
     }
 }

@@ -9,7 +9,7 @@ use axum::{
     http::{HeaderMap, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -117,6 +117,31 @@ impl TestApp {
         let (status, _, body) = self.send(Request::delete(uri).body(Body::empty()).unwrap()).await;
 
         (status, body)
+    }
+
+    /// Creates the record `body` at `uri`, checking it is created, and returns it.
+    pub async fn create(&self, uri: &str, body: &Value) -> Value {
+        let (status, created) = self.json("POST", uri, body).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{uri}: {created}");
+
+        created
+    }
+
+    /// Creates the product Lamp Ondra `name`, its first version, made in a new environment named `name`, and a variant
+    /// of the version without values. Returns the variant's path and the product, the version and the variant.
+    pub async fn create_variant(&self, name: &str) -> (String, [Value; 3]) {
+        let environment = json!({ "name": name, "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
+        let environment = self.create("/api/environments", &environment).await;
+        let product = json!({ "category": { "name": "Lamp" }, "collection": { "name": "Ondra" }, "name": name });
+        let product = self.create("/api/products", &product).await;
+        let versions_uri = format!("/api/products/{}/versions", product["id"]);
+        let version = json!({ "price": "120", "labour_time": "1800", "environment_id": environment["id"] });
+        let version = self.create(&versions_uri, &version).await;
+        let variants_uri = format!("{versions_uri}/{}/variants", version["id"]);
+        let variant = self.create(&variants_uri, &json!({ "values": [] })).await;
+
+        (format!("{variants_uri}/{}", variant["id"]), [product, version, variant])
     }
 
     /// The path of the built-in referential `builtin`, such as `/api/referentials/3` for `material_category`.

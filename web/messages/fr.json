@@ -288,6 +288,7 @@
 	"error_variant_taken": "Cette version a déjà une variante avec ces options.",
 	"error_sku_taken": "Une autre variante de cette version a déjà ce SKU.",
 	"error_recipe_line_kind_mismatch": "Cette modification concerne l'autre type de ligne de recette : une pièce imprimée ou une matière.",
+	"error_material_unit_mismatch": "Cette matière est comptée dans une autre unité que la ligne de recette ; choisissez une matière de la même unité.",
 	"error_unknown_reference": "Un élément choisi n'existe plus ; rechargez la page puis réessayez.",
 	"error_not_found": "Cet élément n'existe plus.",
 	"error_method_not_allowed": "L'application ne correspond plus à l'API ; rechargez la page.",

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Apply, Connection, Entity, Error, Executor, Identity, Impact, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Validated,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
 
@@ -174,6 +175,19 @@ impl<C: Connection> Repository<Supplier> for C {
 
         Ok(())
     }
+
+    /// Its offers, each naming `supplier_id`.
+    async fn deletion_impact(&mut self, id: SupplierId) -> Result<Vec<Impact>, Error> {
+        Impact::read::<Supplier, _>(
+            self,
+            id,
+            "SELECT items.*, 'supplier_id' AS field \
+             FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
+             WHERE offers.supplier_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .await
+    }
 }
 
 #[cfg(test)]
@@ -182,8 +196,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_repository_contract, name, validated},
+        Database, ItemKind, ReferenceField,
+        testing::{
+            assert_deletion_impact_contract, assert_repository_contract, name, store_catalogue, touched, validated,
+        },
     };
 
     fn supplier(label: &str) -> Supplier {
@@ -208,6 +224,33 @@ mod tests {
             },
             |row| row.note = Some(name("Local")),
             |row| &row.name,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_supplier_takes_its_offers(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let offer =
+            |id, label, parent| touched(ItemKind::Offer, id, label, &[parent], Some(ReferenceField::SupplierId));
+
+        assert_deletion_impact_contract::<Supplier>(
+            &mut database,
+            SupplierId(2),
+            SupplierId(1),
+            &[
+                offer(
+                    catalogue.material_offer,
+                    "Câble textile · Leroy Merlin",
+                    (ItemKind::Material, 1),
+                ),
+                offer(
+                    catalogue.filament_offer,
+                    "Polymaker PLA Silver · Leroy Merlin",
+                    (ItemKind::Filament, 1),
+                ),
+            ],
         )
         .await;
     }

@@ -727,6 +727,61 @@
         }
       }
     },
+    "/api/filaments/{filament_id}/impact": {
+      "get": {
+        "tags": [
+          "filaments"
+        ],
+        "summary": "Lists what deleting a filament deletes with it: its offers, and the recipe lines using it, each naming `filament_id`,\nwhich keeps it when given another filament first.",
+        "operationId": "get_filament_impact",
+        "parameters": [
+          {
+            "name": "filament_id",
+            "in": "path",
+            "description": "The filament's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the filament deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No filament has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/filaments/{filament_id}/offers": {
       "get": {
         "tags": [
@@ -1551,6 +1606,61 @@
         }
       }
     },
+    "/api/machine-models/{machine_model_id}/impact": {
+      "get": {
+        "tags": [
+          "machine-models"
+        ],
+        "summary": "Lists what deleting a model deletes with it: its machines, each naming `machine_model_id`, which keeps it when given\nanother model first, and its print profiles.",
+        "operationId": "get_machine_model_impact",
+        "parameters": [
+          {
+            "name": "machine_model_id",
+            "in": "path",
+            "description": "The model's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MachineModelId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the model deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No model has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/machine-models/{machine_model_id}/print-profiles": {
       "get": {
         "tags": [
@@ -2180,6 +2290,61 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/materials/{material_id}/impact": {
+      "get": {
+        "tags": [
+          "materials"
+        ],
+        "summary": "Lists what deleting a material deletes with it: its offers, and the recipe lines using it, each naming `material_id`,\nwhich keeps it when given another material of the same unit first.",
+        "operationId": "get_material_impact",
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "description": "The material's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MaterialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the material deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No material has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -5568,7 +5733,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed\npiece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body\nwith no other field changes nothing and answers the line as it is.",
+        "summary": "Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed\npiece, or the material and the quantity of a material. Its piece is kept, and its material may only become one\ncounted in the same unit, keeping the quantity. The body names the kind of the line; a body with no other field\nchanges nothing and answers the line as it is.",
         "operationId": "update_recipe_line",
         "parameters": [
           {
@@ -5640,7 +5805,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)",
+            "description": "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), the material is counted in another unit than the line's (`material_unit_mismatch`), or the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6892,6 +7057,61 @@
         }
       }
     },
+    "/api/suppliers/{supplier_id}/impact": {
+      "get": {
+        "tags": [
+          "suppliers"
+        ],
+        "summary": "Lists what deleting a supplier deletes with it: its offers, each naming `supplier_id`, which keeps it when given\nanother supplier first.",
+        "operationId": "get_supplier_impact",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "description": "The supplier's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SupplierId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the supplier deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No supplier has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/suppliers/{supplier_id}/offers": {
       "get": {
         "tags": [
@@ -7255,6 +7475,13 @@
           },
           {
             "type": "string",
+            "description": "The material is counted in another unit than the recipe line's quantity.",
+            "enum": [
+              "material_unit_mismatch"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The file sent is larger than the API accepts.",
             "enum": [
               "file_too_large"
@@ -7554,6 +7781,7 @@
           "kind",
           "id",
           "label",
+          "parents",
           "takes"
         ],
         "properties": {
@@ -7573,6 +7801,13 @@
             "type": "string",
             "description": "What names it to a person, such as its name."
           },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Parent"
+            },
+            "description": "The items it belongs to, outermost first; none for an item that stands on its own."
+          },
           "takes": {
             "type": "array",
             "items": {
@@ -7584,12 +7819,19 @@
       },
       "ItemKind": {
         "type": "string",
-        "description": "The kind of an item a deletion touches.",
+        "description": "The kind of an item a deletion touches, or of an item one belongs to.",
         "enum": [
+          "filament",
           "machine",
+          "material",
+          "offer",
+          "print_profile",
+          "printed_piece",
+          "printed_piece_version",
           "product",
           "product_variant",
-          "product_version"
+          "product_version",
+          "recipe_line"
         ]
       },
       "LifetimeStatus": {
@@ -8925,6 +9167,24 @@
         ],
         "description": "An offer with the price of one unit of its item, calculated each time it is read."
       },
+      "Parent": {
+        "type": "object",
+        "description": "An item another item belongs to.",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its identifier among the items of its kind."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          }
+        }
+      },
       "Percentage": {
         "$ref": "#/components/schemas/Scalar",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
@@ -10236,7 +10496,7 @@
           },
           {
             "type": "object",
-            "description": "The quantity of a line of a material.",
+            "description": "The material and the quantity of a line of a material.",
             "required": [
               "kind"
             ],
@@ -10246,6 +10506,10 @@
                 "enum": [
                   "material"
                 ]
+              },
+              "material_id": {
+                "$ref": "#/components/schemas/MaterialId",
+                "description": "Another material counted in the same unit as the line's, which keeps its quantity."
               },
               "quantity": {
                 "$ref": "#/components/schemas/Positive_Scalar"
@@ -10261,7 +10525,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/RecipeElement",
-                "description": "What it uses; the piece or the material never changes."
+                "description": "What it uses; the piece never changes, and the material only for one counted in the same unit."
               },
               {
                 "type": "object",
@@ -10300,7 +10564,11 @@
         "type": "string",
         "description": "The field through which an item refers to the item to delete.",
         "enum": [
-          "environment_id"
+          "environment_id",
+          "filament_id",
+          "machine_model_id",
+          "material_id",
+          "supplier_id"
         ]
       },
       "ReferentialEntryId": {
@@ -11086,7 +11354,8 @@
         "required": [
           "kind",
           "id",
-          "label"
+          "label",
+          "parents"
         ],
         "properties": {
           "id": {
@@ -11100,6 +11369,13 @@
           "label": {
             "type": "string",
             "description": "What names it to a person, such as its name."
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Parent"
+            },
+            "description": "The items it belongs to, outermost first; none for an item that stands on its own."
           }
         }
       },

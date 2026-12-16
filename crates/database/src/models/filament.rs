@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, ReadOnlyRepository, Record,
+    Repository, SqlCompat,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
 };
@@ -310,6 +310,22 @@ impl<C: Connection> Repository<Filament> for C {
 
         Ok(())
     }
+
+    /// Its offers, and the recipe lines using it, each naming `filament_id`.
+    async fn deletion_impact(&mut self, id: FilamentId) -> Result<Vec<Impact>, Error> {
+        Impact::read::<Filament, _>(
+            self,
+            id,
+            "SELECT items.*, NULL AS field \
+             FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
+             WHERE offers.filament_id = $1 \
+             UNION ALL SELECT items.*, 'filament_id' FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.filament_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .await
+    }
 }
 
 #[cfg(test)]
@@ -318,8 +334,11 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, name},
+        Database, ItemKind, ReferenceField,
+        testing::{
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_repository_contract, name,
+            store_catalogue, touched,
+        },
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -365,5 +384,38 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_filament_takes_its_offers_and_the_recipe_lines_using_it(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        assert_deletion_impact_contract::<Filament>(
+            &mut database,
+            FilamentId(2),
+            FilamentId(1),
+            &[
+                touched(
+                    ItemKind::Offer,
+                    catalogue.filament_offer,
+                    "Polymaker PLA Silver · Leroy Merlin",
+                    &[(ItemKind::Filament, 1)],
+                    None,
+                ),
+                touched(
+                    ItemKind::RecipeLine,
+                    catalogue.piece_line,
+                    "Lamp Ondra Desk v1 · DESK-A · DESK-FOOT",
+                    &[
+                        (ItemKind::Product, catalogue.product),
+                        (ItemKind::ProductVersion, catalogue.product_version),
+                        (ItemKind::ProductVariant, catalogue.product_variant),
+                    ],
+                    Some(ReferenceField::FilamentId),
+                ),
+            ],
+        )
+        .await;
     }
 }

@@ -142,6 +142,26 @@ export interface paths {
 		patch: operations['update_filament'];
 		trace?: never;
 	};
+	'/api/filaments/{filament_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a filament deletes with it: its offers, and the recipe lines using it, each naming `filament_id`,
+		 *     which keeps it when given another filament first.
+		 */
+		get: operations['get_filament_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/filaments/{filament_id}/offers': {
 		parameters: {
 			query?: never;
@@ -291,6 +311,26 @@ export interface paths {
 		patch: operations['update_machine_model'];
 		trace?: never;
 	};
+	'/api/machine-models/{machine_model_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a model deletes with it: its machines, each naming `machine_model_id`, which keeps it when given
+		 *     another model first, and its print profiles.
+		 */
+		get: operations['get_machine_model_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/machine-models/{machine_model_id}/print-profiles': {
 		parameters: {
 			query?: never;
@@ -393,6 +433,26 @@ export interface paths {
 		 *     material as it is.
 		 */
 		patch: operations['update_material'];
+		trace?: never;
+	};
+	'/api/materials/{material_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a material deletes with it: its offers, and the recipe lines using it, each naming `material_id`,
+		 *     which keeps it when given another material of the same unit first.
+		 */
+		get: operations['get_material_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/materials/{material_id}/offers': {
@@ -960,8 +1020,9 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
-		 *     piece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body
-		 *     with no other field changes nothing and answers the line as it is.
+		 *     piece, or the material and the quantity of a material. Its piece is kept, and its material may only become one
+		 *     counted in the same unit, keeping the quantity. The body names the kind of the line; a body with no other field
+		 *     changes nothing and answers the line as it is.
 		 */
 		patch: operations['update_recipe_line'];
 		trace?: never;
@@ -1172,6 +1233,26 @@ export interface paths {
 		patch: operations['update_supplier'];
 		trace?: never;
 	};
+	'/api/suppliers/{supplier_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a supplier deletes with it: its offers, each naming `supplier_id`, which keeps it when given
+		 *     another supplier first.
+		 */
+		get: operations['get_supplier_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/suppliers/{supplier_id}/offers': {
 		parameters: {
 			query?: never;
@@ -1288,6 +1369,7 @@ export interface components {
 			| 'variant_taken'
 			| 'sku_taken'
 			| 'recipe_line_kind_mismatch'
+			| 'material_unit_mismatch'
 			| 'file_too_large'
 			| 'cross_origin_request';
 		/** @description A failed request, as the client receives it. */
@@ -1393,14 +1475,27 @@ export interface components {
 			kind: components['schemas']['ItemKind'];
 			/** @description What names it to a person, such as its name. */
 			label: string;
+			/** @description The items it belongs to, outermost first; none for an item that stands on its own. */
+			parents: components['schemas']['Parent'][];
 			/** @description The items deleted with it, by kind then label. */
 			takes: components['schemas']['TakenItem'][];
 		};
 		/**
-		 * @description The kind of an item a deletion touches.
+		 * @description The kind of an item a deletion touches, or of an item one belongs to.
 		 * @enum {string}
 		 */
-		ItemKind: 'machine' | 'product' | 'product_variant' | 'product_version';
+		ItemKind:
+			| 'filament'
+			| 'machine'
+			| 'material'
+			| 'offer'
+			| 'print_profile'
+			| 'printed_piece'
+			| 'printed_piece_version'
+			| 'product'
+			| 'product_variant'
+			| 'product_version'
+			| 'recipe_line';
 		/**
 		 * @description How much of its average lifetime a machine has printed.
 		 * @enum {string}
@@ -1815,6 +1910,15 @@ export interface components {
 			id: components['schemas']['OfferId'];
 			material_id: components['schemas']['MaterialId'] | null;
 			unit_price: components['schemas']['Price'] | null;
+		};
+		/** @description An item another item belongs to. */
+		Parent: {
+			/**
+			 * Format: int64
+			 * @description Its identifier among the items of its kind.
+			 */
+			id: number;
+			kind: components['schemas']['ItemKind'];
 		};
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Scalar'];
@@ -2256,6 +2360,8 @@ export interface components {
 			| {
 					/** @enum {string} */
 					kind: 'material';
+					/** @description Another material counted in the same unit as the line's, which keeps its quantity. */
+					material_id?: components['schemas']['MaterialId'];
 					quantity?: components['schemas']['Positive_Scalar'];
 			  };
 		RecipeLineRecord: (components['schemas']['RecipeElement'] & {
@@ -2270,7 +2376,8 @@ export interface components {
 		 * @description The field through which an item refers to the item to delete.
 		 * @enum {string}
 		 */
-		ReferenceField: 'environment_id';
+		ReferenceField:
+			'environment_id' | 'filament_id' | 'machine_model_id' | 'material_id' | 'supplier_id';
 		/**
 		 * Format: int64
 		 * @description The identifier of an entry, which no entry of another referential shares.
@@ -2564,6 +2671,8 @@ export interface components {
 			kind: components['schemas']['ItemKind'];
 			/** @description What names it to a person, such as its name. */
 			label: string;
+			/** @description The items it belongs to, outermost first; none for an item that stands on its own. */
+			parents: components['schemas']['Parent'][];
 		};
 		/**
 		 * Format: uri
@@ -3136,6 +3245,47 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_filament_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The filament's identifier */
+				filament_id: components['schemas']['FilamentId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the filament deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No filament has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3806,6 +3956,47 @@ export interface operations {
 			};
 		};
 	};
+	get_machine_model_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The model's identifier */
+				machine_model_id: components['schemas']['MachineModelId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the model deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No model has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_machine_model_print_profiles: {
 		parameters: {
 			query?: never;
@@ -4303,6 +4494,47 @@ export interface operations {
 			};
 			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_material_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The material's identifier */
+				material_id: components['schemas']['MaterialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the material deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No material has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -6762,7 +6994,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`) */
+			/** @description The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), the material is counted in another unit than the line's (`material_unit_mismatch`), or the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -7728,6 +7960,47 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as an invalid email or phone */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_supplier_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The supplier's identifier */
+				supplier_id: components['schemas']['SupplierId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the supplier deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No supplier has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
