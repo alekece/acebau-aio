@@ -1,7 +1,6 @@
 <script lang="ts">
 	import ShownValue from '#lib/components/ShownValue.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -71,12 +70,9 @@
 			/>
 		</Field.Field>
 		<Field.Field>
-			<HintedLabel
-				for="product-divider"
-				required
-				label={m.product_divider()}
-				hint={m.product_divider_hint()}
-			/>
+			<Field.Label for="product-divider" required hint={m.product_divider_hint()}>
+				{m.product_divider()}
+			</Field.Label>
 			<QuantityInput
 				id="product-divider"
 				required
@@ -116,7 +112,7 @@
 			(value) => (form.collection = value)
 		)}
 		<Field.Field>
-			<HintedLabel for="product-name" label={m.product_name()} hint={m.product_name_hint()} />
+			<Field.Label for="product-name" hint={m.product_name_hint()}>{m.product_name()}</Field.Label>
 			<Input id="product-name" bind:value={form.name} />
 		</Field.Field>
 	</div>

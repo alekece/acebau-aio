@@ -1,7 +1,6 @@
 <script lang="ts">
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import { display } from '#lib/display.svelte.js';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -84,7 +83,9 @@
 	{#if part !== 'characteristics'}
 		<div class="grid items-start gap-4 sm:grid-cols-2">
 			<Field.Field>
-				<HintedLabel for="variant-price" label={m.product_price()} hint={m.variant_price_hint()} />
+				<Field.Label for="variant-price" hint={m.variant_price_hint()}>
+					{m.product_price()}
+				</Field.Label>
 				<QuantityInput
 					id="variant-price"
 					bind:value={form.price}

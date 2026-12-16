@@ -1,5 +1,4 @@
 <script lang="ts">
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -34,12 +33,9 @@
 		/>
 	</Field.Field>
 	<Field.Field>
-		<HintedLabel
-			for="environment-usage"
-			required
-			label={m.environment_usage()}
-			hint={m.environment_usage_hint()}
-		/>
+		<Field.Label for="environment-usage" required hint={m.environment_usage_hint()}>
+			{m.environment_usage()}
+		</Field.Label>
 		<QuantityInput
 			id="environment-usage"
 			required
@@ -48,12 +44,9 @@
 		/>
 	</Field.Field>
 	<Field.Field>
-		<HintedLabel
-			for="environment-labour-rate"
-			required
-			label={m.environment_labour_rate()}
-			hint={m.environment_labour_rate_hint()}
-		/>
+		<Field.Label for="environment-labour-rate" required hint={m.environment_labour_rate_hint()}>
+			{m.environment_labour_rate()}
+		</Field.Label>
 		<QuantityInput
 			id="environment-labour-rate"
 			required
@@ -62,11 +55,9 @@
 		/>
 	</Field.Field>
 	<Field.Field>
-		<HintedLabel
-			for="environment-fixed-costs"
-			label={m.environment_fixed_costs()}
-			hint={m.environment_fixed_costs_hint()}
-		/>
+		<Field.Label for="environment-fixed-costs" hint={m.environment_fixed_costs_hint()}>
+			{m.environment_fixed_costs()}
+		</Field.Label>
 		<QuantityInput
 			id="environment-fixed-costs"
 			bind:value={environment.fixed_costs}

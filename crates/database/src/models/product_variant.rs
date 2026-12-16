@@ -797,9 +797,9 @@ impl<C: Connection> ReadOnlyRepository<ProductVariant> for C {
 impl<C: Connection> Repository<ProductVariant> for C {
     /// Adds a variant to the version, with the SKU it gives. Fails with [`Error::NotFound`] when the version does not
     /// exist, with [`Error::InvalidValue`] when its values are not one of each option of the version that uses values,
-    /// among those it uses, or it gives no SKU, with [`Error::UniqueViolation`] when another variant of the version takes
-    /// its values or has its SKU, and with [`Error::ForeignKeyViolation`] when its photo or
-    /// the variant whose recipe it starts from does not exist.
+    /// among those it uses, or it gives no SKU, with [`Error::UniqueViolation`] when another variant of the version
+    /// takes its values or has its SKU, and with [`Error::ForeignKeyViolation`] when its photo or the variant whose
+    /// recipe it starts from does not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVariant),

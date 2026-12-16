@@ -28,8 +28,8 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
   operations; the web app displays costs, prices and stock, it never computes them.
 - Numbers are exact: money and quantities never use floating point, and are rounded only for display.
 - Never lose data implicitly: no destructive migration, startup step or command without explicit intent.
-- A deletion shows its impact: it cascades only to what cannot exist without the deleted item, and its confirmation
-  lists those items. Items that only refer to a classifying term stay and move to the replacement the user picks.
+- What depends on an item never blocks its deletion: the deletion takes it along, what refers to the item included,
+  unless the user gives it another value in the confirmation, which lists everything by kind.
 - Weigh each edge case by its likelihood and what it breaks. Handle the nominal path and the errors it can meet;
   for unlikely situations, such as edits from two tabs at once, guard only what could corrupt stored data and
   accept a display that catches up later.
@@ -41,6 +41,8 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
   each error with when it happens. It stays true while the implementation changes, so it leaves out how the item
   works, what the code already says, where it is used and why it was written; the issue and the review belong in
   the PR.
+- The maintainer's latest decision, an issue or the code win over a design document that disagrees with them: flag
+  the stale document instead of following it, and fix a stale sentence by removing it rather than rewriting it.
 
 ## Pull requests
 
