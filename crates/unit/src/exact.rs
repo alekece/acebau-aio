@@ -66,13 +66,16 @@ impl<U: Unit> Exact<Metric<U>> {
     /// The quantity in the dimension's smallest unit, carried to ten decimal places when a decimal cannot hold it
     /// exactly. Fails only when it is too large for a decimal.
     pub fn carried(self) -> Result<Metric<U>, InexactError> {
-        self.value.carry().to_decimal().map(Metric::new)
+        self.value
+            .carry()
+            .to_decimal()
+            .map(|value| Metric::with_unit(value, U::default()))
     }
 }
 
 impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
-    /// The quantity of the numerator's dimension over `metric`.
-    pub fn over(self, metric: Exact<Metric<D>>) -> Exact<Metric<N>> {
+    /// The quantity of the numerator's dimension over `metric`, such as the price of some energy.
+    pub fn times(self, metric: Exact<Metric<D>>) -> Exact<Metric<N>> {
         Exact::from_rational(self.value * metric.value)
     }
 
@@ -87,7 +90,7 @@ impl<N: Unit, D: Unit> Exact<Ratio<N, D>> {
         (self.value * D::largest().factor().to_rational())
             .carry()
             .to_decimal()
-            .map(Ratio::new)
+            .map(|value| Ratio::with_units(value, N::default(), D::largest()))
     }
 }
 
@@ -158,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_quantity_divided_by_a_number_stays_exact() {
-        let price = Exact::from(Price::new(1));
+        let price = Exact::from(Price::from_euros(1));
 
         assert_eq!(
             price
@@ -168,40 +171,43 @@ mod tests {
                 .scaled(dec!(3))
                 .carried()
                 .unwrap(),
-            Price::new(1)
+            Price::from_euros(1)
         );
         assert_eq!(
             price.clone().checked_divided_by(dec!(0.8)).unwrap().carried().unwrap(),
-            Price::new(dec!(1.25))
+            Price::from_euros(dec!(1.25))
         );
         assert!(price.checked_divided_by(Decimal::ZERO).is_err());
     }
 
     #[test]
     fn calculations_stay_exact_until_carried_to_ten_decimal_places() {
-        let third = Exact::from(Price::new(10))
+        let third = Exact::from(Price::from_euros(10))
             .checked_per(Exact::from(Time::from_hours(3)))
             .unwrap();
 
-        assert_eq!(third.clone().carried().unwrap(), PricePerTime::new(dec!(3.3333333333)));
+        assert_eq!(
+            third.clone().carried().unwrap(),
+            PricePerTime::from_euros_per_hour(dec!(3.3333333333))
+        );
         assert_eq!(
             (third.clone() + third.clone() + third.clone()).carried().unwrap(),
-            PricePerTime::new(10),
+            PricePerTime::from_euros_per_hour(10),
             "no intermediate rounding"
         );
         assert_eq!(
-            (Exact::from(PricePerTime::new(10)) - third.clone() - third)
+            (Exact::from(PricePerTime::from_euros_per_hour(10)) - third.clone() - third)
                 .carried()
                 .unwrap(),
-            PricePerTime::new(dec!(3.3333333333))
+            PricePerTime::from_euros_per_hour(dec!(3.3333333333))
         );
         assert_eq!(
-            Exact::from(Price::new(2))
+            Exact::from(Price::from_euros(2))
                 .checked_per(Exact::from(Time::from_hours(3)))
                 .unwrap()
                 .carried()
                 .unwrap(),
-            PricePerTime::new(dec!(0.6666666667))
+            PricePerTime::from_euros_per_hour(dec!(0.6666666667))
         );
     }
 
@@ -212,14 +218,14 @@ mod tests {
 
         assert_eq!(
             Exact::from(monthly).checked_per(hours).unwrap().carried().unwrap(),
-            PricePerTime::new(dec!(0.6164383562))
+            PricePerTime::from_euros_per_hour(dec!(0.6164383562))
         );
         assert_eq!(
-            Exact::from(PricePerEnergy::new(dec!(0.21)))
-                .over(Exact::from(Energy::from_kilowatt_hours(2)))
+            Exact::from(PricePerEnergy::from_euros_per_kilowatt_hour(dec!(0.21)))
+                .times(Exact::from(Energy::from_kilowatt_hours(2)))
                 .carried()
                 .unwrap(),
-            Price::new(dec!(0.42))
+            Price::from_euros(dec!(0.42))
         );
         assert_eq!(
             Exact::from(Power::from_watts(110))
@@ -234,20 +240,20 @@ mod tests {
                 .unwrap()
                 .carried()
                 .unwrap(),
-            Scalar::new(dec!(0.25))
+            Scalar::from_number(dec!(0.25))
         );
     }
 
     #[test]
     fn calculations_fail_on_a_zero_divisor_or_a_result_too_large_for_a_decimal() {
         assert_eq!(
-            Exact::from(Price::new(1))
+            Exact::from(Price::from_euros(1))
                 .checked_per(Exact::from(Time::default()))
                 .err(),
             Some(InexactError)
         );
         assert_eq!(
-            Exact::from(Price::new(Decimal::MAX)).scaled(dec!(2)).carried(),
+            Exact::from(Price::from_euros(Decimal::MAX)).scaled(dec!(2)).carried(),
             Err(InexactError)
         );
         assert!(Exact::from(Time::from_hours(1)) < Exact::from(Time::from_hours(dec!(1.0000000000000000000000000001))));

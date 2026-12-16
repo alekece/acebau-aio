@@ -65,7 +65,7 @@ proptest! {
         // Dividing by 3 leaves a repeating decimal when the mantissa is not a multiple of 3.
         let value = Decimal::from_i128_with_scale(i128::from(coefficient) * 3 + remainder, scale);
         let time = Time::from_seconds(value);
-        let rate = TimePerPeriod::new(value);
+        let rate = TimePerPeriod::with_units(value, TimeUnit::Second, PeriodUnit::Year);
 
         prop_assert_eq!(time.convert_to(TimeUnit::Hour), Err(InexactError));
         prop_assert_eq!(rate.convert_to(TimeUnit::Hour, PeriodUnit::Month), Err(InexactError));
@@ -82,7 +82,7 @@ proptest! {
         let expected = Decimal::try_from_i128_with_scale(mantissa, scale + 3).map_err(|_| InexactError);
 
         let energy = Energy::from_watt_hours(value).convert_to(EnergyUnit::KilowattHour);
-        let rate = PricePerEnergy::new(value).convert_to(PriceUnit::Euro, EnergyUnit::WattHour);
+        let rate = PricePerEnergy::from_euros_per_kilowatt_hour(value).convert_to(PriceUnit::Euro, EnergyUnit::WattHour);
 
         prop_assert_eq!(energy.map(|energy| energy.value()), expected);
         prop_assert_eq!(rate.map(|rate| rate.value()), expected);

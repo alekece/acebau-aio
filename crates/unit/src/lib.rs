@@ -1,8 +1,8 @@
 //! Exact quantities and money, each carrying its unit in its type.
 //!
 //! A [`Metric`] is a quantity of one dimension and a [`Ratio`] a rate of one dimension per another, each in a
-//! [`Unit`] of its dimensions. Conversions and arithmetic give the exact result or fail with an [`InexactError`],
-//! never rounding nor panicking.
+//! [`Unit`] of its dimensions. Conversions give the exact result or fail with an [`InexactError`], never rounding
+//! nor panicking.
 //!
 //! A quantity is stored in its dimension's smallest unit, and a ratio in its numerator's smallest unit per its
 //! denominator's largest unit (€/kWh, €/h, €/year). With the `serde` feature, a quantity is written as an exact

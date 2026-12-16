@@ -410,10 +410,10 @@ pub(crate) fn product(label: &str) -> NewProduct {
 pub(crate) async fn store_environment(database: &mut Database, label: &str) -> EnvironmentId {
     let environment = Environment {
         name: name(label),
-        electricity_price: NonNegative::new(PricePerEnergy::new(Decimal::ZERO)).unwrap(),
-        usage: Percentage::new(Scalar::new(Decimal::ONE)).unwrap(),
+        electricity_price: NonNegative::new(PricePerEnergy::from_euros_per_kilowatt_hour(Decimal::ZERO)).unwrap(),
+        usage: Percentage::new(Scalar::from_number(Decimal::ONE)).unwrap(),
         fixed_costs: None,
-        labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
+        labour_rate: NonNegative::new(PricePerTime::from_euros_per_hour(20)).unwrap(),
     };
 
     database
@@ -427,7 +427,7 @@ pub(crate) async fn store_environment(database: &mut Database, label: &str) -> E
 /// A product's first version at 50 €, with an hour of labour, made in the environment `environment_id`.
 pub(crate) fn first_version(environment_id: EnvironmentId) -> NewProductVersion {
     NewProductVersion {
-        price: Some(NonNegative::new(Price::new(50)).unwrap()),
+        price: Some(NonNegative::new(Price::from_euros(50)).unwrap()),
         labour_time: Some(NonNegative::new(Time::from_hours(1)).unwrap()),
         environment_id: Some(environment_id),
         ..NewProductVersion::default()
@@ -468,8 +468,8 @@ pub(crate) fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
         supplier_id: SupplierId(1),
         brand: None,
         link: None,
-        lot_price: NonNegative::new(Price::new(lot_price)).unwrap(),
-        quantity_per_lot: Positive::new(Scalar::new(quantity_per_lot)).unwrap(),
+        lot_price: NonNegative::new(Price::from_euros(lot_price)).unwrap(),
+        quantity_per_lot: Positive::new(Scalar::from_number(quantity_per_lot)).unwrap(),
     }
 }
 

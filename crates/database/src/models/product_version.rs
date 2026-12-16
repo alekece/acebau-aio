@@ -778,7 +778,7 @@ mod tests {
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let workshop = store_environment(&mut database, "Workshop").await;
         let versions = [(1, 50), (2, 60), (3, 70)].map(|(number, price)| {
-            let price = NonNegative::new(Price::new(price)).unwrap();
+            let price = NonNegative::new(Price::from_euros(price)).unwrap();
 
             (
                 (

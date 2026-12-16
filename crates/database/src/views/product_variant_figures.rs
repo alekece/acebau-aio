@@ -172,9 +172,9 @@ mod tests {
 
     fn margin(price: Decimal, cost: Decimal, target: Decimal) -> Option<Margin> {
         Margin::new(
-            Exact::from(Price::new(price)),
-            Exact::from(Price::new(cost)),
-            Percentage::new(Scalar::new(target)).unwrap(),
+            Exact::from(Price::from_euros(price)),
+            Exact::from(Price::from_euros(cost)),
+            Percentage::new(Scalar::from_number(target)).unwrap(),
         )
     }
 
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(
             margin(dec!(120), dec!(30), dec!(0.7)),
             Some(Margin {
-                rate: Scalar::new(dec!(0.75)),
+                rate: Scalar::from_number(dec!(0.75)),
                 under_target: false,
             })
         );
@@ -195,14 +195,14 @@ mod tests {
         assert_eq!(
             margin(dec!(30), dec!(10), dec!(0.7)),
             Some(Margin {
-                rate: Scalar::new(dec!(0.6666666667)),
+                rate: Scalar::from_number(dec!(0.6666666667)),
                 under_target: true,
             })
         );
         assert_eq!(
             margin(dec!(10), dec!(15), dec!(0)),
             Some(Margin {
-                rate: Scalar::new(dec!(-0.5)),
+                rate: Scalar::from_number(dec!(-0.5)),
                 under_target: true,
             }),
             "a price under the cost leaves a negative margin"

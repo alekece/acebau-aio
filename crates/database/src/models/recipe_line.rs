@@ -567,7 +567,7 @@ mod tests {
     }
 
     fn quantity(quantity: rust_decimal::Decimal) -> Positive<Scalar> {
-        Positive::new(Scalar::new(quantity)).unwrap()
+        Positive::new(Scalar::from_number(quantity)).unwrap()
     }
 
     #[test]

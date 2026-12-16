@@ -1,9 +1,15 @@
-use std::{cmp::Ordering, fmt, str::FromStr};
+use std::{
+    cmp::Ordering,
+    fmt,
+    hash::{Hash, Hasher},
+    str::FromStr,
+};
 
 use num_rational::BigRational;
 
 use crate::{
-    Decimal, Metric, ParseError, Unit,
+    Decimal, EnergyUnit, MassUnit, Metric, ParseError, PeriodUnit, PricePerEnergy, PricePerMass, PricePerPeriod,
+    PricePerTime, PriceUnit, TimePerPeriod, TimeUnit, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -11,7 +17,8 @@ use crate::{
 ///
 /// Two ratios compare by the rate they hold, whatever their units: 450 €/month equals 5400 €/year. A ratio is
 /// stored, serialized and described in its numerator's smallest unit per its denominator's largest unit.
-/// Converting and computing either give the exact result or fail with an [`InexactError`], never rounding.
+/// Converting gives the exact result or fails with an [`InexactError`], never rounding; a calculation runs on
+/// [`Exact`](crate::Exact) values.
 #[derive(Debug, Clone, Copy)]
 pub struct Ratio<N: Unit, D: Unit> {
     value: Decimal,
@@ -20,11 +27,6 @@ pub struct Ratio<N: Unit, D: Unit> {
 }
 
 impl<N: Unit, D: Unit> Ratio<N, D> {
-    /// A rate of `value` in the units it is stored in: the numerator's smallest per the denominator's largest.
-    pub fn new(value: impl Into<Decimal>) -> Self {
-        Self::with_units(value, N::default(), D::largest())
-    }
-
     /// A rate of `value` `numerator` per `denominator`.
     pub fn with_units(value: impl Into<Decimal>, numerator: N, denominator: D) -> Self {
         Self {
@@ -64,47 +66,6 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
         self.convert_to(N::default(), D::largest())
     }
 
-    /// The sum, in the units ratios are stored in.
-    pub fn checked_add(self, other: Self) -> Result<Self, InexactError> {
-        Self::from_exact(self.exact() + other.exact())
-    }
-
-    /// The difference, in the units ratios are stored in.
-    pub fn checked_sub(self, other: Self) -> Result<Self, InexactError> {
-        Self::from_exact(self.exact() - other.exact())
-    }
-
-    /// The rate `factor` times, in the ratio's own units.
-    pub fn checked_mul(self, factor: Decimal) -> Result<Self, InexactError> {
-        let value = (self.value.to_rational() * factor.to_rational()).to_decimal()?;
-
-        Ok(Self::with_units(value, self.numerator, self.denominator))
-    }
-
-    /// The rate divided by `divisor`, in the ratio's own units.
-    pub fn checked_div(self, divisor: Decimal) -> Result<Self, InexactError> {
-        if divisor.is_zero() {
-            return Err(InexactError);
-        }
-
-        let value = (self.value.to_rational() / divisor.to_rational()).to_decimal()?;
-
-        Ok(Self::with_units(value, self.numerator, self.denominator))
-    }
-
-    /// The quantity of the numerator's dimension over `metric`, such as the price of some energy, in the
-    /// numerator's smallest unit.
-    pub fn checked_mul_metric(self, metric: Metric<D>) -> Result<Metric<N>, InexactError> {
-        (self.exact() * metric.exact()).to_decimal().map(Metric::new)
-    }
-
-    /// A rate in the units it is stored in from its exact value per the denominator's smallest unit.
-    fn from_exact(exact: BigRational) -> Result<Self, InexactError> {
-        (exact * D::largest().factor().to_rational())
-            .to_decimal()
-            .map(Self::new)
-    }
-
     /// The symbol of `numerator` per `denominator`, such as `€/kWh`, where `1` stands for a numerator without
     /// symbol; absent when neither has one.
     fn symbol(numerator: N, denominator: D) -> Option<String> {
@@ -122,10 +83,40 @@ impl<N: Unit, D: Unit> Ratio<N, D> {
     }
 }
 
+impl PricePerEnergy {
+    pub fn from_euros_per_kilowatt_hour(value: impl Into<Decimal>) -> Self {
+        Self::with_units(value, PriceUnit::Euro, EnergyUnit::KilowattHour)
+    }
+}
+
+impl PricePerTime {
+    pub fn from_euros_per_hour(value: impl Into<Decimal>) -> Self {
+        Self::with_units(value, PriceUnit::Euro, TimeUnit::Hour)
+    }
+}
+
+impl PricePerPeriod {
+    pub fn from_euros_per_year(value: impl Into<Decimal>) -> Self {
+        Self::with_units(value, PriceUnit::Euro, PeriodUnit::Year)
+    }
+}
+
+impl PricePerMass {
+    pub fn from_euros_per_kilogram(value: impl Into<Decimal>) -> Self {
+        Self::with_units(value, PriceUnit::Euro, MassUnit::Kilogram)
+    }
+}
+
+impl TimePerPeriod {
+    pub fn from_hours_per_year(value: impl Into<Decimal>) -> Self {
+        Self::with_units(value, TimeUnit::Hour, PeriodUnit::Year)
+    }
+}
+
 /// A rate of zero.
 impl<N: Unit, D: Unit> Default for Ratio<N, D> {
     fn default() -> Self {
-        Self::new(Decimal::ZERO)
+        Self::with_units(Decimal::ZERO, N::default(), D::largest())
     }
 }
 
@@ -171,6 +162,13 @@ impl<N: Unit, D: Unit> PartialEq for Ratio<N, D> {
 
 impl<N: Unit, D: Unit> Eq for Ratio<N, D> {}
 
+/// Consistent with equality: 450 €/month hashes as 5400 €/year.
+impl<N: Unit, D: Unit> Hash for Ratio<N, D> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.exact().hash(state);
+    }
+}
+
 impl<N: Unit, D: Unit> PartialOrd for Ratio<N, D> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
@@ -200,7 +198,7 @@ mod serde {
 
     impl<'de, N: Unit, D: Unit> Deserialize<'de> for Ratio<N, D> {
         fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
-            deserialize_decimal(deserializer).map(Self::new)
+            deserialize_decimal(deserializer).map(|value| Self::with_units(value, N::default(), D::largest()))
         }
     }
 }
@@ -238,7 +236,7 @@ mod sqlx {
         Decimal: Decode<'r, DB>,
     {
         fn decode(value: DB::ValueRef<'r>) -> Result<Self, BoxDynError> {
-            <Decimal as Decode<'r, DB>>::decode(value).map(Self::new)
+            <Decimal as Decode<'r, DB>>::decode(value).map(|value| Self::with_units(value, N::default(), D::largest()))
         }
     }
 }
@@ -270,11 +268,13 @@ mod utoipa {
 
 #[cfg(test)]
 mod tests {
+    use std::hash::{BuildHasher, RandomState};
+
     use rust_decimal::dec;
 
     use crate::{
-        Decimal, Energy, EnergyUnit, InexactError, ParseError, PeriodUnit, Price, PricePerEnergy, PricePerPeriod,
-        PricePerTime, PriceUnit, Ratio, ScalarUnit, TimePerPeriod, TimeUnit,
+        EnergyUnit, InexactError, ParseError, PeriodUnit, PricePerEnergy, PricePerPeriod, PricePerTime, PriceUnit,
+        Ratio, ScalarUnit, TimePerPeriod, TimeUnit,
     };
 
     #[test]
@@ -284,15 +284,26 @@ mod tests {
 
         assert_eq!(monthly.canonicalize().unwrap().value(), dec!(5400));
         assert_eq!(monthly.canonicalize().unwrap().denominator(), PeriodUnit::Year);
-        assert_eq!(monthly, PricePerPeriod::new(5400));
+        assert_eq!(monthly, PricePerPeriod::from_euros_per_year(5400));
         assert_eq!(per_watt_hour.canonicalize().unwrap().value(), dec!(0.2));
-        assert!(PricePerPeriod::new(5401) > monthly);
+        assert!(PricePerPeriod::from_euros_per_year(5401) > monthly);
         assert_eq!(
-            PricePerPeriod::new(5400)
+            PricePerPeriod::from_euros_per_year(5400)
                 .convert_to(PriceUnit::Euro, PeriodUnit::Month)
                 .unwrap()
                 .value(),
             dec!(450)
+        );
+    }
+
+    #[test]
+    fn equal_ratios_hash_alike_whatever_their_units() {
+        let hasher = RandomState::new();
+        let monthly = PricePerPeriod::with_units(450, PriceUnit::Euro, PeriodUnit::Month);
+
+        assert_eq!(
+            hasher.hash_one(monthly),
+            hasher.hash_one(PricePerPeriod::from_euros_per_year(dec!(5400.0)))
         );
     }
 
@@ -302,10 +313,10 @@ mod tests {
             PricePerPeriod::with_units(dec!(7.0000000000000000000000000001), PriceUnit::Euro, PeriodUnit::Month);
 
         assert_eq!(monthly.canonicalize(), Err(InexactError));
-        assert_ne!(monthly, PricePerPeriod::new(84));
-        assert!(monthly > PricePerPeriod::new(84));
+        assert_ne!(monthly, PricePerPeriod::from_euros_per_year(84));
+        assert!(monthly > PricePerPeriod::from_euros_per_year(84));
         assert_eq!(
-            PricePerPeriod::new(1).convert_to(PriceUnit::Euro, PeriodUnit::Month),
+            PricePerPeriod::from_euros_per_year(1).convert_to(PriceUnit::Euro, PeriodUnit::Month),
             Err(InexactError)
         );
     }
@@ -320,13 +331,16 @@ mod tests {
         assert_eq!(yearly.to_string(), "5400 €/yr");
         assert_eq!(
             "0.25€/kWh".parse::<PricePerEnergy>().unwrap(),
-            PricePerEnergy::new(dec!(0.25))
+            PricePerEnergy::from_euros_per_kilowatt_hour(dec!(0.25))
         );
         assert_eq!(
             "0.0002 €/Wh".parse::<PricePerEnergy>().unwrap().to_string(),
             "0.0002 €/Wh"
         );
-        assert_eq!("20 €/h".parse::<PricePerTime>().unwrap(), PricePerTime::new(20));
+        assert_eq!(
+            "20 €/h".parse::<PricePerTime>().unwrap(),
+            PricePerTime::from_euros_per_hour(20)
+        );
         assert_eq!(
             "730 h/mo".parse::<TimePerPeriod>().unwrap(),
             TimePerPeriod::with_units(8760, TimeUnit::Hour, PeriodUnit::Year)
@@ -377,48 +391,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn ratio_arithmetic_keeps_quantities_exact() {
-        let price = PricePerEnergy::new(dec!(0.2016));
-
-        assert_eq!(
-            price.checked_mul_metric(Energy::from_watt_hours(500)).unwrap(),
-            Price::new(dec!(0.1008))
-        );
-        assert_eq!(
-            price.checked_mul_metric(Energy::from_kilowatt_hours(2)).unwrap(),
-            Price::new(dec!(0.4032))
-        );
-        assert_eq!(
-            price.checked_add(PricePerEnergy::new(dec!(0.0984))).unwrap(),
-            PricePerEnergy::new(dec!(0.3))
-        );
-        assert_eq!(price.checked_sub(price).unwrap(), PricePerEnergy::default());
-        assert_eq!(
-            price.checked_mul(dec!(2)).unwrap().checked_div(dec!(4)).unwrap(),
-            PricePerEnergy::new(dec!(0.1008))
-        );
-    }
-
-    #[test]
-    fn ratio_arithmetic_gives_any_representable_result_and_rejects_the_others() {
-        let price = PricePerEnergy::new(Decimal::MAX);
-
-        assert_eq!(
-            price.checked_mul_metric(Energy::from_kilowatt_hours(1)).unwrap(),
-            Price::new(Decimal::MAX)
-        );
-        assert_eq!(
-            price.checked_mul_metric(Energy::from_kilowatt_hours(2)),
-            Err(InexactError)
-        );
-        assert_eq!(
-            PricePerEnergy::new(dec!(0.0000000000001)).checked_mul_metric(Energy::new(dec!(0.0000000000000001))),
-            Err(InexactError)
-        );
-        assert_eq!(price.checked_add(PricePerEnergy::new(1)), Err(InexactError));
-    }
-
     #[cfg(feature = "serde")]
     #[test]
     fn ratios_serialize_as_exact_decimal_strings_in_their_storage_units() {
@@ -435,7 +407,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<PricePerEnergy>(r#""0.1""#).unwrap(),
-            PricePerEnergy::new(dec!(0.1))
+            PricePerEnergy::from_euros_per_kilowatt_hour(dec!(0.1))
         );
     }
 

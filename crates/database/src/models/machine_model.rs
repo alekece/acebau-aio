@@ -229,7 +229,9 @@ mod tests {
         assert_eq!(
             patch,
             MachineModelPatch {
-                maintenance_cost: Some(Some(NonNegative::new(PricePerPeriod::new(165)).unwrap())),
+                maintenance_cost: Some(Some(
+                    NonNegative::new(PricePerPeriod::from_euros_per_year(165)).unwrap()
+                )),
                 ..MachineModelPatch::default()
             }
         );

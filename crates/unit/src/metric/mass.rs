@@ -4,7 +4,7 @@ use crate::{Decimal, Metric, Unit};
 pub type Mass = Metric<MassUnit>;
 
 /// A unit of mass.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MassUnit {
     #[default]
     Gram,
@@ -27,10 +27,6 @@ impl Unit for MassUnit {
             Self::Gram => "g",
             Self::Kilogram => "kg",
         })
-    }
-
-    fn largest() -> Self {
-        Self::Kilogram
     }
 }
 

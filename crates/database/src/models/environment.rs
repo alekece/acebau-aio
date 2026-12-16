@@ -303,10 +303,10 @@ mod tests {
     fn environment(usage: Decimal) -> Environment {
         Environment {
             name: NonBlank::new("Local").unwrap(),
-            electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2016))).unwrap(),
-            usage: Percentage::new(Scalar::new(usage)).unwrap(),
+            electricity_price: NonNegative::new(PricePerEnergy::from_euros_per_kilowatt_hour(dec!(0.2016))).unwrap(),
+            usage: Percentage::new(Scalar::from_number(usage)).unwrap(),
             fixed_costs: None,
-            labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
+            labour_rate: NonNegative::new(PricePerTime::from_euros_per_hour(20)).unwrap(),
         }
     }
 
@@ -327,7 +327,7 @@ mod tests {
 
         assert_eq!(environment.name.as_str(), "Local");
         assert_eq!(environment.fixed_costs, None);
-        assert_eq!(*environment.labour_rate, PricePerTime::new(20));
+        assert_eq!(*environment.labour_rate, PricePerTime::from_euros_per_hour(20));
 
         for invalid in [
             r#"{"name": " ", "electricity_price": "0", "usage": "1", "labour_rate": "0"}"#,
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(
             patch,
             EnvironmentPatch {
-                labour_rate: Some(NonNegative::new(PricePerTime::new(25)).unwrap()),
+                labour_rate: Some(NonNegative::new(PricePerTime::from_euros_per_hour(25)).unwrap()),
                 ..EnvironmentPatch::default()
             }
         );

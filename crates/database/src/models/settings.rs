@@ -140,13 +140,13 @@ pub struct Settings {
 impl Default for Settings {
     #[expect(clippy::expect_used, reason = "the defaults are within their bounds")]
     fn default() -> Self {
-        let percentage = |share| Percentage::new(Scalar::new(share)).expect("the share is from 0 to 1");
+        let percentage = |share| Percentage::new(Scalar::from_number(share)).expect("the share is from 0 to 1");
 
         Self {
             sku_pattern: SkuPattern::default(),
             shown_cost: ShownCost::default(),
-            loss_rate: NonNegative::new(Scalar::new(Decimal::new(5, 2))).expect("0.05 is not negative"),
-            overhead_rate: NonNegative::new(Scalar::new(Decimal::new(3, 1))).expect("0.3 is not negative"),
+            loss_rate: NonNegative::new(Scalar::from_number(Decimal::new(5, 2))).expect("0.05 is not negative"),
+            overhead_rate: NonNegative::new(Scalar::from_number(Decimal::new(3, 1))).expect("0.3 is not negative"),
             direct_target_margin: percentage(Decimal::new(7, 1)),
             reseller_target_margin: percentage(Decimal::new(45, 2)),
             lifetime_warning: Positive::new(percentage(Decimal::new(8, 1))).expect("0.8 is positive"),
@@ -265,7 +265,7 @@ mod tests {
         );
 
         let first = SettingsPatch {
-            overhead_rate: Some(NonNegative::new(Scalar::new(Decimal::new(5, 1))).unwrap()),
+            overhead_rate: Some(NonNegative::new(Scalar::from_number(Decimal::new(5, 1))).unwrap()),
             ..SettingsPatch::default()
         };
         let second = SettingsPatch {
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(
             changed,
             Settings {
-                overhead_rate: NonNegative::new(Scalar::new(Decimal::new(5, 1))).unwrap(),
+                overhead_rate: NonNegative::new(Scalar::from_number(Decimal::new(5, 1))).unwrap(),
                 mass_unit: PreferredMassUnit::Kilogram,
                 ..Settings::default()
             }

@@ -223,10 +223,10 @@ mod tests {
     fn environment(name: &str) -> Environment {
         Environment {
             name: NonBlank::new(name).unwrap(),
-            electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2))).unwrap(),
-            usage: Percentage::new(Scalar::new(dec!(0.35))).unwrap(),
+            electricity_price: NonNegative::new(PricePerEnergy::from_euros_per_kilowatt_hour(dec!(0.2))).unwrap(),
+            usage: Percentage::new(Scalar::from_number(dec!(0.35))).unwrap(),
             fixed_costs: None,
-            labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
+            labour_rate: NonNegative::new(PricePerTime::from_euros_per_hour(20)).unwrap(),
         }
     }
 
