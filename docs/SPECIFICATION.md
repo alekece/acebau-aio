@@ -113,14 +113,16 @@ Each screen's design refines these rules.
 - The **manufacturing cost** of a variant is its whole cost: its printed pieces (filament and machine time
   included), its materials, its packaging and its labour. It has two values: at **best price**, each piece on the
   profile and machine that print it for least, and at **best quality**, each piece on its best rated profile, then
-  for least. A variant has no cost until each line of its recipe has one.
+  for least. When a line of its recipe has no cost, such as a material without an offer or a piece no machine of its
+  environment can print, the line tells why and the variant's cost adds up its other lines and its labour: it is a
+  minimum, and its margins are maximums, which warn only when under their target.
 - The **labour** is one all-in time required on the product version, from starting the machines to packing, at the
   labour rate of the environment the version is made in.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
 - The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
   that price divided by a divider, 2.2 by default and set per version.
 - A variant's **margin** is its price less its manufacturing cost, the one the settings show, over its price: at its
-  price for direct sales, at its reseller price for resellers. A variant without a manufacturing cost has no margin.
+  price for direct sales, at its reseller price for resellers.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
 - The loss rate and the overhead rate are global settings.
 
@@ -262,8 +264,8 @@ its own page under it.
   source's current version.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants, and for a cost or
-  a margin the variants without one, are left out. Then the version with its assembled 3D model, the fields, the
-  options, the variants and the files (a notice, a visual, a label…, each with a type).
+  a margin the variants whose cost is a minimum, are left out. Then the version with its assembled 3D model, the
+  fields, the options, the variants and the files (a notice, a visual, a label…, each with a type).
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.

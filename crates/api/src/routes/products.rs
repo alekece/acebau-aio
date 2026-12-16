@@ -303,7 +303,7 @@ pub async fn delete_product_version(
 
 /// Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
 /// figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
-/// that have it.
+/// that have it, a cost or a margin only among those whose recipe lines all have a cost.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/figures",
@@ -1074,8 +1074,9 @@ pub async fn regenerate_product_variant_sku(
     Ok(Json(record))
 }
 
-/// Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of
-/// them has a cost. Each printed piece is costed on its own, on every available machine of the version's environment
+/// Tells what a variant costs to make, excluding VAT: each line of its recipe, or why it has no cost, its labour, and
+/// the sum of the lines that have a cost and the labour, a minimum when a line has none. Each printed piece is costed
+/// on its own, on every available machine of the version's environment
 /// with a profile for its model and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
 /// rated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,
 /// at its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best
@@ -1122,7 +1123,8 @@ pub async fn get_product_variant_cost(
 /// Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
 /// manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
 /// direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
-/// target margin. A variant has no cost nor margins until each line of its recipe has a cost.
+/// target margin. When a line of its recipe has no cost, the cost leaves it out and is a minimum, and the margins are
+/// maximums.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures",
@@ -4152,6 +4154,8 @@ mod tests {
 
         let cost =
             |best_price: &str, best_quality: &str| json!({ "best_price": best_price, "best_quality": best_quality });
+        let line_cost =
+            |line_id: &Value, cost: Value| json!({ "recipe_line_id": line_id, "cost": cost, "missing": null });
 
         // A piece: 100 g × 0.02 €/g × 1.05 + 2 h × 1.3 €/h = 4.7 €, or 80 g × 0.02 €/g × 1.05 + 3 h × 2.6 €/h = 9.48 €
         // at best quality; the cheaper machine in maintenance does not count. 30 min at 20 €/h of labour.
@@ -4160,11 +4164,12 @@ mod tests {
             json!({
                 "product_variant_id": variant["id"],
                 "manufacturing_cost": cost("21.635", "31.195"),
+                "complete": true,
                 "labour_cost": "10",
                 "recipe_lines": [
-                    { "recipe_line_id": line_ids[0], "cost": cost("9.4", "18.96") },
-                    { "recipe_line_id": line_ids[1], "cost": cost("1.935", "1.935") },
-                    { "recipe_line_id": line_ids[2], "cost": cost("0.3", "0.3") },
+                    line_cost(&line_ids[0], cost("9.4", "18.96")),
+                    line_cost(&line_ids[1], cost("1.935", "1.935")),
+                    line_cost(&line_ids[2], cost("0.3", "0.3")),
                 ],
             })
         );
@@ -4230,15 +4235,101 @@ mod tests {
 
         let (_, in_depot) = app.get(&cost_uri).await;
 
+        // The cable, the box and the labour: 1.935 + 0.3 + 10.
         assert_eq!(
             (
-                &in_depot["recipe_lines"][0]["cost"],
+                &in_depot["recipe_lines"][0],
                 &in_depot["recipe_lines"][1]["cost"],
                 &in_depot["labour_cost"],
-                &in_depot["manufacturing_cost"]
+                &in_depot["manufacturing_cost"],
+                &in_depot["complete"],
             ),
-            (&Value::Null, &cost("1.935", "1.935"), &json!("10"), &Value::Null),
-            "no machine of the depot can print the piece"
+            (
+                &json!({ "recipe_line_id": line_ids[0], "cost": null, "missing": "no_machine_can_print" }),
+                &cost("1.935", "1.935"),
+                &json!("10"),
+                &cost("12.235", "12.235"),
+                &json!(false),
+            ),
+            "no machine of the depot can print the piece, and the cost adds up the other lines and the labour"
+        );
+
+        let piece_line_uri = format!("{variant_uri}/recipe-lines/{}", line_ids[0]);
+        let use_piece_version = async |version: &Value| {
+            let (status, body) = app
+                .json(
+                    "PATCH",
+                    &piece_line_uri,
+                    &json!({ "kind": "printed_piece", "printed_piece_version_id": version["id"] }),
+                )
+                .await;
+
+            assert_eq!(status, StatusCode::OK, "{body}");
+        };
+
+        use_piece_version(&elements.versions[0]).await;
+
+        assert_eq!(
+            app.get(&cost_uri).await.1["recipe_lines"][0]["missing"],
+            "piece_without_profile"
+        );
+
+        use_piece_version(&elements.versions[1]).await;
+
+        let (status, body) = app
+            .json("PATCH", &version_uri, &json!({ "environment_id": workshop["id"] }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let bulb = created(
+            app.json("POST", "/api/materials", &json!({ "name": "Bulb", "unit": "piece" }))
+                .await,
+        );
+        let bulb_line = add_line(
+            &app,
+            &variant_uri,
+            json!({ "kind": "material", "material_id": bulb["id"], "quantity": "1" }),
+        )
+        .await;
+
+        assert_eq!(
+            app.get(&cost_uri).await.1,
+            json!({
+                "product_variant_id": variant["id"],
+                "manufacturing_cost": cost("21.635", "31.195"),
+                "complete": false,
+                "labour_cost": "10",
+                "recipe_lines": [
+                    line_cost(&line_ids[0], cost("9.4", "18.96")),
+                    line_cost(&line_ids[1], cost("1.935", "1.935")),
+                    { "recipe_line_id": bulb_line["id"], "cost": null, "missing": "material_without_offer" },
+                    line_cost(&line_ids[2], cost("0.3", "0.3")),
+                ],
+            }),
+            "a material without an offer leaves the cost at the other lines and the labour"
+        );
+
+        let spool = created(
+            app.json(
+                "POST",
+                "/api/filaments",
+                &json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
+            )
+            .await,
+        );
+        let (status, body) = app
+            .json(
+                "PATCH",
+                &piece_line_uri,
+                &json!({ "kind": "printed_piece", "filament_id": spool["id"] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            app.get(&cost_uri).await.1["recipe_lines"][0]["missing"],
+            "filament_without_offer"
         );
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/cost")).await.0,
@@ -4324,7 +4415,7 @@ mod tests {
         add_line(&app, &wheat_uri, material(&elements.cable, "2")).await;
         add_line(&app, &wheat_uri, material(&elements.box_, "1")).await;
 
-        // At 90 €, with a piece no machine can print yet.
+        // At 90 €, with a piece whose filament has no offer.
         let (linen, linen_uri) = add_variant(
             &app,
             &version_uri,
@@ -4359,7 +4450,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{body}");
 
-        let margin = |rate: &str, under_target: bool| json!({ "rate": rate, "under_target": under_target });
+        let margin = |rate: &str, under_target: Value| json!({ "rate": rate, "under_target": under_target });
         let span = |lowest: Value, highest: Value| json!({ "lowest": lowest, "highest": highest });
 
         // 120 / 2.2; 1.935 + 0.3 + 10; (120 − 12.235) / 120 and (54.54… − 12.235) / 54.54…, under the 80 % target.
@@ -4374,8 +4465,9 @@ mod tests {
                 "packaging": "0.3",
                 "labour": "10",
             },
-            "direct_margin": margin("0.8980416667", false),
-            "reseller_margin": margin("0.7756916667", true),
+            "complete": true,
+            "direct_margin": margin("0.8980416667", json!(false)),
+            "reseller_margin": margin("0.7756916667", json!(true)),
         });
         let wheat_figures = json!({
             "product_variant_id": wheat["id"],
@@ -4388,16 +4480,25 @@ mod tests {
                 "packaging": "0.3",
                 "labour": "10",
             },
-            "direct_margin": margin("0.9141333333", false),
-            "reseller_margin": margin("0.8110933333", false),
+            "complete": true,
+            "direct_margin": margin("0.9141333333", json!(false)),
+            "reseller_margin": margin("0.8110933333", json!(false)),
         });
         let linen_figures = json!({
             "product_variant_id": linen["id"],
             "price": "90",
             "reseller_price": "40.9090909091",
-            "manufacturing_cost": null,
-            "direct_margin": null,
-            "reseller_margin": null,
+            "manufacturing_cost": {
+                "total": "10",
+                "printing": "0",
+                "materials": "0",
+                "packaging": "0",
+                "labour": "10",
+            },
+            "complete": false,
+            // Maximums: (90 − 10) / 90 does not tell against the 70 % target, but (40.90… − 10) / 40.90… is under 80 %.
+            "direct_margin": margin("0.8888888889", Value::Null),
+            "reseller_margin": margin("0.7555555556", json!(true)),
         });
 
         assert_eq!(
@@ -4433,10 +4534,16 @@ mod tests {
                 &span(json!("90"), json!("150")),
                 &span(json!("40.9090909091"), json!("68.1818181818")),
                 &span(json!("12.235"), json!("12.88")),
-                &span(margin("0.8980416667", false), margin("0.9141333333", false)),
-                &span(margin("0.7756916667", true), margin("0.8110933333", false)),
+                &span(
+                    margin("0.8980416667", json!(false)),
+                    margin("0.9141333333", json!(false))
+                ),
+                &span(
+                    margin("0.7756916667", json!(true)),
+                    margin("0.8110933333", json!(false))
+                ),
             ),
-            "spans leave out the archived variant, and the one without a cost"
+            "spans leave out the archived variant, and from the cost and the margins the one with a line without a cost"
         );
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/figures")).await.0,
