@@ -97,9 +97,9 @@ mod tests {
         ] {
             let new = NewPrintProfile {
                 machine_model_id,
-                nozzle_diameter: Positive::new(Length::new(400)).unwrap(),
-                printing_time: Positive::new(Time::new(3600)).unwrap(),
-                filament_mass: Positive::new(Mass::new(50)).unwrap(),
+                nozzle_diameter: Positive::new(Length::from_micrometres(400)).unwrap(),
+                printing_time: Positive::new(Time::from_seconds(3600)).unwrap(),
+                filament_mass: Positive::new(Mass::from_grams(50)).unwrap(),
                 pieces_per_plate: None,
                 quality: Rating::new(4).unwrap(),
             };

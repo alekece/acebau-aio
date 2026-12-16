@@ -20,7 +20,13 @@ pub trait Unit: Copy + Default + PartialEq + fmt::Debug + 'static {
     fn symbol(self) -> Option<&'static str>;
 
     /// The dimension's largest unit.
-    fn largest() -> Self;
+    fn largest() -> Self {
+        Self::UNITS
+            .iter()
+            .copied()
+            .max_by_key(|unit| unit.factor())
+            .unwrap_or_default()
+    }
 
     /// The unit written `symbol`, the empty string standing for the unit without symbol.
     fn parse(symbol: &str) -> Result<Self, ParseError> {

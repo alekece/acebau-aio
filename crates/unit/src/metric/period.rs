@@ -4,7 +4,7 @@ use crate::{Decimal, Metric, Unit};
 pub type Period = Metric<PeriodUnit>;
 
 /// A unit of calendar time.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PeriodUnit {
     #[default]
     Month,
@@ -27,10 +27,6 @@ impl Unit for PeriodUnit {
             Self::Month => "mo",
             Self::Year => "yr",
         })
-    }
-
-    fn largest() -> Self {
-        Self::Year
     }
 }
 

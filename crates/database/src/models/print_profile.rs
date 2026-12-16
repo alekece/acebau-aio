@@ -414,9 +414,9 @@ mod tests {
             [600, 400, 200].map(|micrometres| {
                 let new = NewPrintProfile {
                     machine_model_id,
-                    nozzle_diameter: Positive::new(Length::new(micrometres)).unwrap(),
-                    printing_time: Positive::new(Time::new(5040)).unwrap(),
-                    filament_mass: Positive::new(Mass::new(70)).unwrap(),
+                    nozzle_diameter: Positive::new(Length::from_micrometres(micrometres)).unwrap(),
+                    printing_time: Positive::new(Time::from_seconds(5040)).unwrap(),
+                    filament_mass: Positive::new(Mass::from_grams(70)).unwrap(),
                     pieces_per_plate: None,
                     quality: Rating::new(5).unwrap(),
                 };

@@ -231,7 +231,7 @@ impl CostBasis {
                 let price = self.filament_prices.get(&filament_id)?;
 
                 let price_per_mass = Exact::from(*price.lot_price)
-                    .checked_per(Exact::from(Mass::new(price.quantity_per_lot.value())))
+                    .checked_per(Exact::from(Mass::from_grams(price.quantity_per_lot.value())))
                     .ok()?;
 
                 let costs: Vec<(Rating, Exact<Price>)> = self
@@ -241,7 +241,7 @@ impl CostBasis {
                     .flat_map(|profile| {
                         let filament = price_per_mass
                             .clone()
-                            .over(Exact::from(*profile.filament_mass))
+                            .times(Exact::from(*profile.filament_mass))
                             .scaled(Decimal::ONE + self.loss_rate.value());
 
                         self.machines
@@ -252,7 +252,7 @@ impl CostBasis {
                                     && machine.nozzle_diameter == *profile.nozzle_diameter
                             })
                             .map(move |machine| {
-                                let printing = machine.hourly_cost.clone().over(Exact::from(*profile.printing_time));
+                                let printing = machine.hourly_cost.clone().times(Exact::from(*profile.printing_time));
 
                                 (profile.quality, filament.clone() + printing)
                             })
@@ -483,7 +483,7 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
 
                 let production = Production {
                     environment_id: version.environment_id,
-                    labour_cost: Exact::from(**labour_rate).over(Exact::from(*version.labour_time)),
+                    labour_cost: Exact::from(**labour_rate).times(Exact::from(*version.labour_time)),
                 };
 
                 Some((version.id, production))
@@ -535,8 +535,8 @@ mod tests {
 
     fn unit_price(lot_price: Decimal, quantity_per_lot: Decimal) -> UnitPrice {
         UnitPrice {
-            lot_price: NonNegative::new(Price::new(lot_price)).unwrap(),
-            quantity_per_lot: Positive::new(Scalar::new(quantity_per_lot)).unwrap(),
+            lot_price: NonNegative::new(Price::from_euros(lot_price)).unwrap(),
+            quantity_per_lot: Positive::new(Scalar::from_number(quantity_per_lot)).unwrap(),
         }
     }
 
@@ -547,7 +547,7 @@ mod tests {
             environment_id: WORKSHOP,
             machine_model_id: MachineModelId(machine_model),
             nozzle_diameter: Length::from_micrometres(nozzle),
-            hourly_cost: Exact::from(PricePerTime::new(hourly_cost)),
+            hourly_cost: Exact::from(PricePerTime::from_euros_per_hour(hourly_cost)),
         }
     }
 
@@ -606,14 +606,14 @@ mod tests {
     fn material(material_id: MaterialId, quantity: Decimal) -> RecipeElement {
         RecipeElement::Material {
             material_id,
-            quantity: Positive::new(Scalar::new(quantity)).unwrap(),
+            quantity: Positive::new(Scalar::from_number(quantity)).unwrap(),
         }
     }
 
     fn cost(best_price: Decimal, best_quality: Decimal) -> Option<ManufacturingCost> {
         Some(ManufacturingCost {
-            best_price: Price::new(best_price),
-            best_quality: Price::new(best_quality),
+            best_price: Price::from_euros(best_price),
+            best_quality: Price::from_euros(best_quality),
         })
     }
 
@@ -624,7 +624,7 @@ mod tests {
     fn basis(lines: &[Record<RecipeLine>]) -> CostBasis {
         CostBasis {
             recipes: HashMap::from([(VARIANT, lines.to_vec())]),
-            loss_rate: NonNegative::new(Scalar::new(dec!(0.05))).unwrap(),
+            loss_rate: NonNegative::new(Scalar::from_number(dec!(0.05))).unwrap(),
             machines: vec![
                 machine(1, 400, dec!(1)),
                 machine(2, 400, dec!(1)),
@@ -647,7 +647,7 @@ mod tests {
                 VERSION,
                 Production {
                     environment_id: WORKSHOP,
-                    labour_cost: Exact::from(Price::new(10)),
+                    labour_cost: Exact::from(Price::from_euros(10)),
                 },
             )]),
         }
@@ -662,21 +662,21 @@ mod tests {
         assert_eq!(
             basis.element_cost(&pieces(1), WORKSHOP),
             Some(ManufacturingCost {
-                best_price: Exact::from(Price::new(dec!(4.1))),
-                best_quality: Exact::from(Price::new(dec!(4.68))),
+                best_price: Exact::from(Price::from_euros(dec!(4.1))),
+                best_quality: Exact::from(Price::from_euros(dec!(4.68))),
             })
         );
         assert_eq!(
             basis.element_cost(&pieces(2), WORKSHOP),
             Some(ManufacturingCost {
-                best_price: Exact::from(Price::new(dec!(8.2))),
-                best_quality: Exact::from(Price::new(dec!(9.36))),
+                best_price: Exact::from(Price::from_euros(dec!(8.2))),
+                best_quality: Exact::from(Price::from_euros(dec!(9.36))),
             })
         );
         // Only on the model 1 in the annex: 100 g × 0.02 €/g × 1.05 + 2 h × 0.1 €/h = 2.3 €.
         assert_eq!(
             basis.element_cost(&pieces(1), ANNEX),
-            Some(ManufacturingCost::same(Exact::from(Price::new(dec!(2.3)))))
+            Some(ManufacturingCost::same(Exact::from(Price::from_euros(dec!(2.3)))))
         );
         assert_eq!(basis.element_cost(&pieces(1), EnvironmentId(3)), None);
     }
@@ -695,7 +695,7 @@ mod tests {
                 product_variant_id: VARIANT,
                 // 8.2 + 1.935 + 0.3 + 10 and 9.36 + 1.935 + 0.3 + 10.
                 manufacturing_cost: cost(dec!(20.435), dec!(21.595)),
-                labour_cost: Some(Price::new(10)),
+                labour_cost: Some(Price::from_euros(10)),
                 recipe_lines: vec![
                     RecipeLineCost {
                         recipe_line_id: RecipeLineId(1),
@@ -720,17 +720,17 @@ mod tests {
         let mut basis = basis(&lines);
 
         basis.material_prices.insert(CABLE, unit_price(dec!(10), dec!(3)));
-        basis.productions.get_mut(&VERSION).unwrap().labour_cost = Exact::from(Price::new(0));
+        basis.productions.get_mut(&VERSION).unwrap().labour_cost = Exact::from(Price::from_euros(0));
 
         let variant_cost = basis.variant_cost(&variant());
 
         assert_eq!(
             variant_cost.recipe_lines[0].cost.map(|cost| cost.best_price),
-            Some(Price::new(dec!(3.3333333333)))
+            Some(Price::from_euros(dec!(3.3333333333)))
         );
         assert_eq!(
             variant_cost.manufacturing_cost.map(|cost| cost.best_price),
-            Some(Price::new(dec!(6.6666666667)))
+            Some(Price::from_euros(dec!(6.6666666667)))
         );
     }
 
@@ -773,16 +773,16 @@ mod tests {
         assert_eq!(
             split(ShownCost::BestQuality),
             CostSplit {
-                total: Price::new(dec!(21.595)),
-                printing: Price::new(dec!(9.36)),
-                materials: Price::new(dec!(1.935)),
-                packaging: Price::new(dec!(0.3)),
-                labour: Price::new(10),
+                total: Price::from_euros(dec!(21.595)),
+                printing: Price::from_euros(dec!(9.36)),
+                materials: Price::from_euros(dec!(1.935)),
+                packaging: Price::from_euros(dec!(0.3)),
+                labour: Price::from_euros(10),
             }
         );
         assert_eq!(
             (split(ShownCost::BestPrice).printing, split(ShownCost::BestPrice).total),
-            (Price::new(dec!(8.2)), Price::new(dec!(20.435)))
+            (Price::from_euros(dec!(8.2)), Price::from_euros(dec!(20.435)))
         );
 
         for shown_cost in [ShownCost::BestPrice, ShownCost::BestQuality] {
@@ -839,7 +839,7 @@ mod tests {
         let labour_only = |product_variant_id| ProductVariantCost {
             product_variant_id,
             manufacturing_cost: cost(dec!(20), dec!(20)),
-            labour_cost: Some(Price::new(20)),
+            labour_cost: Some(Price::from_euros(20)),
             recipe_lines: Vec::new(),
         };
 

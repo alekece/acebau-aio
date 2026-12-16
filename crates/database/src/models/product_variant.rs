@@ -981,10 +981,10 @@ mod tests {
             rows,
             Clone::clone,
             || ProductVariantPatch {
-                weight: Some(Some(Positive::new(Mass::new(1200)).unwrap())),
+                weight: Some(Some(Positive::new(Mass::from_grams(1200)).unwrap())),
                 ..Default::default()
             },
-            |row| row.weight = Some(Positive::new(Mass::new(1200)).unwrap()),
+            |row| row.weight = Some(Positive::new(Mass::from_grams(1200)).unwrap()),
             |row| &row.sku,
         )
         .await;

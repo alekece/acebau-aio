@@ -42,10 +42,13 @@ mod tests {
 
     #[test]
     fn positive_quantities_reject_zero_and_negative_ones() {
-        assert_eq!(*Positive::new(Power::new(dec!(0.1))).unwrap(), Power::new(dec!(0.1)));
+        assert_eq!(
+            *Positive::new(Power::from_watts(dec!(0.1))).unwrap(),
+            Power::from_watts(dec!(0.1))
+        );
 
         for watts in [dec!(0), dec!(-1)] {
-            assert_eq!(Positive::new(Power::new(watts)), Err(PositiveError));
+            assert_eq!(Positive::new(Power::from_watts(watts)), Err(PositiveError));
         }
     }
 }

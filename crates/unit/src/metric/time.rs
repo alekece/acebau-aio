@@ -8,7 +8,7 @@ use crate::{Decimal, InexactError, Metric, Unit};
 pub type Time = Metric<TimeUnit>;
 
 /// A unit of working time.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimeUnit {
     #[default]
     Second,
@@ -31,10 +31,6 @@ impl Unit for TimeUnit {
             Self::Second => "s",
             Self::Hour => "h",
         })
-    }
-
-    fn largest() -> Self {
-        Self::Hour
     }
 }
 
@@ -104,6 +100,6 @@ mod tests {
             Duration::try_from(Time::from_seconds(-Decimal::ZERO)),
             Ok(Duration::ZERO)
         );
-        assert_eq!(Duration::try_from(Time::new(Decimal::MAX)), Err(InexactError));
+        assert_eq!(Duration::try_from(Time::from_seconds(Decimal::MAX)), Err(InexactError));
     }
 }

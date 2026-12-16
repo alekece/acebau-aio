@@ -4,7 +4,7 @@ use crate::{Decimal, Metric, Unit};
 pub type DataSize = Metric<DataSizeUnit>;
 
 /// A unit of data.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DataSizeUnit {
     #[default]
     Byte,
@@ -34,14 +34,22 @@ impl Unit for DataSizeUnit {
             Self::Gibibyte => "GiB",
         })
     }
-
-    fn largest() -> Self {
-        Self::Gibibyte
-    }
 }
 
 impl DataSize {
     pub fn from_bytes(value: impl Into<Decimal>) -> Self {
         Self::with_unit(value, DataSizeUnit::Byte)
+    }
+
+    pub fn from_kibibytes(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, DataSizeUnit::Kibibyte)
+    }
+
+    pub fn from_mebibytes(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, DataSizeUnit::Mebibyte)
+    }
+
+    pub fn from_gibibytes(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, DataSizeUnit::Gibibyte)
     }
 }
