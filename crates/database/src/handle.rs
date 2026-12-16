@@ -5,8 +5,8 @@ use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 use derive_more::{Deref, DerefMut};
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository, Record, Repository,
-    Singleton, Transaction, View,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Impact, Page, PageQuery,
+    ReadOnlyRepository, Record, Repository, Singleton, Transaction, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -138,6 +138,13 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     {
         self.connection.update_then_expand(id, patch)
+    }
+}
+
+impl<C: DeletionImpact<E>, E: Entity> Handle<'_, C, E, AsRepository> {
+    /// See [`DeletionImpact::fetch_impact`].
+    pub fn fetch_impact(self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send {
+        self.connection.fetch_impact(id)
     }
 }
 

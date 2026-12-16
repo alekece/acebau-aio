@@ -33,7 +33,10 @@ export interface paths {
 		get: operations['get_environment'];
 		put?: never;
 		post?: never;
-		/** Deletes an environment for good. */
+		/**
+		 * Deletes an environment for good, with its machines and the product versions made there, as deleting each version
+		 *     does.
+		 */
 		delete: operations['delete_environment'];
 		options?: never;
 		head?: never;
@@ -42,6 +45,27 @@ export interface paths {
 		 *     environment as it is.
 		 */
 		patch: operations['update_environment'];
+		trace?: never;
+	};
+	'/api/environments/{environment_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming
+		 *     `environment_id`, which keeps it when given another environment first. A version takes its variants along, and its
+		 *     product when every version of the product is made there.
+		 */
+		get: operations['get_environment_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/filaments': {
@@ -1353,6 +1377,29 @@ export interface components {
 		} & {
 			id: components['schemas']['FileId'];
 		};
+		/** @description An item a deletion touches, deleted with the item to delete. */
+		Impact: {
+			/**
+			 * @description The field through which it refers to the item to delete, when it refers to it rather than belonging to it: it
+			 *     is kept when this field takes another value before the deletion.
+			 */
+			field?: components['schemas']['ReferenceField'];
+			/**
+			 * Format: int64
+			 * @description Its identifier among the items of its kind.
+			 */
+			id: number;
+			kind: components['schemas']['ItemKind'];
+			/** @description What names it to a person, such as its name. */
+			label: string;
+			/** @description The items deleted with it, by kind then label. */
+			takes: components['schemas']['TakenItem'][];
+		};
+		/**
+		 * @description The kind of an item a deletion touches.
+		 * @enum {string}
+		 */
+		ItemKind: 'machine' | 'product' | 'product_variant' | 'product_version';
 		/**
 		 * @description How much of its average lifetime a machine has printed.
 		 * @enum {string}
@@ -2212,6 +2259,11 @@ export interface components {
 			id: components['schemas']['RecipeLineId'];
 		};
 		/**
+		 * @description The field through which an item refers to the item to delete.
+		 * @enum {string}
+		 */
+		ReferenceField: 'environment_id';
+		/**
 		 * Format: int64
 		 * @description The identifier of an entry, which no entry of another referential shares.
 		 */
@@ -2494,6 +2546,17 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/** @description An item deleted with an item a deletion touches. */
+		TakenItem: {
+			/**
+			 * Format: int64
+			 * @description Its identifier among the items of its kind.
+			 */
+			id: number;
+			kind: components['schemas']['ItemKind'];
+			/** @description What names it to a person, such as its name. */
+			label: string;
+		};
 		/**
 		 * Format: uri
 		 * @description The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,
@@ -2657,7 +2720,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The environment is deleted */
+			/** @description The environment, its machines and the product versions made there are deleted */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -2729,6 +2792,47 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_environment_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The environment's identifier */
+				environment_id: components['schemas']['EnvironmentId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the environment deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No environment has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

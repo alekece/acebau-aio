@@ -7,8 +7,9 @@
 //! rows must sort before the two survivors. Choose values whose natural order differs from insertion order.
 //!
 //! Call `assert_expanded_repository_contract` for every expanded representation, `assert_view_contract`
-//! for every view, and `assert_singleton_contract` for every singleton. To audit omissions, compare these
-//! calls against `rg '^impl.*(Repository|View|Singleton)<' crates/database/src/{models,views}`.
+//! for every view, `assert_singleton_contract` for every singleton, and `assert_deletion_impact_contract` for
+//! every deletion impact. To audit omissions, compare these calls against
+//! `rg '^impl.*(Repository|View|Singleton|DeletionImpact)<' crates/database/src/{models,views}`.
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
@@ -16,8 +17,9 @@ use acebau_unit::{DataSize, Decimal, Price, Scalar};
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Database, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, PageQuery,
-    ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
+    Connection, Database, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, Impact,
+    IsolationLevel, ItemKind, PageQuery, ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated,
+    View,
     models::{
         Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct, NewReferential, Offer, OfferId,
         OfferItem, ReferentialEntryRef, ReferentialShape, SupplierId,
@@ -304,6 +306,65 @@ pub(crate) async fn assert_singleton_contract<T: Default + Debug + Eq, P>(
     assert_eq!(&connection.fetch().await.unwrap(), initial);
     assert_eq!(&connection.update(patch).await.unwrap(), expected);
     assert_eq!(&connection.fetch().await.unwrap(), expected);
+}
+
+/// Checks that deleting `id` touches the `expected` items, read in a repeatable-read snapshot only, that `untouched`
+/// touches none, and that the deletion takes every touched item along, with what each takes.
+pub(crate) async fn assert_deletion_impact_contract<E>(
+    database: &mut Database,
+    untouched: E::Id,
+    id: E::Id,
+    expected: &[Impact],
+) where
+    E: Entity,
+    E::Id: Copy + Debug,
+    Database: Repository<E> + DeletionImpact<E>,
+    for<'a> Transaction<'a>: DeletionImpact<E>,
+{
+    assert_eq!(database.repository::<E>().fetch_impact(untouched).await.unwrap(), []);
+    assert_eq!(database.repository::<E>().fetch_impact(id).await.unwrap(), expected);
+
+    let mut transaction = database.begin().await.unwrap();
+
+    assert!(matches!(
+        transaction.repository::<E>().fetch_impact(id).await,
+        Err(Error::IsolationLevel { .. })
+    ));
+    transaction.rollback().await.unwrap();
+
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+
+    assert_eq!(transaction.repository::<E>().fetch_impact(id).await.unwrap(), expected);
+    transaction.rollback().await.unwrap();
+    database.repository::<E>().delete(id).await.unwrap();
+
+    assert!(matches!(
+        database.repository::<E>().fetch_impact(id).await,
+        Err(Error::NotFound)
+    ));
+
+    let items = expected.iter().flat_map(|impact| {
+        [(impact.kind, impact.id)]
+            .into_iter()
+            .chain(impact.takes.iter().map(|taken| (taken.kind, taken.id)))
+    });
+
+    for (kind, item_id) in items {
+        let query = match kind {
+            ItemKind::Machine => "SELECT EXISTS (SELECT FROM machines WHERE id = $1)",
+            ItemKind::Product => "SELECT EXISTS (SELECT FROM products WHERE id = $1)",
+            ItemKind::ProductVariant => "SELECT EXISTS (SELECT FROM product_variants WHERE id = $1)",
+            ItemKind::ProductVersion => "SELECT EXISTS (SELECT FROM product_versions WHERE id = $1)",
+        };
+
+        let exists: bool = sqlx::query_scalar(query)
+            .bind(item_id)
+            .fetch_one(database.executor())
+            .await
+            .unwrap();
+
+        assert!(!exists, "{kind:?} {item_id} is deleted with {}", type_name::<E>());
+    }
 }
 
 pub(crate) fn name(text: &str) -> NonBlank {

@@ -4139,11 +4139,13 @@ mod tests {
             next["environment_id"], annex["id"],
             "a new version takes the current one's"
         );
-        assert_eq!(
-            app.delete(&format!("/api/environments/{}", annex["id"])).await.0,
-            StatusCode::NO_CONTENT
-        );
-        assert_eq!(app.get(&version_uri).await.1["environment_id"], Value::Null);
+
+        let (status, body) = app
+            .json("PATCH", &version_uri, &json!({ "environment_id": null }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["environment_id"], Value::Null);
         assert_eq!(app.get(&cost_uri).await.1["labour_cost"], Value::Null);
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/cost")).await.0,
