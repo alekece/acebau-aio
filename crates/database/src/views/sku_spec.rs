@@ -1,15 +1,13 @@
 //! What the SKUs of product versions' variants are made from.
 
-use std::collections::HashMap;
-
 use crate::{
     Connection, Error, View,
-    models::{ProductVersionId, ReferentialEntryId},
+    models::{ProductVariantValue, ProductVersionId, ReferentialEntryId},
     types::{Code, SkuPattern},
 };
 
 /// What the SKUs of a product version's variants are made from: the settings' pattern, and the codes the pattern takes
-/// from the version's product and from the values its options use.
+/// from the version's product and from a variant's values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkuSpec {
     pub product_version_id: ProductVersionId,
@@ -21,33 +19,35 @@ pub struct SkuSpec {
     pub category: Option<Code>,
     /// The code of the product's own name, none when it has none.
     pub name: Option<Code>,
-    /// The code of each value the version's options use, for those that have one.
-    pub value_codes: HashMap<ReferentialEntryId, Code>,
+    /// The codes of the filter's values, in their order, those without a code left out.
+    pub values: Vec<Code>,
 }
 
-/// Which versions' specs to find: every version's, or only a version's.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// Which versions' specs to find, every version's or only a version's, and the values whose codes they carry.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SkuSpecFilter {
     /// Only the spec of the version with this identifier.
     pub product_version: Option<ProductVersionId>,
+    /// The values whose codes the specs carry, in this order; none by default.
+    pub values: Vec<ReferentialEntryId>,
 }
 
-/// A version with its product's codes and one of the values its options use, if any.
+/// A version with its product's codes and the codes of the filter's values.
 type SkuSpecRow = (
     ProductVersionId,
     Option<SkuPattern>,
     Option<Code>,
     Option<Code>,
     Option<Code>,
-    Option<ReferentialEntryId>,
-    Option<Code>,
+    Vec<Code>,
 );
 
 impl SkuSpecFilter {
-    /// The spec of the version `product_version_id`.
-    pub fn from_product_version(product_version_id: ProductVersionId) -> Self {
+    /// The spec of the version `product_version_id` for a variant with `values`, in their order.
+    pub fn from_variant(product_version_id: ProductVersionId, values: &[ProductVariantValue]) -> Self {
         Self {
             product_version: Some(product_version_id),
+            values: values.iter().map(|value| value.value_id).collect(),
         }
     }
 }
@@ -59,43 +59,39 @@ impl<C: Connection> View<SkuSpec> for C {
     async fn find(&mut self, filter: SkuSpecFilter) -> Result<Vec<SkuSpec>, Error> {
         let rows: Vec<SkuSpecRow> = sqlx::query_as(
             "SELECT product_versions.id, settings.sku_pattern, collections.code, categories.code, products.code, \
-             entries.id, entries.code \
+             ARRAY( \
+                 SELECT entries.code \
+                 FROM unnest($2::bigint[]) WITH ORDINALITY AS given (entry_id, position) \
+                 JOIN referential_entries AS entries ON entries.id = given.entry_id \
+                 WHERE entries.code IS NOT NULL \
+                 ORDER BY given.position \
+             ) \
              FROM product_versions \
              JOIN products ON products.id = product_versions.product_id \
              JOIN referential_entries AS collections ON collections.id = products.collection_id \
              JOIN referential_entries AS categories ON categories.id = products.category_id \
              LEFT JOIN settings ON true \
-             LEFT JOIN product_version_options AS options ON options.product_version_id = product_versions.id \
-             LEFT JOIN product_version_option_values AS option_values ON option_values.option_id = options.id \
-             LEFT JOIN referential_entries AS entries ON entries.id = option_values.entry_id \
              WHERE $1::bigint IS NULL OR product_versions.id = $1 \
              ORDER BY product_versions.id",
         )
         .bind(filter.product_version)
+        .bind(&filter.values)
         .fetch_all(self.executor())
         .await?;
 
-        let mut specs: Vec<SkuSpec> = Vec::new();
-
-        for (product_version_id, pattern, collection, category, name, value_id, value_code) in rows {
-            if specs
-                .last()
-                .is_none_or(|spec| spec.product_version_id != product_version_id)
-            {
-                specs.push(SkuSpec {
+        let specs = rows
+            .into_iter()
+            .map(
+                |(product_version_id, pattern, collection, category, name, values)| SkuSpec {
                     product_version_id,
                     pattern: pattern.unwrap_or_default(),
                     collection,
                     category,
                     name,
-                    value_codes: HashMap::new(),
-                });
-            }
-
-            if let (Some(spec), Some(value_id), Some(code)) = (specs.last_mut(), value_id, value_code) {
-                spec.value_codes.insert(value_id, code);
-            }
-        }
+                    values,
+                },
+            )
+            .collect();
 
         Ok(specs)
     }
@@ -110,8 +106,8 @@ mod tests {
     use crate::{
         Database,
         models::{
-            NewProduct, NewProductVersion, NewProductVersionOption, NewReferentialEntry, Product, ProductVersion,
-            ProductVersionOption, Referential, ReferentialEntry, Settings, SettingsPatch,
+            NewProduct, NewProductVersion, NewReferentialEntry, Product, ProductVersion, Referential, ReferentialEntry,
+            ReferentialId, ReferentialShape, Settings, SettingsPatch,
         },
         testing::{assert_view_contract, name, product, referential},
         types::NonNegative,
@@ -126,6 +122,25 @@ mod tests {
             price: Some(NonNegative::new(Price::new(50)).unwrap()),
             ..NewProductVersion::default()
         }
+    }
+
+    async fn insert_entry(
+        database: &mut Database,
+        referential_id: ReferentialId,
+        label: &str,
+        entry_code: Option<&str>,
+    ) -> ReferentialEntryId {
+        database
+            .repository::<ReferentialEntry>()
+            .insert(&NewReferentialEntry {
+                referential_id,
+                name: name(label),
+                code: entry_code.map(code),
+                shade: None,
+            })
+            .await
+            .unwrap()
+            .id
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -154,41 +169,6 @@ mod tests {
             .await
             .unwrap();
 
-        let tint = database
-            .repository::<Referential>()
-            .insert(&referential("Teinte"))
-            .await
-            .unwrap();
-        let mut tints = Vec::new();
-
-        for (label, tint_code) in [("Ambre", "AM"), ("Brume", "BR")] {
-            let entry = database
-                .repository::<ReferentialEntry>()
-                .insert(&NewReferentialEntry {
-                    referential_id: tint.id,
-                    name: name(label),
-                    code: Some(code(tint_code)),
-                    shade: None,
-                })
-                .await
-                .unwrap();
-
-            tints.push(entry.id);
-        }
-
-        database
-            .repository::<ProductVersionOption>()
-            .insert(&(
-                desk_version.id,
-                NewProductVersionOption {
-                    referential_id: tint.id,
-                    name: None,
-                    value_ids: tints.clone(),
-                },
-            ))
-            .await
-            .unwrap();
-
         let collection = database
             .repository::<ReferentialEntry>()
             .fetch_by_id(ReferentialEntryId::new(*desk.collection_id))
@@ -207,12 +187,11 @@ mod tests {
             collection: collection.shape.code().cloned(),
             category: category.shape.code().cloned(),
             name: desk.code.clone(),
-            value_codes: HashMap::from([(tints[0], code("AM")), (tints[1], code("BR"))]),
+            values: Vec::new(),
         };
         let unnamed_spec = SkuSpec {
             product_version_id: unnamed_version.id,
             name: None,
-            value_codes: HashMap::new(),
             ..desk_spec.clone()
         };
 
@@ -220,7 +199,10 @@ mod tests {
         assert_view_contract(
             &mut database,
             &[desk_spec, unnamed_spec.clone()],
-            SkuSpecFilter::from_product_version(unnamed_version.id),
+            SkuSpecFilter {
+                product_version: Some(unnamed_version.id),
+                values: Vec::new(),
+            },
             &[unnamed_spec],
         )
         .await;
@@ -239,5 +221,48 @@ mod tests {
         let specs = database.view::<SkuSpec>().fetch_all().await.unwrap();
 
         assert!(specs.iter().all(|spec| spec.pattern == pattern));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn carries_the_codes_of_the_values_in_their_order_without_those_lacking_one(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+
+        let desk_version = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, version()))
+            .await
+            .unwrap();
+
+        let tint = database
+            .repository::<Referential>()
+            .insert(&referential("Teinte"))
+            .await
+            .unwrap();
+
+        let plain = database
+            .repository::<Referential>()
+            .fetch_all()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|referential| referential.shape == ReferentialShape::Plain)
+            .unwrap();
+
+        let amber = insert_entry(&mut database, tint.id, "Ambre", Some("AM")).await;
+        let mist = insert_entry(&mut database, tint.id, "Brume", Some("BR")).await;
+        let wood = insert_entry(&mut database, plain.id, "Bois", None).await;
+
+        let specs = database
+            .view::<SkuSpec>()
+            .find(SkuSpecFilter {
+                product_version: Some(desk_version.id),
+                values: vec![mist, wood, amber],
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].values, [code("BR"), code("AM")]);
     }
 }
