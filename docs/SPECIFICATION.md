@@ -46,10 +46,12 @@ Every screen follows the same rules, so what is learnt on one works on the other
 - **Creating.** A button at the top right of a list or section opens a dialog asking for the essential fields,
   then the new item's page opens to fill in the rest. Duplicating opens the same dialog filled with a copy, named
   with « (copie) »; nothing exists until it is confirmed.
-- **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and lists what
-  goes with it. It is permanent.
-- **Replacing.** Deleting a term of a vocabulary that other items use, such as a collection, asks for another term
-  of the same vocabulary, which all those items take instead at once; the confirmation lists them.
+- **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and is permanent.
+  It deletes everything that depends on the item: what belongs to it, what refers to it, and what those take with
+  them. The confirmation lists them grouped by kind. There, an item referring to the deleted one can take another
+  value of the same kind instead, saved at once, and is then kept; a value its own rules refuse, such as one making
+  two products alike, is not saved and the confirmation says why. What depends on an item never prevents its
+  deletion.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
   as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
   hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a
@@ -144,8 +146,6 @@ describes.
 - Columns: brand, name, average power, lifetime and number of machines.
 - Fields: brand, name, average power (W or kW), lifetime in printing hours and yearly maintenance.
 - Its page lists its machines: nickname, environment, nozzle and state.
-- Deleting a model deletes the machines and the print profiles that use it; the confirmation says so and lists them,
-  the profiles by printed piece and version.
 
 ### Environments
 
@@ -153,8 +153,6 @@ describes.
 - Fields: name, electricity price per kWh, utilization rate, labour rate per hour and fixed costs (per month or per
   year). Fixed costs default to zero.
 - Its page lists its machines: nickname, model, nozzle and state.
-- Deleting an environment deletes the machines in it; the confirmation says so and lists them. The product versions
-  made there keep their labour time and lose their environment.
 
 ### Acceptance
 
@@ -192,9 +190,8 @@ as the interface describes.
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
   profile for its model and nozzle; among available machines, the best rated profile wins. The profiles are a table
   edited in place.
-- Deleting a version, after a confirmation, deletes its file and profiles; when it was current, the highest remaining
-  version becomes current, and deleting the last version deletes the piece. Deleting a piece deletes its versions,
-  their files and their profiles.
+- A piece always has a version: deleting its last one deletes the piece. When the current version is deleted, the
+  highest remaining one becomes current.
 - A version number is never given again nor shifted: once v3 is deleted, the next version is still v4. The version
   picker lists every number up to the last one given, the deleted ones greyed out and not selectable.
 
@@ -213,7 +210,6 @@ as the interface describes.
   edited in place.
 - The same material from two brands is one material with two offers when they are interchangeable, and two
   materials when they are not.
-- Deleting a material deletes its offers. Once products exist, the confirmation also lists the products using it.
 
 ### Filaments
 
@@ -231,14 +227,12 @@ as the interface describes.
 - An offer can create a supplier by typing a new name.
 - Its page lists the offers it makes, materials and filaments together: the item, its brand and its price.
   Clicking one opens the item; offers are edited there.
-- Deleting a supplier deletes its offers; the confirmation lists the materials and filaments they belonged to.
 
 ### Acceptance
 
 - A piece's file is the 3MF model exported from the modelling software and keeps its name; a new version never
   replaces an older one's file.
 - Sorting, searching and pagination work on every list and every table inside a page.
-- Removing a profile or an offer asks for confirmation.
 
 ## Products screen
 
@@ -250,8 +244,7 @@ its own page under it.
 - A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
   of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
-  unique together: a category and a collection hold one product without a name. Deleting a category or a collection
-  fails, changing nothing, when its replacement would make two products alike.
+  unique together: a category and a collection hold one product without a name.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the labour time of its variants and the environment they are made in, the description, the
   files, the assembled 3D model, the options and the variants. The product shows its current version, whose
@@ -259,10 +252,9 @@ its own page under it.
   version numbered after the last number the product gave and makes it current; it can start from the price, labour
   time, environment, description and files of the current version until then, and from its options and variants. A
   product's first version is made in the only environment when there is just one.
-- Deleting a version, after a confirmation listing its variants, deletes them, archived ones included, with their
-  recipes and the version's files; when it was current, the highest remaining version becomes current. Deleting the
-  only version deletes the product, which the confirmation says. Past sales never block a deletion: a sale keeps its
-  own copy of the name, SKU and price.
+- A product always has a version: deleting its last one deletes the product. When the current version is deleted,
+  the highest remaining one becomes current. A version's archived variants go with it like the others. Past sales
+  never block a deletion: a sale keeps its own copy of the name, SKU and price.
 - Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
   the version picker.
 - Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
@@ -278,12 +270,10 @@ its own page under it.
 
 - Options come from **attributes**, defined once for every product: an attribute, such as Couleur, and its values,
   each with a short code for SKUs, such as Café `CA`. The settings manage the attributes; a product can add an
-  attribute or a value on the way, with a code suggested from its name. Deleting a value deletes the variants taking
-  it; deleting an attribute deletes its values, the options using it and their variants. The confirmation lists
-  them.
+  attribute or a value on the way, with a code suggested from its name.
 - A product takes an attribute as an option, under a name of its own, and picks the values it uses: a lamp in two
   colours has the options « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value
-  used by variants deletes them, after a confirmation listing them.
+  used by variants deletes them, confirmed as any deletion.
 - An edition of a product, such as « Origine », is an option, not a part of the product's name: each variant of the
   edition has its own recipe.
 
@@ -319,7 +309,6 @@ its own page under it.
 - Every cost, price and margin comes from the API; the web app only shows them.
 - A variant created from a version's options gets the SKU of the pattern; changing its options never changes its
   SKU by itself.
-- Deleting a product deletes its versions, variants and recipes; deleting a variant deletes its recipe.
 
 ## Settings screen
 
@@ -342,9 +331,7 @@ Products, Machines and Display.
   also has its colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and
   type.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
-  included. Any of them can be deleted. What uses a term takes the replacement picked for it, as the interface
-  describes; an unused term needs none. Deleting a value or an attribute deletes what the Options section says, and
-  the confirmation lists it.
+  included. Any of them can be deleted.
 
 ### Products
 
@@ -371,9 +358,6 @@ Products, Machines and Display.
 - The API stores every setting and applies it for the web app and the MCP server alike; the theme and the language
   belong to the browser.
 - Changing the SKU pattern or a code never changes an existing SKU.
-- Deleting a term never deletes what used it: everything moves to the replacement in one go, or nothing changes when
-  the replacement would make two products or two filaments alike. Deleting an attribute or an attribute value deletes
-  only the options and variants its confirmation lists.
 
 ## Not planned yet
 
