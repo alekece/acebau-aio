@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, ReadOnlyRepository, Record,
-    Repository, SqlCompat,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, Item,
+    ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat,
+    impact::ItemRow,
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
 };
@@ -345,20 +346,70 @@ impl<C: Connection> Repository<Material> for C {
         Ok(())
     }
 
-    /// Its offers, and the recipe lines using it, each naming `material_id`.
+    /// Its offers, which are part of it, and the recipe lines using it, which name `material_id`.
     async fn deletion_impact(&mut self, id: MaterialId) -> Result<Vec<Impact>, Error> {
-        Impact::read::<Material, _>(
-            self,
-            id,
-            "SELECT items.*, NULL AS field \
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Material>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(
+            "SELECT items.*, 'deleted' AS effect, NULL AS field \
              FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
              WHERE offers.material_id = $1 \
-             UNION ALL SELECT items.*, 'material_id' FROM impact_items AS items \
+             UNION ALL SELECT items.*, 'deleted', 'material_id' FROM impact_items AS items \
              JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
              WHERE lines.material_id = $1 \
              ORDER BY kind, label, id",
         )
-        .await
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Impact::from_rows(rows))
+    }
+}
+
+impl<C: Connection> Replace<Material> for C {
+    /// Gives the recipe lines using it the replacement material, then deletes it with its offers. Fails with
+    /// [`ReplacementError::OtherUnit`] naming its recipe lines when the replacement is counted in another unit.
+    async fn delete_replacing(&mut self, id: MaterialId, replacement_id: MaterialId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction
+            .repository::<Material>()
+            .ensure_replaceable(id, replacement_id)
+            .await?;
+
+        let rows: Vec<ItemRow> = sqlx::query_as(
+            "SELECT items.* FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.material_id = $1 \
+             AND lines.material_unit IS DISTINCT FROM (SELECT unit FROM materials WHERE id = $2) \
+             ORDER BY label, id",
+        )
+        .bind(id)
+        .bind(replacement_id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let lines_in_other_unit: Vec<Item> = rows.into_iter().map(Item::from).collect();
+
+        if !lines_in_other_unit.is_empty() {
+            return Err(ReplacementError::OtherUnit(lines_in_other_unit).into());
+        }
+
+        sqlx::query("UPDATE recipe_lines SET material_id = $2 WHERE material_id = $1")
+            .bind(id)
+            .bind(replacement_id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.repository::<Material>().delete(id).await?;
+        transaction.commit().await?;
+
+        Ok(())
     }
 }
 
@@ -368,10 +419,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind, ReferenceField,
+        Database, ItemKind, ReferenceField, ReplacementError,
         testing::{
-            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_repository_contract, name,
-            store_catalogue, touched,
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_replacement_contract,
+            assert_repository_contract, name, store_catalogue, touched,
         },
     };
 
@@ -446,5 +497,39 @@ mod tests {
             ],
         )
         .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_of_the_same_unit_takes_the_recipe_lines_of_a_deleted_material(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        let error = database
+            .repository::<Material>()
+            .delete_replacing(MaterialId(1), MaterialId(2))
+            .await
+            .unwrap_err();
+
+        let Error::InvalidValue(source) = error else {
+            panic!("{error:?}")
+        };
+
+        let Some(ReplacementError::OtherUnit(lines)) = source.downcast_ref::<ReplacementError>() else {
+            panic!("{source:?}")
+        };
+
+        assert_eq!(
+            lines.iter().map(|item| (item.kind, item.id)).collect::<Vec<_>>(),
+            [(ItemKind::RecipeLine, catalogue.material_line)],
+            "a line keeps its quantity's unit"
+        );
+
+        let cord = database
+            .repository::<Material>()
+            .insert(&material("Cordon"))
+            .await
+            .unwrap();
+
+        assert_replacement_contract::<Material>(&mut database, MaterialId(1), cord.id, MaterialId(999)).await;
     }
 }

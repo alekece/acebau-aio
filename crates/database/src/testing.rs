@@ -7,9 +7,10 @@
 //! rows must sort before the two survivors. Choose values whose natural order differs from insertion order.
 //!
 //! Call `assert_expanded_repository_contract` for every expanded representation, `assert_view_contract`
-//! for every view, `assert_singleton_contract` for every singleton, and `assert_deletion_impact_contract` for
-//! every repository that lists its deletion impact. To audit omissions, compare these calls against
-//! `rg '^impl.*(Repository|View|Singleton)<|fn deletion_impact' crates/database/src/{models,views}`.
+//! for every view, `assert_singleton_contract` for every singleton, `assert_deletion_impact_contract` for every
+//! repository that lists its deletion impact, and `assert_replacement_contract` for every replaceable kind. To audit
+//! omissions, compare these calls against
+//! `rg '^impl.*(Repository|View|Singleton|Replace)<|fn deletion_impact' crates/database/src/{models,views}`.
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
@@ -17,8 +18,9 @@ use acebau_unit::{DataSize, Decimal, Price, PricePerEnergy, PricePerTime, Scalar
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Database, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, ItemKind,
-    PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, Repository, Singleton, Transaction, Validated, View,
+    Connection, Database, Effect, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel,
+    ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, Replace, ReplacementError, Repository,
+    Singleton, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
         NewProductVariant, NewProductVersion, NewReferential, Offer, OfferId, OfferItem, PrintedPiece, Product,
@@ -309,7 +311,8 @@ pub(crate) async fn assert_singleton_contract<T: Default + Debug + Eq, P>(
 }
 
 /// Checks that deleting `id` touches the `expected` items, read in a repeatable-read snapshot only, that `untouched`
-/// touches none, and that the deletion takes every touched item along, with what each takes.
+/// touches none, and that the deletion deletes every item it says it deletes, with what each takes, and keeps the items
+/// it clears.
 pub(crate) async fn assert_deletion_impact_contract<E>(
     database: &mut Database,
     untouched: E::Id,
@@ -346,38 +349,128 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
         Err(Error::NotFound)
     ));
 
-    let items = expected.iter().flat_map(|impact| {
-        [(impact.kind, impact.id)]
-            .into_iter()
-            .chain(impact.takes.iter().map(|taken| (taken.kind, taken.id)))
-    });
+    for impact in expected {
+        let kept = impact.effect == Effect::Cleared;
 
-    for (kind, item_id) in items {
-        let query = match kind {
-            ItemKind::Filament => "SELECT EXISTS (SELECT FROM filaments WHERE id = $1)",
-            ItemKind::Machine => "SELECT EXISTS (SELECT FROM machines WHERE id = $1)",
-            ItemKind::Material => "SELECT EXISTS (SELECT FROM materials WHERE id = $1)",
-            ItemKind::Offer => "SELECT EXISTS (SELECT FROM offers WHERE id = $1)",
-            ItemKind::PrintProfile => "SELECT EXISTS (SELECT FROM print_profiles WHERE id = $1)",
-            ItemKind::PrintedPiece => "SELECT EXISTS (SELECT FROM printed_pieces WHERE id = $1)",
-            ItemKind::PrintedPieceVersion => "SELECT EXISTS (SELECT FROM printed_piece_versions WHERE id = $1)",
-            ItemKind::Product => "SELECT EXISTS (SELECT FROM products WHERE id = $1)",
-            ItemKind::ProductVariant => "SELECT EXISTS (SELECT FROM product_variants WHERE id = $1)",
-            ItemKind::ProductVersion => "SELECT EXISTS (SELECT FROM product_versions WHERE id = $1)",
-            ItemKind::RecipeLine => "SELECT EXISTS (SELECT FROM recipe_lines WHERE id = $1)",
-        };
-
-        let exists: bool = sqlx::query_scalar(query)
-            .bind(item_id)
-            .fetch_one(database.executor())
-            .await
-            .unwrap();
-
-        assert!(!exists, "{kind:?} {item_id} is deleted with {}", type_name::<E>());
+        for (kind, item_id) in impact.items() {
+            assert_eq!(
+                item_exists(database, kind, item_id).await,
+                kept,
+                "{kind:?} {item_id} is {} by deleting {}",
+                if kept { "kept" } else { "deleted" },
+                type_name::<E>()
+            );
+        }
     }
 }
 
-/// An item a deletion touches that takes nothing along, belonging to `parents`, outermost first.
+/// Checks that deleting `id` refuses itself and `unknown` as its replacement and that deleting `unknown` fails as not
+/// found, then that deleting `id` replaced by `replacement_id` keeps every touched item naming a field, now touched by
+/// deleting the replacement, deletes the others with what they take, and deletes `id`.
+pub(crate) async fn assert_replacement_contract<E>(
+    database: &mut Database,
+    id: E::Id,
+    replacement_id: E::Id,
+    unknown: E::Id,
+) where
+    E: Entity,
+    E::Id: Copy + Debug + Send,
+    Database: Replace<E>,
+    for<'a> Transaction<'a>: Repository<E>,
+{
+    let impacts = database.repository::<E>().deletion_impact(id).await.unwrap();
+
+    for refused in [id, unknown] {
+        let error = database
+            .repository::<E>()
+            .delete_replacing(id, refused)
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Unknown)),
+            "{refused:?} cannot replace {id:?}: {error:?}"
+        );
+    }
+
+    assert!(matches!(
+        database
+            .repository::<E>()
+            .delete_replacing(unknown, replacement_id)
+            .await,
+        Err(Error::NotFound)
+    ));
+    assert_eq!(database.repository::<E>().deletion_impact(id).await.unwrap(), impacts);
+
+    database
+        .repository::<E>()
+        .delete_replacing(id, replacement_id)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        database.repository::<E>().deletion_impact(id).await,
+        Err(Error::NotFound)
+    ));
+
+    let replacement_impacts = database
+        .repository::<E>()
+        .deletion_impact(replacement_id)
+        .await
+        .unwrap();
+
+    for impact in &impacts {
+        let moved = impact.field.is_some();
+
+        assert_eq!(
+            replacement_impacts
+                .iter()
+                .any(|kept| (kept.kind, kept.id) == (impact.kind, impact.id)),
+            moved,
+            "{:?} {} moves to the replacement only when it names a field",
+            impact.kind,
+            impact.id
+        );
+
+        for (kind, item_id) in impact.items() {
+            assert_eq!(item_exists(database, kind, item_id).await, moved, "{kind:?} {item_id}");
+        }
+    }
+}
+
+/// Whether the item `id` of the kind `kind` exists.
+async fn item_exists(database: &mut Database, kind: ItemKind, id: i64) -> bool {
+    let query = match kind {
+        ItemKind::Filament => "SELECT EXISTS (SELECT FROM filaments WHERE id = $1)",
+        ItemKind::Machine => "SELECT EXISTS (SELECT FROM machines WHERE id = $1)",
+        ItemKind::Material => "SELECT EXISTS (SELECT FROM materials WHERE id = $1)",
+        ItemKind::Offer => "SELECT EXISTS (SELECT FROM offers WHERE id = $1)",
+        ItemKind::PrintProfile => "SELECT EXISTS (SELECT FROM print_profiles WHERE id = $1)",
+        ItemKind::PrintedPiece => "SELECT EXISTS (SELECT FROM printed_pieces WHERE id = $1)",
+        ItemKind::PrintedPieceVersion => "SELECT EXISTS (SELECT FROM printed_piece_versions WHERE id = $1)",
+        ItemKind::Product => "SELECT EXISTS (SELECT FROM products WHERE id = $1)",
+        ItemKind::ProductVariant => "SELECT EXISTS (SELECT FROM product_variants WHERE id = $1)",
+        ItemKind::ProductVersion => "SELECT EXISTS (SELECT FROM product_versions WHERE id = $1)",
+        ItemKind::RecipeLine => "SELECT EXISTS (SELECT FROM recipe_lines WHERE id = $1)",
+    };
+
+    sqlx::query_scalar(query)
+        .bind(id)
+        .fetch_one(database.executor())
+        .await
+        .unwrap()
+}
+
+impl Impact {
+    /// The kinds and identifiers of the touched item and of the items it takes.
+    fn items(&self) -> impl Iterator<Item = (ItemKind, i64)> + '_ {
+        [(self.kind, self.id)]
+            .into_iter()
+            .chain(self.takes.iter().map(|taken| (taken.kind, taken.id)))
+    }
+}
+
+/// An item a deletion deletes that takes nothing along, belonging to `parents`, outermost first.
 pub(crate) fn touched(
     kind: ItemKind,
     id: i64,
@@ -389,8 +482,9 @@ pub(crate) fn touched(
         kind,
         id,
         label: label.to_owned(),
-        parents: parents.iter().map(|&(kind, id)| Parent { kind, id }).collect(),
+        effect: Effect::Deleted,
         field,
+        parents: parents.iter().map(|&(kind, id)| Parent { kind, id }).collect(),
         takes: Vec::new(),
     }
 }

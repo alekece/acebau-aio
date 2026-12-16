@@ -145,8 +145,8 @@ pub async fn update_material(
     Ok(Json(material.into()))
 }
 
-/// Lists what deleting a material deletes with it: its offers, and the recipe lines using it, each naming `material_id`,
-/// which keeps it when given another material of the same unit first.
+/// Lists what deleting a material deletes with it: its offers, which are part of it, and the recipe lines using it,
+/// which name `material_id`, which a replacement of the same unit given to the deletion takes instead.
 #[utoipa::path(
     get,
     path = "/api/materials/{material_id}/impact",
@@ -165,23 +165,28 @@ pub async fn get_material_impact(
     crud::deletion_impact::<Material>(database, material_id).await
 }
 
-/// Deletes a material for good, with its offers and the recipe lines using it.
+/// Deletes a material for good, with its offers and the recipe lines using it, unless a replacement takes the lines.
 #[utoipa::path(
     delete,
     path = "/api/materials/{material_id}",
     tag = "materials",
-    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
+    params(
+        ("material_id" = MaterialId, Path, description = "The material's identifier"),
+        ("replacement_id" = Option<MaterialId>, Query, description = "Another material, counted in the same unit, which the recipe lines using the deleted one take instead, keeping their quantities"),
+    ),
     responses(
-        (status = NO_CONTENT, description = "The material is deleted"),
+        (status = NO_CONTENT, description = "The material is deleted with its offers and their price history, the recipe lines using it moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another material (`unknown_reference`), or it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_material(
     database: State<Database>,
     material_id: Path<MaterialId>,
+    replacement: Query<crud::Replacement<MaterialId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Material>(database, material_id).await
+    crud::delete_replacing::<Material>(database, material_id, replacement).await
 }
 
 /// Lists the offers of a material, from the oldest.
@@ -851,7 +856,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_a_material_lists_its_offers_and_lines_and_spares_a_line_moved_to_a_material_of_its_unit(
+    async fn deleting_a_material_lists_its_offers_and_lines_and_gives_the_lines_a_replacement_of_its_unit(
         pool: PgPool,
     ) {
         let app = TestApp::new(pool);
@@ -870,12 +875,12 @@ mod tests {
         let lines_uri = format!("{variant_uri}/recipe-lines");
         let line = json!({ "kind": "material", "material_id": cable["id"], "quantity": "1.5" });
         let line = app.create(&lines_uri, &line).await;
-        let line_uri = format!("{lines_uri}/{}", line["id"]);
         let offer_impact = json!({
             "kind": "offer",
             "id": offer["id"],
             "label": "Câble textile · Leroy Merlin",
             "parents": [{ "kind": "material", "id": cable["id"] }],
+            "effect": "deleted",
             "takes": [],
         });
 
@@ -894,6 +899,7 @@ mod tests {
                             { "kind": "product_version", "id": version["id"] },
                             { "kind": "product_variant", "id": variant["id"] },
                         ],
+                        "effect": "deleted",
                         "field": "material_id",
                         "takes": [],
                     },
@@ -901,38 +907,56 @@ mod tests {
             )
         );
 
-        for (material_id, code) in [
-            (&socket["id"], "material_unit_mismatch"),
-            (&json!(999), "unknown_reference"),
-        ] {
-            let patch = json!({ "kind": "material", "material_id": material_id });
-            let (status, error) = app.json("PATCH", &line_uri, &patch).await;
+        let line_item = json!({
+            "kind": "recipe_line",
+            "id": line["id"],
+            "label": format!("Lamp Ondra Desk v1 · {} · Câble textile", variant["sku"].as_str().unwrap()),
+            "parents": [
+                { "kind": "product", "id": product["id"] },
+                { "kind": "product_version", "id": version["id"] },
+                { "kind": "product_variant", "id": variant["id"] },
+            ],
+        });
 
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}: {error}");
-            assert_eq!(error["code"], code, "{patch}");
+        for (replacement_id, code, items) in [
+            (&socket["id"], "replacement_unit_mismatch", json!([line_item])),
+            (&json!(999), "unknown_reference", Value::Null),
+            (&cable["id"], "unknown_reference", Value::Null),
+        ] {
+            let uri = format!("{cable_uri}?replacement_id={replacement_id}");
+            let (status, error) = app.delete(&uri).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {error}");
+            assert_eq!((&error["code"], &error["items"]), (&json!(code), &items), "{uri}");
         }
 
-        let patch = json!({ "kind": "material", "material_id": tape["id"] });
-        let (status, moved) = app.json("PATCH", &line_uri, &patch).await;
-
-        assert_eq!(status, StatusCode::OK, "{moved}");
         assert_eq!(
-            (&moved["material_id"], &moved["quantity"], &moved["packaging"]),
-            (&tape["id"], &json!("1.5"), &json!(true)),
-            "a line takes another material of its unit, keeps its quantity and takes the material's kind"
+            app.get(&format!("{cable_uri}/impact")).await.1.as_array().map(Vec::len),
+            Some(2),
+            "a refused replacement changes nothing"
         );
         assert_eq!(
-            app.get(&format!("{cable_uri}/impact")).await,
-            (StatusCode::OK, json!([offer_impact]))
+            app.delete(&format!("{cable_uri}?replacement_id={}", tape["id"]))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
         );
-        assert_eq!(app.delete(&cable_uri).await.0, StatusCode::NO_CONTENT);
         assert_eq!(app.get(&format!("{cable_uri}/offers")).await.0, StatusCode::NOT_FOUND);
 
         let (status, lines) = app.get(&lines_uri).await;
 
         assert_eq!(status, StatusCode::OK, "{lines}");
         assert_eq!(lines.as_array().unwrap().len(), 1);
-        assert_eq!(lines[0], moved, "the moved line stays as the change answered");
+        assert_eq!(
+            (
+                &lines[0]["id"],
+                &lines[0]["material_id"],
+                &lines[0]["quantity"],
+                &lines[0]["packaging"]
+            ),
+            (&line["id"], &tape["id"], &json!("1.5"), &json!(true)),
+            "the line takes the replacement, keeps its quantity and takes the replacement's kind"
+        );
 
         let (status, offers) = app.get(&format!("/api/suppliers/{}/offers", supplier["id"])).await;
 

@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, Impact, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated,
+    Apply, Connection, Entity, Error, Executor, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Validated,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
 
@@ -176,17 +176,25 @@ impl<C: Connection> Repository<Supplier> for C {
         Ok(())
     }
 
-    /// Its offers, each naming `supplier_id`.
+    /// Its offers, which are part of it.
     async fn deletion_impact(&mut self, id: SupplierId) -> Result<Vec<Impact>, Error> {
-        Impact::read::<Supplier, _>(
-            self,
-            id,
-            "SELECT items.*, 'supplier_id' AS field \
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Supplier>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(
+            "SELECT items.*, 'deleted' AS effect, NULL AS field \
              FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
              WHERE offers.supplier_id = $1 \
              ORDER BY kind, label, id",
         )
-        .await
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Impact::from_rows(rows))
     }
 }
 
@@ -196,7 +204,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind, ReferenceField,
+        Database, ItemKind,
         testing::{
             assert_deletion_impact_contract, assert_repository_contract, name, store_catalogue, touched, validated,
         },
@@ -229,11 +237,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn deleting_a_supplier_takes_its_offers(pool: PgPool) {
+    async fn deleting_a_supplier_takes_its_offers_which_are_part_of_it(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = store_catalogue(&mut database).await;
-        let offer =
-            |id, label, parent| touched(ItemKind::Offer, id, label, &[parent], Some(ReferenceField::SupplierId));
+        let offer = |id, label, parent| touched(ItemKind::Offer, id, label, &[parent], None);
 
         assert_deletion_impact_contract::<Supplier>(
             &mut database,

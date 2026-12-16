@@ -120,8 +120,7 @@ pub async fn update_supplier(
     crud::update::<Supplier>(database, supplier_id, patch).await
 }
 
-/// Lists what deleting a supplier deletes with it: its offers, each naming `supplier_id`, which keeps it when given
-/// another supplier first.
+/// Lists what deleting a supplier deletes with it: its offers, which are part of it.
 #[utoipa::path(
     get,
     path = "/api/suppliers/{supplier_id}/impact",
@@ -442,7 +441,7 @@ mod tests {
                         "id": cable_offer["id"],
                         "label": "Câble textile · Leroy Merlin",
                         "parents": [{ "kind": "material", "id": cable["id"] }],
-                        "field": "supplier_id",
+                        "effect": "deleted",
                         "takes": [],
                     },
                     {
@@ -450,7 +449,7 @@ mod tests {
                         "id": filament_offer["id"],
                         "label": "Elegoo PLA Pearl · Leroy Merlin",
                         "parents": [{ "kind": "filament", "id": filament["id"] }],
-                        "field": "supplier_id",
+                        "effect": "deleted",
                         "takes": [],
                     },
                 ])

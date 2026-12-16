@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Validated,
+    Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
+    Replace, Repository, SqlCompat, Validated,
     handle::AsRepository,
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
@@ -206,19 +206,22 @@ impl<C: Connection> Repository<Environment> for C {
     /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
     /// and its product when every version of the product is made there.
     async fn deletion_impact(&mut self, id: EnvironmentId) -> Result<Vec<Impact>, Error> {
-        Impact::read::<Environment, _>(
-            self,
-            id,
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Environment>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(
             "WITH versions AS (SELECT id, product_id FROM product_versions WHERE environment_id = $1) \
-             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'environment_id' AS field \
+             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, \
+             'environment_id' AS field \
              FROM impact_items AS items JOIN machines ON items.kind = 'machine' AND items.id = machines.id \
              WHERE machines.environment_id = $1 \
-             UNION ALL SELECT NULL, NULL, items.*, 'environment_id' \
+             UNION ALL SELECT NULL, NULL, items.*, 'deleted', 'environment_id' \
              FROM impact_items AS items JOIN versions ON items.kind = 'product_version' AND items.id = versions.id \
-             UNION ALL SELECT 'product_version', versions.id, items.*, NULL FROM impact_items AS items \
+             UNION ALL SELECT 'product_version', versions.id, items.*, 'deleted', NULL FROM impact_items AS items \
              JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
              JOIN versions ON versions.id = variants.product_version_id \
-             UNION ALL SELECT 'product_version', versions.id, items.*, NULL \
+             UNION ALL SELECT 'product_version', versions.id, items.*, 'deleted', NULL \
              FROM impact_items AS items JOIN versions ON items.kind = 'product' AND items.id = versions.product_id \
              WHERE NOT EXISTS ( \
                  SELECT FROM product_versions AS others \
@@ -226,7 +229,13 @@ impl<C: Connection> Repository<Environment> for C {
              ) \
              ORDER BY kind, label, id",
         )
-        .await
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Impact::from_rows(rows))
     }
 }
 
@@ -270,6 +279,34 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
     }
 }
 
+impl<C: Connection> Replace<Environment> for C {
+    /// Gives its machines and the product versions made there the replacement environment, then deletes it.
+    async fn delete_replacing(&mut self, id: EnvironmentId, replacement_id: EnvironmentId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction
+            .repository::<Environment>()
+            .ensure_replaceable(id, replacement_id)
+            .await?;
+
+        for query in [
+            "UPDATE machines SET environment_id = $2 WHERE environment_id = $1",
+            "UPDATE product_versions SET environment_id = $2 WHERE environment_id = $1",
+        ] {
+            sqlx::query(query)
+                .bind(id)
+                .bind(replacement_id)
+                .execute(transaction.executor())
+                .await?;
+        }
+
+        transaction.repository::<Environment>().delete(id).await?;
+        transaction.commit().await?;
+
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use acebau_unit::Decimal;
@@ -278,10 +315,11 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind, Parent, ReferenceField, TakenItem,
+        Database, Effect, Item, ItemKind, Parent, ReferenceField,
         models::{NewProductVariant, Product, ProductVariant},
         testing::{
-            assert_deletion_impact_contract, assert_repository_contract, first_version, name, product, validated,
+            assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, first_version,
+            name, product, store_catalogue, store_environment, validated,
         },
         types::Sku,
     };
@@ -467,7 +505,7 @@ mod tests {
             .unwrap();
 
         let parent = |kind, id| Parent { kind, id };
-        let item = |kind, id, label: &str, parents| TakenItem {
+        let item = |kind, id, label: &str, parents| Item {
             kind,
             id,
             label: label.to_owned(),
@@ -477,8 +515,9 @@ mod tests {
             kind,
             id,
             label: label.to_owned(),
-            parents,
+            effect: Effect::Deleted,
             field: Some(ReferenceField::EnvironmentId),
+            parents,
             takes,
         };
         let desk_item = item(ItemKind::Product, desk.0, "Lamp Ondra Desk", vec![]);
@@ -533,5 +572,25 @@ mod tests {
             Some(floor_v1),
             "a product keeps its versions made elsewhere"
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_takes_the_machines_and_product_versions_of_a_deleted_environment(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store_catalogue(&mut database).await;
+
+        let annex = store_environment(&mut database, "Annexe").await;
+        let workshop = database
+            .repository::<Environment>()
+            .fetch_all()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|record| record.id != annex)
+            .unwrap()
+            .id;
+
+        assert_replacement_contract::<Environment>(&mut database, workshop, annex, EnvironmentId(999)).await;
     }
 }

@@ -1242,9 +1242,8 @@ pub async fn add_recipe_line(
 }
 
 /// Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
-/// piece, or the material and the quantity of a material. Its piece is kept, and its material may only become one
-/// counted in the same unit, keeping the quantity. The body names the kind of the line; a body with no other field
-/// changes nothing and answers the line as it is.
+/// piece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body
+/// with no other field changes nothing and answers the line as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}",
@@ -1259,7 +1258,7 @@ pub async fn add_recipe_line(
     responses(
         (status = OK, description = "The recipe line as saved", body = RecipeLineRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), the material is counted in another unit than the line's (`material_unit_mismatch`), or the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]

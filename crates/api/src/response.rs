@@ -5,7 +5,7 @@
 //! details.
 
 use acebau_database::{
-    Error as DatabaseError, UniqueViolationKind,
+    Error as DatabaseError, Item, ReplacementError, UniqueViolationKind,
     models::{RecipeLineError, ReferentialEntryError},
 };
 use acebau_storage::Error as StorageError;
@@ -58,8 +58,11 @@ pub enum ErrorCode {
     /// The change is of the other kind of element than the recipe line's: a printed piece's on a material's line, or
     /// the reverse.
     RecipeLineKindMismatch,
-    /// The material is counted in another unit than the recipe line's quantity.
-    MaterialUnitMismatch,
+    /// The replacement of a deleted item counts quantities in another unit than the listed items, which refer to the
+    /// deleted item.
+    ReplacementUnitMismatch,
+    /// The listed items, which refer to a deleted item, would duplicate items of its replacement.
+    ReplacementDuplicates,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
     /// The browser says a page of another origin sent this request, and the API refuses such requests when they
@@ -94,6 +97,9 @@ pub struct ErrorResponse {
     #[serde(skip)]
     status: StatusCode,
     code: ErrorCode,
+    /// The items the error is about, for a code that names them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<Item>,
     /// Details for developers, sent by debug builds only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     context: Vec<String>,
@@ -104,6 +110,7 @@ impl ErrorResponse {
         Self {
             status,
             code,
+            items: Vec::new(),
             context: Vec::new(),
         }
     }
@@ -170,8 +177,13 @@ impl ErrorResponse {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::RecipeLineKindMismatch)
     }
 
-    pub fn material_unit_mismatch() -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::MaterialUnitMismatch)
+    /// The replacement of a deleted item cannot take the place of `items`, which refer to the deleted item, for
+    /// `code`.
+    pub fn replacement_refused(code: ErrorCode, items: Vec<Item>) -> Self {
+        Self {
+            items,
+            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY, code)
+        }
     }
 
     pub fn file_too_large() -> Self {
@@ -204,11 +216,19 @@ impl From<DatabaseError> for ErrorResponse {
                 };
             }
             DatabaseError::UnitInUse => return Self::unit_in_use(),
+            DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
+                return Self::recipe_line_kind_mismatch();
+            }
             DatabaseError::InvalidValue(source) => {
-                if let Some(error) = source.downcast_ref::<RecipeLineError>() {
-                    return match error {
-                        RecipeLineError::OtherElement => Self::recipe_line_kind_mismatch(),
-                        RecipeLineError::OtherUnit => Self::material_unit_mismatch(),
+                if let Some(error) = source.downcast_ref::<ReplacementError>() {
+                    return match error.clone() {
+                        ReplacementError::Unknown => Self::unknown_reference(),
+                        ReplacementError::OtherUnit(items) => {
+                            Self::replacement_refused(ErrorCode::ReplacementUnitMismatch, items)
+                        }
+                        ReplacementError::Duplicates(items) => {
+                            Self::replacement_refused(ErrorCode::ReplacementDuplicates, items)
+                        }
                     };
                 }
 
