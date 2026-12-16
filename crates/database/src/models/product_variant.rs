@@ -15,6 +15,7 @@ use thiserror::Error;
 
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    UniqueViolationKind,
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
@@ -367,9 +368,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .iter()
             .any(|variant| Some(variant.id) != variant_id && variant.values == sorted)
         {
-            return Err(Error::UniqueViolation {
-                constraint: "product_variants_values_key".to_owned(),
-            });
+            return Err(Error::UniqueViolation(UniqueViolationKind::VariantValues));
         }
 
         Ok(sorted)
@@ -799,8 +798,8 @@ impl<C: Connection> Repository<ProductVariant> for C {
     /// Adds a variant to the version, with the SKU it gives. Fails with [`Error::NotFound`] when the version does not
     /// exist, with [`Error::InvalidValue`] when its values are not one of each option of the version that uses values,
     /// among those it uses, or it gives no SKU, with [`Error::UniqueViolation`] when another variant of the version
-    /// takes its values or has its SKU, and with
-    /// [`Error::ForeignKeyViolation`] when its photo or the variant whose recipe it starts from does not exist.
+    /// takes its values or has its SKU, and with [`Error::ForeignKeyViolation`] when its photo or the variant whose
+    /// recipe it starts from does not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVariant),
@@ -840,9 +839,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
                 .ensure_exists(source_id)
                 .await
                 .map_err(|error| match error {
-                    Error::NotFound => Error::ForeignKeyViolation {
-                        constraint: "product_variants_copy_recipe_from_fkey".to_owned(),
-                    },
+                    Error::NotFound => Error::ForeignKeyViolation,
                     error => error,
                 })?;
 

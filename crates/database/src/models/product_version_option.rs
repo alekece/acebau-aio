@@ -208,9 +208,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
 
         match is_custom {
             None => {
-                return Err(Error::ForeignKeyViolation {
-                    constraint: "product_version_options_referential_id_fkey".to_owned(),
-                });
+                return Err(Error::ForeignKeyViolation);
             }
             Some(false) => return Err(ProductVersionOptionError::BuiltinAttribute.into()),
             Some(true) => {}
@@ -476,8 +474,8 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionOption> for C {
 
 impl<C: Connection> Repository<ProductVersionOption> for C {
     /// Adds an option to the version. Fails with [`Error::InvalidValue`] when its attribute is built in or a value is
-    /// none of its attribute's or repeated, and with [`Error::ForeignKeyViolation`] when the version or the attribute
-    /// does not exist.
+    /// none of its attribute's or repeated, and with [`Error::ForeignKeyViolation`] when the version or the attribute does
+    /// not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVersionOption),

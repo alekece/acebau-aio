@@ -442,9 +442,7 @@ impl<C: Connection> Repository<Offer> for C {
                     .bind(material_id)
                     .fetch_optional(transaction.executor())
                     .await?
-                    .ok_or(Error::ForeignKeyViolation {
-                        constraint: "offers_material_id_fkey".to_owned(),
-                    })?,
+                    .ok_or(Error::ForeignKeyViolation)?,
             ),
             OfferItem::Filament(_) => None,
         };
@@ -650,7 +648,7 @@ mod tests {
                 .repository::<crate::models::Material>()
                 .update(MaterialId(1), patch)
                 .await,
-            Err(Error::ForeignKeyViolation { .. })
+            Err(Error::UnitInUse)
         ));
         assert_eq!(
             database.repository::<Offer>().fetch_by_id(ids[0]).await.unwrap().data,

@@ -43,8 +43,7 @@ pub use crate::models::{
         UnitPrice,
     },
     print_profile::{
-        CurrentProfiles, MachineModelPrintProfile, NewPrintProfile, PrintProfile, PrintProfileFilter, PrintProfileId,
-        PrintProfilePatch,
+        CurrentProfiles, NewPrintProfile, PrintProfile, PrintProfileFilter, PrintProfileId, PrintProfilePatch,
     },
     printed_piece::{NewPrintedPiece, PrintedPiece, PrintedPieceId, PrintedPieceMetadata, PrintedPiecePatch},
     printed_piece_version::{
@@ -77,7 +76,7 @@ pub use crate::models::{
     referential_entry::{
         AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryDeletionQuery, ReferentialEntryError,
         ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch,
-        ReferentialEntryRef, ReferentialEntryShape, ReferentialEntryUse,
+        ReferentialEntryRef, ReferentialEntryShape,
     },
     settings::{
         PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,

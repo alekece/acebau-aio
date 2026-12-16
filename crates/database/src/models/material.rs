@@ -252,8 +252,8 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Material>> for C {
 
 impl<C: Connection> Repository<Material> for C {
     /// Stores a new material, adding a category given by name to the material categories when they lack it.
-    /// Fails with [`Error::UniqueViolation`] when another material has its name, and [`Error::ForeignKeyViolation`]
-    /// when its category is no material category.
+    /// Fails with [`Error::UniqueViolation`] when another material has its name, and [`Error::ForeignKeyViolation`] when its
+    /// category is no material category.
     async fn insert(&mut self, new: &NewMaterial) -> Result<Record<Material>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -287,7 +287,7 @@ impl<C: Connection> Repository<Material> for C {
 
     /// Changes the material as [`Repository::update`] does, adding a category given by name to the material
     /// categories when they lack it. Fails as [`Repository::insert`] does too, and with
-    /// [`Error::ForeignKeyViolation`] when it changes the unit of a material that has offers or recipe lines.
+    /// [`Error::UnitInUse`] when it changes the unit of a material that has offers or recipe lines.
     async fn update(&mut self, id: MaterialId, patch: MaterialPatch) -> Result<Record<Material>, Error> {
         let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
         let mut transaction = self.begin().await?;

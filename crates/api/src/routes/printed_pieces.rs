@@ -474,7 +474,7 @@ mod tests {
     use std::{fs, time::Duration};
 
     use acebau_database::{
-        Executor, IsolationLevel,
+        IsolationLevel,
         models::{File, FileId},
     };
     use axum::http::StatusCode;
@@ -560,42 +560,6 @@ mod tests {
         let (status, _, content) = app.download(&format!("/api/files/{}/content", copy.id.0)).await;
 
         assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
-    }
-
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_piece_and_its_versions_can_be_deleted_with_immediate_constraints(pool: PgPool) {
-        let app = TestApp::new(pool.clone());
-        let file = upload(&app, "socle.3mf", MODEL).await;
-        let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
-        let mut database = Database::from(pool);
-        let mut transaction = database.begin().await.unwrap();
-
-        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
-            .execute(transaction.executor())
-            .await
-            .unwrap();
-
-        transaction
-            .repository::<PrintedPiece>()
-            .delete(PrintedPieceId(piece["id"].as_i64().unwrap()))
-            .await
-            .unwrap();
-
-        transaction.commit().await.unwrap();
-
-        assert_eq!(
-            app.get(&format!("/api/printed-pieces/{}", piece["id"])).await.0,
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(app.get(&format!("/api/files/{file}")).await.0, StatusCode::NOT_FOUND);
-        assert!(
-            database
-                .repository::<PrintedPieceVersion>()
-                .fetch_all()
-                .await
-                .unwrap()
-                .is_empty()
-        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

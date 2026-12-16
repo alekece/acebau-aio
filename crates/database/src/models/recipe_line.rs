@@ -448,9 +448,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
                         .bind(printed_piece_id)
                         .fetch_optional(transaction.executor())
                         .await?
-                        .ok_or(Error::ForeignKeyViolation {
-                            constraint: "recipe_lines_printed_piece_version_fkey".to_owned(),
-                        })?,
+                        .ok_or(Error::ForeignKeyViolation)?,
                 };
 
                 let element = RecipeElement::PrintedPiece {
@@ -467,9 +465,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
                     .bind(material_id)
                     .fetch_optional(transaction.executor())
                     .await?
-                    .ok_or(Error::ForeignKeyViolation {
-                        constraint: "recipe_lines_material_id_fkey".to_owned(),
-                    })?;
+                    .ok_or(Error::ForeignKeyViolation)?;
 
                 (RecipeElement::Material { material_id, quantity }, Some(material_unit))
             }
