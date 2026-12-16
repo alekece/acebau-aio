@@ -3683,7 +3683,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description, a reseller divider of 2.2 and, when there is only one environment, that one. With `copy_files`, it starts with copies of the files and the 3D model\nof the current version, sharing their content, which either version can replace without changing the other. With\n`copy_options`, it starts with copies of the options of the current version, with their values. With\n`copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their\nrecipes, along with copies of its options whose values they take, and their photos as copies sharing their content.",
+        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description, a reseller divider of 2.2 and, when there is exactly one environment, that one. With `copy_files`,\nit starts with copies of the files and the 3D model of the current version, sharing their content, which either\nversion can replace without changing the other. With `copy_options`, it starts with copies of the options of the\ncurrent version, with their values. With `copy_variants`, it starts with copies of the variants of the current\nversion, which keep their SKUs and their recipes, along with copies of its options whose values they take, and their\nphotos as copies sharing their content.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -3728,7 +3728,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, the product's first version comes without a price, or the environment does not exist (`unknown_reference`)",
+            "description": "The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3866,7 +3866,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the labour time, the environment or the\ndescription, or removes the 3D model. A 3D model the version gives up is deleted unless something else holds it. An\nempty JSON object changes nothing and answers the version as it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A 3D\nmodel the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and\nanswers the version as it is.",
         "operationId": "update_product_version",
         "parameters": [
           {
@@ -5197,7 +5197,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model\nand nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are\nexact, carried to ten decimal places only once added up.",
+        "summary": "Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of\nthem has a cost. Each printed piece is costed on its own, on every available machine of the version's environment\nwith a profile for its model and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best\nrated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,\nat its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best\noffer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are\nexact, carried to ten decimal places only once added up.",
         "operationId": "get_product_variant_cost",
         "parameters": [
           {
@@ -5267,7 +5267,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the\nmanufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for\ndirect sales and resellers, each its price less the cost over its price, saying when it is under the settings'\ntarget margin. A variant has no cost nor margins until each line of its recipe and its labour have a cost.",
+        "summary": "Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the\nmanufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for\ndirect sales and resellers, each its price less the cost over its price, saying when it is under the settings'\ntarget margin. A variant has no cost nor margins until each line of its recipe has a cost.",
         "operationId": "get_product_variant_figures",
         "parameters": [
           {
@@ -8497,7 +8497,7 @@
       },
       "NewProductVersion": {
         "type": "object",
-        "description": "A version to add to a product, which becomes its current version. A field left out takes the value of the current\nversion until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there\nis only one environment, that one.",
+        "description": "A version to add to a product, which becomes its current version. A field left out takes the value of the current\nversion until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there\nis exactly one environment, that one.",
         "properties": {
           "copy_files": {
             "type": "boolean",
@@ -8523,26 +8523,12 @@
             ]
           },
           "environment_id": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EnvironmentId",
-                "description": "The environment its variants are made in; `null` leaves it unchosen."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/EnvironmentId",
+            "description": "The environment its variants are made in, required for the product's first version unless there is exactly one."
           },
           "labour_time": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NonNegative_Time",
-                "description": "Its labour time; `null` leaves it unknown."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/NonNegative_Time",
+            "description": "Its labour time, required for the product's first version."
           },
           "price": {
             "$ref": "#/components/schemas/NonNegative_Price",
@@ -9492,7 +9478,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Price",
-                "description": "Its version's labour time at the labour rate of the version's environment; none until the version has both."
+                "description": "Its version's labour time at the labour rate of the version's environment; none when too large to be\ncalculated."
               },
               {
                 "type": "null"
@@ -9503,7 +9489,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ManufacturingCost",
-                "description": "Its recipe lines and its labour; none until each of them has a cost, or when too large to be calculated."
+                "description": "Its recipe lines and its labour; none until each line has a cost, or when too large to be calculated."
               },
               {
                 "type": "null"
@@ -9549,7 +9535,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CostSplit",
-                "description": "The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe and\nits labour have a cost, or when too large to be calculated."
+                "description": "The manufacturing cost the settings show, split by what it pays for; none until each line of its recipe has a\ncost, or when too large to be calculated."
               },
               {
                 "type": "null"
@@ -10009,7 +9995,7 @@
       },
       "ProductVersionPatch": {
         "type": "object",
-        "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the labour time, the\nenvironment or the description, or removes the 3D model.",
+        "description": "The fields of a product version to change; a field left out keeps its value, and `null` clears the description or\nremoves the 3D model.",
         "properties": {
           "description": {
             "oneOf": [
@@ -10022,24 +10008,10 @@
             ]
           },
           "environment_id": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EnvironmentId"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/EnvironmentId"
           },
           "labour_time": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NonNegative_Time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/NonNegative_Time"
           },
           "model_file_id": {
             "oneOf": [
@@ -10069,7 +10041,9 @@
               "product_id",
               "number",
               "price",
-              "reseller_divider"
+              "reseller_divider",
+              "labour_time",
+              "environment_id"
             ],
             "properties": {
               "description": {
@@ -10083,26 +10057,12 @@
                 ]
               },
               "environment_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/EnvironmentId",
-                    "description": "The environment its variants are made in, whose labour rate pays their labour time; none until chosen."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/EnvironmentId",
+                "description": "The environment its variants are made in, whose available machines print their pieces and whose labour rate\npays their labour time."
               },
               "labour_time": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/NonNegative_Time",
-                    "description": "The working time its variants take to make; unknown until set."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/NonNegative_Time",
+                "description": "The working time its variants take to make, printing and packing included."
               },
               "model_file_id": {
                 "oneOf": [
@@ -10228,7 +10188,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ManufacturingCost",
-                "description": "What the line's element costs, its count or quantity included; none while its material or filament has no\noffer, or no available machine has a profile for its piece, or when too large to be calculated."
+                "description": "What the line's element costs, its count or quantity included; none while its material or filament has no\noffer, or no available machine of its version's environment has a profile for its piece, or when too large to\nbe calculated."
               },
               {
                 "type": "null"

@@ -105,17 +105,17 @@ Each screen's design refines these rules.
 - A **printed piece** takes a mass of filament and a printing time, both depending on the machine that prints it.
   Its cost is the filament's mass, increased by the loss rate for failed prints and purges, times its price per
   kilogram, plus the printing time times the machine's hourly cost. Each piece is costed on its own, on every
-  available machine with a profile for its model and nozzle, so the pieces of a variant may print on different
-  machines.
+  available machine of the environment its product version is made in with a profile for its model and nozzle, so
+  the pieces of a variant may print on different machines. A piece that no machine there can print has no cost.
 - Each printed piece of a recipe is printed in the filament chosen for it on that line.
 - A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
   among the places selling it. The stock will later record what each purchase actually cost.
 - The **manufacturing cost** of a variant is its whole cost: its printed pieces (filament and machine time
   included), its materials, its packaging and its labour. It has two values: at **best price**, each piece on the
   profile and machine that print it for least, and at **best quality**, each piece on its best rated profile, then
-  for least. A variant has no cost until each line of its recipe and its labour have one.
-- The **labour** is one all-in time set on the product version, from starting the machines to packing, at the
-  labour rate of the environment chosen on the version.
+  for least. A variant has no cost until each line of its recipe has one.
+- The **labour** is one all-in time required on the product version, from starting the machines to packing, at the
+  labour rate of the environment the version is made in.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
 - The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
   that price divided by a divider, 2.2 by default and set per version.

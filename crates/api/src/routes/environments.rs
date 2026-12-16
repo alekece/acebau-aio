@@ -560,7 +560,7 @@ mod tests {
             let versions_uri = format!("/api/products/{}/versions", product["id"]);
 
             for environment in environments {
-                let new = json!({ "price": "120", "environment_id": environment["id"] });
+                let new = json!({ "price": "120", "labour_time": "1800", "environment_id": environment["id"] });
 
                 versions.push((product.clone(), create(&app, &versions_uri, &new).await));
             }

@@ -175,11 +175,12 @@ pub async fn list_product_versions(
 
 /// Adds a version to a product, numbered one more than the last number the product gave, which becomes its current
 /// version. A field the body leaves out takes the value of the current version until then, or for the first version,
-/// no description, a reseller divider of 2.2 and, when there is only one environment, that one. With `copy_files`, it starts with copies of the files and the 3D model
-/// of the current version, sharing their content, which either version can replace without changing the other. With
-/// `copy_options`, it starts with copies of the options of the current version, with their values. With
-/// `copy_variants`, it starts with copies of the variants of the current version, which keep their SKUs and their
-/// recipes, along with copies of its options whose values they take, and their photos as copies sharing their content.
+/// no description, a reseller divider of 2.2 and, when there is exactly one environment, that one. With `copy_files`,
+/// it starts with copies of the files and the 3D model of the current version, sharing their content, which either
+/// version can replace without changing the other. With `copy_options`, it starts with copies of the options of the
+/// current version, with their values. With `copy_variants`, it starts with copies of the variants of the current
+/// version, which keep their SKUs and their recipes, along with copies of its options whose values they take, and their
+/// photos as copies sharing their content.
 #[utoipa::path(
     post,
     path = "/api/products/{product_id}/versions",
@@ -189,7 +190,7 @@ pub async fn list_product_versions(
     responses(
         (status = CREATED, description = "The created version", body = ProductVersionRecord),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the product's first version comes without a price, or the environment does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -233,9 +234,9 @@ pub async fn get_product_version(
     Ok(Json(record))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the labour time, the environment or the
-/// description, or removes the 3D model. A 3D model the version gives up is deleted unless something else holds it. An
-/// empty JSON object changes nothing and answers the version as it is.
+/// Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A 3D
+/// model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and
+/// answers the version as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}",
@@ -1074,8 +1075,8 @@ pub async fn regenerate_product_variant_sku(
 }
 
 /// Tells what a variant costs to make, excluding VAT: each line of its recipe, its labour, and their sum once each of
-/// them has a cost. Each printed piece is costed on its own, on every available machine with a profile for its model
-/// and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
+/// them has a cost. Each printed piece is costed on its own, on every available machine of the version's environment
+/// with a profile for its model and nozzle diameter: at best price on the profile and machine that print it for least, at best quality on its best
 /// rated profiles, then for least. A printed piece costs its filament's mass, increased by the settings' loss rate,
 /// at its best offer's price, plus its printing time at the machine's hourly cost; a material its quantity at its best
 /// offer's price; the labour its version's labour time at the labour rate of the version's environment. Costs are
@@ -1121,7 +1122,7 @@ pub async fn get_product_variant_cost(
 /// Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
 /// manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
 /// direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
-/// target margin. A variant has no cost nor margins until each line of its recipe and its labour have a cost.
+/// target margin. A variant has no cost nor margins until each line of its recipe has a cost.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures",
@@ -1628,18 +1629,36 @@ mod tests {
         );
         assert_eq!(error["code"], "invalid_input");
 
-        let (status, v1) = app
-            .json(
-                "POST",
-                &versions_uri,
-                &json!({ "price": "157.50", "labour_time": "600", "description": "Abat-jour en lin" }),
-            )
-            .await;
+        let first = json!({ "price": "157.50", "labour_time": "600", "description": "Abat-jour en lin" });
+
+        for (body, reason) in [
+            (json!({ "price": "157.50" }), "a first version needs a labour time"),
+            (first.clone(), "a first version needs an environment"),
+        ] {
+            let (status, error) = app.json("POST", &versions_uri, &body).await;
+
+            assert_eq!(
+                (status, &error["code"]),
+                (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid_input")),
+                "{reason}"
+            );
+        }
+
+        let workshop = json!({ "name": "Workshop", "electricity_price": "0", "usage": "0.5", "labour_rate": "20" });
+        let (status, workshop) = app.json("POST", "/api/environments", &workshop).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{workshop}");
+
+        let (status, v1) = app.json("POST", &versions_uri, &first).await;
 
         assert_eq!(status, StatusCode::CREATED, "{v1}");
         assert_eq!(
             (&v1["number"], &v1["price"], &v1["reseller_divider"], &v1["labour_time"]),
             (&json!(1), &json!("157.50"), &json!("2.2"), &json!("600"))
+        );
+        assert_eq!(
+            v1["environment_id"], workshop["id"],
+            "a first version takes the only environment"
         );
 
         let (_, product) = app.get(&product_uri).await;
@@ -1662,11 +1681,21 @@ mod tests {
 
         assert_eq!(product["current_version_id"], v2["id"], "a new version becomes current");
 
+        for cleared in ["labour_time", "environment_id"] {
+            let (status, error) = app.json("POST", &versions_uri, &json!({ cleared: null })).await;
+
+            assert_eq!(
+                (status, &error["code"]),
+                (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid_input")),
+                "a version always has a {cleared}"
+            );
+        }
+
         let (status, v3) = app
             .json(
                 "POST",
                 &versions_uri,
-                &json!({ "price": "180", "labour_time": null, "description": null }),
+                &json!({ "price": "180", "labour_time": "900", "description": null }),
             )
             .await;
 
@@ -1678,7 +1707,7 @@ mod tests {
                 &v3["description"],
                 &v3["labour_time"]
             ),
-            (&json!("180"), &json!("2.5"), &Value::Null, &Value::Null)
+            (&json!("180"), &json!("2.5"), &Value::Null, &json!("900"))
         );
 
         let (status, chosen) = app
@@ -1712,6 +1741,16 @@ mod tests {
             changed["description"], "Abat-jour en lin",
             "fields left out keep their value"
         );
+
+        for cleared in ["labour_time", "environment_id"] {
+            let (status, error) = app.json("PATCH", &v1_uri, &json!({ cleared: null })).await;
+
+            assert_eq!(
+                (status, &error["code"]),
+                (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid_input")),
+                "a version keeps a {cleared}"
+            );
+        }
 
         let (status, v4) = app.json("POST", &versions_uri, &json!({})).await;
 
@@ -1823,6 +1862,27 @@ mod tests {
         content
     }
 
+    /// The body of a product's first version at `price`, with half an hour of labour, made in the first environment,
+    /// a workshop at 20 € an hour of labour created when there is none.
+    async fn first_version(app: &TestApp, price: &str) -> Value {
+        let (_, environments) = app.get("/api/environments").await;
+
+        let environment_id = match environments["records"].as_array().unwrap().first() {
+            Some(environment) => environment["id"].clone(),
+            None => {
+                let workshop =
+                    json!({ "name": "Workshop", "electricity_price": "0", "usage": "0.5", "labour_rate": "20" });
+                let (status, workshop) = app.json("POST", "/api/environments", &workshop).await;
+
+                assert_eq!(status, StatusCode::CREATED, "{workshop}");
+
+                workshop["id"].clone()
+            }
+        };
+
+        json!({ "price": price, "labour_time": "1800", "environment_id": environment_id })
+    }
+
     /// « Lampe Ondra » with its first version, holding a 3MF model and a notice: the product's URI, the version's and
     /// the version's file.
     async fn lampe_ondra_with_files(app: &TestApp) -> (String, String, Value) {
@@ -1833,7 +1893,11 @@ mod tests {
         .await;
         let product_uri = format!("/api/products/{}", product["id"]);
         let (status, v1) = app
-            .json("POST", &format!("{product_uri}/versions"), &json!({ "price": "120" }))
+            .json(
+                "POST",
+                &format!("{product_uri}/versions"),
+                &first_version(app, "120").await,
+            )
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v1}");
@@ -2120,7 +2184,7 @@ mod tests {
     async fn with_version(app: &TestApp, product: Value) -> (String, String) {
         let product = create(app, product).await;
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
-        let (status, version) = app.json("POST", &versions_uri, &json!({ "price": "120" })).await;
+        let (status, version) = app.json("POST", &versions_uri, &first_version(app, "120").await).await;
 
         assert_eq!(status, StatusCode::CREATED, "{version}");
 
@@ -3332,7 +3396,11 @@ mod tests {
         .await;
         let product_uri = format!("/api/products/{}", product["id"]);
         let (_, version) = app
-            .json("POST", &format!("{product_uri}/versions"), &json!({ "price": "120" }))
+            .json(
+                "POST",
+                &format!("{product_uri}/versions"),
+                &first_version(&app, "120").await,
+            )
             .await;
         let version_uri = format!("{product_uri}/versions/{}", version["id"]);
         let photo = upload(&app, "Lampe Ondra Mira.png", b"PNG").await;
@@ -3368,7 +3436,11 @@ mod tests {
 
         for price in prices {
             let (status, version) = app
-                .json("POST", &format!("{product_uri}/versions"), &json!({ "price": price }))
+                .json(
+                    "POST",
+                    &format!("{product_uri}/versions"),
+                    &first_version(app, price).await,
+                )
                 .await;
 
             assert_eq!(status, StatusCode::CREATED, "{version}");
@@ -3488,7 +3560,7 @@ mod tests {
         let app = TestApp::new(pool);
         let (product_uri, _) = velia_with_versions(&app, "Arden", &[]).await;
         let versions_uri = format!("{product_uri}/versions");
-        let body = json!({ "price": "100" });
+        let body = first_version(&app, "100").await;
         let ((first_status, first), (second_status, second)) = tokio::join!(
             app.json("POST", &versions_uri, &body),
             app.json("POST", &versions_uri, &body)
@@ -3883,7 +3955,7 @@ mod tests {
         let mut variant_uris = Vec::new();
 
         for _ in 0..2 {
-            let (status, version) = app.json("POST", &versions_uri, &json!({ "price": "120" })).await;
+            let (status, version) = app.json("POST", &versions_uri, &first_version(&app, "120").await).await;
 
             assert_eq!(status, StatusCode::CREATED, "{version}");
 
@@ -3962,7 +4034,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_variant_costs_each_piece_on_its_own_machines_plus_its_materials_and_labour(pool: PgPool) {
+    async fn a_variant_costs_each_piece_on_the_machines_of_its_environment_plus_its_materials_and_labour(pool: PgPool) {
         let app = TestApp::new(pool);
         let elements = recipe_elements(&app).await;
         let created = |(status, value): (StatusCode, Value)| {
@@ -4078,19 +4150,6 @@ mod tests {
             line_ids.push(add_line(&app, &variant_uri, line).await["id"].clone());
         }
 
-        let (status, unstaffed) = app.get(&cost_uri).await;
-
-        assert_eq!(status, StatusCode::OK, "{unstaffed}");
-        assert_eq!(
-            (&unstaffed["manufacturing_cost"], &unstaffed["labour_cost"]),
-            (&Value::Null, &Value::Null),
-            "no cost until the version has a labour time"
-        );
-
-        let (status, body) = app.json("PATCH", &version_uri, &json!({ "labour_time": "1800" })).await;
-
-        assert_eq!(status, StatusCode::OK, "{body}");
-
         let cost =
             |best_price: &str, best_quality: &str| json!({ "best_price": best_price, "best_quality": best_quality });
 
@@ -4117,20 +4176,43 @@ mod tests {
             (StatusCode::UNPROCESSABLE_ENTITY, &json!("unknown_reference"))
         );
 
-        let annex = created(
-            app.json(
-                "POST",
-                "/api/environments",
-                &json!({ "name": "Annex", "electricity_price": "0", "usage": "0.5", "labour_rate": "30" }),
-            )
-            .await,
-        );
+        let environment = async |name: &str, labour_rate: &str| {
+            let environment =
+                json!({ "name": name, "electricity_price": "0", "usage": "0.5", "labour_rate": labour_rate });
+
+            created(app.json("POST", "/api/environments", &environment).await)
+        };
+        let annex = environment("Annex", "30").await;
+        let depot = environment("Depot", "20").await;
+        let machine = json!({
+            "nickname": "Fir",
+            "machine_model_id": machine_models[1],
+            "environment_id": annex["id"],
+            "purchase_price": "1000",
+            "nozzle_diameter": "400",
+            "printed_time": "0",
+        });
+
+        created(app.json("POST", "/api/machines", &machine).await);
+
         let (status, body) = app
             .json("PATCH", &version_uri, &json!({ "environment_id": annex["id"] }))
             .await;
 
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(app.get(&cost_uri).await.1["labour_cost"], "15");
+
+        // Only on the annex's machine of the second model: 9.48 € a piece. 30 min at 30 €/h of labour.
+        let (_, in_annex) = app.get(&cost_uri).await;
+
+        assert_eq!(
+            (
+                &in_annex["recipe_lines"][0]["cost"],
+                &in_annex["labour_cost"],
+                &in_annex["manufacturing_cost"]
+            ),
+            (&cost("18.96", "18.96"), &json!("15"), &cost("36.195", "36.195")),
+            "a piece prints only on the machines of its version's environment"
+        );
 
         let versions_uri = version_uri.rsplit_once('/').unwrap().0;
         let next = created(app.json("POST", versions_uri, &json!({})).await);
@@ -4141,12 +4223,23 @@ mod tests {
         );
 
         let (status, body) = app
-            .json("PATCH", &version_uri, &json!({ "environment_id": null }))
+            .json("PATCH", &version_uri, &json!({ "environment_id": depot["id"] }))
             .await;
 
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["environment_id"], Value::Null);
-        assert_eq!(app.get(&cost_uri).await.1["labour_cost"], Value::Null);
+
+        let (_, in_depot) = app.get(&cost_uri).await;
+
+        assert_eq!(
+            (
+                &in_depot["recipe_lines"][0]["cost"],
+                &in_depot["recipe_lines"][1]["cost"],
+                &in_depot["labour_cost"],
+                &in_depot["manufacturing_cost"]
+            ),
+            (&Value::Null, &cost("1.935", "1.935"), &json!("10"), &Value::Null),
+            "no machine of the depot can print the piece"
+        );
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/cost")).await.0,
             StatusCode::NOT_FOUND
@@ -4162,15 +4255,6 @@ mod tests {
 
             value
         };
-
-        created(
-            app.json(
-                "POST",
-                "/api/environments",
-                &json!({ "name": "Workshop", "electricity_price": "0", "usage": "0.5", "labour_rate": "20" }),
-            )
-            .await,
-        );
 
         let supplier = created(
             app.json("POST", "/api/suppliers", &json!({ "name": "Makerstore" }))
@@ -4219,10 +4303,6 @@ mod tests {
                 "reseller_margin": null,
             })
         );
-
-        let (status, body) = app.json("PATCH", &version_uri, &json!({ "labour_time": "1800" })).await;
-
-        assert_eq!(status, StatusCode::OK, "{body}");
 
         let material = |material: &Value, quantity: &str| json!({ "kind": "material", "material_id": material["id"], "quantity": quantity });
 

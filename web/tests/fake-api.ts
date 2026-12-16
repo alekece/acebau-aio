@@ -1173,6 +1173,8 @@ export class FakeApi {
 			const added = this.#addProductVersion(product, {
 				price: body.price ?? previous?.price,
 				reseller_divider: body.reseller_divider ?? previous?.reseller_divider,
+				labour_time: body.labour_time ?? previous?.labour_time,
+				environment_id: body.environment_id ?? previous?.environment_id,
 				description: body.description === undefined ? previous?.description : body.description
 			});
 
@@ -1498,10 +1500,16 @@ export class FakeApi {
 		return product;
 	}
 
-	/** Adds the product's version numbered after the last number it gave, which becomes current. */
+	/**
+	 * Adds the product's version numbered after the last number it gave, which becomes current; without a labour time
+	 * or an environment, it takes none of labour and the first environment.
+	 */
 	#addProductVersion(
 		product: StoredProduct,
-		fields: Pick<ProductVersionPatch, 'price' | 'reseller_divider' | 'description'>
+		fields: Pick<
+			ProductVersionPatch,
+			'price' | 'reseller_divider' | 'labour_time' | 'environment_id' | 'description'
+		>
 	) {
 		const version: ProductVersion = {
 			id: this.#nextProductVersionId++,
@@ -1509,6 +1517,8 @@ export class FakeApi {
 			number: (product.last_version_number ?? 0) + 1,
 			price: fields.price ?? '0',
 			reseller_divider: fields.reseller_divider ?? '2.2',
+			labour_time: fields.labour_time ?? '0',
+			environment_id: fields.environment_id ?? this.#environments.items[0]?.id ?? 0,
 			description: fields.description?.trim() || null,
 			model_file_id: null
 		};
