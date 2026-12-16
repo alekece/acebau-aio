@@ -1,12 +1,9 @@
 //! What deleting a stored value touches.
 
-use std::{collections::HashMap, future::Future};
+use std::collections::HashMap;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Encode, Postgres, Type};
-
-use crate::{Connection, Entity, Error, Executor, IsolationLevel, ReadOnlyRepository, Transaction};
 
 /// The kind of an item a deletion touches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -63,7 +60,7 @@ pub struct TakenItem {
 /// A row of an impact query: an item the deletion touches, or one deleted with the item `taker_kind` and `taker_id`
 /// name.
 #[derive(sqlx::FromRow)]
-struct ImpactRow {
+pub(crate) struct ImpactRow {
     taker_kind: Option<ItemKind>,
     taker_id: Option<i64>,
     kind: ItemKind,
@@ -72,37 +69,9 @@ struct ImpactRow {
     field: Option<ReferenceField>,
 }
 
-/// What deleting the values of type `E` touches.
-pub trait DeletionImpact<E: Entity> {
-    /// The items deleting the value `id` deletes with it, each with what it takes along, by kind then label. Fails
-    /// with [`Error::NotFound`] when it does not exist, and with [`Error::IsolationLevel`] inside a transaction
-    /// weaker than repeatable read.
-    fn fetch_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send;
-}
-
 impl Impact {
-    /// The impacts the rows of `query` give, once `id` is checked to exist in the same snapshot. `query` binds `id`
-    /// as `$1` and answers [`ImpactRow`]s by kind then label.
-    pub(crate) async fn fetch<E, C>(connection: &mut C, id: E::Id, query: &'static str) -> Result<Vec<Self>, Error>
-    where
-        E: Entity,
-        E::Id: Copy + Send + for<'q> Encode<'q, Postgres> + Type<Postgres>,
-        C: Connection,
-        for<'t> Transaction<'t>: ReadOnlyRepository<E>,
-    {
-        let mut transaction = connection.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        transaction.repository::<E>().ensure_exists(id).await?;
-
-        let rows: Vec<ImpactRow> = sqlx::query_as(query).bind(id).fetch_all(transaction.executor()).await?;
-
-        transaction.commit().await?;
-
-        Ok(Self::from_rows(rows))
-    }
-
     /// The impacts `rows` list, each with the items it takes along, in the order of the rows.
-    fn from_rows(rows: Vec<ImpactRow>) -> Vec<Self> {
+    pub(crate) fn from_rows(rows: Vec<ImpactRow>) -> Vec<Self> {
         let (touched, taken): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.taker_id.is_none());
 
         let mut impacts: Vec<Self> = touched

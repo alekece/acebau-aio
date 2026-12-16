@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, Impact, ReadOnlyRepository, Record,
+    Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
     handle::AsRepository,
+    impact::ImpactRow,
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
 };
@@ -202,6 +203,45 @@ impl<C: Connection> Repository<Environment> for C {
 
         Ok(())
     }
+
+    /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
+    /// and its product when every version of the product is made there.
+    async fn deletion_impact(&mut self, id: EnvironmentId) -> Result<Vec<Impact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Environment>().ensure_exists(id).await?;
+
+        let rows: Vec<ImpactRow> = sqlx::query_as(
+            "WITH versions AS ( \
+                 SELECT versions.id, versions.product_id, \
+                 concat_ws(' ', category.name, collection.name, products.name) AS product_label, \
+                 concat_ws(' ', category.name, collection.name, products.name, 'v' || versions.number) AS label \
+                 FROM product_versions AS versions \
+                 JOIN products ON products.id = versions.product_id \
+                 JOIN referential_entries AS category ON category.id = products.category_id \
+                 JOIN referential_entries AS collection ON collection.id = products.collection_id \
+                 WHERE versions.environment_id = $1 \
+             ) \
+             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, 'machine' AS kind, id, nickname AS label, \
+             'environment_id' AS field FROM machines WHERE environment_id = $1 \
+             UNION ALL SELECT NULL, NULL, 'product_version', id, label, 'environment_id' FROM versions \
+             UNION ALL SELECT 'product_version', versions.id, 'product_variant', variants.id, variants.sku, NULL \
+             FROM product_variants AS variants JOIN versions ON versions.id = variants.product_version_id \
+             UNION ALL SELECT 'product_version', versions.id, 'product', versions.product_id, versions.product_label, \
+             NULL FROM versions WHERE NOT EXISTS ( \
+                 SELECT FROM product_versions AS others \
+                 WHERE others.product_id = versions.product_id AND others.environment_id IS DISTINCT FROM $1 \
+             ) \
+             ORDER BY kind, label, id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Impact::from_rows(rows))
+    }
 }
 
 impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
@@ -241,39 +281,6 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
         transaction.commit().await?;
 
         Ok(removed_file_keys)
-    }
-}
-
-impl<C: Connection> DeletionImpact<Environment> for C {
-    /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
-    /// and its product when every version of the product is made there.
-    async fn fetch_impact(&mut self, id: EnvironmentId) -> Result<Vec<Impact>, Error> {
-        Impact::fetch::<Environment, _>(
-            self,
-            id,
-            "WITH versions AS ( \
-                 SELECT versions.id, versions.product_id, \
-                 concat_ws(' ', category.name, collection.name, products.name) AS product_label, \
-                 concat_ws(' ', category.name, collection.name, products.name, 'v' || versions.number) AS label \
-                 FROM product_versions AS versions \
-                 JOIN products ON products.id = versions.product_id \
-                 JOIN referential_entries AS category ON category.id = products.category_id \
-                 JOIN referential_entries AS collection ON collection.id = products.collection_id \
-                 WHERE versions.environment_id = $1 \
-             ) \
-             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, 'machine' AS kind, id, nickname AS label, \
-             'environment_id' AS field FROM machines WHERE environment_id = $1 \
-             UNION ALL SELECT NULL, NULL, 'product_version', id, label, 'environment_id' FROM versions \
-             UNION ALL SELECT 'product_version', versions.id, 'product_variant', variants.id, variants.sku, NULL \
-             FROM product_variants AS variants JOIN versions ON versions.id = variants.product_version_id \
-             UNION ALL SELECT 'product_version', versions.id, 'product', versions.product_id, versions.product_label, \
-             NULL FROM versions WHERE NOT EXISTS ( \
-                 SELECT FROM product_versions AS others \
-                 WHERE others.product_id = versions.product_id AND others.environment_id IS DISTINCT FROM $1 \
-             ) \
-             ORDER BY kind, label, id",
-        )
-        .await
     }
 }
 

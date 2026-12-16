@@ -111,7 +111,7 @@ pub async fn get_environment_impact(
     database: State<Database>,
     environment_id: Path<EnvironmentId>,
 ) -> Result<Json<Vec<Impact>>, ErrorResponse> {
-    crud::impact::<Environment>(database, environment_id).await
+    crud::deletion_impact::<Environment>(database, environment_id).await
 }
 
 /// Deletes an environment for good, with its machines and the product versions made there, as deleting each version

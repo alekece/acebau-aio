@@ -8,8 +8,8 @@
 //!
 //! Call `assert_expanded_repository_contract` for every expanded representation, `assert_view_contract`
 //! for every view, `assert_singleton_contract` for every singleton, and `assert_deletion_impact_contract` for
-//! every deletion impact. To audit omissions, compare these calls against
-//! `rg '^impl.*(Repository|View|Singleton|DeletionImpact)<' crates/database/src/{models,views}`.
+//! every repository that lists its deletion impact. To audit omissions, compare these calls against
+//! `rg '^impl.*(Repository|View|Singleton)<|fn deletion_impact' crates/database/src/{models,views}`.
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
@@ -17,9 +17,8 @@ use acebau_unit::{DataSize, Decimal, Price, Scalar};
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Database, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, Impact,
-    IsolationLevel, ItemKind, PageQuery, ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated,
-    View,
+    Connection, Database, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, ItemKind,
+    PageQuery, ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
     models::{
         Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct, NewReferential, Offer, OfferId,
         OfferItem, ReferentialEntryRef, ReferentialShape, SupplierId,
@@ -318,28 +317,31 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
 ) where
     E: Entity,
     E::Id: Copy + Debug,
-    Database: Repository<E> + DeletionImpact<E>,
-    for<'a> Transaction<'a>: DeletionImpact<E>,
+    Database: Repository<E>,
+    for<'a> Transaction<'a>: Repository<E>,
 {
-    assert_eq!(database.repository::<E>().fetch_impact(untouched).await.unwrap(), []);
-    assert_eq!(database.repository::<E>().fetch_impact(id).await.unwrap(), expected);
+    assert_eq!(database.repository::<E>().deletion_impact(untouched).await.unwrap(), []);
+    assert_eq!(database.repository::<E>().deletion_impact(id).await.unwrap(), expected);
 
     let mut transaction = database.begin().await.unwrap();
 
     assert!(matches!(
-        transaction.repository::<E>().fetch_impact(id).await,
+        transaction.repository::<E>().deletion_impact(id).await,
         Err(Error::IsolationLevel { .. })
     ));
     transaction.rollback().await.unwrap();
 
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
 
-    assert_eq!(transaction.repository::<E>().fetch_impact(id).await.unwrap(), expected);
+    assert_eq!(
+        transaction.repository::<E>().deletion_impact(id).await.unwrap(),
+        expected
+    );
     transaction.rollback().await.unwrap();
     database.repository::<E>().delete(id).await.unwrap();
 
     assert!(matches!(
-        database.repository::<E>().fetch_impact(id).await,
+        database.repository::<E>().deletion_impact(id).await,
         Err(Error::NotFound)
     ));
 
