@@ -4549,6 +4549,18 @@ mod tests {
             "spans leave out the archived variant, and count the one with a line without a cost at its minimum cost and \
              maximum margins"
         );
+
+        let (status, body) = app.json("PATCH", &linen_uri, &json!({ "archived": true })).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let figures = app.get(&figures_uri).await.1;
+
+        assert_eq!(
+            (&figures["manufacturing_cost"], &figures["complete"]),
+            (&span(json!("12.235"), json!("12.88")), &json!(true)),
+            "an archived variant leaves the spans and their completeness alone"
+        );
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/figures")).await.0,
             StatusCode::NOT_FOUND
