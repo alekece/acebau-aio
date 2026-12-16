@@ -257,7 +257,9 @@ its own page under it.
   never block a deletion: a sale keeps its own copy of the name, SKU and price.
 - Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
   the version picker.
-- Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
+- Creating asks for the category, collection, name, price, divider (2.2 by default), labour time and description,
+  and for the environment when there is more than one. A copy starts from the labour time and environment of its
+  source's current version.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants, and for a cost or
   a margin the variants without one, are left out. Then the version with its assembled 3D model, the fields, the

@@ -13,8 +13,11 @@ async function open(page: Page, api: FakeApi, path = '/products') {
 	await page.goto(path);
 }
 
-function withProducts(products: ProductSeed[]) {
-	return new FakeApi([], [], [], [], {}, [], [], [], products);
+const workshop = { name: 'Atelier', electricity_price: '0.2', usage: '0.5', labour_rate: '20' };
+
+/** The products `products`, made in the workshop, the only environment unless `environments` lists others. */
+function withProducts(products: ProductSeed[], environments = [workshop]) {
+	return new FakeApi(environments, [], [], [], {}, [], [], [], products);
 }
 
 function rows(page: Page) {
@@ -117,6 +120,10 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await choose(page, '#product-category', 'Lampe');
 	await choose(page, '#product-collection', 'Ondra');
 	await dialog.locator('#product-price').fill('157.5');
+	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
+	// The only environment needs no choice: the API takes it.
+	await expect(dialog.locator('#product-environment')).toHaveCount(0);
+	await dialog.locator('#product-labour-time').fill('30');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/products\/1$/);
@@ -125,7 +132,9 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	expect(api.currentVersionOf(api.products[0])).toMatchObject({
 		number: 1,
 		price: '157.5',
-		reseller_divider: '2.2'
+		reseller_divider: '2.2',
+		labour_time: '1800',
+		environment_id: 1
 	});
 
 	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('ondra.3mf', SAMPLE));
@@ -363,6 +372,44 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 	expect(api.products.map((product) => product.name)).toEqual(['Sol']);
 });
 
+test('asks where a new product is made when there are several environments, and a copy keeps its own', async ({
+	page
+}) => {
+	const api = withProducts(
+		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }],
+		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
+	);
+
+	await open(page, api);
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+
+	const copy = page.getByRole('dialog', { name: 'Dupliquer' });
+
+	await expect(copy.locator('#product-labour-time')).toHaveValue('30');
+	await expect(copy.locator('#product-environment')).toHaveText('Atelier');
+	await copy.getByRole('button', { name: 'Annuler' }).click();
+
+	await page.getByRole('button', { name: 'Nouveau produit' }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Nouveau produit' });
+
+	await choose(page, '#product-category', 'Lampe');
+	await choose(page, '#product-collection', 'Ondra');
+	await dialog.locator('#product-name').fill('Sol');
+	await dialog.locator('#product-price').fill('90');
+	await dialog.locator('#product-labour-time').fill('45');
+	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
+	await dialog.locator('#product-environment').click();
+	await page.getByRole('option', { name: 'Annexe' }).click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/products\/2$/);
+	expect(api.currentVersionOf(api.products[1])).toMatchObject({
+		labour_time: '2700',
+		environment_id: 2
+	});
+});
+
 test('creates no product when its first version is refused', async ({ page }) => {
 	const api = withProducts([]);
 
@@ -376,6 +423,7 @@ test('creates no product when its first version is refused', async ({ page }) =>
 	const dialog = page.getByRole('dialog', { name: 'Nouveau produit' });
 
 	await dialog.locator('#product-price').fill('157.5');
+	await dialog.locator('#product-labour-time').fill('30');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(
