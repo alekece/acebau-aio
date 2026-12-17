@@ -4,14 +4,21 @@ use std::collections::HashMap;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 
 /// The common table expression `impact_items`, to put in a query's `WITH` clause: the items a deletion can touch or
 /// take along, each with its kind, identifier and label, and its parents as two lists of the same length.
-pub(crate) const IMPACT_ITEMS: &str = concat!(
+const IMPACT_ITEMS: &str = concat!(
     "impact_items AS NOT MATERIALIZED (",
     include_str!("../sql/impact_items.sql"),
     ")"
 );
+
+/// The query `WITH impact_items AS (...) {rest}`, where `rest` continues the `WITH` clause with a comma or is the
+/// statement. Taking `&'static str` keeps this the one place a query is built from text, so no runtime text reaches it.
+pub(crate) fn with_impact_items(rest: &'static str) -> AssertSqlSafe<String> {
+    AssertSqlSafe(format!("WITH {IMPACT_ITEMS} {rest}"))
+}
 
 /// The kind of an item a deletion touches, or of an item one belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
