@@ -731,6 +731,24 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_unused_entry_of_a_built_in_referential_is_deleted_without_a_replacement(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let categories = app.referential("product_category").await;
+        let applique = create(&app, &categories, json!({ "name": "Applique" })).await;
+        let suspension = create(&app, &categories, json!({ "name": "Suspension" })).await;
+        let applique_uri = format!("{categories}/entries/{}", applique["id"]);
+        let (status, body) = app.delete(&applique_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(app.get(&applique_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            entries(&app, &categories).await,
+            [(suspension["name"].clone(), suspension["code"].clone())],
+            "only the deleted entry is gone"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn referentials_and_entries_are_renamed_and_deleted_each_within_its_referential(pool: PgPool) {
         let app = TestApp::new(pool);
         let couleur = create_referential(&app, "Couleur", "colour").await;
