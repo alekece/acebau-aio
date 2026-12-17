@@ -1,7 +1,7 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, Error, Expanded, Impact, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
         PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
@@ -173,19 +173,19 @@ pub async fn update_printed_piece(
 /// profiles, and the recipe lines using them, which name `printed_piece_version_id`.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{printed_piece_id}/impact",
+    path = "/api/printed-pieces/{printed_piece_id}/deletion-impact",
     tag = "printed pieces",
     params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
-        (status = OK, description = "What deleting the printed piece deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the printed piece deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_printed_piece_impact(
+pub async fn get_printed_piece_deletion_impact(
     database: State<Database>,
     printed_piece_id: Path<PrintedPieceId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     crud::deletion_impact::<PrintedPiece>(database, printed_piece_id).await
 }
 
@@ -317,22 +317,22 @@ pub async fn update_printed_piece_version(
 /// instead, and its piece when it is the piece's last version.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/impact",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/deletion-impact",
     tag = "printed pieces",
     params(
         ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
         ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     responses(
-        (status = OK, description = "What deleting the version deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the version deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_printed_piece_version_impact(
+pub async fn get_printed_piece_version_deletion_impact(
     State(mut database): State<Database>,
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<PrintedPieceVersion>()
         .deletion_impact_of(printed_piece_id, printed_piece_version_id)
@@ -873,7 +873,7 @@ mod tests {
         let line_impact = deleted(&line_item, Some("printed_piece_version_id"), json!([]));
 
         assert_eq!(
-            app.get(&format!("{v1_uri}/impact")).await,
+            app.get(&format!("{v1_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([
@@ -900,15 +900,18 @@ mod tests {
         });
 
         assert_eq!(
-            app.get(&format!("{v1_uri}/impact")).await,
+            app.get(&format!("{v1_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([deleted(&profile_item, None, json!([])), line_impact])
             )
         );
-        assert_eq!(app.get(&format!("{v2_uri}/impact")).await, (StatusCode::OK, json!([])));
         assert_eq!(
-            app.get(&format!("{uri}/impact")).await,
+            app.get(&format!("{v2_uri}/deletion-impact")).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(
+            app.get(&format!("{uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([
@@ -921,12 +924,12 @@ mod tests {
 
         for missing in [
             format!(
-                "/api/printed-pieces/{}/versions/{}/impact",
+                "/api/printed-pieces/{}/versions/{}/deletion-impact",
                 create(&app, &json!({ "reference": "DESK-ARM" })).await["id"],
                 v1["id"]
             ),
-            format!("{uri}/versions/0/impact"),
-            "/api/printed-pieces/0/impact".to_owned(),
+            format!("{uri}/versions/0/deletion-impact"),
+            "/api/printed-pieces/0/deletion-impact".to_owned(),
         ] {
             assert_eq!(app.get(&missing).await.0, StatusCode::NOT_FOUND, "{missing}");
         }
@@ -944,7 +947,7 @@ mod tests {
             "a replacement refuses a line its variant has for the replacement in the same filament"
         );
         assert_eq!(
-            app.get(&format!("{v1_uri}/impact")).await.0,
+            app.get(&format!("{v1_uri}/deletion-impact")).await.0,
             StatusCode::OK,
             "a refused replacement changes nothing"
         );

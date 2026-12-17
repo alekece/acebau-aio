@@ -9,7 +9,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat,
     handle::AsRepository,
     models::{
@@ -317,7 +317,7 @@ impl<C: Connection> Repository<Product> for C {
     }
 
     /// Its versions, which are part of it, each taking its variants.
-    async fn deletion_impact(&mut self, id: ProductId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: ProductId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<Product>().ensure_exists(id).await?;
@@ -339,7 +339,7 @@ impl<C: Connection> Repository<Product> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -454,7 +454,7 @@ mod tests {
             &mut database,
             Some(floor.id),
             ProductId(catalogue.product),
-            &[Impact {
+            &[DeletionImpact {
                 takes: vec![Item {
                     kind: variant.kind,
                     id: variant.id,

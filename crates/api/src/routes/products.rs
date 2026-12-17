@@ -2,7 +2,7 @@
 //! recipes, what they cost to make and the margins they leave.
 
 use acebau_database::{
-    Connection, Database, Error, Impact, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileId, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile, NewProductVersionOption,
         NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
@@ -119,19 +119,19 @@ pub async fn update_product(
 /// Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants.
 #[utoipa::path(
     get,
-    path = "/api/products/{product_id}/impact",
+    path = "/api/products/{product_id}/deletion-impact",
     tag = "products",
     params(("product_id" = ProductId, Path, description = "The product's identifier")),
     responses(
-        (status = OK, description = "What deleting the product deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the product deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_product_impact(
+pub async fn get_product_deletion_impact(
     database: State<Database>,
     product_id: Path<ProductId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     crud::deletion_impact::<Product>(database, product_id).await
 }
 
@@ -292,22 +292,22 @@ pub async fn update_product_version(
 /// when it is the product's last version.
 #[utoipa::path(
     get,
-    path = "/api/products/{product_id}/versions/{product_version_id}/impact",
+    path = "/api/products/{product_id}/versions/{product_version_id}/deletion-impact",
     tag = "products",
     params(
         ("product_id" = ProductId, Path, description = "The product's identifier"),
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     responses(
-        (status = OK, description = "What deleting the version deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the version deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_product_version_impact(
+pub async fn get_product_version_deletion_impact(
     State(mut database): State<Database>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<ProductVersion>()
         .deletion_impact_of(product_id, product_version_id)
@@ -3614,7 +3614,7 @@ mod tests {
         let product_item = json!({ "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "parents": [] });
 
         assert_eq!(
-            app.get(&format!("{v1_uri}/impact")).await,
+            app.get(&format!("{v1_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([deleted(&product_item, json!([])), deleted(&variant_item, json!([]))])
@@ -3640,15 +3640,16 @@ mod tests {
         });
 
         assert_eq!(
-            app.get(&format!("{v1_uri}/impact")).await,
+            app.get(&format!("{v1_uri}/deletion-impact")).await,
             (StatusCode::OK, json!([deleted(&variant_item, json!([]))]))
         );
         assert_eq!(
-            app.get(&format!("{product_uri}/versions/{}/impact", v2["id"])).await,
+            app.get(&format!("{product_uri}/versions/{}/deletion-impact", v2["id"]))
+                .await,
             (StatusCode::OK, json!([]))
         );
         assert_eq!(
-            app.get(&format!("{product_uri}/impact")).await,
+            app.get(&format!("{product_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([deleted(&v1_item, json!([variant_item])), deleted(&v2_item, json!([])),])
@@ -3656,16 +3657,19 @@ mod tests {
         );
 
         for uri in [
-            format!("{other_uri}/versions/{}/impact", v1["id"]),
-            format!("{product_uri}/versions/0/impact"),
-            "/api/products/0/impact".to_owned(),
+            format!("{other_uri}/versions/{}/deletion-impact", v1["id"]),
+            format!("{product_uri}/versions/0/deletion-impact"),
+            "/api/products/0/deletion-impact".to_owned(),
         ] {
             assert_eq!(app.get(&uri).await.0, StatusCode::NOT_FOUND, "{uri}");
         }
 
         assert_eq!(app.delete(&v1_uri).await.0, StatusCode::NO_CONTENT);
         assert_eq!(app.get(&variant_uri).await.0, StatusCode::NOT_FOUND);
-        assert_eq!(app.get(&format!("{v1_uri}/impact")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.get(&format!("{v1_uri}/deletion-impact")).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

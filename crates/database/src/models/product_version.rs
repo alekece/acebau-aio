@@ -10,7 +10,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
     impact::ItemRow,
@@ -455,7 +455,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     }
 
     /// Its variants, which are part of it, and its product when it is the product's last version.
-    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
         let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
 
         self.repository::<ProductVersion>()
@@ -660,7 +660,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         mut self,
         product_id: ProductId,
         id: ProductVersionId,
-    ) -> Result<Vec<Impact>, Error> {
+    ) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction
@@ -685,7 +685,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 

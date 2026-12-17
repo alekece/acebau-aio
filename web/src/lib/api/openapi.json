@@ -326,13 +326,13 @@
         }
       }
     },
-    "/api/environments/{environment_id}/impact": {
+    "/api/environments/{environment_id}/deletion-impact": {
       "get": {
         "tags": [
           "environments"
         ],
         "summary": "Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming\n`environment_id`, which a replacement given to the deletion takes instead. A version takes its variants along, and\nits product when every version of the product is made there. Without a replacement, the deletion is refused while a\nlisted version is the current version of a product with versions made elsewhere.",
-        "operationId": "get_environment_impact",
+        "operationId": "get_environment_deletion_impact",
         "parameters": [
           {
             "name": "environment_id",
@@ -352,7 +352,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -775,13 +775,13 @@
         }
       }
     },
-    "/api/filaments/{filament_id}/impact": {
+    "/api/filaments/{filament_id}/deletion-impact": {
       "get": {
         "tags": [
           "filaments"
         ],
         "summary": "Lists what deleting a filament deletes with it: its offers, which are part of it, and the recipe lines using it,\nwhich name `filament_id`, which a replacement given to the deletion takes instead.",
-        "operationId": "get_filament_impact",
+        "operationId": "get_filament_deletion_impact",
         "parameters": [
           {
             "name": "filament_id",
@@ -801,7 +801,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -1683,13 +1683,13 @@
         }
       }
     },
-    "/api/machine-models/{machine_model_id}/impact": {
+    "/api/machine-models/{machine_model_id}/deletion-impact": {
       "get": {
         "tags": [
           "machine-models"
         ],
         "summary": "Lists what deleting a model deletes with it: its machines and the print profiles for it, each naming\n`machine_model_id`, which a replacement given to the deletion takes instead.",
-        "operationId": "get_machine_model_impact",
+        "operationId": "get_machine_model_deletion_impact",
         "parameters": [
           {
             "name": "machine_model_id",
@@ -1709,7 +1709,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -2417,13 +2417,13 @@
         }
       }
     },
-    "/api/materials/{material_id}/impact": {
+    "/api/materials/{material_id}/deletion-impact": {
       "get": {
         "tags": [
           "materials"
         ],
         "summary": "Lists what deleting a material deletes with it: its offers, which are part of it, and the recipe lines using it,\nwhich name `material_id`, which a replacement of the same unit given to the deletion takes instead.",
-        "operationId": "get_material_impact",
+        "operationId": "get_material_deletion_impact",
         "parameters": [
           {
             "name": "material_id",
@@ -2443,7 +2443,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -3027,13 +3027,13 @@
         }
       }
     },
-    "/api/printed-pieces/{printed_piece_id}/impact": {
+    "/api/printed-pieces/{printed_piece_id}/deletion-impact": {
       "get": {
         "tags": [
           "printed pieces"
         ],
         "summary": "Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print\nprofiles, and the recipe lines using them, which name `printed_piece_version_id`.",
-        "operationId": "get_printed_piece_impact",
+        "operationId": "get_printed_piece_deletion_impact",
         "parameters": [
           {
             "name": "printed_piece_id",
@@ -3053,7 +3053,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -3369,13 +3369,13 @@
         }
       }
     },
-    "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/impact": {
+    "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/deletion-impact": {
       "get": {
         "tags": [
           "printed pieces"
         ],
         "summary": "Lists what deleting a version of a printed piece deletes with it: its print profiles, which are part of it, the\nrecipe lines using it, which name `printed_piece_version_id`, which a replacement given to the deletion takes\ninstead, and its piece when it is the piece's last version.",
-        "operationId": "get_printed_piece_version_impact",
+        "operationId": "get_printed_piece_version_deletion_impact",
         "parameters": [
           {
             "name": "printed_piece_id",
@@ -3404,7 +3404,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -4044,13 +4044,13 @@
         }
       }
     },
-    "/api/products/{product_id}/impact": {
+    "/api/products/{product_id}/deletion-impact": {
       "get": {
         "tags": [
           "products"
         ],
         "summary": "Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants.",
-        "operationId": "get_product_impact",
+        "operationId": "get_product_deletion_impact",
         "parameters": [
           {
             "name": "product_id",
@@ -4070,7 +4070,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -4414,6 +4414,70 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, the 3D model is not a 3MF, STEP or STL file, or it or the environment does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/versions/{product_version_id}/deletion-impact": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists what deleting a version of a product deletes with it: its variants, which are part of it, and its product\nwhen it is the product's last version.",
+        "operationId": "get_product_version_deletion_impact",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the version deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeletionImpact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -4779,70 +4843,6 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, or the type is no file type (`unknown_reference`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/products/{product_id}/versions/{product_version_id}/impact": {
-      "get": {
-        "tags": [
-          "products"
-        ],
-        "summary": "Lists what deleting a version of a product deletes with it: its variants, which are part of it, and its product\nwhen it is the product's last version.",
-        "operationId": "get_product_version_impact",
-        "parameters": [
-          {
-            "name": "product_id",
-            "in": "path",
-            "description": "The product's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ProductId"
-            }
-          },
-          {
-            "name": "product_version_id",
-            "in": "path",
-            "description": "The version's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ProductVersionId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "What deleting the version deletes with it, by kind then label",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Impact"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No version of this product has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -7469,13 +7469,13 @@
         }
       }
     },
-    "/api/suppliers/{supplier_id}/impact": {
+    "/api/suppliers/{supplier_id}/deletion-impact": {
       "get": {
         "tags": [
           "suppliers"
         ],
         "summary": "Lists what deleting a supplier deletes with it: its offers, which are part of it.",
-        "operationId": "get_supplier_impact",
+        "operationId": "get_supplier_deletion_impact",
         "parameters": [
           {
             "name": "supplier_id",
@@ -7495,7 +7495,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -7636,6 +7636,54 @@
         "examples": [
           "0.5"
         ]
+      },
+      "DeletionImpact": {
+        "type": "object",
+        "description": "An item a deletion touches.",
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "effect",
+          "parents",
+          "takes"
+        ],
+        "properties": {
+          "effect": {
+            "$ref": "#/components/schemas/Effect",
+            "description": "What the deletion does to it."
+          },
+          "field": {
+            "$ref": "#/components/schemas/ReferenceField",
+            "description": "The field through which it refers to the item to delete, when it refers to it rather than being part of it: a\nreplacement given to the deletion takes the item to delete's place in this field, and the item is kept."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its identifier among the items of its kind."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "label": {
+            "type": "string",
+            "description": "What names it to a person, such as its name."
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Parent"
+            },
+            "description": "The items it belongs to, outermost first; none for an item that stands on its own."
+          },
+          "takes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "description": "The items deleted with it, by kind then label."
+          }
+        }
       },
       "Effect": {
         "type": "string",
@@ -8221,54 +8269,6 @@
             }
           }
         ]
-      },
-      "Impact": {
-        "type": "object",
-        "description": "An item a deletion touches.",
-        "required": [
-          "kind",
-          "id",
-          "label",
-          "effect",
-          "parents",
-          "takes"
-        ],
-        "properties": {
-          "effect": {
-            "$ref": "#/components/schemas/Effect",
-            "description": "What the deletion does to it."
-          },
-          "field": {
-            "$ref": "#/components/schemas/ReferenceField",
-            "description": "The field through which it refers to the item to delete, when it refers to it rather than being part of it: a\nreplacement given to the deletion takes the item to delete's place in this field, and the item is kept."
-          },
-          "id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Its identifier among the items of its kind."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ItemKind"
-          },
-          "label": {
-            "type": "string",
-            "description": "What names it to a person, such as its name."
-          },
-          "parents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Parent"
-            },
-            "description": "The items it belongs to, outermost first; none for an item that stands on its own."
-          },
-          "takes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Item"
-            },
-            "description": "The items deleted with it, by kind then label."
-          }
-        }
       },
       "Item": {
         "type": "object",

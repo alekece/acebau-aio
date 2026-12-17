@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, Item, ReadOnlyRepository, Record,
-    ReplacementError, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item, ReadOnlyRepository,
+    Record, ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
     impact::ItemRow,
     models::{File, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
@@ -278,7 +278,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
     /// Its print profiles, which are part of it, the recipe lines using it, which name `printed_piece_version_id`, and
     /// its piece when it is the piece's last version.
-    async fn deletion_impact(&mut self, id: PrintedPieceVersionId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: PrintedPieceVersionId) -> Result<Vec<DeletionImpact>, Error> {
         let piece_id = self
             .repository::<PrintedPieceVersion>()
             .fetch_by_id(id)
@@ -477,7 +477,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
         mut self,
         printed_piece_id: PrintedPieceId,
         id: PrintedPieceVersionId,
-    ) -> Result<Vec<Impact>, Error> {
+    ) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction
@@ -505,7 +505,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 

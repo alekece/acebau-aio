@@ -546,7 +546,7 @@ export interface paths {
 		patch: operations['update_printed_piece'];
 		trace?: never;
 	};
-	'/api/printed-pieces/{printed_piece_id}/impact': {
+	'/api/printed-pieces/{printed_piece_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -557,7 +557,7 @@ export interface paths {
 		 * Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print
 		 *     profiles, and the recipe lines using them, which name `printed_piece_version_id`.
 		 */
-		get: operations['get_printed_piece_impact'];
+		get: operations['get_printed_piece_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -613,7 +613,7 @@ export interface paths {
 		patch: operations['update_printed_piece_version'];
 		trace?: never;
 	};
-	'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/impact': {
+	'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -625,7 +625,7 @@ export interface paths {
 		 *     recipe lines using it, which name `printed_piece_version_id`, which a replacement given to the deletion takes
 		 *     instead, and its piece when it is the piece's last version.
 		 */
-		get: operations['get_printed_piece_version_impact'];
+		get: operations['get_printed_piece_version_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -719,7 +719,7 @@ export interface paths {
 		patch: operations['update_product'];
 		trace?: never;
 	};
-	'/api/products/{product_id}/impact': {
+	'/api/products/{product_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -727,7 +727,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/** Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants. */
-		get: operations['get_product_impact'];
+		get: operations['get_product_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -790,6 +790,26 @@ export interface paths {
 		patch: operations['update_product_version'];
 		trace?: never;
 	};
+	'/api/products/{product_id}/versions/{product_version_id}/deletion-impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a version of a product deletes with it: its variants, which are part of it, and its product
+		 *     when it is the product's last version.
+		 */
+		get: operations['get_product_version_deletion_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/products/{product_id}/versions/{product_version_id}/figures': {
 		parameters: {
 			query?: never;
@@ -848,26 +868,6 @@ export interface paths {
 		head?: never;
 		/** Changes the type of a product version's file; a type given by a name the file types lack is added to them. */
 		patch: operations['update_product_version_file'];
-		trace?: never;
-	};
-	'/api/products/{product_id}/versions/{product_version_id}/impact': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * Lists what deleting a version of a product deletes with it: its variants, which are part of it, and its product
-		 *     when it is the product's last version.
-		 */
-		get: operations['get_product_version_impact'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
 		trace?: never;
 	};
 	'/api/products/{product_id}/versions/{product_version_id}/options': {
@@ -5182,7 +5182,7 @@ export interface operations {
 			};
 		};
 	};
-	get_printed_piece_impact: {
+	get_printed_piece_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -5200,7 +5200,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description No printed piece has this identifier */
@@ -5436,7 +5436,7 @@ export interface operations {
 			};
 		};
 	};
-	get_printed_piece_version_impact: {
+	get_printed_piece_version_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -5456,7 +5456,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description The printed piece has no version with this identifier */
@@ -5934,7 +5934,7 @@ export interface operations {
 			};
 		};
 	};
-	get_product_impact: {
+	get_product_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -5952,7 +5952,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description No product has this identifier */
@@ -6222,6 +6222,49 @@ export interface operations {
 			};
 		};
 	};
+	get_product_version_deletion_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the version deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeletionImpact'][];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	get_product_version_figures: {
 		parameters: {
 			query?: never;
@@ -6456,49 +6499,6 @@ export interface operations {
 			};
 			/** @description The body is malformed, a value breaks a rule, or the type is no file type (`unknown_reference`) */
 			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	get_product_version_impact: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The product's identifier */
-				product_id: components['schemas']['ProductId'];
-				/** @description The version's identifier */
-				product_version_id: components['schemas']['ProductVersionId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description What deleting the version deletes with it, by kind then label */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Impact'][];
-				};
-			};
-			/** @description No version of this product has this identifier */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, Impact, IsolationLevel,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
     models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
@@ -280,7 +280,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
     /// Its versions, which are part of it, each taking its print profiles, and the recipe lines using them, which name
     /// `printed_piece_version_id`.
-    async fn deletion_impact(&mut self, id: PrintedPieceId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: PrintedPieceId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<PrintedPiece>().ensure_exists(id).await?;
@@ -306,7 +306,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -455,7 +455,7 @@ mod tests {
             None,
             PrintedPieceId(catalogue.printed_piece),
             &[
-                Impact {
+                DeletionImpact {
                     takes: vec![Item {
                         kind: profile.kind,
                         id: profile.id,

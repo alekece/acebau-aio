@@ -685,7 +685,7 @@ mod tests {
             "a current version with versions made elsewhere needs another current version first"
         );
         assert_eq!(
-            app.get(&format!("{uri}/impact")).await,
+            app.get(&format!("{uri}/deletion-impact")).await,
             (StatusCode::OK, impact),
             "a refused deletion changes nothing"
         );

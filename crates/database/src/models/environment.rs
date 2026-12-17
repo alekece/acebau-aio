@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, Item, ReadOnlyRepository,
-    Record, ReplacementError, Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     handle::AsRepository,
     impact::ItemRow,
     models::{ProductId, ProductVersion, ProductVersionId},
