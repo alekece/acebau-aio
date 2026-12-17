@@ -1032,6 +1032,7 @@ test('refuses a second line of the same element, telling why on its row', async 
 	await slate.locator('[id$="-filament"]').click();
 	await page.getByRole('option', { name: 'Sable', exact: true }).click();
 	await expect(slate).toContainText(taken);
+	await expect(slate.locator('[id$="-filament"]')).toContainText('Ardoise');
 	expect(recipeOf(api, 1).filter((line) => line.kind === 'printed_piece')).toEqual([
 		expect.objectContaining({ filament_id: 1 }),
 		expect.objectContaining({ filament_id: 2 })

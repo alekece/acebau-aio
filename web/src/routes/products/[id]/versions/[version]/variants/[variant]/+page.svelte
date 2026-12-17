@@ -458,6 +458,7 @@
 
 		if (!element || !newLine) return;
 
+		newLineError = undefined;
 		if (element.kind === 'material') {
 			newLine = { ...newLine, kind: element.kind, elementId: element.id, pieceVersionId: null };
 
@@ -507,12 +508,15 @@
 			.finally(() => (savingLine = null));
 	}
 
-	/** Saves the fields of `patch` on a saved line. */
-	function saveLine(line: SavedLine, patch: RecipeLinePatch) {
+	/** Saves the fields of `patch` on a saved line; `restore` puts the line back when the API refuses them. */
+	function saveLine(line: SavedLine, patch: RecipeLinePatch, restore?: () => void) {
 		delete lineErrors[line.id];
 		void changeRecipe((target) =>
 			changeRecipeLine(target.id, target.version, target.variant, line.id, patch)
-		).catch((error: unknown) => (lineErrors[line.id] = ApiError.message(error)));
+		).catch((error: unknown) => {
+			restore?.();
+			lineErrors[line.id] = ApiError.message(error);
+		});
 	}
 
 	/** Saves the line's quantity as it is when left; a quantity left blank is not sent. */
@@ -532,15 +536,33 @@
 
 		if (!version) return;
 
+		const previous = line.pieceVersionId;
+
 		line.pieceVersionId = version.id;
-		if (!pending) {
-			saveLine(line as SavedLine, { kind: 'printed_piece', printed_piece_version_id: version.id });
+		if (pending) {
+			newLineError = undefined;
+		} else {
+			saveLine(
+				line as SavedLine,
+				{ kind: 'printed_piece', printed_piece_version_id: version.id },
+				() => {
+					line.pieceVersionId = previous;
+				}
+			);
 		}
 	}
 
 	function chooseFilament(line: RecipeLineForm, pending: boolean, filament: number) {
+		const previous = line.filamentId;
+
 		line.filamentId = filament;
-		if (!pending) saveLine(line as SavedLine, { kind: 'printed_piece', filament_id: filament });
+		if (pending) {
+			newLineError = undefined;
+		} else {
+			saveLine(line as SavedLine, { kind: 'printed_piece', filament_id: filament }, () => {
+				line.filamentId = previous;
+			});
+		}
 	}
 
 	function askDeletion(line: SavedLine) {
