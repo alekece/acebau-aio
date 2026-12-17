@@ -919,13 +919,11 @@ mod tests {
 
     /// The duplicates a refused replacement names.
     fn duplicates(error: Error) -> Vec<Item> {
-        match error {
-            Error::InvalidValue(source) => match source.downcast_ref::<ReplacementError>() {
-                Some(ReplacementError::Duplicates(items)) => items.clone(),
-                _ => panic!("{source:?}"),
-            },
-            error => panic!("{error:?}"),
-        }
+        let Error::Replacement(ReplacementError::Duplicates(items)) = error else {
+            panic!("{error:?}")
+        };
+
+        items
     }
 
     #[test]
@@ -1248,7 +1246,7 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            matches!(&error, Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Unknown)),
+            matches!(&error, Error::Replacement(ReplacementError::Unknown)),
             "a term of another vocabulary cannot replace it: {error:?}"
         );
     }
