@@ -369,7 +369,7 @@
 					await deleteEntry(vocabulary.id, value.id, Number(shown.chosen)).catch(
 						(error: unknown) => {
 							shown.error =
-								error instanceof ApiError && error.code === 'name_taken'
+								error instanceof ApiError && error.code === 'replacement_duplicates'
 									? m.settings_entry_replacement_taken()
 									: ApiError.message(error);
 							throw error;

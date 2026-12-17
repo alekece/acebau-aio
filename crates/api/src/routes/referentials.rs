@@ -2,7 +2,7 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Connection, Database, Expanded, IsolationLevel, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
     models::{
         NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
         ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind,
@@ -176,9 +176,34 @@ pub async fn update_referential(
     Ok(Json(record.into()))
 }
 
+/// Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the
+/// options using it, each taking the variants taking one of its values.
+#[utoipa::path(
+    get,
+    path = "/api/referentials/{referential_id}/deletion-impact",
+    tag = "referentials",
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
+    responses(
+        (status = OK, description = "What deleting the referential deletes with it, by kind then label", body = Vec<DeletionImpact>),
+        (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The referential is built in", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_referential_deletion_impact(
+    State(mut database): State<Database>,
+    Path(referential_id): Path<ReferentialId>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    Ok(Json(
+        database
+            .repository::<Referential>()
+            .deletion_impact(referential_id)
+            .await?,
+    ))
+}
+
 /// Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
-/// the variants taking one of its values, with their photos unless something else holds them; listing its uses tells
-/// which beforehand.
+/// the variants taking one of its values, with their photos unless something else holds them.
 #[utoipa::path(
     delete,
     path = "/api/referentials/{referential_id}",
@@ -350,9 +375,42 @@ pub async fn update_entry(
     Ok(Json(record.into()))
 }
 
-/// Deletes an entry of a referential for good. The items using a term of a vocabulary take the replacement instead,
-/// all at once; the variants taking the value of an attribute are deleted, with their photos unless something else
-/// holds them. Listing the entry's uses tells which beforehand.
+/// Lists what deleting an entry of a referential touches: the products taking it as their category or collection,
+/// naming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and
+/// version files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,
+/// cleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion
+/// takes its place in each named field.
+#[utoipa::path(
+    get,
+    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}/deletion-impact",
+    tag = "referentials",
+    params(
+        ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
+        ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
+    ),
+    responses(
+        (status = OK, description = "What deleting the entry touches, by kind then label", body = Vec<DeletionImpact>),
+        (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_entry_deletion_impact(
+    State(mut database): State<Database>,
+    Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    let impacts = database
+        .repository::<ReferentialEntry>()
+        .deletion_impact_of(referential_id, referential_entry_id)
+        .await?;
+
+    Ok(Json(impacts))
+}
+
+/// Deletes an entry of a referential for good, with the products taking it as their category or collection and the
+/// variants taking it as a value, and their files, 3D models and photos unless something else holds them; the
+/// materials, filaments and version files using it lose their category, kind or file type, and the options picking it
+/// lose that value. With a replacement, every item referring to it takes the replacement instead, all at once, and
+/// an option picking both keeps the replacement once.
 #[utoipa::path(
     delete,
     path = "/api/referentials/{referential_id}/entries/{referential_entry_id}",
@@ -363,10 +421,10 @@ pub async fn update_entry(
         ReferentialEntryDeletionQuery,
     ),
     responses(
-        (status = NO_CONTENT, description = "The entry is deleted, its uses moved to the replacement or deleted"),
+        (status = NO_CONTENT, description = "The entry is deleted, what refers to it moved to the replacement, deleted or cleared"),
         (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or a replacement is given for the value of an attribute", body = ErrorResponse),
-        (status = CONFLICT, description = "Items use the term and no replacement is given (`entry_in_use`), or the replacement would give two products the same category, collection and name, or two filaments the same brand, kind and colour (`name_taken`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another entry of the referential (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "The replacement would make the listed items alike another of theirs: two products of the same category, collection and name, two filaments of the same brand, kind and colour, or two variants of a version taking the same values (`replacement_duplicates`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -845,5 +903,124 @@ mod tests {
             .collect();
 
         assert_eq!(names, ["Taille"]);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_term_clears_it_from_materials_and_deletes_the_products_taking_it(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, [product, version, variant]) = app.create_variant("Desk").await;
+        let material = json!({ "name": "Câble textile", "unit": "metre", "category": { "name": "Électrique" } });
+        let material = app.create("/api/materials", &material).await;
+        let material_uri = format!("/api/materials/{}", material["id"]);
+        let category_uri = format!(
+            "{}/entries/{}",
+            app.referential("material_category").await,
+            material["category_id"]
+        );
+        let collection_uri = format!(
+            "{}/entries/{}",
+            app.referential("collection").await,
+            product["collection_id"]
+        );
+        let product_parent = json!({ "kind": "product", "id": product["id"] });
+
+        let (status, impact) = app.get(&format!("{category_uri}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            impact,
+            json!([{
+                "kind": "material", "id": material["id"], "label": "Câble textile", "effect": "cleared",
+                "field": "category_id", "parents": [], "takes": [],
+            }])
+        );
+
+        let (status, impact) = app.get(&format!("{collection_uri}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            impact,
+            json!([{
+                "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "effect": "deleted",
+                "field": "collection_id", "parents": [],
+                "takes": [
+                    {
+                        "kind": "product_variant", "id": variant["id"], "label": variant["sku"],
+                        "parents": [product_parent, { "kind": "product_version", "id": version["id"] }],
+                    },
+                    {
+                        "kind": "product_version", "id": version["id"], "label": "Lamp Ondra Desk v1",
+                        "parents": [product_parent],
+                    },
+                ],
+            }])
+        );
+
+        for uri in [&category_uri, &collection_uri] {
+            let (status, body) = app.delete(uri).await;
+
+            assert_eq!(status, StatusCode::NO_CONTENT, "{uri}: {body}");
+        }
+
+        let (status, material) = app.get(&material_uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            material["category_id"],
+            Value::Null,
+            "the material stays without a category"
+        );
+        assert_eq!(
+            app.get(&format!("/api/products/{}", product["id"])).await.0,
+            StatusCode::NOT_FOUND,
+            "the product goes with its collection"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_unused_entry_or_attribute_touches_nothing_and_a_vocabulary_has_no_impact(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let collections = app.referential("collection").await;
+        let lumen = create(&app, &collections, json!({ "name": "Lumen" })).await;
+        let couleur = create_referential(&app, "Couleur", "colour").await;
+        let cafe = create(&app, &couleur, json!({ "name": "Café" })).await;
+        let couleur_id = app.get(&couleur).await.1["id"].clone();
+
+        for uri in [
+            format!("{collections}/entries/{}/deletion-impact", lumen["id"]),
+            format!("{couleur}/entries/{}/deletion-impact", cafe["id"]),
+        ] {
+            assert_eq!(app.get(&uri).await, (StatusCode::OK, json!([])), "{uri}");
+        }
+
+        let (status, impact) = app.get(&format!("{couleur}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            impact,
+            json!([{
+                "kind": "referential_entry", "id": cafe["id"], "label": "Café", "effect": "deleted",
+                "parents": [{ "kind": "referential", "id": couleur_id }],
+                "takes": [],
+            }]),
+            "an attribute takes its values"
+        );
+
+        for (uri, status, code) in [
+            (
+                format!("{couleur}/entries/{}/deletion-impact", lumen["id"]),
+                StatusCode::NOT_FOUND,
+                "not_found",
+            ),
+            (
+                format!("{collections}/deletion-impact"),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_input",
+            ),
+        ] {
+            let (actual, error) = app.get(&uri).await;
+
+            assert_eq!((actual, error["code"].as_str()), (status, Some(code)), "{uri}");
+        }
     }
 }

@@ -171,12 +171,14 @@ impl Default for Routes {
                     referentials::update_referential,
                     referentials::delete_referential
                 ))
+                .routes(routes!(referentials::get_referential_deletion_impact))
                 .routes(routes!(referentials::list_entries, referentials::create_entry))
                 .routes(routes!(
                     referentials::get_entry,
                     referentials::update_entry,
                     referentials::delete_entry
                 ))
+                .routes(routes!(referentials::get_entry_deletion_impact))
                 .routes(routes!(referentials::list_entry_uses))
                 .routes(routes!(referentials::list_referential_uses))
                 .routes(routes!(settings::get_settings, settings::update_settings))

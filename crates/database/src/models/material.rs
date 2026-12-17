@@ -376,9 +376,9 @@ impl<C: Connection> Repository<Material> for C {
     async fn replace(&mut self, id: MaterialId, replacement_id: MaterialId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
-        transaction
+        let replacement = transaction
             .repository::<Material>()
-            .ensure_replaceable(id, replacement_id)
+            .replacement(id, replacement_id)
             .await?;
 
         let rows: Vec<ItemRow> = sqlx::query_as(
@@ -399,25 +399,18 @@ impl<C: Connection> Repository<Material> for C {
             return Err(ReplacementError::OtherUnit(lines_in_other_unit).into());
         }
 
-        let rows: Vec<ItemRow> = sqlx::query_as(
-            "SELECT items.* FROM impact_items AS items \
-             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
-             WHERE lines.material_id = $1 AND EXISTS ( \
-                 SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
-                 AND kept.material_id = $2 \
-             ) \
-             ORDER BY label, id",
-        )
-        .bind(id)
-        .bind(replacement_id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        let duplicates: Vec<Item> = rows.into_iter().map(Item::from).collect();
-
-        if !duplicates.is_empty() {
-            return Err(ReplacementError::Duplicates(duplicates).into());
-        }
+        replacement
+            .refuse_duplicates(
+                transaction.executor(),
+                "SELECT items.* FROM impact_items AS items \
+                 JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+                 WHERE lines.material_id = $1 AND EXISTS ( \
+                     SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
+                     AND kept.material_id = $2 \
+                 ) \
+                 ORDER BY label, id",
+            )
+            .await?;
 
         sqlx::query("UPDATE recipe_lines SET material_id = $2 WHERE material_id = $1")
             .bind(id)

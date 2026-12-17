@@ -1545,11 +1545,6 @@ mod tests {
             [json!(["Ondine", "OND", 0]), json!(["Lumen", "LUM", 1])]
         );
 
-        let (status, error) = app.delete(&category_uri).await;
-
-        assert_eq!(status, StatusCode::CONFLICT, "a used category needs a replacement");
-        assert_eq!(error["code"], "entry_in_use");
-
         for replacement in [&mira["collection_id"], &mira["category_id"]] {
             let (status, error) = app
                 .delete(&format!("{category_uri}?replacement_id={replacement}"))
@@ -1882,7 +1877,8 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(error["code"], "name_taken");
+        assert_eq!(error["code"], "replacement_duplicates");
+        assert_eq!(error["items"][0]["id"], lampe["id"], "{error}");
         assert_eq!(
             app.get(&lampe_uri).await.1["uses"],
             1,
@@ -3138,8 +3134,12 @@ mod tests {
 
         let (status, error) = app.delete(&format!("{l_uri}?replacement_id={}", cafe["id"])).await;
 
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "a value takes no replacement");
-        assert_eq!(error["code"], "invalid_input");
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a value of another attribute cannot replace it"
+        );
+        assert_eq!(error["code"], "unknown_reference");
 
         let (status, _) = app.delete(&l_uri).await;
         let mut size_without_l = size.clone();
@@ -3157,6 +3157,89 @@ mod tests {
             app.get(&format!("/api/files/{photo}")).await.0,
             StatusCode::NOT_FOUND,
             "the variants' photos go with them"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_replacement_value_takes_the_variants_and_options_unless_two_variants_become_alike(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (v2, couleur_uri, [_, colour], [_, cafe, ble], [l_cafe, l_ble]) = lampe_ondra_l_cafe_and_l_ble(&app).await;
+        let lin = app
+            .create(&format!("{couleur_uri}/entries"), &json!({ "name": "Lin" }))
+            .await;
+        let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
+        let (status, impact) = app.get(&format!("{cafe_uri}/deletion-impact")).await;
+        let shown: Vec<_> = impact
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["kind"].clone(),
+                    row["id"].clone(),
+                    row["effect"].clone(),
+                    row["field"].clone(),
+                )
+            })
+            .collect();
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            shown,
+            [
+                (
+                    json!("product_variant"),
+                    l_cafe["id"].clone(),
+                    json!("deleted"),
+                    json!("value_id")
+                ),
+                (
+                    json!("product_version_option"),
+                    colour["id"].clone(),
+                    json!("cleared"),
+                    json!("value_ids")
+                ),
+            ]
+        );
+
+        let (status, error) = app.delete(&format!("{cafe_uri}?replacement_id={}", ble["id"])).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "replacement_duplicates");
+        assert_eq!(
+            error["items"][0]["id"], l_cafe["id"],
+            "L Café would take Blé like L Blé: {error}"
+        );
+
+        let (status, attribute_impact) = app.get(&format!("{couleur_uri}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(attribute_impact[0]["kind"], "product_version_option");
+        assert_eq!(
+            attribute_impact[0]["takes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|variant| variant["id"].clone())
+                .collect::<Vec<_>>(),
+            [l_ble["id"].clone(), l_cafe["id"].clone()],
+            "deleting Couleur deletes its option with the variants taking its values"
+        );
+
+        let (status, _) = app.delete(&format!("{cafe_uri}?replacement_id={}", lin["id"])).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let (_, moved) = app.get(&format!("{v2}/variants/{}", l_cafe["id"])).await;
+        let (_, options) = app.get(&format!("{v2}/options")).await;
+
+        assert_eq!(moved["values"][1]["value_id"], lin["id"], "L Café now takes Lin");
+        assert_eq!(moved["sku"], l_cafe["sku"], "a variant keeps its SKU");
+        assert_eq!(options[1]["id"], colour["id"]);
+        assert_eq!(
+            options[1]["value_ids"],
+            json!([ble["id"], lin["id"]]),
+            "Couleur picks Lin instead of Café"
         );
     }
 

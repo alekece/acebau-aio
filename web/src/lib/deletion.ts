@@ -18,6 +18,10 @@ function componentPage(kind: 'pieces' | 'materials' | 'filaments', id: string) {
 	return resolve('/components/[kind]/[index]', { kind, index: id });
 }
 
+function versionPage(product: string, version: string) {
+	return `${resolve('/products/[id]', { id: product })}?version=${version}`;
+}
+
 function variantPage(product: string, version: string, variant: string) {
 	return resolve('/products/[id]/versions/[version]/variants/[variant]', {
 		id: product,
@@ -70,8 +74,15 @@ const kinds: Record<ItemKind, { label: () => string; page: (item: Item) => strin
 	},
 	product_version: {
 		label: m.item_kind_product_version,
-		page: (item) =>
-			`${resolve('/products/[id]', { id: parent(item, 'product') })}?version=${item.id}`
+		page: (item) => versionPage(parent(item, 'product'), String(item.id))
+	},
+	product_version_file: {
+		label: m.item_kind_product_version_file,
+		page: (item) => versionPage(parent(item, 'product'), parent(item, 'product_version'))
+	},
+	product_version_option: {
+		label: m.item_kind_product_version_option,
+		page: (item) => versionPage(parent(item, 'product'), parent(item, 'product_version'))
 	},
 	recipe_line: {
 		label: m.item_kind_recipe_line,
@@ -81,6 +92,14 @@ const kinds: Record<ItemKind, { label: () => string; page: (item: Item) => strin
 				parent(item, 'product_version'),
 				parent(item, 'product_variant')
 			)
+	},
+	referential: {
+		label: m.item_kind_referential,
+		page: () => resolve('/settings')
+	},
+	referential_entry: {
+		label: m.item_kind_referential_entry,
+		page: () => resolve('/settings')
 	}
 };
 

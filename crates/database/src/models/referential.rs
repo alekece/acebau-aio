@@ -11,8 +11,8 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
     models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
     types::{Abbreviation, NonBlank},
@@ -374,6 +374,39 @@ impl<C: Connection> Repository<Referential> for C {
 
         Ok(())
     }
+
+    /// Its values, which are part of it, and the options using it, each taking the variants taking one of its values.
+    /// Fails with [`Error::InvalidValue`] when it is built in.
+    async fn deletion_impact(&mut self, id: ReferentialId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().fetch_by_id(id).await?.kind {
+            return Err(ReferentialError::Builtin.into());
+        }
+
+        let rows = sqlx::query_as(
+            "SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+             FROM impact_items AS items \
+             JOIN referential_entries AS entries ON items.kind = 'referential_entry' AND items.id = entries.id \
+             WHERE entries.referential_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_version_options AS options ON items.kind = 'product_version_option' AND items.id = options.id \
+             WHERE options.referential_id = $1 \
+             UNION ALL SELECT 'product_version_option', options.id, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_variant_values AS variant_values \
+             ON items.kind = 'product_variant' AND items.id = variant_values.variant_id \
+             JOIN product_version_options AS options ON options.id = variant_values.option_id \
+             WHERE options.referential_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
+    }
 }
 
 #[cfg(test)]
@@ -382,8 +415,11 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, name, referential},
+        Database, Item, ItemKind, Parent,
+        testing::{
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_repository_contract, name,
+            referential, store_colours, touched,
+        },
     };
 
     #[test]
@@ -436,5 +472,68 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_an_attribute_deletes_its_values_and_the_options_using_it_with_their_variants(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let taille = database
+            .repository::<Referential>()
+            .insert(&referential("Taille"))
+            .await
+            .unwrap();
+        let version_parents = [
+            (ItemKind::Product, colours.product),
+            (ItemKind::ProductVersion, colours.product_version),
+        ];
+        let value = |index: usize, label: &str| {
+            touched(
+                ItemKind::ReferentialEntry,
+                *colours.values[index],
+                label,
+                &[(ItemKind::Referential, colours.couleur)],
+                None,
+            )
+        };
+        let variant = |index: usize, label: &str| Item {
+            kind: ItemKind::ProductVariant,
+            id: colours.variants[index],
+            label: label.to_owned(),
+            parents: version_parents.map(|(kind, id)| Parent { kind, id }).to_vec(),
+        };
+
+        assert_deletion_impact_contract::<Referential>(
+            &mut database,
+            Some(taille.id),
+            ReferentialId(colours.couleur),
+            &[
+                DeletionImpact {
+                    takes: vec![variant(1, "FLOOR-BL"), variant(0, "FLOOR-CA")],
+                    ..touched(
+                        ItemKind::ProductVersionOption,
+                        colours.option,
+                        "Lamp Ondra Floor v1 · Couleur",
+                        &version_parents,
+                        None,
+                    )
+                },
+                value(1, "Blé"),
+                value(0, "Café"),
+                value(3, "Lin"),
+                value(2, "Noir"),
+            ],
+        )
+        .await;
+
+        let collections = sqlx::query_scalar("SELECT id FROM referentials WHERE builtin = 'collection'")
+            .fetch_one(database.executor())
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            database.repository::<Referential>().deletion_impact(collections).await,
+            Err(Error::InvalidValue(_))
+        ));
     }
 }

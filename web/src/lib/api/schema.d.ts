@@ -1159,8 +1159,7 @@ export interface paths {
 		post?: never;
 		/**
 		 * Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
-		 *     the variants taking one of its values, with their photos unless something else holds them; listing its uses tells
-		 *     which beforehand.
+		 *     the variants taking one of its values, with their photos unless something else holds them.
 		 */
 		delete: operations['delete_referential'];
 		options?: never;
@@ -1170,6 +1169,26 @@ export interface paths {
 		 *     nothing and answers the referential as it is.
 		 */
 		patch: operations['update_referential'];
+		trace?: never;
+	};
+	'/api/referentials/{referential_id}/deletion-impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the
+		 *     options using it, each taking the variants taking one of its values.
+		 */
+		get: operations['get_referential_deletion_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/referentials/{referential_id}/entries': {
@@ -1202,9 +1221,11 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes an entry of a referential for good. The items using a term of a vocabulary take the replacement instead,
-		 *     all at once; the variants taking the value of an attribute are deleted, with their photos unless something else
-		 *     holds them. Listing the entry's uses tells which beforehand.
+		 * Deletes an entry of a referential for good, with the products taking it as their category or collection and the
+		 *     variants taking it as a value, and their files, 3D models and photos unless something else holds them; the
+		 *     materials, filaments and version files using it lose their category, kind or file type, and the options picking it
+		 *     lose that value. With a replacement, every item referring to it takes the replacement instead, all at once, and
+		 *     an option picking both keeps the replacement once.
 		 */
 		delete: operations['delete_entry'];
 		options?: never;
@@ -1214,6 +1235,29 @@ export interface paths {
 		 *     clears the shade. An empty JSON object changes nothing and answers the entry as it is.
 		 */
 		patch: operations['update_entry'];
+		trace?: never;
+	};
+	'/api/referentials/{referential_id}/entries/{referential_entry_id}/deletion-impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting an entry of a referential touches: the products taking it as their category or collection,
+		 *     naming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and
+		 *     version files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,
+		 *     cleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion
+		 *     takes its place in each named field.
+		 */
+		get: operations['get_entry_deletion_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/referentials/{referential_id}/entries/{referential_entry_id}/uses': {
@@ -1469,7 +1513,6 @@ export interface components {
 			| 'name_taken'
 			| 'code_taken'
 			| 'unit_in_use'
-			| 'entry_in_use'
 			| 'profile_taken'
 			| 'variant_taken'
 			| 'sku_taken'
@@ -1598,7 +1641,11 @@ export interface components {
 			| 'product'
 			| 'product_variant'
 			| 'product_version'
-			| 'recipe_line';
+			| 'product_version_file'
+			| 'product_version_option'
+			| 'recipe_line'
+			| 'referential'
+			| 'referential_entry';
 		/**
 		 * @description How much of its average lifetime a machine has printed.
 		 * @enum {string}
@@ -2504,12 +2551,18 @@ export interface components {
 		 * @enum {string}
 		 */
 		ReferenceField:
+			| 'category_id'
+			| 'collection_id'
 			| 'environment_id'
+			| 'file_type_id'
 			| 'filament_id'
+			| 'kind_id'
 			| 'machine_model_id'
 			| 'material_id'
 			| 'printed_piece_version_id'
-			| 'supplier_id';
+			| 'supplier_id'
+			| 'value_id'
+			| 'value_ids';
 		/**
 		 * Format: int64
 		 * @description The identifier of an entry, which no entry of another referential shares.
@@ -7728,6 +7781,56 @@ export interface operations {
 			};
 		};
 	};
+	get_referential_deletion_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				referential_id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the referential deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeletionImpact'][];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The referential is built in */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_entries: {
 		parameters: {
 			query?: never;
@@ -7878,10 +7981,7 @@ export interface operations {
 	delete_entry: {
 		parameters: {
 			query?: {
-				/**
-				 * @description Another entry of the same built-in referential, which every item using the deleted entry takes instead.
-				 *     Required when items use an entry of a built-in referential; refused for the value of an attribute.
-				 */
+				/** @description Another entry of the same referential, which every item referring to the deleted entry takes instead. */
 				replacement_id?: components['schemas']['ReferentialEntryId'];
 			};
 			header?: never;
@@ -7895,7 +7995,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The entry is deleted, its uses moved to the replacement or deleted */
+			/** @description The entry is deleted, what refers to it moved to the replacement, deleted or cleared */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -7911,7 +8011,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Items use the term and no replacement is given (`entry_in_use`), or the replacement would give two products the same category, collection and name, or two filaments the same brand, kind and colour (`name_taken`) */
+			/** @description The replacement would make the listed items alike another of theirs: two products of the same category, collection and name, two filaments of the same brand, kind and colour, or two variants of a version taking the same values (`replacement_duplicates`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -7920,7 +8020,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or a replacement is given for the value of an attribute */
+			/** @description The query is malformed, or the replacement is not another entry of the referential (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -7987,6 +8087,49 @@ export interface operations {
 			};
 			/** @description The body is malformed or a value breaks a rule, such as a code in a plain referential or a shade outside a colour one */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_entry_deletion_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				referential_id: components['schemas']['ReferentialId'];
+				/** @description The entry's identifier */
+				referential_entry_id: components['schemas']['ReferentialEntryId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the entry touches, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeletionImpact'][];
+				};
+			};
+			/** @description The referential has no entry with this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

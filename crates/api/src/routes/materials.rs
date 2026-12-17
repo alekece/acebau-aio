@@ -481,11 +481,6 @@ mod tests {
         );
 
         let textile = moved["category_id"].clone();
-        let (status, error) = app.delete(&electrique_uri).await;
-
-        assert_eq!(status, StatusCode::CONFLICT, "a used category needs a replacement");
-        assert_eq!(error["code"], "entry_in_use");
-
         let (status, _) = app.delete(&format!("{electrique_uri}?replacement_id={textile}")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);

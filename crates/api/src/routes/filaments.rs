@@ -498,7 +498,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_a_filament_kind_moves_its_filaments_to_its_replacement(pool: PgPool) {
+    async fn deleting_a_filament_kind_moves_its_filaments_to_its_replacement_or_clears_it(pool: PgPool) {
         let app = TestApp::new(pool);
         let petg = filament_kind(&app, "PETG").await;
         let pla = filament_kind(&app, "PLA").await;
@@ -523,25 +523,43 @@ mod tests {
             json!([{ "item": "filament", "item_id": created["id"], "name": "Elegoo Café" }])
         );
 
-        for (replacement, status, code) in [
-            (String::new(), StatusCode::CONFLICT, "entry_in_use"),
-            (format!("?replacement_id={pla}"), StatusCode::CONFLICT, "name_taken"),
-        ] {
-            let (actual, error) = app.delete(&format!("{kind_uri}{replacement}")).await;
+        let (status, error) = app.delete(&format!("{kind_uri}?replacement_id={pla}")).await;
 
-            assert_eq!((actual, error["code"].as_str()), (status, Some(code)), "{replacement}");
-            assert_eq!(
-                app.get(&filament_uri).await.1["kind_id"],
-                petg,
-                "a failed deletion changes nothing"
-            );
-        }
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error["code"], "replacement_duplicates");
+        assert_eq!(error["items"][0]["id"], created["id"], "{error}");
+        assert_eq!(
+            app.get(&filament_uri).await.1["kind_id"],
+            petg,
+            "a refused replacement changes nothing"
+        );
 
         let (status, _) = app.delete(&format!("{kind_uri}?replacement_id={tpu}")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(app.get(&filament_uri).await.1["kind_id"], tpu);
         assert_eq!(app.get(&kind_uri).await.0, StatusCode::NOT_FOUND);
+
+        let kinds = app.referential("filament_kind").await;
+
+        for kind in [tpu, pla] {
+            let (status, body) = app.delete(&format!("{kinds}/entries/{kind}")).await;
+
+            assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        }
+
+        let (_, filaments) = app.get("/api/filaments").await;
+
+        assert_eq!(
+            filaments["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|filament| (filament["brand"].clone(), filament["kind_id"].clone()))
+                .collect::<Vec<_>>(),
+            [(json!("Elegoo"), Value::Null), (json!("Elegoo"), Value::Null)],
+            "two filaments left alike once their kind is cleared are kept"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

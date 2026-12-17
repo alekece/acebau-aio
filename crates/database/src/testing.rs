@@ -23,8 +23,10 @@ use crate::{
     Repository, Singleton, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
-        NewProductVariant, NewProductVersion, NewReferential, Offer, OfferId, OfferItem, PrintedPiece, Product,
-        ProductVariant, ProductVersion, ReferentialEntryRef, ReferentialShape, SupplierId,
+        NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferential, NewReferentialEntry, Offer,
+        OfferId, OfferItem, PrintedPiece, Product, ProductVariant, ProductVariantValue, ProductVersion,
+        ProductVersionOption, Referential, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef, ReferentialShape,
+        SupplierId,
     },
     types::{FileName, NonBlank, NonNegative, Percentage, Positive, Shade, Sku},
 };
@@ -443,7 +445,11 @@ async fn item_exists(database: &mut Database, kind: ItemKind, id: i64) -> bool {
         ItemKind::Product => "SELECT EXISTS (SELECT FROM products WHERE id = $1)",
         ItemKind::ProductVariant => "SELECT EXISTS (SELECT FROM product_variants WHERE id = $1)",
         ItemKind::ProductVersion => "SELECT EXISTS (SELECT FROM product_versions WHERE id = $1)",
+        ItemKind::ProductVersionFile => "SELECT EXISTS (SELECT FROM product_version_files WHERE file_id = $1)",
+        ItemKind::ProductVersionOption => "SELECT EXISTS (SELECT FROM product_version_options WHERE id = $1)",
         ItemKind::RecipeLine => "SELECT EXISTS (SELECT FROM recipe_lines WHERE id = $1)",
+        ItemKind::Referential => "SELECT EXISTS (SELECT FROM referentials WHERE id = $1)",
+        ItemKind::ReferentialEntry => "SELECT EXISTS (SELECT FROM referential_entries WHERE id = $1)",
     };
 
     sqlx::query_scalar(query)
@@ -478,6 +484,20 @@ pub(crate) fn touched(
         field,
         parents: parents.iter().map(|&(kind, id)| Parent { kind, id }).collect(),
         takes: Vec::new(),
+    }
+}
+
+/// An item a deletion keeps, its field `field` cleared, belonging to `parents`, outermost first.
+pub(crate) fn cleared(
+    kind: ItemKind,
+    id: i64,
+    label: &str,
+    parents: &[(ItemKind, i64)],
+    field: ReferenceField,
+) -> DeletionImpact {
+    DeletionImpact {
+        effect: Effect::Cleared,
+        ..touched(kind, id, label, parents, Some(field))
     }
 }
 
@@ -717,5 +737,104 @@ pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
         filament_offer,
         material_line,
         piece_line,
+    }
+}
+
+/// The identifiers of what [`store_colours`] stores.
+pub(crate) struct Colours {
+    pub(crate) couleur: i64,
+    /// Café, Blé, Noir and Lin.
+    pub(crate) values: [ReferentialEntryId; 4],
+    pub(crate) product: i64,
+    pub(crate) product_version: i64,
+    pub(crate) option: i64,
+    /// FLOOR-CA, taking Café, and FLOOR-BL, taking Blé.
+    pub(crate) variants: [i64; 2],
+}
+
+/// Stores the attribute Couleur with the values Café, Blé, Noir and Lin, and the product Lamp Ondra Floor whose first
+/// version's option Couleur picks Café, Blé and Noir, with the variants FLOOR-CA and FLOOR-BL.
+pub(crate) async fn store_colours(database: &mut Database) -> Colours {
+    let environment_id = store_environment(database, "Annexe").await;
+    let floor = database
+        .repository::<Product>()
+        .insert(&product("Floor"))
+        .await
+        .unwrap();
+
+    let version = database
+        .repository::<ProductVersion>()
+        .insert(&(floor.id, first_version(environment_id)))
+        .await
+        .unwrap();
+
+    let couleur = database
+        .repository::<Referential>()
+        .insert(&referential("Couleur"))
+        .await
+        .unwrap();
+    let mut values = Vec::new();
+
+    for label in ["Café", "Blé", "Noir", "Lin"] {
+        let new = NewReferentialEntry {
+            referential_id: couleur.id,
+            name: name(label),
+            code: None,
+            shade: None,
+        };
+
+        values.push(database.repository::<ReferentialEntry>().insert(&new).await.unwrap().id);
+    }
+
+    let values: [ReferentialEntryId; 4] = values.try_into().unwrap();
+
+    let option = database
+        .repository::<ProductVersionOption>()
+        .insert(&(
+            version.id,
+            NewProductVersionOption {
+                referential_id: couleur.id,
+                name: None,
+                value_ids: values[..3].to_vec(),
+            },
+        ))
+        .await
+        .unwrap();
+    let mut variants = Vec::new();
+
+    for (value_id, sku) in [(values[0], "FLOOR-CA"), (values[1], "FLOOR-BL")] {
+        let new = NewProductVariant {
+            values: vec![ProductVariantValue {
+                option_id: option.id,
+                value_id,
+            }],
+            photo_file_id: None,
+            price: None,
+            length: None,
+            width: None,
+            height: None,
+            weight: None,
+            copy_recipe_from: None,
+            sku: Some(Sku::new(sku).unwrap()),
+        };
+
+        variants.push(
+            database
+                .repository::<ProductVariant>()
+                .insert(&(version.id, new))
+                .await
+                .unwrap()
+                .id
+                .0,
+        );
+    }
+
+    Colours {
+        couleur: couleur.id.0,
+        values,
+        product: floor.id.0,
+        product_version: version.id.0,
+        option: option.id.0,
+        variants: variants.try_into().unwrap(),
     }
 }
