@@ -122,10 +122,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
         async move {
             let mut transaction = self.begin().await?;
 
-            transaction
-                .repository::<E>()
-                .ensure_replaceable(id, replacement_id)
-                .await?;
+            transaction.repository::<E>().replacement(id, replacement_id).await?;
             transaction.repository::<E>().delete(id).await?;
             transaction.commit().await
         }

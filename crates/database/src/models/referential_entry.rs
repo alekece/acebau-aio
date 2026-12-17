@@ -16,13 +16,13 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel, Item,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    impact::ItemRow,
     models::{
         Builtin, Product, ProductId, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape,
     },
+    replacement::Replacement,
     types::{Code, NonBlank, Shade},
 };
 
@@ -483,8 +483,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
     }
 
     /// Gives every item referring to the entry `id` of the referential `referential_id` the entry `replacement_id`
-    /// instead; an option picking both keeps the replacement once. Fails with [`ReplacementError::Unknown`] when the
-    /// replacement is not another entry of the referential, and with [`ReplacementError::Duplicates`] naming the
+    /// instead; an option picking both keeps the replacement once. Fails with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the
+    /// replacement is not another entry of the referential, and with [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming the
     /// products, filaments and variants that would then be alike another one of theirs.
     async fn move_uses(
         mut self,
@@ -492,61 +492,47 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         id: ReferentialEntryId,
         replacement_id: ReferentialEntryId,
     ) -> Result<(), Error> {
-        if replacement_id == id {
-            return Err(ReplacementError::Unknown.into());
-        }
-
-        self.repository::<ReferentialEntry>()
-            .ensure_of(referential_id, replacement_id)
-            .await
-            .map_err(|error| match error {
-                Error::NotFound => ReplacementError::Unknown.into(),
-                error => error,
-            })?;
+        let found = self
+            .repository::<ReferentialEntry>()
+            .ensure_of(referential_id, replacement_id);
+        let replacement = Replacement::check(id, replacement_id, found).await?;
 
         // Products and filaments are told apart by their other fields, variants by the values they take.
-        let rows: Vec<ItemRow> = sqlx::query_as(
-            "SELECT items.* FROM impact_items AS items JOIN products AS moved \
-             ON items.kind = 'product' AND items.id = moved.id \
-             WHERE $1 IN (moved.category_id, moved.collection_id) AND EXISTS ( \
-                 SELECT FROM products AS kept WHERE kept.name IS NOT DISTINCT FROM moved.name \
-                 AND kept.category_id = CASE moved.category_id WHEN $1 THEN $2 ELSE moved.category_id END \
-                 AND kept.collection_id = CASE moved.collection_id WHEN $1 THEN $2 ELSE moved.collection_id END \
-             ) \
-             UNION ALL SELECT items.* FROM impact_items AS items JOIN filaments AS moved \
-             ON items.kind = 'filament' AND items.id = moved.id \
-             WHERE moved.kind_id = $1 AND EXISTS ( \
-                 SELECT FROM filaments AS kept \
-                 WHERE kept.kind_id = $2 AND kept.brand = moved.brand AND kept.colour = moved.colour \
-             ) \
-             UNION ALL SELECT items.* FROM impact_items AS items JOIN product_variants AS moved \
-             ON items.kind = 'product_variant' AND items.id = moved.id \
-             WHERE EXISTS (SELECT FROM product_variant_values WHERE variant_id = moved.id AND entry_id = $1) \
-             AND EXISTS ( \
-                 SELECT FROM product_variants AS kept \
-                 WHERE kept.product_version_id = moved.product_version_id AND kept.id <> moved.id \
-                 AND (SELECT count(*) FROM product_variant_values WHERE variant_id = kept.id) \
-                     = (SELECT count(*) FROM product_variant_values WHERE variant_id = moved.id) \
-                 AND NOT EXISTS ( \
-                     SELECT FROM product_variant_values AS moved_value \
-                     JOIN product_variant_values AS kept_value ON kept_value.option_id = moved_value.option_id \
-                     WHERE moved_value.variant_id = moved.id AND kept_value.variant_id = kept.id \
-                     AND CASE moved_value.entry_id WHEN $1 THEN $2 ELSE moved_value.entry_id END \
-                         <> CASE kept_value.entry_id WHEN $1 THEN $2 ELSE kept_value.entry_id END \
+        replacement
+            .refuse_duplicates(
+                self.executor(),
+                "SELECT items.* FROM impact_items AS items JOIN products AS moved \
+                 ON items.kind = 'product' AND items.id = moved.id \
+                 WHERE $1 IN (moved.category_id, moved.collection_id) AND EXISTS ( \
+                     SELECT FROM products AS kept WHERE kept.name IS NOT DISTINCT FROM moved.name \
+                     AND kept.category_id = CASE moved.category_id WHEN $1 THEN $2 ELSE moved.category_id END \
+                     AND kept.collection_id = CASE moved.collection_id WHEN $1 THEN $2 ELSE moved.collection_id END \
                  ) \
-             ) \
-             ORDER BY kind, label, id",
-        )
-        .bind(id)
-        .bind(replacement_id)
-        .fetch_all(self.executor())
-        .await?;
-
-        let duplicates: Vec<Item> = rows.into_iter().map(Item::from).collect();
-
-        if !duplicates.is_empty() {
-            return Err(ReplacementError::Duplicates(duplicates).into());
-        }
+                 UNION ALL SELECT items.* FROM impact_items AS items JOIN filaments AS moved \
+                 ON items.kind = 'filament' AND items.id = moved.id \
+                 WHERE moved.kind_id = $1 AND EXISTS ( \
+                     SELECT FROM filaments AS kept \
+                     WHERE kept.kind_id = $2 AND kept.brand = moved.brand AND kept.colour = moved.colour \
+                 ) \
+                 UNION ALL SELECT items.* FROM impact_items AS items JOIN product_variants AS moved \
+                 ON items.kind = 'product_variant' AND items.id = moved.id \
+                 WHERE EXISTS (SELECT FROM product_variant_values WHERE variant_id = moved.id AND entry_id = $1) \
+                 AND EXISTS ( \
+                     SELECT FROM product_variants AS kept \
+                     WHERE kept.product_version_id = moved.product_version_id AND kept.id <> moved.id \
+                     AND (SELECT count(*) FROM product_variant_values WHERE variant_id = kept.id) \
+                         = (SELECT count(*) FROM product_variant_values WHERE variant_id = moved.id) \
+                     AND NOT EXISTS ( \
+                         SELECT FROM product_variant_values AS moved_value \
+                         JOIN product_variant_values AS kept_value ON kept_value.option_id = moved_value.option_id \
+                         WHERE moved_value.variant_id = moved.id AND kept_value.variant_id = kept.id \
+                         AND CASE moved_value.entry_id WHEN $1 THEN $2 ELSE moved_value.entry_id END \
+                             <> CASE kept_value.entry_id WHEN $1 THEN $2 ELSE kept_value.entry_id END \
+                     ) \
+                 ) \
+                 ORDER BY kind, label, id",
+            )
+            .await?;
 
         for query in [
             "UPDATE materials SET category_id = $2 WHERE category_id = $1",
@@ -860,7 +846,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     }
 
     /// Gives the items referring to it the replacement, another entry of its referential, then deletes it; an option
-    /// picking both keeps the replacement once. Fails with [`ReplacementError::Duplicates`] naming the products,
+    /// picking both keeps the replacement once. Fails with [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming the products,
     /// filaments and variants that would then be alike another one of theirs.
     async fn replace(&mut self, id: ReferentialEntryId, replacement_id: ReferentialEntryId) -> Result<(), Error> {
         self.repository::<ReferentialEntry>()
@@ -877,7 +863,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind, Parent, ReferenceField,
+        Database, Item, ItemKind, Parent, ReferenceField, ReplacementError,
         models::ProductVersionOption,
         testing::{
             assert_deletion_impact_contract, assert_expanded_repository_contract, assert_replacement_contract,

@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, query::QueryAs};
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item, ReadOnlyRepository,
-    Record, ReplacementError, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
     impact::ItemRow,
     models::{File, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
+    replacement::Replacement,
     types::{NonBlank, Positive},
 };
 
@@ -377,38 +378,23 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
 
         match replacement_id {
             Some(replacement_id) => {
-                if replacement_id == id {
-                    return Err(ReplacementError::Unknown.into());
-                }
-
-                match transaction
+                let found = transaction
                     .repository::<PrintedPieceVersion>()
-                    .fetch_of(printed_piece_id, replacement_id)
-                    .await
-                {
-                    Err(Error::NotFound) => return Err(ReplacementError::Unknown.into()),
-                    result => result?,
-                };
+                    .fetch_of(printed_piece_id, replacement_id);
+                let replacement = Replacement::check(id, replacement_id, found).await?;
 
-                let rows: Vec<ItemRow> = sqlx::query_as(
-                    "SELECT items.* FROM impact_items AS items \
-                     JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
-                     WHERE lines.printed_piece_version_id = $1 AND EXISTS ( \
-                         SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
-                         AND kept.printed_piece_version_id = $2 AND kept.filament_id = lines.filament_id \
-                     ) \
-                     ORDER BY label, id",
-                )
-                .bind(id)
-                .bind(replacement_id)
-                .fetch_all(transaction.executor())
-                .await?;
-
-                let duplicates: Vec<Item> = rows.into_iter().map(Item::from).collect();
-
-                if !duplicates.is_empty() {
-                    return Err(ReplacementError::Duplicates(duplicates).into());
-                }
+                replacement
+                    .refuse_duplicates(
+                        transaction.executor(),
+                        "SELECT items.* FROM impact_items AS items \
+                         JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+                         WHERE lines.printed_piece_version_id = $1 AND EXISTS ( \
+                             SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
+                             AND kept.printed_piece_version_id = $2 AND kept.filament_id = lines.filament_id \
+                         ) \
+                         ORDER BY label, id",
+                    )
+                    .await?;
 
                 sqlx::query(
                     "UPDATE recipe_lines SET printed_piece_version_id = $2 WHERE printed_piece_version_id = $1",

@@ -246,7 +246,7 @@ impl<C: Connection> Repository<Environment> for C {
 
         transaction
             .repository::<Environment>()
-            .ensure_replaceable(id, replacement_id)
+            .replacement(id, replacement_id)
             .await?;
 
         for query in [

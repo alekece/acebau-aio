@@ -8,9 +8,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository,
-    Record, ReplacementError, Repository, SqlCompat, Validated,
-    impact::ItemRow,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Validated,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -211,36 +210,29 @@ impl<C: Connection> Repository<MachineModel> for C {
     }
 
     /// Gives its machines and the print profiles for it the replacement model, then deletes it. Fails with
-    /// [`ReplacementError::Duplicates`] naming its print profiles for a piece version and nozzle diameter the
+    /// [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming its print profiles for a piece version and nozzle diameter the
     /// replacement already has a profile for.
     async fn replace(&mut self, id: MachineModelId, replacement_id: MachineModelId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
-        transaction
+        let replacement = transaction
             .repository::<MachineModel>()
-            .ensure_replaceable(id, replacement_id)
+            .replacement(id, replacement_id)
             .await?;
 
-        let rows: Vec<ItemRow> = sqlx::query_as(
-            "SELECT items.* FROM impact_items AS items \
-             JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
-             WHERE profiles.machine_model_id = $1 AND EXISTS ( \
-                 SELECT FROM print_profiles AS kept WHERE kept.machine_model_id = $2 \
-                 AND kept.printed_piece_version_id = profiles.printed_piece_version_id \
-                 AND kept.nozzle_diameter = profiles.nozzle_diameter \
-             ) \
-             ORDER BY label, id",
-        )
-        .bind(id)
-        .bind(replacement_id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        let duplicates: Vec<Item> = rows.into_iter().map(Item::from).collect();
-
-        if !duplicates.is_empty() {
-            return Err(ReplacementError::Duplicates(duplicates).into());
-        }
+        replacement
+            .refuse_duplicates(
+                transaction.executor(),
+                "SELECT items.* FROM impact_items AS items \
+                 JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
+                 WHERE profiles.machine_model_id = $1 AND EXISTS ( \
+                     SELECT FROM print_profiles AS kept WHERE kept.machine_model_id = $2 \
+                     AND kept.printed_piece_version_id = profiles.printed_piece_version_id \
+                     AND kept.nozzle_diameter = profiles.nozzle_diameter \
+                 ) \
+                 ORDER BY label, id",
+            )
+            .await?;
 
         for query in [
             "UPDATE machines SET machine_model_id = $2 WHERE machine_model_id = $1",

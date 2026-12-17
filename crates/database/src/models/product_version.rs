@@ -18,6 +18,7 @@ use crate::{
         Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
         ProductVersionOption,
     },
+    replacement::Replacement,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -577,18 +578,10 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
 
         match replacement_id {
             Some(replacement_id) => {
-                if replacement_id == id {
-                    return Err(ReplacementError::Unknown.into());
-                }
-
-                match transaction
+                let found = transaction
                     .repository::<ProductVersion>()
-                    .fetch_of(product_id, replacement_id)
-                    .await
-                {
-                    Err(Error::NotFound) => return Err(ReplacementError::Unknown.into()),
-                    result => result?,
-                };
+                    .fetch_of(product_id, replacement_id);
+                Replacement::check(id, replacement_id, found).await?;
 
                 if is_current {
                     sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
