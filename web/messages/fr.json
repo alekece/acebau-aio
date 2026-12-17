@@ -374,7 +374,6 @@
 	"section_model": "Modèle 3D",
 	"settings_sku_section": "SKU",
 	"note": "Note",
-	"section_price": "Prix",
 	"deletion_kind": "Type",
 	"deletion_item": "Élément",
 	"deletion_description": "La suppression est définitive.",
@@ -400,5 +399,9 @@
 	"item_kind_product_version_file": "Fichier de version",
 	"item_kind_product_version_option": "Option de version",
 	"item_kind_referential": "Vocabulaire",
-	"item_kind_referential_entry": "Terme"
+	"item_kind_referential_entry": "Terme",
+	"version_current": "courante",
+	"product_version_is_current": "Version courante",
+	"product_version_make_current": "Rendre courante",
+	"section_price_and_making": "Prix et fabrication"
 }

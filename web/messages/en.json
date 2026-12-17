@@ -374,7 +374,6 @@
 	"section_model": "3D model",
 	"settings_sku_section": "SKU",
 	"note": "Note",
-	"section_price": "Price",
 	"deletion_kind": "Type",
 	"deletion_item": "Item",
 	"deletion_description": "The deletion is permanent.",
@@ -400,5 +399,9 @@
 	"item_kind_product_version_file": "Version file",
 	"item_kind_product_version_option": "Version option",
 	"item_kind_referential": "Vocabulary",
-	"item_kind_referential_entry": "Term"
+	"item_kind_referential_entry": "Term",
+	"version_current": "current",
+	"product_version_is_current": "Current version",
+	"product_version_make_current": "Make current",
+	"section_price_and_making": "Price and making"
 }

@@ -1106,7 +1106,7 @@
 				<VersionSelect
 					versions={piece.versions.map((item) => item.number)}
 					last={piece.lastNumber}
-					current={piece.current.number}
+					value={piece.current.number}
 					onchange={chooseVersion}
 				/>
 				<IconButton

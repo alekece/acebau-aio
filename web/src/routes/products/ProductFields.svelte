@@ -4,10 +4,13 @@
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { display } from '#lib/display.svelte.js';
 	import { euros } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 
+	import { timeUnits, type Environment } from '../machines/machines.js';
 	import { resellerPrice } from './example.svelte.js';
 	import type { ProductForm } from './products.js';
 
@@ -15,6 +18,7 @@
 		form = $bindable(),
 		categories,
 		collections,
+		environments,
 		onchange,
 		fill = false,
 		part
@@ -24,15 +28,21 @@
 		categories: string[];
 		/** The names of the collections; a new one joins them once the product is saved. */
 		collections: string[];
-		/** Called when a category or collection is picked; typed fields report their changes through the form. */
-		onchange: (field: 'category' | 'collection') => void;
+		/** The environments a version can be made in; the choice shows only when there are several. */
+		environments: Environment[];
+		/**
+		 * Called when a category, collection or environment is picked; typed fields report their changes through the
+		 * form.
+		 */
+		onchange: (field: 'category' | 'collection' | 'environment_id') => void;
 		/** Lets the description grow to the height of its card. */
 		fill?: boolean;
-		/** Shows only the price, or only what names and describes the product. */
+		/** Shows only the price and where and how long a variant takes to make, or only what names and describes it. */
 		part?: 'price' | 'identity';
 	} = $props();
 
 	const euro = euros();
+	const environment = $derived(environments.find((item) => item.id === form.environment_id));
 </script>
 
 {#snippet vocabulary(
@@ -88,6 +98,45 @@
 				value={euro.format(resellerPrice({ price: form.price, divider: form.divider }))}
 			/>
 		</Field.Field>
+	</div>
+	<!-- Where and how long a variant takes to make. -->
+	<div class="grid items-start gap-4 sm:grid-cols-3">
+		<Field.Field>
+			<Field.Label for="product-labour-time" required hint={m.product_labour_time_hint()}>
+				{m.product_labour_time()}
+			</Field.Label>
+			<QuantityInput
+				id="product-labour-time"
+				required
+				bind:value={form.labour_time}
+				preferred={display.duration_unit}
+				units={timeUnits()}
+			/>
+		</Field.Field>
+		{#if environments.length > 1}
+			<Field.Field class="sm:col-span-2">
+				<Field.Label for="product-environment" required hint={m.product_environment_hint()}>
+					{m.product_environment()}
+				</Field.Label>
+				<Select.Root
+					type="single"
+					value={form.environment_id === null ? '' : String(form.environment_id)}
+					onValueChange={(picked) => {
+						form.environment_id = Number(picked);
+						onchange('environment_id');
+					}}
+				>
+					<Select.Trigger id="product-environment" aria-required="true" class="w-full">
+						{environment?.name ?? m.recipe_choose()}
+					</Select.Trigger>
+					<Select.Content>
+						{#each environments as item (item.id)}
+							<Select.Item value={String(item.id)} label={item.name} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</Field.Field>
+		{/if}
 	</div>
 {/if}
 {#if part !== 'price'}

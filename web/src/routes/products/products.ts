@@ -33,8 +33,9 @@ export type ListedProduct = ProductRecord & {
 export type VocabularyEntry = { id: number; name: string };
 
 /**
- * A product's fields as its form edits them: what names it, then its version's price, divider and description, an
- * empty name or description standing for none.
+ * A product's fields as its form edits them: what names it, then its version's price, divider, labour time in seconds,
+ * environment and description. An empty name or description stands for none, and no environment lets the API take
+ * the only one for a new product.
  */
 export type ProductForm = {
 	category: string;
@@ -42,16 +43,9 @@ export type ProductForm = {
 	name: string;
 	price: string;
 	divider: string;
-	description: string;
-};
-
-/**
- * A new product as its dialog edits it, with its first version's labour time and environment, none to let the API
- * take the only one.
- */
-export type NewProductForm = ProductForm & {
 	labour_time: string;
 	environment_id: number | null;
+	description: string;
 };
 
 /** An attribute, such as Couleur, with its values in their order. */
@@ -151,6 +145,8 @@ export function productForm(
 		name: product.name ?? '',
 		price: version?.price ?? '',
 		divider: version?.reseller_divider ?? '2.2',
+		labour_time: version?.labour_time ?? '',
+		environment_id: version?.environment_id ?? null,
 		description: version?.description ?? ''
 	};
 }
@@ -169,7 +165,7 @@ export function listEnvironments(): Promise<Environment[]> {
  * Creates the product of the form with its first version, then resolves to it; when the version is refused, the
  * product is deleted again, so nothing exists until both are.
  */
-export async function createProduct(form: NewProductForm) {
+export async function createProduct(form: ProductForm) {
 	const product = await ApiError.unwrap(
 		api.POST('/api/products', {
 			body: {

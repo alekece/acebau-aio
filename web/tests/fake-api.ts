@@ -1320,6 +1320,8 @@ export class FakeApi {
 				}
 				if (patch.price !== undefined) version.price = patch.price;
 				if (patch.reseller_divider !== undefined) version.reseller_divider = patch.reseller_divider;
+				if (patch.labour_time !== undefined) version.labour_time = patch.labour_time;
+				if (patch.environment_id !== undefined) version.environment_id = patch.environment_id;
 				if (patch.description !== undefined)
 					version.description = patch.description?.trim() || null;
 

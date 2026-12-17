@@ -257,12 +257,14 @@ its own page under it.
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
   unique together: a category and a collection hold one product without a name.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
-  reseller divider, the labour time of its variants and the environment they are made in, the description, the
-  files, the assembled 3D model, the options and the variants. The product shows its current version, whose
-  variants are listed and costed; choosing another version makes it current at once. **New version** adds the
-  version numbered after the last number the product gave and makes it current; it can start from the price, labour
-  time, environment, description and files of the current version until then, and from its options and variants. A
-  product's first version is made in the only environment when there is just one.
+  reseller divider, the labour time of its variants and the environment they are made in, the description, the files,
+  the assembled 3D model, the options and the variants. The product page shows its current version, whose variants are
+  listed and costed, and the version picker shows any other, kept in the address, without changing anything; the
+  version shown is the one edited, its labour time and environment included. The picker marks the current version; a
+  badge next to it says when the version shown is current, and **Rendre courante** makes it current otherwise. **New
+  version** adds the version numbered after the last number the product gave, makes it current and shows it; it can
+  start from the price, labour time, environment, description and files of the current version until then, and from
+  its options and variants. A product's first version is made in the only environment when there is just one.
 - A product always has a version: deleting its last one deletes the product, and deleting the current version asks
   for the version that becomes current in its place. A version's archived variants go with it like the others. Past
   sales never block a deletion: a sale keeps its own copy of the name, SKU and price.
@@ -271,6 +273,8 @@ its own page under it.
 - Creating asks for the category, collection, name, price, divider (2.2 by default), labour time and description,
   and for the environment when there is more than one. A copy starts from the labour time and environment of its
   source's current version.
+- Its page shows the price, divider, labour time and environment of the version shown in one card, **Prix et
+  fabrication**, the environment only when there is more than one, as at creation.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
   the version with its assembled 3D model, the fields, the options, the variants and the files (a notice, a visual, a
