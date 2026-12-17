@@ -61,8 +61,7 @@ pub enum ErrorCode {
     /// Another line of the variant's recipe already has this element: this material, or this printed piece version in
     /// this filament.
     RecipeElementTaken,
-    /// The listed items, current versions of a piece or a product that keeps other versions, would be deleted: another
-    /// version must become current first, or the deletion name a replacement.
+    /// The listed items would be deleted unless a replacement takes their place.
     ReplacementRequired,
     /// The replacement of a deleted item counts quantities in another unit than the listed items, which refer to the
     /// deleted item.
@@ -187,8 +186,7 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::RecipeElementTaken)
     }
 
-    /// `items`, current versions of a piece or a product that keeps other versions, would be deleted without a
-    /// replacement.
+    /// `items` would be deleted unless a replacement takes their place.
     pub fn replacement_required(items: Vec<Item>) -> Self {
         Self {
             items,
@@ -250,7 +248,7 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::InvalidValue(source) => {
                 if let Some(error) = source.downcast_ref::<ReplacementError>() {
                     return match error.clone() {
-                        ReplacementError::Missing(items) => Self::replacement_required(items),
+                        ReplacementError::Required(items) => Self::replacement_required(items),
                         ReplacementError::Unknown => Self::unknown_reference(),
                         ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
                         ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),

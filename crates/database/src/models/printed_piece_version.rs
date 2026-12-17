@@ -260,7 +260,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
     /// Deletes the version for good, with its print profiles, the recipe lines using it and its file when no other
     /// version holds it; deleting the piece's last version deletes the piece. Fails with [`Error::NotFound`] when it
-    /// does not exist, including when it is deleted meanwhile, and with [`ReplacementError::Missing`] naming it when it
+    /// does not exist, including when it is deleted meanwhile, and with [`ReplacementError::Required`] naming it when it
     /// is the piece's current version and the piece has others: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let piece_id = self
@@ -443,7 +443,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
                     .fetch_one(transaction.executor())
                     .await?;
 
-                    return Err(ReplacementError::Missing(vec![version.into()]).into());
+                    return Err(ReplacementError::Required(vec![version.into()]).into());
                 }
             }
             None => {}
@@ -641,7 +641,7 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            matches!(&error, Error::InvalidValue(source) if matches!(source.downcast_ref(), Some(ReplacementError::Missing(versions)) if versions.len() == 1 && versions[0].id == first.0)),
+            matches!(&error, Error::InvalidValue(source) if matches!(source.downcast_ref(), Some(ReplacementError::Required(versions)) if versions.len() == 1 && versions[0].id == first.0)),
             "{error:?}"
         );
 

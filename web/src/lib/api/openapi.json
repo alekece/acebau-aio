@@ -7950,7 +7950,7 @@
           },
           {
             "type": "string",
-            "description": "The listed items, current versions of a piece or a product that keeps other versions, would be deleted: another\nversion must become current first, or the deletion name a replacement.\n",
+            "description": "The listed items would be deleted unless a replacement takes their place.",
             "enum": [
               "replacement_required"
             ]

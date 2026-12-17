@@ -442,7 +442,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
     /// something else holds them; deleting the product's last version deletes the product. Fails with
     /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
-    /// [`ReplacementError::Missing`] naming it when it is the product's current version and the product has others:
+    /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
     /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
@@ -615,7 +615,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                     .fetch_one(transaction.executor())
                     .await?;
 
-                    return Err(ReplacementError::Missing(vec![version.into()]).into());
+                    return Err(ReplacementError::Required(vec![version.into()]).into());
                 }
             }
             None => {}
@@ -990,7 +990,7 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            matches!(&error, Error::InvalidValue(source) if matches!(source.downcast_ref(), Some(ReplacementError::Missing(versions)) if versions.len() == 1 && versions[0].id == current.id.0)),
+            matches!(&error, Error::InvalidValue(source) if matches!(source.downcast_ref(), Some(ReplacementError::Required(versions)) if versions.len() == 1 && versions[0].id == current.id.0)),
             "{error:?}"
         );
 

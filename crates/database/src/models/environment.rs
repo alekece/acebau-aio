@@ -195,7 +195,7 @@ impl<C: Connection> Repository<Environment> for C {
     }
 
     /// Deletes the environment for good, with its machines and the product versions made there, each as deleting the
-    /// version does. Fails with [`ReplacementError::Missing`] naming the versions made there that are the current
+    /// version does. Fails with [`ReplacementError::Required`] naming the versions made there that are the current
     /// version of a product with versions made elsewhere: another version of each must become current first.
     async fn delete(&mut self, id: EnvironmentId) -> Result<(), Error> {
         self.repository::<Environment>()
@@ -296,7 +296,7 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
         let current_versions: Vec<Item> = rows.into_iter().map(Item::from).collect();
 
         if !current_versions.is_empty() {
-            return Err(ReplacementError::Missing(current_versions).into());
+            return Err(ReplacementError::Required(current_versions).into());
         }
 
         // A current version goes last, so a product whose versions are all made here has no other left by then.
@@ -556,7 +556,7 @@ mod tests {
         assert!(
             matches!(
                 &error,
-                Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Missing(vec![
+                Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Required(vec![
                     item(ItemKind::ProductVersion, floor_v2.0, "Lamp Ondra Floor v2", vec![parent(ItemKind::Product, floor.0)]),
                 ]))
             ),
