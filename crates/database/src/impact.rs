@@ -21,7 +21,11 @@ pub enum ItemKind {
     Product,
     ProductVariant,
     ProductVersion,
+    ProductVersionFile,
+    ProductVersionOption,
     RecipeLine,
+    Referential,
+    ReferentialEntry,
 }
 
 /// The field through which an item refers to the item to delete.
@@ -30,12 +34,20 @@ pub enum ItemKind {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
 pub enum ReferenceField {
+    CategoryId,
+    CollectionId,
     EnvironmentId,
+    FileTypeId,
     FilamentId,
+    KindId,
     MachineModelId,
     MaterialId,
     PrintedPieceVersionId,
     SupplierId,
+    /// The value a variant takes for an option.
+    ValueId,
+    /// The values an option picks.
+    ValueIds,
 }
 
 /// An item another item belongs to.
@@ -56,7 +68,7 @@ pub struct Parent {
 pub enum Effect {
     /// The item is deleted with the item to delete, with what it takes along.
     Deleted,
-    /// The item is kept, and its field referring to the item to delete is emptied.
+    /// The item is kept, and its field referring to the item to delete is emptied, or loses it when it lists several.
     Cleared,
 }
 

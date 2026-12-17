@@ -1,8 +1,10 @@
 -- The items a deletion can touch or take along, by kind, each with what names it to a person and its parents: the kinds
--- and identifiers of the items it belongs to, outermost first. A product is named by its category, its collection and
--- its name, a version by its product and number, a variant by its SKU, an offer by its item and supplier, a recipe line
--- by its version, its variant's SKU and its piece or material, a printed piece by its reference, a piece version by its
--- piece and number, and a print profile by its piece version, machine model and nozzle diameter in millimetres.
+-- and identifiers of the items it belongs to, outermost first. A filament is named by its brand, kind and colour, a
+-- product by its category, its collection and its name, a version by its product and number, a variant by its SKU, an
+-- offer by its item and supplier, a recipe line by its version, its variant's SKU and its piece or material, a printed
+-- piece by its reference, a piece version by its piece and number, a print profile by its piece version, machine model
+-- and nozzle diameter in millimetres, a version's option by its version and its own name or its attribute's, and other
+-- items by their name.
 CREATE VIEW impact_items AS
 WITH named_products AS NOT MATERIALIZED (
     SELECT products.id, concat_ws(' ', category.name, collection.name, products.name) AS label
@@ -27,6 +29,12 @@ WITH named_products AS NOT MATERIALIZED (
 SELECT 'machine' AS kind, id, nickname AS label, '{}'::text[] AS parent_kinds, '{}'::bigint[] AS parent_ids
 FROM machines
 UNION ALL
+SELECT 'material', id, name, '{}', '{}'
+FROM materials
+UNION ALL
+SELECT 'filament', id, label, '{}', '{}'
+FROM named_filaments
+UNION ALL
 SELECT 'product', id, label, '{}', '{}'
 FROM named_products
 UNION ALL
@@ -37,6 +45,21 @@ SELECT 'product_variant', variants.id, variants.sku, ARRAY['product', 'product_v
     ARRAY[versions.product_id, versions.id]
 FROM product_variants AS variants
 JOIN versions ON versions.id = variants.product_version_id
+UNION ALL
+SELECT 'product_version_file', version_files.file_id, files.name, ARRAY['product', 'product_version'],
+    ARRAY[versions.product_id, versions.id]
+FROM product_version_files AS version_files
+JOIN files ON files.id = version_files.file_id
+JOIN versions ON versions.id = version_files.product_version_id
+UNION ALL
+SELECT 'product_version_option', options.id, versions.label || ' · ' || coalesce(options.name, referentials.name),
+    ARRAY['product', 'product_version'], ARRAY[versions.product_id, versions.id]
+FROM product_version_options AS options
+JOIN referentials ON referentials.id = options.referential_id
+JOIN versions ON versions.id = options.product_version_id
+UNION ALL
+SELECT 'referential_entry', id, name, ARRAY['referential'], ARRAY[referential_id]
+FROM referential_entries
 UNION ALL
 SELECT 'offer', offers.id, concat_ws(' · ', coalesce(materials.name, named_filaments.label), suppliers.name),
     ARRAY[CASE WHEN offers.material_id IS NULL THEN 'filament' ELSE 'material' END],

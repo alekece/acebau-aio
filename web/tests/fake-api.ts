@@ -1381,12 +1381,7 @@ export class FakeApi {
 		}
 
 		if (method === 'DELETE') {
-			for (const version of product.versions) {
-				if (version.model_file_id) this.files.delete(version.model_file_id);
-			}
-			for (const file of product.files) this.files.delete(file.id);
-			this.#deleteVariants((variant) => variant.productId === product.id);
-			this.products.splice(this.products.indexOf(product), 1);
+			this.#deleteProduct(product);
 
 			return route.fulfill({ status: 204 });
 		}
@@ -1988,6 +1983,16 @@ export class FakeApi {
 	}
 
 	/** Deletes the variants `deleted` keeps, with their photos and recipes. */
+	/** Deletes the product with its versions, their variants and their files. */
+	#deleteProduct(product: StoredProduct) {
+		for (const version of product.versions) {
+			if (version.model_file_id) this.files.delete(version.model_file_id);
+		}
+		for (const file of product.files) this.files.delete(file.id);
+		this.#deleteVariants((variant) => variant.productId === product.id);
+		this.products.splice(this.products.indexOf(product), 1);
+	}
+
 	#deleteVariants(deleted: (variant: StoredVariant) => boolean) {
 		for (const variant of this.variants.filter(deleted)) {
 			if (variant.photo_file_id) this.files.delete(variant.photo_file_id);
@@ -2251,17 +2256,8 @@ export class FakeApi {
 		if (method === 'DELETE') {
 			const replacementId = new URL(request.url()).searchParams.get('replacement_id');
 
-			if (referential.builtin === undefined) {
-				if (replacementId !== null) return FakeApi.#error(route, 422, 'invalid_input');
-
-				this.#deleteVariants((variant) =>
-					variant.values.some((value) => value.value_id === entry.id)
-				);
-				for (const option of this.products.flatMap((product) => product.options)) {
-					option.value_ids = option.value_ids.filter((value) => value !== entry.id);
-				}
-			} else if (replacementId === null) {
-				if (this.#entryUses(entry).length > 0) return FakeApi.#error(route, 409, 'entry_in_use');
+			if (replacementId === null) {
+				this.#clearUses(entry.id);
 			} else {
 				const replacement = stored.find(
 					(item) => item !== entry && item.id === Number(replacementId)
@@ -2270,7 +2266,7 @@ export class FakeApi {
 				if (!replacement) return FakeApi.#error(route, 422, 'unknown_reference');
 
 				if (!this.#moveUses(entry.id, replacement.id)) {
-					return FakeApi.#error(route, 409, 'name_taken');
+					return FakeApi.#error(route, 409, 'replacement_duplicates');
 				}
 			}
 
@@ -2399,12 +2395,25 @@ export class FakeApi {
 		const filamentKeys = this.#filaments.items.map((filament) =>
 			this.#filaments.key({ ...filament, kind_id: replaced(filament.kind_id) })
 		);
+		const variantKeys = this.variants.map((variant) =>
+			[variant.product_version_id, ...variant.values.map((value) => replaced(value.value_id))].join(
+				'\u0000'
+			)
+		);
 
 		if (
 			new Set(productKeys).size < productKeys.length ||
-			new Set(filamentKeys).size < filamentKeys.length
+			new Set(filamentKeys).size < filamentKeys.length ||
+			new Set(variantKeys).size < variantKeys.length
 		) {
 			return false;
+		}
+
+		for (const variant of this.variants) {
+			for (const value of variant.values) value.value_id = replaced(value.value_id);
+		}
+		for (const option of this.products.flatMap((product) => product.options)) {
+			option.value_ids = [...new Set(option.value_ids.map(replaced))];
 		}
 
 		for (const product of this.products) {
@@ -2418,6 +2427,30 @@ export class FakeApi {
 		for (const filament of this.#filaments.items) filament.kind_id = replaced(filament.kind_id);
 
 		return true;
+	}
+
+	/** Deletes what needs the entry `id`, products and variants, and clears it from what only uses it. */
+	#clearUses(id: number) {
+		for (const product of this.products.filter((product) =>
+			[product.category_id, product.collection_id].includes(id)
+		)) {
+			this.#deleteProduct(product);
+		}
+		this.#deleteVariants((variant) => variant.values.some((value) => value.value_id === id));
+		for (const product of this.products) {
+			for (const option of product.options) {
+				option.value_ids = option.value_ids.filter((value) => value !== id);
+			}
+			for (const file of product.files) {
+				if (file.file_type_id === id) file.file_type_id = null;
+			}
+		}
+		for (const material of this.#materials.items) {
+			if (material.category_id === id) material.category_id = null;
+		}
+		for (const filament of this.#filaments.items) {
+			if (filament.kind_id === id) filament.kind_id = null;
+		}
 	}
 
 	/** Why the API refuses a referential, if it does: a blank name, the plain shape, or a name another one has. */

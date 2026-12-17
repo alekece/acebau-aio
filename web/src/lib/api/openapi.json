@@ -6477,7 +6477,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Deletes a referential created by the user for good, with its entries, the options using it as their attribute and\nthe variants taking one of its values, with their photos unless something else holds them; listing its uses tells\nwhich beforehand.",
+        "summary": "Deletes a referential created by the user for good, with its entries, the options using it as their attribute and\nthe variants taking one of its values, with their photos unless something else holds them.",
         "operationId": "delete_referential",
         "parameters": [
           {
@@ -6806,7 +6806,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Deletes an entry of a referential for good. The items using a term of a vocabulary take the replacement instead,\nall at once; the variants taking the value of an attribute are deleted, with their photos unless something else\nholds them. Listing the entry's uses tells which beforehand.",
+        "summary": "Deletes an entry of a referential for good, with the products taking it as their category or collection and the\nvariants taking it as a value, and their files, 3D models and photos unless something else holds them; the\nmaterials, filaments and version files using it lose their category, kind or file type, and the options picking it\nlose that value. With a replacement, every item referring to it takes the replacement instead, all at once, and\nan option picking both keeps the replacement once.",
         "operationId": "delete_entry",
         "parameters": [
           {
@@ -6830,7 +6830,7 @@
           {
             "name": "replacement_id",
             "in": "query",
-            "description": "Another entry of the same built-in referential, which every item using the deleted entry takes instead.\nRequired when items use an entry of a built-in referential; refused for the value of an attribute.",
+            "description": "Another entry of the same referential, which every item referring to the deleted entry takes instead.",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ReferentialEntryId"
@@ -6839,7 +6839,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The entry is deleted, its uses moved to the replacement or deleted"
+            "description": "The entry is deleted, what refers to it moved to the replacement, deleted or cleared"
           },
           "404": {
             "description": "The referential has no entry with this identifier",
@@ -6852,7 +6852,7 @@
             }
           },
           "409": {
-            "description": "Items use the term and no replacement is given (`entry_in_use`), or the replacement would give two products the same category, collection and name, or two filaments the same brand, kind and colour (`name_taken`)",
+            "description": "The replacement would make the listed items alike another of theirs: two products of the same category, collection and name, two filaments of the same brand, kind and colour, or two variants of a version taking the same values (`replacement_duplicates`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6862,7 +6862,7 @@
             }
           },
           "422": {
-            "description": "The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or a replacement is given for the value of an attribute",
+            "description": "The query is malformed, or the replacement is not another entry of the referential (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6973,6 +6973,70 @@
         }
       }
     },
+    "/api/referentials/{referential_id}/entries/{referential_entry_id}/impact": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Lists what deleting an entry of a referential touches: the products taking it as their category or collection,\nnaming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and\nversion files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,\ncleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion\ntakes its place in each named field.",
+        "operationId": "get_entry_impact",
+        "parameters": [
+          {
+            "name": "referential_id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          },
+          {
+            "name": "referential_entry_id",
+            "in": "path",
+            "description": "The entry's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialEntryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the entry touches, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/referentials/{referential_id}/entries/{referential_entry_id}/uses": {
       "get": {
         "tags": [
@@ -7016,6 +7080,71 @@
           },
           "404": {
             "description": "The referential has no entry with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/referentials/{referential_id}/impact": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the\noptions using it, each taking the variants taking one of its values.",
+        "operationId": "get_referential_impact",
+        "parameters": [
+          {
+            "name": "referential_id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the referential deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No referential has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The referential is built in",
             "content": {
               "application/json": {
                 "schema": {
@@ -7908,13 +8037,6 @@
           },
           {
             "type": "string",
-            "description": "Items use the referential entry, which a replacement must take the place of before it is deleted.",
-            "enum": [
-              "entry_in_use"
-            ]
-          },
-          {
-            "type": "string",
             "description": "The piece version already has a print profile for this machine model and nozzle diameter.",
             "enum": [
               "profile_taken"
@@ -8315,7 +8437,11 @@
           "product",
           "product_variant",
           "product_version",
-          "recipe_line"
+          "product_version_file",
+          "product_version_option",
+          "recipe_line",
+          "referential",
+          "referential_entry"
         ]
       },
       "LifetimeStatus": {
@@ -11085,12 +11211,18 @@
         "type": "string",
         "description": "The field through which an item refers to the item to delete.",
         "enum": [
+          "category_id",
+          "collection_id",
           "environment_id",
+          "file_type_id",
           "filament_id",
+          "kind_id",
           "machine_model_id",
           "material_id",
           "printed_piece_version_id",
-          "supplier_id"
+          "supplier_id",
+          "value_id",
+          "value_ids"
         ]
       },
       "ReferentialEntryId": {
