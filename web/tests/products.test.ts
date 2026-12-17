@@ -886,6 +886,8 @@ test('unpicking a value or removing an option lists the variants deleted with it
 	await expect(confirmation).toContainText('NUV-LAM-L-CA');
 	await expect(confirmation).toContainText('NUV-LAM-M-CA');
 	await expect(confirmation).not.toContainText('NUV-LAM-M-BL');
+	// The list of values closes, so it cannot cover the confirmation.
+	await expect(page.getByRole('listbox')).toBeHidden();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText(['NUV-LAM-M-BL']);
 	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-M-BL']);
