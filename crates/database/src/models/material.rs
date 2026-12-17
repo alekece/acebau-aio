@@ -8,7 +8,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, Item,
-    ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
     impact::ItemRow,
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
@@ -369,13 +369,11 @@ impl<C: Connection> Repository<Material> for C {
 
         Ok(Impact::from_rows(rows))
     }
-}
 
-impl<C: Connection> Replace<Material> for C {
     /// Gives the recipe lines using it the replacement material, then deletes it with its offers. Fails with
     /// [`ReplacementError::OtherUnit`] naming its recipe lines when the replacement is counted in another unit, and
     /// with [`ReplacementError::Duplicates`] naming its recipe lines in a variant that has a line of the replacement.
-    async fn delete_replacing(&mut self, id: MaterialId, replacement_id: MaterialId) -> Result<(), Error> {
+    async fn replace(&mut self, id: MaterialId, replacement_id: MaterialId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
         transaction
@@ -436,15 +434,18 @@ impl<C: Connection> Replace<Material> for C {
 
 #[cfg(test)]
 mod tests {
+    use acebau_unit::Scalar;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database, ItemKind, ReferenceField, ReplacementError,
+        models::{NewRecipeLine, ProductVariantId, RecipeLine},
         testing::{
             assert_deletion_impact_contract, assert_expanded_repository_contract, assert_replacement_contract,
             assert_repository_contract, name, store_catalogue, touched,
         },
+        types::Positive,
     };
 
     fn material(label: &str) -> NewMaterial {
@@ -527,7 +528,7 @@ mod tests {
 
         let error = database
             .repository::<Material>()
-            .delete_replacing(MaterialId(1), MaterialId(2))
+            .replace(MaterialId(1), MaterialId(2))
             .await
             .unwrap_err();
 
@@ -551,19 +552,35 @@ mod tests {
             .await
             .unwrap();
 
-        let cord_line: i64 = sqlx::query_scalar(
-            "INSERT INTO recipe_lines (product_variant_id, material_id, material_unit, quantity) \
-             VALUES ($1, $2, 'metre', 2) RETURNING id",
-        )
-        .bind(catalogue.product_variant)
-        .bind(cord.id)
-        .fetch_one(database.executor())
-        .await
-        .unwrap();
+        assert_replacement_contract::<Material>(&mut database, MaterialId(1), cord.id, MaterialId(999)).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_cannot_duplicate_a_recipe_line_of_its_variant(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        let cord = database
+            .repository::<Material>()
+            .insert(&material("Cordon"))
+            .await
+            .unwrap();
+
+        database
+            .repository::<RecipeLine>()
+            .insert(&(
+                ProductVariantId(catalogue.product_variant),
+                NewRecipeLine::Material {
+                    material_id: cord.id,
+                    quantity: Positive::new(Scalar::from_number(2)).unwrap(),
+                },
+            ))
+            .await
+            .unwrap();
 
         let error = database
             .repository::<Material>()
-            .delete_replacing(MaterialId(1), cord.id)
+            .replace(MaterialId(1), cord.id)
             .await
             .unwrap_err();
 
@@ -580,13 +597,5 @@ mod tests {
             [(ItemKind::RecipeLine, catalogue.material_line)],
             "a variant has one line per material"
         );
-
-        sqlx::query("DELETE FROM recipe_lines WHERE id = $1")
-            .bind(cord_line)
-            .execute(database.executor())
-            .await
-            .unwrap();
-
-        assert_replacement_contract::<Material>(&mut database, MaterialId(1), cord.id, MaterialId(999)).await;
     }
 }

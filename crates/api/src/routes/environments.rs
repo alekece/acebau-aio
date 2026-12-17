@@ -140,7 +140,7 @@ pub async fn delete_environment(
     if let Some(replacement_id) = query.replacement_id {
         database
             .repository::<Environment>()
-            .delete_replacing(environment_id, replacement_id)
+            .replace(environment_id, replacement_id)
             .await?;
 
         return Ok(StatusCode::NO_CONTENT);

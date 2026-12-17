@@ -187,7 +187,7 @@ pub async fn delete_material(
     material_id: Path<MaterialId>,
     replacement: Query<crud::Replacement<MaterialId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_replacing::<Material>(database, material_id, replacement).await
+    crud::delete_or_replace::<Material>(database, material_id, replacement).await
 }
 
 /// Lists the offers of a material, from the oldest.

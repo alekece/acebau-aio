@@ -6,7 +6,7 @@ use derive_more::{Deref, DerefMut};
 
 use crate::{
     Connection, Entity, Error, Expandable, Expanded, Identity, Impact, Page, PageQuery, ReadOnlyRepository, Record,
-    Replace, Repository, Singleton, Transaction, View,
+    Repository, Singleton, Transaction, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -119,12 +119,14 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         self.connection.deletion_impact(id)
     }
 
-    /// See [`Replace::delete_replacing`].
-    pub fn delete_replacing(self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
+    /// See [`Repository::replace`].
+    pub fn replace(self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
     where
-        C: Replace<E>,
+        C: Connection,
+        E::Id: Copy + PartialEq + Send,
+        for<'t> Transaction<'t>: Repository<E>,
     {
-        self.connection.delete_replacing(id, replacement_id)
+        self.connection.replace(id, replacement_id)
     }
 
     /// See [`Repository::insert_then_expand`].

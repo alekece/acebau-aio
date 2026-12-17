@@ -38,7 +38,7 @@ pub use crate::{
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
-    replacement::{Replace, ReplacementError},
+    replacement::ReplacementError,
     repository::{ReadOnlyRepository, Repository},
     singleton::Singleton,
     sql::TryFromSql,

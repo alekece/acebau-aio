@@ -9,7 +9,7 @@ use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
-    Replace, Repository, SqlCompat, Validated,
+    Repository, SqlCompat, Validated,
     handle::AsRepository,
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
@@ -237,6 +237,32 @@ impl<C: Connection> Repository<Environment> for C {
 
         Ok(Impact::from_rows(rows))
     }
+
+    /// Gives its machines and the product versions made there the replacement environment, then deletes it.
+    async fn replace(&mut self, id: EnvironmentId, replacement_id: EnvironmentId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction
+            .repository::<Environment>()
+            .ensure_replaceable(id, replacement_id)
+            .await?;
+
+        for query in [
+            "UPDATE machines SET environment_id = $2 WHERE environment_id = $1",
+            "UPDATE product_versions SET environment_id = $2 WHERE environment_id = $1",
+        ] {
+            sqlx::query(query)
+                .bind(id)
+                .bind(replacement_id)
+                .execute(transaction.executor())
+                .await?;
+        }
+
+        transaction.repository::<Environment>().delete(id).await?;
+        transaction.commit().await?;
+
+        Ok(())
+    }
 }
 
 impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
@@ -276,34 +302,6 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
         transaction.commit().await?;
 
         Ok(removed_file_keys)
-    }
-}
-
-impl<C: Connection> Replace<Environment> for C {
-    /// Gives its machines and the product versions made there the replacement environment, then deletes it.
-    async fn delete_replacing(&mut self, id: EnvironmentId, replacement_id: EnvironmentId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction
-            .repository::<Environment>()
-            .ensure_replaceable(id, replacement_id)
-            .await?;
-
-        for query in [
-            "UPDATE machines SET environment_id = $2 WHERE environment_id = $1",
-            "UPDATE product_versions SET environment_id = $2 WHERE environment_id = $1",
-        ] {
-            sqlx::query(query)
-                .bind(id)
-                .bind(replacement_id)
-                .execute(transaction.executor())
-                .await?;
-        }
-
-        transaction.repository::<Environment>().delete(id).await?;
-        transaction.commit().await?;
-
-        Ok(())
     }
 }
 

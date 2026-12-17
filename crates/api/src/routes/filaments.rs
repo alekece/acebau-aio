@@ -250,7 +250,7 @@ pub async fn delete_filament(
     filament_id: Path<FilamentId>,
     replacement: Query<crud::Replacement<FilamentId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_replacing::<Filament>(database, filament_id, replacement).await
+    crud::delete_or_replace::<Filament>(database, filament_id, replacement).await
 }
 
 /// Lists the offers of a filament, from the oldest, each with its price history.

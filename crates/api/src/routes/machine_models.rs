@@ -136,7 +136,7 @@ pub async fn delete_machine_model(
     machine_model_id: Path<MachineModelId>,
     replacement: Query<crud::Replacement<MachineModelId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_replacing::<MachineModel>(database, machine_model_id, replacement).await
+    crud::delete_or_replace::<MachineModel>(database, machine_model_id, replacement).await
 }
 
 /// Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model
