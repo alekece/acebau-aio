@@ -570,7 +570,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             .ensure_of(referential_id, id)
             .await?;
 
-        let rows = sqlx::query_as(with_impact_items(", touched_products AS ( \
+        let rows = sqlx::query_as(with_impact_items(
+            ", touched_products AS ( \
                  SELECT id, CASE category_id WHEN $1 THEN 'category_id' ELSE 'collection_id' END AS field \
                  FROM products WHERE $1 IN (category_id, collection_id) \
              ) \
@@ -600,7 +601,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
              WHERE items.kind = 'product_variant' AND EXISTS ( \
                  SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = $1 \
              ) \
-             ORDER BY kind, label, id"))
+             ORDER BY kind, label, id",
+        ))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;

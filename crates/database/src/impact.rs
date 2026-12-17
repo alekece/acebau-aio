@@ -14,8 +14,8 @@ const IMPACT_ITEMS: &str = concat!(
     ")"
 );
 
-/// The query `WITH impact_items AS (...) {rest}`, where `rest` continues the `WITH` clause with a comma or is the
-/// statement. Taking `&'static str` keeps this the one place a query is built from text, so no runtime text reaches it.
+/// The query `WITH impact_items AS (...) {rest}`, where `rest` either continues the `WITH` clause after a comma or is
+/// the statement.
 pub(crate) fn with_impact_items(rest: &'static str) -> AssertSqlSafe<String> {
     AssertSqlSafe(format!("WITH {IMPACT_ITEMS} {rest}"))
 }
