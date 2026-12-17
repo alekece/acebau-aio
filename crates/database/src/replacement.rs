@@ -7,6 +7,9 @@ use crate::{Entity, Error, Handle, Item, ReadOnlyRepository, handle::AsRepositor
 /// Why a replacement cannot take the place of a deleted item.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ReplacementError {
+    /// These items would be deleted unless a replacement takes their place.
+    #[error("items would be deleted unless a replacement takes their place")]
+    Required(Vec<Item>),
     /// The replacement is not another existing item of the deleted item's kind.
     #[error("the replacement is not another item of the deleted item's kind")]
     Unknown,

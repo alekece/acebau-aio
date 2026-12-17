@@ -95,7 +95,8 @@ pub async fn update_environment(
 
 /// Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming
 /// `environment_id`, which a replacement given to the deletion takes instead. A version takes its variants along, and
-/// its product when every version of the product is made there.
+/// its product when every version of the product is made there. Without a replacement, the deletion is refused while a
+/// listed version is the current version of a product with versions made elsewhere.
 #[utoipa::path(
     get,
     path = "/api/environments/{environment_id}/deletion-impact",
@@ -115,7 +116,8 @@ pub async fn get_environment_deletion_impact(
 }
 
 /// Deletes an environment for good, with its machines and the product versions made there, as deleting each version
-/// does, unless a replacement takes them.
+/// does, unless a replacement takes them. Without a replacement, a version made there that is the current version of a
+/// product with versions made elsewhere needs another version of the product made current first.
 #[utoipa::path(
     delete,
     path = "/api/environments/{environment_id}",
@@ -127,7 +129,7 @@ pub async fn get_environment_deletion_impact(
     responses(
         (status = NO_CONTENT, description = "The environment is deleted, its machines and the product versions made there moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another environment (`unknown_reference`); nothing changes", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another environment (`unknown_reference`), or, without a replacement, the listed versions made there are the current versions of products with versions made elsewhere (`replacement_required`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -665,6 +667,39 @@ mod tests {
             ])
         );
 
+        let floor_uri = format!("/api/products/{}", versions[1].0["id"]);
+        let (status, error) = app.delete(&uri).await;
+
+        assert_eq!(
+            (status, &error["code"], &error["items"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("replacement_required"),
+                &json!([{
+                    "kind": "product_version",
+                    "id": versions[2].1["id"],
+                    "label": "Lamp Ondra Floor v2",
+                    "parents": [{ "kind": "product", "id": versions[2].0["id"] }],
+                }])
+            ),
+            "a current version with versions made elsewhere needs another current version first"
+        );
+        assert_eq!(
+            app.get(&format!("{uri}/deletion-impact")).await,
+            (StatusCode::OK, impact),
+            "a refused deletion changes nothing"
+        );
+        assert_eq!(
+            app.json(
+                "PATCH",
+                &floor_uri,
+                &json!({ "current_version_id": versions[1].1["id"] })
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+
         let (status, body) = app.delete(&uri).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
@@ -685,7 +720,7 @@ mod tests {
 
         assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 0);
 
-        let (status, floor) = app.get(&format!("/api/products/{}", versions[1].0["id"])).await;
+        let (status, floor) = app.get(&floor_uri).await;
 
         assert_eq!(status, StatusCode::OK, "a product keeps its versions made elsewhere");
         assert_eq!(floor["current_version_id"], versions[1].1["id"]);

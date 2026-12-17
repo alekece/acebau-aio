@@ -34,6 +34,9 @@ pub enum Error {
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),
+    /// The replacement given to a deletion cannot take the deleted item's place, or the deletion needs one.
+    #[error(transparent)]
+    Replacement(ReplacementError),
     /// Work that needs the isolation level `required` would join a transaction running at the weaker `actual`.
     #[error("the work needs the isolation level {required:?}, but its transaction runs at {actual:?}")]
     IsolationLevel {
@@ -195,7 +198,7 @@ impl From<RecipeLineError> for Error {
 
 impl From<ReplacementError> for Error {
     fn from(error: ReplacementError) -> Self {
-        Self::InvalidValue(Box::new(error))
+        Self::Replacement(error)
     }
 }
 

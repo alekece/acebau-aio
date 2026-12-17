@@ -17,6 +17,7 @@ const messages: Record<ErrorCode, () => string> = {
 	sku_taken: m.error_sku_taken,
 	recipe_line_kind_mismatch: m.error_recipe_line_kind_mismatch,
 	recipe_element_taken: m.error_recipe_element_taken,
+	replacement_required: m.error_replacement_required,
 	replacement_unit_mismatch: m.error_replacement_unit_mismatch,
 	replacement_duplicates: m.error_replacement_duplicates,
 	not_found: m.error_not_found,
@@ -26,13 +27,15 @@ const messages: Record<ErrorCode, () => string> = {
 	cross_origin_request: m.error_cross_origin_request
 };
 
-/** A failed API request, with the error code the API answered, if it answered at all. */
+/** A failed API request, with the error code the API answered, if it answered at all, and the items it names. */
 export class ApiError extends Error {
 	readonly code: ErrorCode | undefined;
+	readonly items: components['schemas']['Item'][];
 
-	constructor(code: ErrorCode | undefined) {
+	constructor(code: ErrorCode | undefined, items: components['schemas']['Item'][] = []) {
 		super(code ?? 'unreachable');
 		this.code = code;
+		this.items = items;
 	}
 
 	/** Waits for a request made with the typed client: its data, or an `ApiError` when it failed. */
@@ -47,16 +50,26 @@ export class ApiError extends Error {
 			throw new ApiError(undefined);
 		}
 
-		if (!result.response.ok) throw new ApiError(ApiError.#codeOf(result.error));
+		if (!result.response.ok)
+			throw new ApiError(ApiError.#codeOf(result.error), ApiError.#itemsOf(result.error));
 
 		return result.data as Data;
 	}
 
-	/** The translated reason of a failure, from its error code. */
+	/** The translated reason of a failure, from its error code, followed by the labels of the items it names. */
 	static message(error: unknown) {
-		const code = error instanceof ApiError ? error.code : undefined;
+		if (!(error instanceof ApiError) || !error.code) return m.error_unreachable();
 
-		return code ? messages[code]() : m.error_unreachable();
+		const labels = error.items.map((item) => item.label).join(', ');
+
+		return `${messages[error.code]()} ${labels}`.trim();
+	}
+
+	static #itemsOf(body: unknown) {
+		const items =
+			typeof body === 'object' && body !== null && 'items' in body ? body.items : undefined;
+
+		return Array.isArray(items) ? (items as components['schemas']['Item'][]) : [];
 	}
 
 	static #codeOf(body: unknown) {

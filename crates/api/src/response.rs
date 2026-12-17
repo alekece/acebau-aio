@@ -61,6 +61,8 @@ pub enum ErrorCode {
     /// Another line of the variant's recipe already has this element: this material, or this printed piece version in
     /// this filament.
     RecipeElementTaken,
+    /// The listed items would be deleted unless a replacement takes their place.
+    ReplacementRequired,
     /// The replacement of a deleted item counts quantities in another unit than the listed items, which refer to the
     /// deleted item.
     ReplacementUnitMismatch,
@@ -184,6 +186,14 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::RecipeElementTaken)
     }
 
+    /// `items` would be deleted unless a replacement takes their place.
+    pub fn replacement_required(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::ReplacementRequired)
+        }
+    }
+
     /// The replacement of a deleted item counts quantities in another unit than `items`, which refer to the deleted
     /// item.
     pub fn replacement_unit_mismatch(items: Vec<Item>) -> Self {
@@ -235,15 +245,15 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
                 return Self::recipe_line_kind_mismatch();
             }
+            DatabaseError::Replacement(error) => {
+                return match error {
+                    ReplacementError::Required(items) => Self::replacement_required(items),
+                    ReplacementError::Unknown => Self::unknown_reference(),
+                    ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
+                    ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),
+                };
+            }
             DatabaseError::InvalidValue(source) => {
-                if let Some(error) = source.downcast_ref::<ReplacementError>() {
-                    return match error.clone() {
-                        ReplacementError::Unknown => Self::unknown_reference(),
-                        ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
-                        ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),
-                    };
-                }
-
                 return match source.downcast_ref::<ReferentialEntryError>() {
                     Some(ReferentialEntryError::InUse) => Self::entry_in_use(),
                     Some(ReferentialEntryError::UnknownReplacement) => Self::unknown_reference(),

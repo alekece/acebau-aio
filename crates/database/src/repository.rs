@@ -112,8 +112,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// Gives every item referring to the record `id` the record `replacement_id` instead, then deletes the record for
     /// good as [`Repository::delete`] does, in one transaction: nothing changes when it fails. By default nothing
     /// refers to it, so a type whose records nothing refers to need not implement it. Fails with [`Error::NotFound`]
-    /// when the record does not exist, and with [`Error::InvalidValue`] holding a
-    /// [`ReplacementError`](crate::ReplacementError) when the replacement cannot take its place.
+    /// when the record does not exist, and with [`Error::Replacement`] when the replacement cannot take its place.
     fn replace(&mut self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
     where
         Self: Connection,

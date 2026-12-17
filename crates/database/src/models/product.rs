@@ -9,7 +9,8 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat,
     handle::AsRepository,
     models::{
         Collections, File, FileId, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId,
@@ -314,6 +315,32 @@ impl<C: Connection> Repository<Product> for C {
 
         Ok(())
     }
+
+    /// Its versions, which are part of it, each taking its variants.
+    async fn deletion_impact(&mut self, id: ProductId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Product>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(
+            "SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+             FROM impact_items AS items \
+             JOIN product_versions AS versions ON items.kind = 'product_version' AND items.id = versions.id \
+             WHERE versions.product_id = $1 \
+             UNION ALL SELECT 'product_version', versions.id, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             JOIN product_versions AS versions ON versions.id = variants.product_version_id \
+             WHERE versions.product_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
+    }
 }
 
 impl<C: Connection> Handle<'_, C, Product, AsRepository> {
@@ -356,8 +383,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_repository_contract, name, product},
+        Database, Item, ItemKind,
+        testing::{
+            assert_deletion_impact_contract, assert_repository_contract, name, product, store_catalogue, touched,
+        },
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -397,6 +426,49 @@ mod tests {
             },
             |row| row.name = Some(name("Wall")),
             |row| &row.name,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_product_takes_its_versions_with_their_variants(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let floor = database
+            .repository::<Product>()
+            .insert(&product("Floor"))
+            .await
+            .unwrap();
+        let variant = touched(
+            ItemKind::ProductVariant,
+            catalogue.product_variant,
+            "DESK-A",
+            &[
+                (ItemKind::Product, catalogue.product),
+                (ItemKind::ProductVersion, catalogue.product_version),
+            ],
+            None,
+        );
+
+        assert_deletion_impact_contract::<Product>(
+            &mut database,
+            Some(floor.id),
+            ProductId(catalogue.product),
+            &[DeletionImpact {
+                takes: vec![Item {
+                    kind: variant.kind,
+                    id: variant.id,
+                    label: variant.label,
+                    parents: variant.parents,
+                }],
+                ..touched(
+                    ItemKind::ProductVersion,
+                    catalogue.product_version,
+                    "Lamp Ondra Desk v1",
+                    &[(ItemKind::Product, catalogue.product)],
+                    None,
+                )
+            }],
         )
         .await;
     }

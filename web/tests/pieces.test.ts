@@ -32,10 +32,15 @@ async function addVersion(page: Page, copied = 'Version vierge') {
 	await page.getByRole('menuitem', { name: copied, exact: true }).click();
 }
 
-/** Deletes the version shown once confirmed. */
-async function deleteVersion(page: Page) {
+/** Deletes the current version, the version `replacement` becoming current in its place. */
+async function deleteVersion(page: Page, replacement: string) {
+	const confirmation = page.getByRole('alertdialog');
+
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeDisabled();
+	await confirmation.getByRole('combobox', { name: 'Version qui devient courante' }).click();
+	await page.getByRole('option', { name: replacement, exact: true }).click();
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 }
 
 /** A fake API with two machine models and `pieces`. */
@@ -269,7 +274,9 @@ test('duplicates a piece with its description and without its file', async ({ pa
 	await expect(page.getByLabel(VERSION_FILE, { exact: true })).toBeAttached();
 });
 
-test('copies a version, then deletes versions down to the piece', async ({ page }) => {
+test('copies a version, then deletes versions down to the piece, a replacement becoming current', async ({
+	page
+}) => {
 	const api = new FakeApi(
 		[],
 		[],
@@ -289,11 +296,13 @@ test('copies a version, then deletes versions down to the piece', async ({ page 
 		]
 	);
 
+	const picker = page.getByRole('combobox', { name: 'Version', exact: true });
+
 	await open(page, api, '/components/pieces/1');
 	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
 
 	await addVersion(page, 'v1');
-	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
+	await expect(picker).toHaveText('v3');
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 	await expect(page.locator('#piece-description')).toHaveValue("À imprimer à l'envers.");
 
@@ -305,15 +314,15 @@ test('copies a version, then deletes versions down to the piece', async ({ page 
 	await expect(page.getByText('socle-v3.3mf')).toBeVisible();
 	expect(api.files.get(first.file_id!)?.content.toString()).toBe('v1');
 
-	await deleteVersion(page);
-	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	await deleteVersion(page, 'v1');
+	await expect(picker).toHaveText('v1');
 	expect(api.pieces[0].versions.map((version) => version.number)).toEqual([1, 2]);
 
-	await deleteVersion(page);
-	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
-	await page.getByRole('combobox', { name: 'Version' }).click();
+	await deleteVersion(page, 'v2');
+	await expect(picker).toHaveText('v2');
+	await picker.click();
 	await expect(page.getByRole('option', { name: 'v3' })).toBeDisabled();
-	await expect(page.getByRole('option', { name: 'v2' })).toBeDisabled();
+	await expect(page.getByRole('option', { name: 'v1' })).toBeDisabled();
 	await page.keyboard.press('Escape');
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
@@ -324,6 +333,55 @@ test('copies a version, then deletes versions down to the piece', async ({ page 
 	await expect(page).toHaveURL(/\/components$/);
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
 	expect(api.files.size).toBe(0);
+});
+
+test('refuses to delete a version whose recipe lines the replacement already has, naming the piece', async ({
+	page
+}) => {
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{ filament_kind: [{ name: 'PLA' }] },
+		[{ name: 'Taille', shape: 'code', entries: [{ name: 'M' }] }],
+		[{ reference: 'ONDRA-SOCLE-M' }],
+		[],
+		[
+			{
+				category: 'Lampe',
+				collection: 'Ondra',
+				options: [{ attribute: 'Taille', values: ['M'] }],
+				variants: [['M']]
+			}
+		],
+		[{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' }]
+	);
+
+	await open(page, api, '/components/pieces/1');
+	await addVersion(page);
+	api.addRecipeLine(1, {
+		kind: 'printed_piece',
+		printed_piece_id: 1,
+		printed_piece_version_id: 1,
+		filament_id: 1,
+		count: 1
+	});
+	api.addRecipeLine(1, {
+		kind: 'printed_piece',
+		printed_piece_id: 1,
+		printed_piece_version_id: 2,
+		filament_id: 1,
+		count: 1
+	});
+	await page.reload();
+	await deleteVersion(page, 'v1');
+
+	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
+		'Les éléments listés existent déjà pour le remplaçant'
+	);
+	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText('ONDRA-SOCLE-M');
+	expect(api.pieces[0].versions).toHaveLength(2);
 });
 
 test('keeps a description typed while a file uploads, then saves it', async ({ page }) => {

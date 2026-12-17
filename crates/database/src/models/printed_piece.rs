@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
-    Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
     models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
     types::{NonBlank, Positive},
@@ -277,6 +277,37 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
         Ok(())
     }
+
+    /// Its versions, which are part of it, each taking its print profiles, and the recipe lines using them, which name
+    /// `printed_piece_version_id`.
+    async fn deletion_impact(&mut self, id: PrintedPieceId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<PrintedPiece>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(
+            "SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+             FROM impact_items AS items \
+             JOIN printed_piece_versions AS versions ON items.kind = 'printed_piece_version' AND items.id = versions.id \
+             WHERE versions.printed_piece_id = $1 \
+             UNION ALL SELECT 'printed_piece_version', versions.id, items.*, 'deleted', NULL \
+             FROM impact_items AS items \
+             JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
+             JOIN printed_piece_versions AS versions ON versions.id = profiles.printed_piece_version_id \
+             WHERE versions.printed_piece_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'deleted', 'printed_piece_version_id' FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.printed_piece_id = $1 \
+             ORDER BY kind, label, id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
+    }
 }
 
 impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
@@ -335,9 +366,12 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
+        Database, Item, ItemKind, ReferenceField,
         models::PrintedPieceVersion,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, file, name, piece},
+        testing::{
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_repository_contract, file,
+            name, piece, store_catalogue, touched,
+        },
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -399,5 +433,56 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_piece_takes_its_versions_with_their_profiles_and_the_recipe_lines_using_them(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let profile = touched(
+            ItemKind::PrintProfile,
+            catalogue.print_profile,
+            "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+            &[
+                (ItemKind::PrintedPiece, catalogue.printed_piece),
+                (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),
+            ],
+            None,
+        );
+
+        assert_deletion_impact_contract::<PrintedPiece>(
+            &mut database,
+            None,
+            PrintedPieceId(catalogue.printed_piece),
+            &[
+                DeletionImpact {
+                    takes: vec![Item {
+                        kind: profile.kind,
+                        id: profile.id,
+                        label: profile.label,
+                        parents: profile.parents,
+                    }],
+                    ..touched(
+                        ItemKind::PrintedPieceVersion,
+                        catalogue.printed_piece_version,
+                        "DESK-FOOT v1",
+                        &[(ItemKind::PrintedPiece, catalogue.printed_piece)],
+                        None,
+                    )
+                },
+                touched(
+                    ItemKind::RecipeLine,
+                    catalogue.piece_line,
+                    "Lamp Ondra Desk v1 · DESK-A · DESK-FOOT",
+                    &[
+                        (ItemKind::Product, catalogue.product),
+                        (ItemKind::ProductVersion, catalogue.product_version),
+                        (ItemKind::ProductVariant, catalogue.product_variant),
+                    ],
+                    Some(ReferenceField::PrintedPieceVersionId),
+                ),
+            ],
+        )
+        .await;
     }
 }

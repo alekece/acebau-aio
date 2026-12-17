@@ -447,7 +447,7 @@ mod tests {
 
         assert_deletion_impact_contract::<Filament>(
             &mut database,
-            FilamentId(2),
+            Some(FilamentId(2)),
             FilamentId(1),
             &[
                 touched(
@@ -506,12 +506,8 @@ mod tests {
             .await
             .unwrap_err();
 
-        let Error::InvalidValue(source) = error else {
+        let Error::Replacement(ReplacementError::Duplicates(duplicates)) = error else {
             panic!("{error:?}")
-        };
-
-        let Some(ReplacementError::Duplicates(duplicates)) = source.downcast_ref::<ReplacementError>() else {
-            panic!("{source:?}")
         };
 
         assert_eq!(

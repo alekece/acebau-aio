@@ -10,8 +10,10 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
+    impact::ItemRow,
     models::{
         Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
         ProductVersionOption,
@@ -438,13 +440,37 @@ impl<C: Connection> Repository<ProductVersion> for C {
     }
 
     /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
-    /// something else holds them. When it was current, the product's highest remaining version becomes current; when it
-    /// was the last, the product is deleted. Fails with [`Error::NotFound`] when it does not exist, including when it
-    /// is deleted meanwhile.
+    /// something else holds them; deleting the product's last version deletes the product. Fails with
+    /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
+    /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
+    /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
 
-        self.repository::<ProductVersion>().delete_of(product_id, id).await?;
+        self.repository::<ProductVersion>()
+            .delete_of(product_id, id, None)
+            .await?;
+
+        Ok(())
+    }
+
+    /// Its variants, which are part of it, and its product when it is the product's last version.
+    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        self.repository::<ProductVersion>()
+            .deletion_impact_of(product_id, id)
+            .await
+    }
+
+    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
+    /// it with its variants.
+    async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        self.repository::<ProductVersion>()
+            .delete_of(product_id, id, Some(replacement_id))
+            .await?;
 
         Ok(())
     }
@@ -524,10 +550,17 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         Ok((Record { id, data: version }, removed_file_keys))
     }
 
-    /// Deletes the version `id` of the product `product_id` as [`Repository::delete`] does and returns the storage keys
-    /// of the files it removes. Fails with [`Error::NotFound`] when the product has no such version.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_of(mut self, product_id: ProductId, id: ProductVersionId) -> Result<Vec<String>, Error> {
+    /// Deletes the version `id` of the product `product_id` as [`Repository::delete`] does, or as
+    /// [`Repository::replace`] does when `replacement_id` is set, and returns the storage keys of the files it
+    /// removes. Fails with [`Error::NotFound`] when the product has no such version, and with
+    /// [`ReplacementError::Unknown`] when the replacement is no other version of the product. After the outermost
+    /// transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_of(
+        mut self,
+        product_id: ProductId,
+        id: ProductVersionId,
+        replacement_id: Option<ProductVersionId>,
+    ) -> Result<Vec<String>, Error> {
         let mut transaction = self.begin().await?;
         let product = transaction.repository::<Product>().lock(product_id).await?;
 
@@ -539,6 +572,54 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
+
+        let is_current = product.current_version_id == Some(id);
+
+        match replacement_id {
+            Some(replacement_id) => {
+                if replacement_id == id {
+                    return Err(ReplacementError::Unknown.into());
+                }
+
+                match transaction
+                    .repository::<ProductVersion>()
+                    .fetch_of(product_id, replacement_id)
+                    .await
+                {
+                    Err(Error::NotFound) => return Err(ReplacementError::Unknown.into()),
+                    result => result?,
+                };
+
+                if is_current {
+                    sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
+                        .bind(product_id)
+                        .bind(replacement_id)
+                        .execute(transaction.executor())
+                        .await?;
+                }
+            }
+            None if is_current => {
+                let has_others: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM product_versions WHERE product_id = $1 AND id <> $2)",
+                )
+                .bind(product_id)
+                .bind(id)
+                .fetch_one(transaction.executor())
+                .await?;
+
+                if has_others {
+                    let version = sqlx::query_as::<_, ItemRow>(
+                        "SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
+                    )
+                    .bind(id)
+                    .fetch_one(transaction.executor())
+                    .await?;
+
+                    return Err(ReplacementError::Required(vec![version.into()]).into());
+                }
+            }
+            None => {}
+        }
 
         let mut file_ids: Vec<FileId> =
             sqlx::query_scalar("DELETE FROM product_version_files WHERE product_version_id = $1 RETURNING file_id")
@@ -552,34 +633,16 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .fetch_all(transaction.executor())
                 .await?;
 
-        sqlx::query("DELETE FROM product_versions WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        if product.current_version_id == Some(id) {
-            let highest_version_id: Option<ProductVersionId> = sqlx::query_scalar(
-                "SELECT id FROM product_versions WHERE product_id = $1 ORDER BY number DESC LIMIT 1",
-            )
-            .bind(product_id)
-            .fetch_optional(transaction.executor())
-            .await?;
-
-            match highest_version_id {
-                Some(highest_version_id) => {
-                    sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
-                        .bind(product_id)
-                        .bind(highest_version_id)
-                        .execute(transaction.executor())
-                        .await?;
-                }
-                None => {
-                    sqlx::query("DELETE FROM products WHERE id = $1")
-                        .bind(product_id)
-                        .execute(transaction.executor())
-                        .await?;
-                }
-            }
+        if is_current && replacement_id.is_none() {
+            sqlx::query("DELETE FROM products WHERE id = $1")
+                .bind(product_id)
+                .execute(transaction.executor())
+                .await?;
+        } else {
+            sqlx::query("DELETE FROM product_versions WHERE id = $1")
+                .bind(id)
+                .execute(transaction.executor())
+                .await?;
         }
 
         file_ids.extend(photo_file_ids.into_iter().flatten().chain(model_file_id));
@@ -590,6 +653,40 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
 
         Ok(removed_file_keys)
     }
+
+    /// What deleting the version `id` of the product `product_id` deletes with it, as
+    /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] when the product has no such version.
+    pub async fn deletion_impact_of(
+        mut self,
+        product_id: ProductId,
+        id: ProductVersionId,
+    ) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction
+            .repository::<ProductVersion>()
+            .fetch_of(product_id, id)
+            .await?;
+
+        let rows = sqlx::query_as(
+            "SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             WHERE variants.product_version_id = $2 \
+             UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
+             WHERE items.kind = 'product' AND items.id = $1 AND NOT EXISTS ( \
+                 SELECT FROM product_versions WHERE product_id = $1 AND id <> $2 \
+             ) \
+             ORDER BY kind, label, id",
+        )
+        .bind(product_id)
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
+    }
 }
 
 #[cfg(test)]
@@ -599,9 +696,12 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
+        Database, ItemKind,
         models::{NewProductVariant, NewProductVersionFile, ProductVariant, ReferentialEntryRef},
-        testing::{assert_repository_contract, file, first_version, name, product, store_environment},
+        testing::{
+            assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, file,
+            first_version, name, product, store_catalogue, store_environment, touched,
+        },
         types::Sku,
     };
 
@@ -683,7 +783,7 @@ mod tests {
 
         let removed_file_keys = database
             .repository::<ProductVersion>()
-            .delete_of(desk.id, v1.id)
+            .delete_of(desk.id, v1.id, None)
             .await
             .unwrap();
 
@@ -813,5 +913,99 @@ mod tests {
             |row| &row.number,
         )
         .await;
+    }
+
+    /// Stores the product Lamp Ondra Floor with two versions, the second current, and returns the first.
+    async fn store_floor_versions(database: &mut Database) -> ProductVersionId {
+        let environment_id = store_environment(database, "Annexe").await;
+        let floor = database
+            .repository::<Product>()
+            .insert(&product("Floor"))
+            .await
+            .unwrap();
+
+        let first = database
+            .repository::<ProductVersion>()
+            .insert(&(floor.id, first_version(environment_id)))
+            .await
+            .unwrap();
+
+        database
+            .repository::<ProductVersion>()
+            .insert(&(floor.id, NewProductVersion::default()))
+            .await
+            .unwrap();
+
+        first.id
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_product_s_last_version_takes_its_variants_and_the_product(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let untouched = store_floor_versions(&mut database).await;
+
+        assert_deletion_impact_contract::<ProductVersion>(
+            &mut database,
+            Some(untouched),
+            ProductVersionId(catalogue.product_version),
+            &[
+                touched(ItemKind::Product, catalogue.product, "Lamp Ondra Desk", &[], None),
+                touched(
+                    ItemKind::ProductVariant,
+                    catalogue.product_variant,
+                    "DESK-A",
+                    &[
+                        (ItemKind::Product, catalogue.product),
+                        (ItemKind::ProductVersion, catalogue.product_version),
+                    ],
+                    None,
+                ),
+            ],
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_the_current_version_needs_another_version_which_becomes_current(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let desk = ProductId(catalogue.product);
+        let first = ProductVersionId(catalogue.product_version);
+
+        let new = NewProductVersion {
+            copy_variants: true,
+            ..NewProductVersion::default()
+        };
+        let current = database
+            .repository::<ProductVersion>()
+            .insert(&(desk, new))
+            .await
+            .unwrap();
+
+        let error = database
+            .repository::<ProductVersion>()
+            .delete(current.id)
+            .await
+            .unwrap_err();
+
+        let Error::Replacement(ReplacementError::Required(versions)) = error else {
+            panic!("{error:?}")
+        };
+
+        assert_eq!(versions.iter().map(|item| item.id).collect::<Vec<_>>(), [current.id.0]);
+
+        assert_replacement_contract::<ProductVersion>(&mut database, current.id, first, ProductVersionId(999)).await;
+        assert_eq!(
+            database
+                .repository::<Product>()
+                .fetch_by_id(desk)
+                .await
+                .unwrap()
+                .data
+                .current_version_id,
+            Some(first),
+            "the replacement becomes current"
+        );
     }
 }

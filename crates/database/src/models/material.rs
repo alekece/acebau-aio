@@ -495,7 +495,7 @@ mod tests {
 
         assert_deletion_impact_contract::<Material>(
             &mut database,
-            MaterialId(2),
+            Some(MaterialId(2)),
             MaterialId(1),
             &[
                 touched(
@@ -532,12 +532,8 @@ mod tests {
             .await
             .unwrap_err();
 
-        let Error::InvalidValue(source) = error else {
+        let Error::Replacement(ReplacementError::OtherUnit(lines)) = error else {
             panic!("{error:?}")
-        };
-
-        let Some(ReplacementError::OtherUnit(lines)) = source.downcast_ref::<ReplacementError>() else {
-            panic!("{source:?}")
         };
 
         assert_eq!(
@@ -584,12 +580,8 @@ mod tests {
             .await
             .unwrap_err();
 
-        let Error::InvalidValue(source) = error else {
+        let Error::Replacement(ReplacementError::Duplicates(duplicates)) = error else {
             panic!("{error:?}")
-        };
-
-        let Some(ReplacementError::Duplicates(duplicates)) = source.downcast_ref::<ReplacementError>() else {
-            panic!("{source:?}")
         };
 
         assert_eq!(

@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository,
-    Record, Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     handle::AsRepository,
+    impact::ItemRow,
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
 };
@@ -194,7 +195,8 @@ impl<C: Connection> Repository<Environment> for C {
     }
 
     /// Deletes the environment for good, with its machines and the product versions made there, each as deleting the
-    /// version does.
+    /// version does. Fails with [`ReplacementError::Required`] naming the versions made there that are the current
+    /// version of a product with versions made elsewhere: another version of each must become current first.
     async fn delete(&mut self, id: EnvironmentId) -> Result<(), Error> {
         self.repository::<Environment>()
             .delete_with_removed_file_keys(id)
@@ -277,18 +279,42 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
             .await?
             .ok_or(Error::NotFound)?;
 
-        let versions: Vec<(ProductId, ProductVersionId)> =
-            sqlx::query_as("SELECT product_id, id FROM product_versions WHERE environment_id = $1 ORDER BY id")
-                .bind(id)
-                .fetch_all(transaction.executor())
-                .await?;
+        let rows: Vec<ItemRow> = sqlx::query_as(
+            "SELECT items.* FROM impact_items AS items \
+             JOIN products ON items.kind = 'product_version' AND items.id = products.current_version_id \
+             JOIN product_versions AS versions ON versions.id = products.current_version_id \
+             WHERE versions.environment_id = $1 AND EXISTS ( \
+                 SELECT FROM product_versions AS others \
+                 WHERE others.product_id = products.id AND others.environment_id IS DISTINCT FROM $1 \
+             ) \
+             ORDER BY label, id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let current_versions: Vec<Item> = rows.into_iter().map(Item::from).collect();
+
+        if !current_versions.is_empty() {
+            return Err(ReplacementError::Required(current_versions).into());
+        }
+
+        // A current version goes last, so a product whose versions are all made here has no other left by then.
+        let versions: Vec<(ProductId, ProductVersionId)> = sqlx::query_as(
+            "SELECT versions.product_id, versions.id \
+             FROM product_versions AS versions JOIN products ON products.id = versions.product_id \
+             WHERE versions.environment_id = $1 ORDER BY versions.id = products.current_version_id, versions.id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
 
         let mut removed_file_keys = Vec::new();
 
         for (product_id, version_id) in versions {
             let version_file_keys = transaction
                 .repository::<ProductVersion>()
-                .delete_of(product_id, version_id)
+                .delete_of(product_id, version_id, None)
                 .await?;
 
             removed_file_keys.extend(version_file_keys);
@@ -314,7 +340,7 @@ mod tests {
     use super::*;
     use crate::{
         Database, Effect, Item, ItemKind, Parent, ReferenceField,
-        models::{NewProductVariant, Product, ProductVariant},
+        models::{NewProductVariant, Product, ProductPatch, ProductVariant},
         testing::{
             assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, first_version,
             name, product, store_catalogue, store_environment, validated,
@@ -520,10 +546,47 @@ mod tests {
         };
         let desk_item = item(ItemKind::Product, desk.0, "Lamp Ondra Desk", vec![]);
         let desk_parents = vec![parent(ItemKind::Product, desk.0)];
+        let impacts = database
+            .repository::<Environment>()
+            .deletion_impact(workshop)
+            .await
+            .unwrap();
+        let error = database.repository::<Environment>().delete(workshop).await.unwrap_err();
+
+        let Error::Replacement(ReplacementError::Required(versions)) = error else {
+            panic!("{error:?}")
+        };
+
+        assert_eq!(
+            versions,
+            [item(
+                ItemKind::ProductVersion,
+                floor_v2.0,
+                "Lamp Ondra Floor v2",
+                vec![parent(ItemKind::Product, floor.0)]
+            )],
+            "a current version with versions made elsewhere needs another current version first"
+        );
+        assert_eq!(
+            database
+                .repository::<Environment>()
+                .deletion_impact(workshop)
+                .await
+                .unwrap(),
+            impacts,
+            "a refused deletion changes nothing"
+        );
+
+        let patch = ProductPatch {
+            current_version_id: Some(floor_v1),
+            ..ProductPatch::default()
+        };
+
+        database.repository::<Product>().update(floor, patch).await.unwrap();
 
         assert_deletion_impact_contract::<Environment>(
             &mut database,
-            unused,
+            Some(unused),
             workshop,
             &[
                 referring(ItemKind::Machine, machine_id, "Bambi", vec![], vec![]),
