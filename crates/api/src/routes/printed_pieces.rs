@@ -1,7 +1,7 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, Error, Expanded, Impact, IsolationLevel, Page, PageQuery, Record,
     models::{
         NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
         PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
@@ -13,7 +13,7 @@ use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
+use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type PrintedPieceVersionRecord = Record<PrintedPieceVersion>;
 type PrintProfileRecord = Record<PrintProfile>;
@@ -169,6 +169,26 @@ pub async fn update_printed_piece(
     Ok(Json(piece.into()))
 }
 
+/// Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print
+/// profiles, and the recipe lines using them, which name `printed_piece_version_id`.
+#[utoipa::path(
+    get,
+    path = "/api/printed-pieces/{printed_piece_id}/impact",
+    tag = "printed pieces",
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    responses(
+        (status = OK, description = "What deleting the printed piece deletes with it, by kind then label", body = Vec<Impact>),
+        (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_printed_piece_impact(
+    database: State<Database>,
+    printed_piece_id: Path<PrintedPieceId>,
+) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+    crud::deletion_impact::<PrintedPiece>(database, printed_piece_id).await
+}
+
 /// Deletes a printed piece for good, with its versions, their print profiles, the recipe lines using them, and their
 /// files unless another piece's version holds one.
 #[utoipa::path(
@@ -292,9 +312,38 @@ pub async fn update_printed_piece_version(
     Ok(Json(version))
 }
 
-/// Deletes a version for good, with its print profiles, the recipe lines using it, and its file unless another
-/// version holds it. When it was current, the piece's highest remaining version becomes current; when it was the last,
-/// the piece is deleted.
+/// Lists what deleting a version of a printed piece deletes with it: its print profiles, which are part of it, the
+/// recipe lines using it, which name `printed_piece_version_id`, which a replacement given to the deletion takes
+/// instead, and its piece when it is the piece's last version.
+#[utoipa::path(
+    get,
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/impact",
+    tag = "printed pieces",
+    params(
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "What deleting the version deletes with it, by kind then label", body = Vec<Impact>),
+        (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_printed_piece_version_impact(
+    State(mut database): State<Database>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+    let impacts = database
+        .repository::<PrintedPieceVersion>()
+        .deletion_impact_of(printed_piece_id, printed_piece_version_id)
+        .await?;
+
+    Ok(Json(impacts))
+}
+
+/// Deletes a version for good, with its print profiles, the recipe lines using it unless a replacement takes them, and
+/// its file unless another version holds it. Deleting the current version names another version of the piece, which
+/// becomes current; deleting the last version deletes the piece.
 #[utoipa::path(
     delete,
     path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
@@ -302,10 +351,13 @@ pub async fn update_printed_piece_version(
     params(
         ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
         ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("replacement_id" = Option<PrintedPieceVersionId>, Query, description = "Another version of the piece, which the recipe lines using the deleted one take instead, keeping their filament and count, and which becomes current when the deleted one is; required to delete the current version while others remain"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The version, its print profiles and the recipe lines using it are deleted"),
+        (status = NO_CONTENT, description = "The version and its print profiles are deleted, the recipe lines using it moved to the replacement or deleted, the replacement made current when the version was, and the piece deleted too when it was its last version"),
         (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another version of the piece (`unknown_reference`), or the version is current and other versions remain but no replacement is given (`replacement_required`); nothing changes", body = ErrorResponse),
+        (status = CONFLICT, description = "The variants of the listed recipe lines have a line of the replacement in the same filament (`replacement_duplicates`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -313,10 +365,11 @@ pub async fn delete_printed_piece_version(
     State(mut database): State<Database>,
     State(files): State<Files>,
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Query(query): Query<crud::Replacement<PrintedPieceVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<PrintedPieceVersion>()
-        .delete_of(printed_piece_id, printed_piece_version_id)
+        .delete_of(printed_piece_id, printed_piece_version_id, query.replacement_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -676,26 +729,51 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_versions_moves_the_current_one_and_never_gives_their_numbers_again(pool: PgPool) {
+    async fn deleting_the_current_version_makes_its_replacement_current_and_never_gives_numbers_again(pool: PgPool) {
         let app = TestApp::new(pool);
         let file = upload(&app, "VELIA-FOOT-L.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "VELIA-FOOT-L", "file_id": file })).await;
+        let other = create(&app, &json!({ "reference": "VELIA-FOOT-M" })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = piece["current_version"].clone();
         let second = add_version(&app, &uri, &json!({ "copy_from": first["id"] })).await;
         let third = add_version(&app, &uri, &json!({})).await;
+        let third_uri = format!("{uri}/versions/{}", third["id"]);
 
-        let (status, _) = app.delete(&format!("{uri}/versions/{}", third["id"])).await;
+        for (refused, code) in [
+            (third_uri.clone(), "replacement_required"),
+            (
+                format!("{third_uri}?replacement_id={}", third["id"]),
+                "unknown_reference",
+            ),
+            (
+                format!("{third_uri}?replacement_id={}", other["current_version"]["id"]),
+                "unknown_reference",
+            ),
+        ] {
+            let (status, error) = app.delete(&refused).await;
+
+            assert_eq!(
+                (status, &error["code"]),
+                (StatusCode::UNPROCESSABLE_ENTITY, &json!(code)),
+                "{refused}"
+            );
+        }
+
+        assert_eq!(
+            app.get(&uri).await.1["current_version"],
+            third,
+            "a refused deletion changes nothing"
+        );
+
+        let (status, _) = app.delete(&format!("{third_uri}?replacement_id={}", first["id"])).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
 
-        let (_, piece) = app.get(&uri).await;
+        let (_, read) = app.get(&uri).await;
 
-        assert_eq!(
-            piece["current_version"], second,
-            "the highest remaining version becomes current"
-        );
-        assert_eq!(piece["last_version_number"], 3, "the piece keeps the last number given");
+        assert_eq!(read["current_version"], first, "the replacement becomes current");
+        assert_eq!(read["last_version_number"], 3, "the piece keeps the last number given");
 
         let again = add_version(&app, &uri, &json!({})).await;
 
@@ -704,7 +782,7 @@ mod tests {
 
         let (status, _) = app.delete(&format!("{uri}/versions/{}", first["id"])).await;
 
-        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(status, StatusCode::NO_CONTENT, "another version needs no replacement");
         assert_eq!(stored_contents(&app), 1, "the copy still keeps the content");
 
         let (status, _, content) = app.download(&format!("/api/files/{}/content", second["file_id"])).await;
@@ -725,6 +803,179 @@ mod tests {
             "deleting the last version deletes the piece"
         );
         assert_eq!(stored_contents(&app), 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_piece_or_a_version_lists_what_it_takes_and_a_replacement_takes_the_recipe_lines(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = create_machine_model(&app, "P1S").await;
+        let piece = create(&app, &json!({ "reference": "DESK-FOOT" })).await;
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let v1 = piece["current_version"].clone();
+        let v1_uri = format!("{uri}/versions/{}", v1["id"]);
+        let profile = json!({
+            "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "3600", "filament_mass": "50", "quality": 4,
+        });
+        let profile = app.create(&format!("{v1_uri}/profiles"), &profile).await;
+        let filament = json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" });
+        let filament = app.create("/api/filaments", &filament).await;
+        let (variant_uri, [product, version, variant]) = app.create_variant("Desk").await;
+        let lines_uri = format!("{variant_uri}/recipe-lines");
+        let piece_line = |version: &Value| {
+            json!({
+                "kind": "printed_piece",
+                "printed_piece_id": piece["id"],
+                "printed_piece_version_id": version["id"],
+                "filament_id": filament["id"],
+                "count": 2,
+            })
+        };
+        let line = app.create(&lines_uri, &piece_line(&v1)).await;
+        let sku = variant["sku"].as_str().unwrap();
+        let piece_item = json!({ "kind": "printed_piece", "id": piece["id"], "label": "DESK-FOOT", "parents": [] });
+        let profile_item = json!({
+            "kind": "print_profile",
+            "id": profile["id"],
+            "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+            "parents": [
+                { "kind": "printed_piece", "id": piece["id"] },
+                { "kind": "printed_piece_version", "id": v1["id"] },
+            ],
+        });
+        let line_item = json!({
+            "kind": "recipe_line",
+            "id": line["id"],
+            "label": format!("Lamp Ondra Desk v1 · {sku} · DESK-FOOT"),
+            "parents": [
+                { "kind": "product", "id": product["id"] },
+                { "kind": "product_version", "id": version["id"] },
+                { "kind": "product_variant", "id": variant["id"] },
+            ],
+        });
+        let v1_item = json!({
+            "kind": "printed_piece_version",
+            "id": v1["id"],
+            "label": "DESK-FOOT v1",
+            "parents": [{ "kind": "printed_piece", "id": piece["id"] }],
+        });
+        let deleted = |item: &Value, field: Option<&str>, takes: Value| {
+            let mut impact = item.clone();
+
+            impact["effect"] = json!("deleted");
+            impact["takes"] = takes;
+
+            if let Some(field) = field {
+                impact["field"] = json!(field);
+            }
+
+            impact
+        };
+        let line_impact = deleted(&line_item, Some("printed_piece_version_id"), json!([]));
+
+        assert_eq!(
+            app.get(&format!("{v1_uri}/impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    deleted(&profile_item, None, json!([])),
+                    deleted(&piece_item, None, json!([])),
+                    line_impact,
+                ])
+            ),
+            "deleting the last version deletes the piece"
+        );
+
+        let v2 = add_version(
+            &app,
+            &uri,
+            &json!({ "copy_from": v1["id"], "copy_print_profiles": false }),
+        )
+        .await;
+        let v2_uri = format!("{uri}/versions/{}", v2["id"]);
+        let v2_item = json!({
+            "kind": "printed_piece_version",
+            "id": v2["id"],
+            "label": "DESK-FOOT v2",
+            "parents": [{ "kind": "printed_piece", "id": piece["id"] }],
+        });
+
+        assert_eq!(
+            app.get(&format!("{v1_uri}/impact")).await,
+            (
+                StatusCode::OK,
+                json!([deleted(&profile_item, None, json!([])), line_impact])
+            )
+        );
+        assert_eq!(app.get(&format!("{v2_uri}/impact")).await, (StatusCode::OK, json!([])));
+        assert_eq!(
+            app.get(&format!("{uri}/impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    deleted(&v1_item, None, json!([profile_item])),
+                    deleted(&v2_item, None, json!([])),
+                    line_impact,
+                ])
+            )
+        );
+
+        for missing in [
+            format!(
+                "/api/printed-pieces/{}/versions/{}/impact",
+                create(&app, &json!({ "reference": "DESK-ARM" })).await["id"],
+                v1["id"]
+            ),
+            format!("{uri}/versions/0/impact"),
+            "/api/printed-pieces/0/impact".to_owned(),
+        ] {
+            assert_eq!(app.get(&missing).await.0, StatusCode::NOT_FOUND, "{missing}");
+        }
+
+        let duplicate = app.create(&lines_uri, &piece_line(&v2)).await;
+        let (status, error) = app.delete(&format!("{v1_uri}?replacement_id={}", v2["id"])).await;
+
+        assert_eq!(
+            (status, &error["code"], &error["items"]),
+            (
+                StatusCode::CONFLICT,
+                &json!("replacement_duplicates"),
+                &json!([line_item])
+            ),
+            "a replacement refuses a line its variant has for the replacement in the same filament"
+        );
+        assert_eq!(
+            app.get(&format!("{v1_uri}/impact")).await.0,
+            StatusCode::OK,
+            "a refused replacement changes nothing"
+        );
+        assert_eq!(
+            app.delete(&format!("{lines_uri}/{}", duplicate["id"])).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            app.delete(&format!("{v1_uri}?replacement_id={}", v2["id"])).await.0,
+            StatusCode::NO_CONTENT
+        );
+
+        let (status, lines) = app.get(&lines_uri).await;
+
+        assert_eq!(status, StatusCode::OK, "{lines}");
+        assert_eq!(
+            (
+                lines.as_array().map(Vec::len),
+                &lines[0]["id"],
+                &lines[0]["printed_piece_version_id"],
+                &lines[0]["count"]
+            ),
+            (Some(1), &line["id"], &v2["id"], &json!(2)),
+            "the line takes the replacement and keeps its count"
+        );
+        assert_eq!(app.get(&format!("{v1_uri}/profiles")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.get(&uri).await.1["current_version"],
+            v2,
+            "the replacement stays current"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

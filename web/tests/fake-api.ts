@@ -932,13 +932,31 @@ export class FakeApi {
 		}
 
 		if (request.method() === 'DELETE') {
+			const replacementId = new URL(request.url()).searchParams.get('replacement_id');
+			const replacement = piece.versions.find(
+				(item) => item !== version && item.id === Number(replacementId)
+			);
+
+			if (replacementId !== null && !replacement) {
+				return FakeApi.#error(route, 422, 'unknown_reference');
+			}
+			if (piece.current_version_id === id && piece.versions.length > 1) {
+				if (!replacement) return FakeApi.#error(route, 422, 'replacement_required');
+
+				piece.current_version_id = replacement.id;
+			}
+			if (replacement) {
+				for (const line of this.recipeLines) {
+					if (line.kind === 'printed_piece' && line.printed_piece_version_id === id) {
+						line.printed_piece_version_id = replacement.id;
+					}
+				}
+			}
+
 			this.#deleteVersionData(version);
 			piece.versions.splice(piece.versions.indexOf(version), 1);
 
 			if (piece.versions.length === 0) this.pieces.splice(this.pieces.indexOf(piece), 1);
-			else if (piece.current_version_id === id) {
-				piece.current_version_id = piece.versions.toSorted((a, b) => b.number - a.number)[0].id;
-			}
 
 			return route.fulfill({ status: 204 });
 		}
@@ -1281,6 +1299,20 @@ export class FakeApi {
 			}
 
 			if (method === 'DELETE') {
+				const replacementId = new URL(request.url()).searchParams.get('replacement_id');
+				const replacement = product.versions.find(
+					(item) => item !== version && item.id === Number(replacementId)
+				);
+
+				if (replacementId !== null && !replacement) {
+					return FakeApi.#error(route, 422, 'unknown_reference');
+				}
+				if (product.current_version_id === version.id && product.versions.length > 1) {
+					if (!replacement) return FakeApi.#error(route, 422, 'replacement_required');
+
+					product.current_version_id = replacement.id;
+				}
+
 				this.#deleteProductVersion(product, version);
 
 				return route.fulfill({ status: 204 });

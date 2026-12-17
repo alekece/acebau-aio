@@ -194,7 +194,8 @@ impl<C: Connection> Repository<Environment> for C {
     }
 
     /// Deletes the environment for good, with its machines and the product versions made there, each as deleting the
-    /// version does.
+    /// version does; when one is its product's current version, the product's highest version made elsewhere becomes
+    /// current.
     async fn delete(&mut self, id: EnvironmentId) -> Result<(), Error> {
         self.repository::<Environment>()
             .delete_with_removed_file_keys(id)
@@ -277,18 +278,26 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
             .await?
             .ok_or(Error::NotFound)?;
 
-        let versions: Vec<(ProductId, ProductVersionId)> =
-            sqlx::query_as("SELECT product_id, id FROM product_versions WHERE environment_id = $1 ORDER BY id")
-                .bind(id)
-                .fetch_all(transaction.executor())
-                .await?;
+        // A current version goes last, so a product whose versions are all made here has no other left by then.
+        let versions: Vec<(ProductId, ProductVersionId, Option<ProductVersionId>)> = sqlx::query_as(
+            "SELECT versions.product_id, versions.id, ( \
+                 SELECT others.id FROM product_versions AS others \
+                 WHERE others.product_id = versions.product_id AND others.environment_id IS DISTINCT FROM $1 \
+                 ORDER BY others.number DESC LIMIT 1 \
+             ) \
+             FROM product_versions AS versions JOIN products ON products.id = versions.product_id \
+             WHERE versions.environment_id = $1 ORDER BY versions.id = products.current_version_id, versions.id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
 
         let mut removed_file_keys = Vec::new();
 
-        for (product_id, version_id) in versions {
+        for (product_id, version_id, replacement_id) in versions {
             let version_file_keys = transaction
                 .repository::<ProductVersion>()
-                .delete_of(product_id, version_id)
+                .delete_of(product_id, version_id, replacement_id)
                 .await?;
 
             removed_file_keys.extend(version_file_keys);
@@ -523,7 +532,7 @@ mod tests {
 
         assert_deletion_impact_contract::<Environment>(
             &mut database,
-            unused,
+            Some(unused),
             workshop,
             &[
                 referring(ItemKind::Machine, machine_id, "Bambi", vec![], vec![]),

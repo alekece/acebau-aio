@@ -310,12 +310,12 @@ pub(crate) async fn assert_singleton_contract<T: Default + Debug + Eq, P>(
     assert_eq!(&connection.fetch().await.unwrap(), expected);
 }
 
-/// Checks that deleting `id` touches the `expected` items, read in a repeatable-read snapshot only, that `untouched`
-/// touches none, and that the deletion deletes every item it says it deletes, with what each takes, and keeps the items
-/// it clears.
+/// Checks that deleting `id` touches the `expected` items, read in a repeatable-read snapshot only, that `untouched`,
+/// when given, touches none, and that the deletion deletes every item it says it deletes, with what each takes, and
+/// keeps the items it clears.
 pub(crate) async fn assert_deletion_impact_contract<E>(
     database: &mut Database,
-    untouched: E::Id,
+    untouched: Option<E::Id>,
     id: E::Id,
     expected: &[DeletionImpact],
 ) where
@@ -324,7 +324,10 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
     Database: Repository<E>,
     for<'a> Transaction<'a>: Repository<E>,
 {
-    assert_eq!(database.repository::<E>().deletion_impact(untouched).await.unwrap(), []);
+    if let Some(untouched) = untouched {
+        assert_eq!(database.repository::<E>().deletion_impact(untouched).await.unwrap(), []);
+    }
+
     assert_eq!(database.repository::<E>().deletion_impact(id).await.unwrap(), expected);
 
     let mut transaction = database.begin().await.unwrap();

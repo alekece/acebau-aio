@@ -356,7 +356,7 @@ mod tests {
 
         assert_deletion_impact_contract::<MachineModel>(
             &mut database,
-            MachineModelId(2),
+            Some(MachineModelId(2)),
             MachineModelId(1),
             &[
                 touched(

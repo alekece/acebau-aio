@@ -94,6 +94,7 @@ impl Default for Routes {
                     products::update_product,
                     products::delete_product
                 ))
+                .routes(routes!(products::get_product_impact))
                 .routes(routes!(
                     products::list_product_versions,
                     products::create_product_version
@@ -103,6 +104,7 @@ impl Default for Routes {
                     products::update_product_version,
                     products::delete_product_version
                 ))
+                .routes(routes!(products::get_product_version_impact))
                 .routes(routes!(products::get_product_version_figures))
                 .routes(routes!(
                     products::list_product_version_files,
@@ -142,6 +144,7 @@ impl Default for Routes {
                     printed_pieces::update_printed_piece,
                     printed_pieces::delete_printed_piece
                 ))
+                .routes(routes!(printed_pieces::get_printed_piece_impact))
                 .routes(routes!(
                     printed_pieces::list_printed_piece_versions,
                     printed_pieces::add_printed_piece_version
@@ -150,6 +153,7 @@ impl Default for Routes {
                     printed_pieces::update_printed_piece_version,
                     printed_pieces::delete_printed_piece_version
                 ))
+                .routes(routes!(printed_pieces::get_printed_piece_version_impact))
                 .routes(routes!(
                     printed_pieces::list_print_profiles,
                     printed_pieces::add_print_profile

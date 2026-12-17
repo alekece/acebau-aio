@@ -544,6 +544,26 @@ export interface paths {
 		patch: operations['update_printed_piece'];
 		trace?: never;
 	};
+	'/api/printed-pieces/{printed_piece_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print
+		 *     profiles, and the recipe lines using them, which name `printed_piece_version_id`.
+		 */
+		get: operations['get_printed_piece_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/printed-pieces/{printed_piece_id}/versions': {
 		parameters: {
 			query?: never;
@@ -577,9 +597,9 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a version for good, with its print profiles, the recipe lines using it, and its file unless another
-		 *     version holds it. When it was current, the piece's highest remaining version becomes current; when it was the last,
-		 *     the piece is deleted.
+		 * Deletes a version for good, with its print profiles, the recipe lines using it unless a replacement takes them, and
+		 *     its file unless another version holds it. Deleting the current version names another version of the piece, which
+		 *     becomes current; deleting the last version deletes the piece.
 		 */
 		delete: operations['delete_printed_piece_version'];
 		options?: never;
@@ -589,6 +609,27 @@ export interface paths {
 		 *     version gives up is deleted unless another version holds it.
 		 */
 		patch: operations['update_printed_piece_version'];
+		trace?: never;
+	};
+	'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a version of a printed piece deletes with it: its print profiles, which are part of it, the
+		 *     recipe lines using it, which name `printed_piece_version_id`, which a replacement given to the deletion takes
+		 *     instead, and its piece when it is the piece's last version.
+		 */
+		get: operations['get_printed_piece_version_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles': {
@@ -676,6 +717,23 @@ export interface paths {
 		patch: operations['update_product'];
 		trace?: never;
 	};
+	'/api/products/{product_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants. */
+		get: operations['get_product_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/products/{product_id}/versions': {
 		parameters: {
 			query?: never;
@@ -716,8 +774,8 @@ export interface paths {
 		post?: never;
 		/**
 		 * Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'
-		 *     photos unless something else holds them. When it was current, the product's highest remaining version becomes
-		 *     current; when it was the last, the product is deleted.
+		 *     photos unless something else holds them. Deleting the current version names another version of the product, which
+		 *     becomes current; deleting the last version deletes the product.
 		 */
 		delete: operations['delete_product_version'];
 		options?: never;
@@ -788,6 +846,26 @@ export interface paths {
 		head?: never;
 		/** Changes the type of a product version's file; a type given by a name the file types lack is added to them. */
 		patch: operations['update_product_version_file'];
+		trace?: never;
+	};
+	'/api/products/{product_id}/versions/{product_version_id}/impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a version of a product deletes with it: its variants, which are part of it, and its product
+		 *     when it is the product's last version.
+		 */
+		get: operations['get_product_version_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/products/{product_id}/versions/{product_version_id}/options': {
@@ -1395,6 +1473,7 @@ export interface components {
 			| 'sku_taken'
 			| 'recipe_line_kind_mismatch'
 			| 'recipe_element_taken'
+			| 'replacement_required'
 			| 'replacement_unit_mismatch'
 			| 'replacement_duplicates'
 			| 'file_too_large'
@@ -2423,7 +2502,12 @@ export interface components {
 		 * @enum {string}
 		 */
 		ReferenceField:
-			'environment_id' | 'filament_id' | 'machine_model_id' | 'material_id' | 'supplier_id';
+			| 'environment_id'
+			| 'filament_id'
+			| 'machine_model_id'
+			| 'material_id'
+			| 'printed_piece_version_id'
+			| 'supplier_id';
 		/**
 		 * Format: int64
 		 * @description The identifier of an entry, which no entry of another referential shares.
@@ -5096,6 +5180,47 @@ export interface operations {
 			};
 		};
 	};
+	get_printed_piece_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				printed_piece_id: components['schemas']['PrintedPieceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the printed piece deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No printed piece has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_printed_piece_versions: {
 		parameters: {
 			query?: never;
@@ -5193,7 +5318,10 @@ export interface operations {
 	};
 	delete_printed_piece_version: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Another version of the piece, which the recipe lines using the deleted one take instead, keeping their filament and count, and which becomes current when the deleted one is; required to delete the current version while others remain */
+				replacement_id?: components['schemas']['PrintedPieceVersionId'];
+			};
 			header?: never;
 			path: {
 				/** @description The printed piece's identifier */
@@ -5205,7 +5333,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version, its print profiles and the recipe lines using it are deleted */
+			/** @description The version and its print profiles are deleted, the recipe lines using it moved to the replacement or deleted, the replacement made current when the version was, and the piece deleted too when it was its last version */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -5214,6 +5342,24 @@ export interface operations {
 			};
 			/** @description The printed piece has no version with this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The variants of the listed recipe lines have a line of the replacement in the same filament (`replacement_duplicates`); nothing changes */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The query is malformed, the replacement is not another version of the piece (`unknown_reference`), or the version is current and other versions remain but no replacement is given (`replacement_required`); nothing changes */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -5270,6 +5416,49 @@ export interface operations {
 			};
 			/** @description The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`) */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_printed_piece_version_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The printed piece's identifier */
+				printed_piece_id: components['schemas']['PrintedPieceId'];
+				/** @description The version's identifier */
+				printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the version deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description The printed piece has no version with this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -5743,6 +5932,47 @@ export interface operations {
 			};
 		};
 	};
+	get_product_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the product deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No product has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_product_versions: {
 		parameters: {
 			query?: never;
@@ -5883,7 +6113,10 @@ export interface operations {
 	};
 	delete_product_version: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Another version of the product, which becomes current when the deleted one is; required to delete the current version while others remain */
+				replacement_id?: components['schemas']['ProductVersionId'];
+			};
 			header?: never;
 			path: {
 				/** @description The product's identifier */
@@ -5895,7 +6128,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The version and its variants are deleted, and the product too when it was its last version */
+			/** @description The version and its variants are deleted, the replacement made current when the version was, and the product deleted too when it was its last version */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -5904,6 +6137,15 @@ export interface operations {
 			};
 			/** @description No version of this product has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The query is malformed, the replacement is not another version of the product (`unknown_reference`), or the version is current and other versions remain but no replacement is given (`replacement_required`); nothing changes */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -6212,6 +6454,49 @@ export interface operations {
 			};
 			/** @description The body is malformed, a value breaks a rule, or the type is no file type (`unknown_reference`) */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_product_version_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the version deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Impact'][];
+				};
+			};
+			/** @description No version of this product has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

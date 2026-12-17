@@ -2,7 +2,7 @@
 //! recipes, what they cost to make and the margins they leave.
 
 use acebau_database::{
-    Connection, Database, Error, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, Error, Impact, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileId, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile, NewProductVersionOption,
         NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
@@ -114,6 +114,25 @@ pub async fn update_product(
     patch: Json<ProductPatch>,
 ) -> Result<Json<ProductRecord>, ErrorResponse> {
     crud::update::<Product>(database, product_id, patch).await
+}
+
+/// Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants.
+#[utoipa::path(
+    get,
+    path = "/api/products/{product_id}/impact",
+    tag = "products",
+    params(("product_id" = ProductId, Path, description = "The product's identifier")),
+    responses(
+        (status = OK, description = "What deleting the product deletes with it, by kind then label", body = Vec<Impact>),
+        (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_product_impact(
+    database: State<Database>,
+    product_id: Path<ProductId>,
+) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+    crud::deletion_impact::<Product>(database, product_id).await
 }
 
 /// Deletes a product for good, with its versions and their variants, recipes, files, 3D models and photos.
@@ -269,9 +288,37 @@ pub async fn update_product_version(
     Ok(Json(record))
 }
 
+/// Lists what deleting a version of a product deletes with it: its variants, which are part of it, and its product
+/// when it is the product's last version.
+#[utoipa::path(
+    get,
+    path = "/api/products/{product_id}/versions/{product_version_id}/impact",
+    tag = "products",
+    params(
+        ("product_id" = ProductId, Path, description = "The product's identifier"),
+        ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+    ),
+    responses(
+        (status = OK, description = "What deleting the version deletes with it, by kind then label", body = Vec<Impact>),
+        (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_product_version_impact(
+    State(mut database): State<Database>,
+    Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
+) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+    let impacts = database
+        .repository::<ProductVersion>()
+        .deletion_impact_of(product_id, product_version_id)
+        .await?;
+
+    Ok(Json(impacts))
+}
+
 /// Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'
-/// photos unless something else holds them. When it was current, the product's highest remaining version becomes
-/// current; when it was the last, the product is deleted.
+/// photos unless something else holds them. Deleting the current version names another version of the product, which
+/// becomes current; deleting the last version deletes the product.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}/versions/{product_version_id}",
@@ -279,10 +326,12 @@ pub async fn update_product_version(
     params(
         ("product_id" = ProductId, Path, description = "The product's identifier"),
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
+        ("replacement_id" = Option<ProductVersionId>, Query, description = "Another version of the product, which becomes current when the deleted one is; required to delete the current version while others remain"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The version and its variants are deleted, and the product too when it was its last version"),
+        (status = NO_CONTENT, description = "The version and its variants are deleted, the replacement made current when the version was, and the product deleted too when it was its last version"),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another version of the product (`unknown_reference`), or the version is current and other versions remain but no replacement is given (`replacement_required`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -290,10 +339,11 @@ pub async fn delete_product_version(
     State(mut database): State<Database>,
     State(files): State<Files>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
+    Query(query): Query<crud::Replacement<ProductVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVersion>()
-        .delete_of(product_id, product_version_id)
+        .delete_of(product_id, product_version_id, query.replacement_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -3455,20 +3505,45 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_versions_moves_the_current_one_and_never_gives_their_numbers_again(pool: PgPool) {
+    async fn deleting_the_current_version_makes_its_replacement_current_and_never_gives_numbers_again(pool: PgPool) {
         let app = TestApp::new(pool);
         let (product_uri, versions) = velia_with_versions(&app, "Arden", &["100", "110", "120"]).await;
         let [v1, v2, v3] = [&versions[0], &versions[1], &versions[2]];
+        let (other_uri, other_versions) = velia_with_versions(&app, "Brisa", &["90"]).await;
+        let v3_uri = format!("{product_uri}/versions/{}", v3["id"]);
 
-        let (status, _) = app.delete(&format!("{product_uri}/versions/{}", v3["id"])).await;
+        for (uri, code) in [
+            (v3_uri.clone(), "replacement_required"),
+            (format!("{v3_uri}?replacement_id={}", v3["id"]), "unknown_reference"),
+            (
+                format!("{v3_uri}?replacement_id={}", other_versions[0]["id"]),
+                "unknown_reference",
+            ),
+        ] {
+            let (status, error) = app.delete(&uri).await;
+
+            assert_eq!(
+                (status, &error["code"]),
+                (StatusCode::UNPROCESSABLE_ENTITY, &json!(code)),
+                "{uri}"
+            );
+        }
+
+        assert_eq!(
+            app.get(&v3_uri).await.0,
+            StatusCode::OK,
+            "a refused deletion changes nothing"
+        );
+
+        let (status, _) = app.delete(&format!("{v3_uri}?replacement_id={}", v1["id"])).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
 
         let (_, product) = app.get(&product_uri).await;
 
         assert_eq!(
-            product["current_version_id"], v2["id"],
-            "the highest remaining version becomes current"
+            product["current_version_id"], v1["id"],
+            "the replacement becomes current"
         );
         assert_eq!(
             product["last_version_number"], 3,
@@ -3480,13 +3555,13 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "{v4}");
         assert_eq!(
             (&v4["number"], &v4["price"]),
-            (&json!(4), &json!("110")),
+            (&json!(4), &json!("100")),
             "a deleted number is never given again"
         );
 
-        let (status, _) = app.delete(&format!("{product_uri}/versions/{}", v1["id"])).await;
+        let (status, _) = app.delete(&format!("{product_uri}/versions/{}", v2["id"])).await;
 
-        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(status, StatusCode::NO_CONTENT, "another version needs no replacement");
         assert_eq!(
             app.get(&product_uri).await.1["current_version_id"],
             v4["id"],
@@ -3502,16 +3577,95 @@ mod tests {
             .collect();
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(numbers, [json!(2), json!(4)]);
+        assert_eq!(numbers, [json!(1), json!(4)]);
 
-        let (other_uri, _) = velia_with_versions(&app, "Brisa", &["90"]).await;
-        let (status, error) = app.delete(&format!("{other_uri}/versions/{}", v2["id"])).await;
+        let (status, error) = app.delete(&format!("{other_uri}/versions/{}", v1["id"])).await;
 
         assert_eq!(
             (status, &error["code"]),
             (StatusCode::NOT_FOUND, &json!("not_found")),
             "a version is deleted only under its product"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_product_or_a_version_lists_the_versions_and_variants_it_takes(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (variant_uri, [product, v1, variant]) = app.create_variant("Desk").await;
+        let product_uri = format!("/api/products/{}", product["id"]);
+        let v1_uri = format!("{product_uri}/versions/{}", v1["id"]);
+        let (other_uri, _) = velia_with_versions(&app, "Brisa", &["90"]).await;
+        let variant_item = json!({
+            "kind": "product_variant",
+            "id": variant["id"],
+            "label": variant["sku"],
+            "parents": [
+                { "kind": "product", "id": product["id"] },
+                { "kind": "product_version", "id": v1["id"] },
+            ],
+        });
+        let deleted = |item: &Value, takes: Value| {
+            let mut impact = item.clone();
+
+            impact["effect"] = json!("deleted");
+            impact["takes"] = takes;
+            impact
+        };
+        let product_item = json!({ "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "parents": [] });
+
+        assert_eq!(
+            app.get(&format!("{v1_uri}/impact")).await,
+            (
+                StatusCode::OK,
+                json!([deleted(&product_item, json!([])), deleted(&variant_item, json!([]))])
+            ),
+            "deleting the last version deletes the product"
+        );
+
+        let (status, v2) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+
+        let v1_item = json!({
+            "kind": "product_version",
+            "id": v1["id"],
+            "label": "Lamp Ondra Desk v1",
+            "parents": [{ "kind": "product", "id": product["id"] }],
+        });
+        let v2_item = json!({
+            "kind": "product_version",
+            "id": v2["id"],
+            "label": "Lamp Ondra Desk v2",
+            "parents": [{ "kind": "product", "id": product["id"] }],
+        });
+
+        assert_eq!(
+            app.get(&format!("{v1_uri}/impact")).await,
+            (StatusCode::OK, json!([deleted(&variant_item, json!([]))]))
+        );
+        assert_eq!(
+            app.get(&format!("{product_uri}/versions/{}/impact", v2["id"])).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(
+            app.get(&format!("{product_uri}/impact")).await,
+            (
+                StatusCode::OK,
+                json!([deleted(&v1_item, json!([variant_item])), deleted(&v2_item, json!([])),])
+            )
+        );
+
+        for uri in [
+            format!("{other_uri}/versions/{}/impact", v1["id"]),
+            format!("{product_uri}/versions/0/impact"),
+            "/api/products/0/impact".to_owned(),
+        ] {
+            assert_eq!(app.get(&uri).await.0, StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        assert_eq!(app.delete(&v1_uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&variant_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(app.get(&format!("{v1_uri}/impact")).await.0, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -4053,6 +4207,7 @@ mod tests {
         )
         .await;
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
+        let mut version_ids = Vec::new();
         let mut variant_uris = Vec::new();
 
         for _ in 0..2 {
@@ -4061,6 +4216,8 @@ mod tests {
             assert_eq!(status, StatusCode::CREATED, "{version}");
 
             let version_uri = format!("{versions_uri}/{}", version["id"]);
+
+            version_ids.push(version["id"].clone());
             let (_, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
 
             for version in &elements.versions {
@@ -4123,12 +4280,13 @@ mod tests {
         assert_eq!(app.delete(&variant_uris[0]).await.0, StatusCode::NO_CONTENT);
         assert_eq!(lines().await, 1, "deleting a variant deletes its recipe");
 
-        let (_, product) = app.get(&format!("/api/products/{}", product["id"])).await;
-
         assert_eq!(
-            app.delete(&format!("{versions_uri}/{}", product["current_version_id"]))
-                .await
-                .0,
+            app.delete(&format!(
+                "{versions_uri}/{}?replacement_id={}",
+                version_ids[1], version_ids[0]
+            ))
+            .await
+            .0,
             StatusCode::NO_CONTENT
         );
         assert_eq!(lines().await, 0, "deleting a version deletes its variants' recipes");

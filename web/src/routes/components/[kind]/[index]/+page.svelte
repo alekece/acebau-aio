@@ -449,21 +449,39 @@
 
 		const { id } = piece;
 		const version = $state.snapshot(piece.current);
-		const last = piece.versions.length === 1;
+		const others = $state.snapshot(piece.versions).filter((item) => item.id !== version.id);
+		const replacing = others.length > 0 ? { versions: others, chosen: '' } : undefined;
 
 		askDeletion({
 			title: m.delete_title({ name: `${title} v${version.number}` }),
-			description: last ? m.piece_version_delete_last() : m.piece_version_delete_description(),
-			remove: () => queuePieceChange(id, () => deleteVersion(id, version, last))
+			description: replacing ? m.piece_version_delete_description() : m.piece_version_delete_last(),
+			replacing,
+			remove: () => {
+				const replacement = deletion?.replacing?.chosen;
+
+				return queuePieceChange(id, () =>
+					deleteVersion(id, version, replacement ? Number(replacement) : undefined)
+				);
+			}
 		});
 	}
 
-	/** Deletes the version for good; deleting the piece's last one deletes the piece, so the list opens instead. */
-	async function deleteVersion(id: number, version: PrintedPieceVersion, last: boolean) {
+	/**
+	 * Deletes the version for good, the replacement becoming current and taking its recipe lines; deleting the piece's
+	 * last one deletes the piece, so the list opens instead.
+	 */
+	async function deleteVersion(
+		id: number,
+		version: PrintedPieceVersion,
+		replacement: number | undefined
+	) {
 		const request = api.DELETE(
 			'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}',
 			{
-				params: { path: { printed_piece_id: id, printed_piece_version_id: version.id } }
+				params: {
+					path: { printed_piece_id: id, printed_piece_version_id: version.id },
+					query: { replacement_id: replacement }
+				}
 			}
 		);
 
@@ -472,7 +490,7 @@
 			throw error;
 		});
 
-		if (last) await goto(resolve('/components'));
+		if (replacement === undefined) await goto(resolve('/components'));
 		else await refreshPiece(id);
 	}
 
@@ -1025,7 +1043,13 @@
 		});
 	}
 
-	let deletion = $state<{ title: string; description: string; remove: () => unknown }>();
+	let deletion = $state<{
+		title: string;
+		description: string;
+		/** The other versions, one of which becomes current in place of the deleted current version. */
+		replacing?: { versions: PrintedPieceVersion[]; chosen: string };
+		remove: () => unknown;
+	}>();
 	let deleting = $state(false);
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -1515,5 +1539,24 @@
 	bind:open={deleting}
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
+	disabled={deletion?.replacing?.chosen === ''}
 	action={remove}
-/>
+>
+	{#if deletion?.replacing}
+		{@const replacing = deletion.replacing}
+		<Field.Field>
+			<Field.Label for="version-replacement" required>{m.version_replacement()}</Field.Label>
+			<Select.Root type="single" bind:value={replacing.chosen}>
+				<Select.Trigger id="version-replacement" class="w-full">
+					{@const chosen = replacing.versions.find((item) => String(item.id) === replacing.chosen)}
+					{chosen ? `v${chosen.number}` : m.recipe_choose()}
+				</Select.Trigger>
+				<Select.Content>
+					{#each replacing.versions as version (version.id)}
+						<Select.Item value={String(version.id)} label={`v${version.number}`} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
+		</Field.Field>
+	{/if}
+</DeleteDialog>

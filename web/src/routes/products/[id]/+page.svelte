@@ -207,6 +207,8 @@
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
+		/** The other versions, one of which becomes current in place of the deleted current version. */
+		replacing?: { versions: ProductVersion[]; chosen: string };
 		remove: () => unknown;
 	}>();
 	let deleting = $state(false);
@@ -446,25 +448,41 @@
 
 		if (!shown || !current) return;
 
-		const last = shown.versions.length === 1;
+		const others = shown.versions.filter((item) => item.id !== current.id);
+		const replacing = others.length > 0 ? { versions: others, chosen: '' } : undefined;
 
 		askDeletion({
 			title: m.delete_title({ name: `${title} v${current.number}` }),
-			description: last ? m.product_version_delete_last() : m.product_version_delete_description(),
+			description: replacing
+				? m.product_version_delete_description()
+				: m.product_version_delete_last(),
 			alsoDeleted: shown.variants.map((variant) => variant.sku),
-			remove: () => change((id) => deleteVersion(id, current.id, last)).catch(failed)
+			replacing,
+			remove: () => {
+				const replacement = deletion?.replacing?.chosen;
+
+				return change((id) =>
+					deleteVersion(id, current.id, replacement ? Number(replacement) : undefined)
+				).catch(failed);
+			}
 		});
 	}
 
-	/** Deletes the version for good; deleting the product's last one deletes the product, so the list opens instead. */
-	async function deleteVersion(id: number, version: number, last: boolean) {
+	/**
+	 * Deletes the version for good, the replacement becoming current; deleting the product's last one deletes the
+	 * product, so the list opens instead.
+	 */
+	async function deleteVersion(id: number, version: number, replacement: number | undefined) {
 		await ApiError.unwrap(
 			api.DELETE('/api/products/{product_id}/versions/{product_version_id}', {
-				params: { path: { product_id: id, product_version_id: version } }
+				params: {
+					path: { product_id: id, product_version_id: version },
+					query: { replacement_id: replacement }
+				}
 			})
 		);
 
-		if (last) await goto(resolve('/products'));
+		if (replacement === undefined) await goto(resolve('/products'));
 		else await refresh(id);
 	}
 
@@ -1268,5 +1286,26 @@
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
 	alsoDeleted={deletion?.alsoDeleted}
+	disabled={deletion?.replacing?.chosen === ''}
 	action={remove}
-/>
+>
+	{#if deletion?.replacing}
+		{@const replacing = deletion.replacing}
+		<Field.Field>
+			<Field.Label for="version-replacement" required>
+				{m.version_replacement()}
+			</Field.Label>
+			<Select.Root type="single" bind:value={replacing.chosen}>
+				<Select.Trigger id="version-replacement" class="w-full">
+					{@const chosen = replacing.versions.find((item) => String(item.id) === replacing.chosen)}
+					{chosen ? `v${chosen.number}` : m.recipe_choose()}
+				</Select.Trigger>
+				<Select.Content>
+					{#each replacing.versions as version (version.id)}
+						<Select.Item value={String(version.id)} label={`v${version.number}`} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
+		</Field.Field>
+	{/if}
+</DeleteDialog>

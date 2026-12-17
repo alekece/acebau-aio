@@ -3027,6 +3027,61 @@
         }
       }
     },
+    "/api/printed-pieces/{printed_piece_id}/impact": {
+      "get": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print\nprofiles, and the recipe lines using them, which name `printed_piece_version_id`.",
+        "operationId": "get_printed_piece_impact",
+        "parameters": [
+          {
+            "name": "printed_piece_id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the printed piece deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No printed piece has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/printed-pieces/{printed_piece_id}/versions": {
       "get": {
         "tags": [
@@ -3157,7 +3212,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Deletes a version for good, with its print profiles, the recipe lines using it, and its file unless another\nversion holds it. When it was current, the piece's highest remaining version becomes current; when it was the last,\nthe piece is deleted.",
+        "summary": "Deletes a version for good, with its print profiles, the recipe lines using it unless a replacement takes them, and\nits file unless another version holds it. Deleting the current version names another version of the piece, which\nbecomes current; deleting the last version deletes the piece.",
         "operationId": "delete_printed_piece_version",
         "parameters": [
           {
@@ -3177,14 +3232,43 @@
             "schema": {
               "$ref": "#/components/schemas/PrintedPieceVersionId"
             }
+          },
+          {
+            "name": "replacement_id",
+            "in": "query",
+            "description": "Another version of the piece, which the recipe lines using the deleted one take instead, keeping their filament and count, and which becomes current when the deleted one is; required to delete the current version while others remain",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "The version, its print profiles and the recipe lines using it are deleted"
+            "description": "The version and its print profiles are deleted, the recipe lines using it moved to the replacement or deleted, the replacement made current when the version was, and the piece deleted too when it was its last version"
           },
           "404": {
             "description": "The printed piece has no version with this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The variants of the listed recipe lines have a line of the replacement in the same filament (`replacement_duplicates`); nothing changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The query is malformed, the replacement is not another version of the piece (`unknown_reference`), or the version is current and other versions remain but no replacement is given (`replacement_required`); nothing changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -3264,6 +3348,70 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/impact": {
+      "get": {
+        "tags": [
+          "printed pieces"
+        ],
+        "summary": "Lists what deleting a version of a printed piece deletes with it: its print profiles, which are part of it, the\nrecipe lines using it, which name `printed_piece_version_id`, which a replacement given to the deletion takes\ninstead, and its piece when it is the piece's last version.",
+        "operationId": "get_printed_piece_version_impact",
+        "parameters": [
+          {
+            "name": "printed_piece_id",
+            "in": "path",
+            "description": "The printed piece's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceId"
+            }
+          },
+          {
+            "name": "printed_piece_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PrintedPieceVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the version deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The printed piece has no version with this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -3896,6 +4044,61 @@
         }
       }
     },
+    "/api/products/{product_id}/impact": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants.",
+        "operationId": "get_product_impact",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the product deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}/versions": {
       "get": {
         "tags": [
@@ -4085,7 +4288,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'\nphotos unless something else holds them. When it was current, the product's highest remaining version becomes\ncurrent; when it was the last, the product is deleted.",
+        "summary": "Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'\nphotos unless something else holds them. Deleting the current version names another version of the product, which\nbecomes current; deleting the last version deletes the product.",
         "operationId": "delete_product_version",
         "parameters": [
           {
@@ -4105,14 +4308,33 @@
             "schema": {
               "$ref": "#/components/schemas/ProductVersionId"
             }
+          },
+          {
+            "name": "replacement_id",
+            "in": "query",
+            "description": "Another version of the product, which becomes current when the deleted one is; required to delete the current version while others remain",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "The version and its variants are deleted, and the product too when it was its last version"
+            "description": "The version and its variants are deleted, the replacement made current when the version was, and the product deleted too when it was its last version"
           },
           "404": {
             "description": "No version of this product has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The query is malformed, the replacement is not another version of the product (`unknown_reference`), or the version is current and other versions remain but no replacement is given (`replacement_required`); nothing changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -4557,6 +4779,70 @@
           },
           "422": {
             "description": "The body is malformed, a value breaks a rule, or the type is no file type (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/versions/{product_version_id}/impact": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists what deleting a version of a product deletes with it: its variants, which are part of it, and its product\nwhen it is the product's last version.",
+        "operationId": "get_product_version_impact",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the version deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Impact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No version of this product has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -7660,6 +7946,13 @@
             "description": "Another line of the variant's recipe already has this element: this material, or this printed piece version in\nthis filament.\n",
             "enum": [
               "recipe_element_taken"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The deleted item is the current version of its piece or product, which has other versions: the deletion names\none of them to become current.\n",
+            "enum": [
+              "replacement_required"
             ]
           },
           {
@@ -10796,6 +11089,7 @@
           "filament_id",
           "machine_model_id",
           "material_id",
+          "printed_piece_version_id",
           "supplier_id"
         ]
       },

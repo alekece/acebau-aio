@@ -447,7 +447,7 @@ mod tests {
 
         assert_deletion_impact_contract::<Filament>(
             &mut database,
-            FilamentId(2),
+            Some(FilamentId(2)),
             FilamentId(1),
             &[
                 touched(

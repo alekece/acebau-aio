@@ -495,7 +495,7 @@ mod tests {
 
         assert_deletion_impact_contract::<Material>(
             &mut database,
-            MaterialId(2),
+            Some(MaterialId(2)),
             MaterialId(1),
             &[
                 touched(

@@ -198,8 +198,8 @@ as the interface describes.
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
   profile for its model and nozzle; among available machines, the best rated profile wins. The profiles are a table
   edited in place.
-- A piece always has a version: deleting its last one deletes the piece. When the current version is deleted, the
-  highest remaining one becomes current.
+- A piece always has a version: deleting its last one deletes the piece. Deleting the current version asks for the
+  version that becomes current in its place, which also takes the recipe lines using the deleted one.
 - A version number is never given again nor shifted: once v3 is deleted, the next version is still v4. The version
   picker lists every number up to the last one given, the deleted ones greyed out and not selectable.
 
@@ -260,9 +260,9 @@ its own page under it.
   version numbered after the last number the product gave and makes it current; it can start from the price, labour
   time, environment, description and files of the current version until then, and from its options and variants. A
   product's first version is made in the only environment when there is just one.
-- A product always has a version: deleting its last one deletes the product. When the current version is deleted,
-  the highest remaining one becomes current. A version's archived variants go with it like the others. Past sales
-  never block a deletion: a sale keeps its own copy of the name, SKU and price.
+- A product always has a version: deleting its last one deletes the product, and deleting the current version asks
+  for the version that becomes current in its place. A version's archived variants go with it like the others. Past
+  sales never block a deletion: a sale keeps its own copy of the name, SKU and price.
 - Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
   the version picker.
 - Creating asks for the category, collection, name, price, divider (2.2 by default), labour time and description,

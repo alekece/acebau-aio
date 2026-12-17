@@ -34,6 +34,7 @@ pub enum ReferenceField {
     FilamentId,
     MachineModelId,
     MaterialId,
+    PrintedPieceVersionId,
     SupplierId,
 }
 

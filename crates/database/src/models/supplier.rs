@@ -244,7 +244,7 @@ mod tests {
 
         assert_deletion_impact_contract::<Supplier>(
             &mut database,
-            SupplierId(2),
+            Some(SupplierId(2)),
             SupplierId(1),
             &[
                 offer(

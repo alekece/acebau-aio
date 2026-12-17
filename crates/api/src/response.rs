@@ -61,6 +61,9 @@ pub enum ErrorCode {
     /// Another line of the variant's recipe already has this element: this material, or this printed piece version in
     /// this filament.
     RecipeElementTaken,
+    /// The deleted item is the current version of its piece or product, which has other versions: the deletion names
+    /// one of them to become current.
+    ReplacementRequired,
     /// The replacement of a deleted item counts quantities in another unit than the listed items, which refer to the
     /// deleted item.
     ReplacementUnitMismatch,
@@ -184,6 +187,10 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::RecipeElementTaken)
     }
 
+    pub fn replacement_required() -> Self {
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::ReplacementRequired)
+    }
+
     /// The replacement of a deleted item counts quantities in another unit than `items`, which refer to the deleted
     /// item.
     pub fn replacement_unit_mismatch(items: Vec<Item>) -> Self {
@@ -238,6 +245,7 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::InvalidValue(source) => {
                 if let Some(error) = source.downcast_ref::<ReplacementError>() {
                     return match error.clone() {
+                        ReplacementError::Missing => Self::replacement_required(),
                         ReplacementError::Unknown => Self::unknown_reference(),
                         ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
                         ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),

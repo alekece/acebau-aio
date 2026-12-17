@@ -71,9 +71,17 @@ async function addVersion(page: Page, copyDetails = true, price?: string) {
 }
 
 async function chooseVersion(page: Page, version: string) {
-	await page.getByRole('combobox', { name: 'Version' }).click();
+	const picker = page.getByRole('combobox', { name: 'Version', exact: true });
+
+	await picker.click();
 	await page.getByRole('option', { name: version, exact: true }).click();
-	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText(version);
+	await expect(picker).toHaveText(version);
+}
+
+/** Picks, in the confirmation of the current version's deletion, the version that becomes current in its place. */
+async function chooseReplacement(page: Page, version: string) {
+	await page.getByRole('combobox', { name: 'Version qui devient courante' }).click();
+	await page.getByRole('option', { name: version, exact: true }).click();
 }
 
 test('lists products with their current version and its price, and opens one', async ({ page }) => {
@@ -271,13 +279,13 @@ test('a new version can start from another price, without the files', async ({ p
 	expect(api.currentVersionOf(api.products[0])).toMatchObject({ price: '139', description: null });
 });
 
-test('deletes versions down to the product, the picker greying out the deleted numbers', async ({
+test('deletes versions down to the product, a replacement becoming current, the picker greying out the deleted numbers', async ({
 	page
 }) => {
 	const api = withProducts([
 		{ category: 'Lampe', collection: 'Brume', name: 'Tilda', prices: ['100', '110', '120'] }
 	]);
-	const picker = page.getByRole('combobox', { name: 'Version' });
+	const picker = page.getByRole('combobox', { name: 'Version', exact: true });
 	const confirmation = page.getByRole('alertdialog');
 
 	await open(page, api, '/products/1');
@@ -298,9 +306,11 @@ test('deletes versions down to the product, the picker greying out the deleted n
 	await expect(confirmation).toContainText('Supprimer Lampe Brume Tilda v3 ?');
 	await expect(confirmation).toContainText('BRU-LAM-TIL');
 	await expect(confirmation).toContainText('avec ses fichiers, ses options, ses variantes');
+	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeDisabled();
+	await chooseReplacement(page, 'v1');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
-	await expect(picker).toHaveText('v2');
-	await expect(page.locator('#product-price')).toHaveValue('110');
+	await expect(picker).toHaveText('v1');
+	await expect(page.locator('#product-price')).toHaveValue('100');
 
 	await addVersion(page);
 	await expect(picker).toHaveText('v4');
@@ -308,12 +318,14 @@ test('deletes versions down to the product, the picker greying out the deleted n
 	await expect(page.getByRole('option', { name: 'v3' })).toBeDisabled();
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
+	await chooseReplacement(page, 'v2');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v2');
 	expect(api.products[0].versions.map((version) => version.number)).toEqual([1, 2]);
 
 	await chooseVersion(page, 'v1');
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
+	await chooseReplacement(page, 'v2');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v2');
 
