@@ -126,7 +126,8 @@ pub async fn get_machine_model_impact(
     responses(
         (status = NO_CONTENT, description = "The model is deleted, its machines and print profiles moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another model (`unknown_reference`), or the listed print profiles are for a piece version and nozzle diameter the replacement has a profile for (`replacement_duplicates`); nothing changes", body = ErrorResponse),
+        (status = CONFLICT, description = "The listed print profiles are for a piece version and nozzle diameter the replacement has a profile for (`replacement_duplicates`); nothing changes", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another model (`unknown_reference`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -471,7 +472,7 @@ mod tests {
         let replaced_uri = format!("{p1s_uri}?replacement_id={}", a1["id"]);
         let (status, error) = app.delete(&replaced_uri).await;
 
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
         assert_eq!(error["code"], "replacement_duplicates");
         assert_eq!(
             error["items"],

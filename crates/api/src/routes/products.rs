@@ -1217,7 +1217,8 @@ pub async fn list_recipe_lines(
     responses(
         (status = CREATED, description = "The added recipe line", body = RecipeLineRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`), or another line of the variant has this material, or this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another line of the variant has this material, or this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, or the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -1260,7 +1261,8 @@ pub async fn add_recipe_line(
     responses(
         (status = OK, description = "The recipe line as saved", body = RecipeLineRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), the filament does not exist or the version is not one of the piece's (`unknown_reference`), or another line of the variant has this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another line of the variant has this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -3725,7 +3727,7 @@ mod tests {
         for new in [cable_line, piece_line(&elements.filament)] {
             let (status, error) = app.json("POST", &lines_uri, &new).await;
 
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{new}: {error}");
+            assert_eq!(status, StatusCode::CONFLICT, "{new}: {error}");
             assert_eq!(error["code"], "recipe_element_taken", "{new}");
         }
 
@@ -3737,7 +3739,7 @@ mod tests {
             )
             .await;
 
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
         assert_eq!(error["code"], "recipe_element_taken");
 
         let (status, error) = app
@@ -3747,7 +3749,7 @@ mod tests {
             ))
             .await;
 
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
         assert_eq!(error["code"], "replacement_duplicates");
         assert_eq!(
             error["items"]

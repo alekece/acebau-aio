@@ -3243,7 +3243,16 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The query is malformed, the replacement is not another filament (`unknown_reference`), or the variants of the listed recipe lines have a line of the same piece version in it (`replacement_duplicates`); nothing changes */
+			/** @description The variants of the listed recipe lines have a line of the same piece version in the replacement (`replacement_duplicates`); nothing changes */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The query is malformed, or the replacement is not another filament (`unknown_reference`); nothing changes */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -3948,7 +3957,16 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The query is malformed, the replacement is not another model (`unknown_reference`), or the listed print profiles are for a piece version and nozzle diameter the replacement has a profile for (`replacement_duplicates`); nothing changes */
+			/** @description The listed print profiles are for a piece version and nozzle diameter the replacement has a profile for (`replacement_duplicates`); nothing changes */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The query is malformed, or the replacement is not another model (`unknown_reference`); nothing changes */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -4516,7 +4534,16 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The query is malformed, the replacement is not another material (`unknown_reference`), it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`), or the variants of the listed recipe lines have a line of it (`replacement_duplicates`); nothing changes */
+			/** @description The variants of the listed recipe lines have a line of the replacement (`replacement_duplicates`); nothing changes */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The query is malformed, the replacement is not another material (`unknown_reference`), or it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`); nothing changes */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -6976,7 +7003,16 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`), or another line of the variant has this material, or this piece version and filament (`recipe_element_taken`) */
+			/** @description Another line of the variant has this material, or this piece version and filament (`recipe_element_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, or the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -7081,7 +7117,16 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), the filament does not exist or the version is not one of the piece's (`unknown_reference`), or another line of the variant has this piece version and filament (`recipe_element_taken`) */
+			/** @description Another line of the variant has this piece version and filament (`recipe_element_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

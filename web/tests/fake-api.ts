@@ -1817,7 +1817,7 @@ export class FakeApi {
 						other.material_id === line.material_id)
 		);
 
-		if (taken) return { status: 422, code: 'recipe_element_taken' as const };
+		if (taken) return { status: 409, code: 'recipe_element_taken' as const };
 
 		if (line.kind === 'printed_piece') {
 			if (!Number.isInteger(line.count) || line.count <= 0) {
