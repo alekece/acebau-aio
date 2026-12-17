@@ -27,13 +27,15 @@ const messages: Record<ErrorCode, () => string> = {
 	cross_origin_request: m.error_cross_origin_request
 };
 
-/** A failed API request, with the error code the API answered, if it answered at all. */
+/** A failed API request, with the error code the API answered, if it answered at all, and the items it names. */
 export class ApiError extends Error {
 	readonly code: ErrorCode | undefined;
+	readonly items: components['schemas']['Item'][];
 
-	constructor(code: ErrorCode | undefined) {
+	constructor(code: ErrorCode | undefined, items: components['schemas']['Item'][] = []) {
 		super(code ?? 'unreachable');
 		this.code = code;
+		this.items = items;
 	}
 
 	/** Waits for a request made with the typed client: its data, or an `ApiError` when it failed. */
@@ -48,7 +50,8 @@ export class ApiError extends Error {
 			throw new ApiError(undefined);
 		}
 
-		if (!result.response.ok) throw new ApiError(ApiError.#codeOf(result.error));
+		if (!result.response.ok)
+			throw new ApiError(ApiError.#codeOf(result.error), ApiError.#itemsOf(result.error));
 
 		return result.data as Data;
 	}
@@ -58,6 +61,13 @@ export class ApiError extends Error {
 		const code = error instanceof ApiError ? error.code : undefined;
 
 		return code ? messages[code]() : m.error_unreachable();
+	}
+
+	static #itemsOf(body: unknown) {
+		const items =
+			typeof body === 'object' && body !== null && 'items' in body ? body.items : undefined;
+
+		return Array.isArray(items) ? (items as components['schemas']['Item'][]) : [];
 	}
 
 	static #codeOf(body: unknown) {

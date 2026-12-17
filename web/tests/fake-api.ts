@@ -946,6 +946,34 @@ export class FakeApi {
 				piece.current_version_id = replacement.id;
 			}
 			if (replacement) {
+				const taken = this.recipeLines.filter(
+					(line) =>
+						line.kind === 'printed_piece' &&
+						line.printed_piece_version_id === id &&
+						this.recipeLines.some(
+							(other) =>
+								other.kind === 'printed_piece' &&
+								other.printed_piece_version_id === replacement.id &&
+								other.product_variant_id === line.product_variant_id &&
+								other.filament_id === line.filament_id
+						)
+				);
+
+				if (taken.length > 0) {
+					return route.fulfill({
+						status: 409,
+						json: {
+							code: 'replacement_duplicates',
+							items: taken.map((line) => ({
+								kind: 'recipe_line',
+								id: line.id,
+								label: piece.reference,
+								parents: [{ kind: 'product_variant', id: line.product_variant_id }]
+							}))
+						}
+					});
+				}
+
 				for (const line of this.recipeLines) {
 					if (line.kind === 'printed_piece' && line.printed_piece_version_id === id) {
 						line.printed_piece_version_id = replacement.id;

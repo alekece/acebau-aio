@@ -32,7 +32,6 @@ async function addVersion(page: Page, copied = 'Version vierge') {
 	await page.getByRole('menuitem', { name: copied, exact: true }).click();
 }
 
-/** Deletes the version shown once confirmed. */
 /** Deletes the current version, the version `replacement` becoming current in its place. */
 async function deleteVersion(page: Page, replacement: string) {
 	const confirmation = page.getByRole('alertdialog');
@@ -334,6 +333,55 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 	await expect(page).toHaveURL(/\/components$/);
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
 	expect(api.files.size).toBe(0);
+});
+
+test('refuses to delete a version whose recipe lines the replacement already has, naming the piece', async ({
+	page
+}) => {
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{ filament_kind: [{ name: 'PLA' }] },
+		[{ name: 'Taille', shape: 'code', entries: [{ name: 'M' }] }],
+		[{ reference: 'ONDRA-SOCLE-M' }],
+		[],
+		[
+			{
+				category: 'Lampe',
+				collection: 'Ondra',
+				options: [{ attribute: 'Taille', values: ['M'] }],
+				variants: [['M']]
+			}
+		],
+		[{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' }]
+	);
+
+	await open(page, api, '/components/pieces/1');
+	await addVersion(page);
+	api.addRecipeLine(1, {
+		kind: 'printed_piece',
+		printed_piece_id: 1,
+		printed_piece_version_id: 1,
+		filament_id: 1,
+		count: 1
+	});
+	api.addRecipeLine(1, {
+		kind: 'printed_piece',
+		printed_piece_id: 1,
+		printed_piece_version_id: 2,
+		filament_id: 1,
+		count: 1
+	});
+	await page.reload();
+	await deleteVersion(page, 'v1');
+
+	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
+		'Les éléments listés existent déjà pour le remplaçant'
+	);
+	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText('ONDRA-SOCLE-M');
+	expect(api.pieces[0].versions).toHaveLength(2);
 });
 
 test('keeps a description typed while a file uploads, then saves it', async ({ page }) => {
