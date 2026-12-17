@@ -396,5 +396,9 @@
 	"item_kind_product": "Produit",
 	"item_kind_product_variant": "Variante",
 	"item_kind_product_version": "Version de produit",
-	"item_kind_recipe_line": "Ligne de recette"
+	"item_kind_recipe_line": "Ligne de recette",
+	"item_kind_product_version_file": "Fichier de version",
+	"item_kind_product_version_option": "Option de version",
+	"item_kind_referential": "Vocabulaire",
+	"item_kind_referential_entry": "Terme"
 }
