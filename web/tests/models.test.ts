@@ -206,7 +206,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Le modèle est supprimé définitivement.');
+	await expect(confirmation).toContainText('La suppression est définitive.');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(h2d).toHaveCount(0);

@@ -408,13 +408,9 @@ test('deleting a model lists the machines and print profiles deleted with it', a
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText(
-		"Le modèle est supprimé définitivement, avec les machines et les profils d'impression qui l'utilisent :"
-	);
-	await expect(confirmation).toContainText('Bambi');
-	await expect(confirmation).toContainText('ONDRA-SOCLE-M, version 2');
-	await expect(confirmation).not.toContainText('Ailleurs');
-	await expect(confirmation).not.toContainText('AUTRE-PIECE');
+	await expect(
+		confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') })
+	).toHaveText(['Machine Bambi', "Profil d'impression ONDRA-SOCLE-M v2 · Bambu Lab P1S · 0.4 mm"]);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'P1S' })).toHaveCount(0);

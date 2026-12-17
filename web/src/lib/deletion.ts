@@ -9,6 +9,17 @@ type ItemKind = components['schemas']['ItemKind'];
 /** Another item of the deleted item's kind, which the items referring to the deleted one can move to. */
 export type Replacement = { id: number; label: string };
 
+type DeletionImpact = components['schemas']['DeletionImpact'];
+
+/** A deletion to confirm: what it is called, what it touches, what can replace the item, and the deletion itself. */
+export type Deletion = {
+	title: string;
+	impact: () => Promise<DeletionImpact[]>;
+	/** Absent when the item's kind offers no replacement. */
+	replacements?: () => Promise<Replacement[]>;
+	action: (replacementId: number | undefined) => Promise<unknown>;
+};
+
 /** The identifier of the item's parent of `kind`. */
 function parent(item: Item, kind: ItemKind) {
 	return String(item.parents.find((owner) => owner.kind === kind)?.id);

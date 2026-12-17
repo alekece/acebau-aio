@@ -16,6 +16,7 @@
 	import { savesEnded } from '#lib/autosave.svelte.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
@@ -30,6 +31,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { type Deletion } from '#lib/deletion.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
@@ -60,7 +62,6 @@
 		type Material,
 		type MaterialForm
 	} from './materials.js';
-	import { listSupplierOffers } from './offers.js';
 	import PieceFields from './PieceFields.svelte';
 	import {
 		addProfile as postProfile,
@@ -111,10 +112,11 @@
 	let deletion = $state<{
 		title: string;
 		description: string;
-		alsoDeleted?: string[];
 		remove: () => unknown;
 	} | null>(null);
 	let deleting = $state(false);
+	let confirmation = $state<Deletion>();
+	let confirming = $state(false);
 	// The piece whose first profile the dialog adds, with the profile's fields and the models it can be for.
 	let profiled = $state<PrintedPiece | null>(null);
 	let profile = $state<ProfileForm>(newProfileForm());
@@ -194,6 +196,11 @@
 	/** The name of the filament's kind, or an empty text without one. */
 	function kindName(filament: Filament) {
 		return filamentKinds.items.find((entry) => entry.id === filament.kind_id)?.name ?? '';
+	}
+
+	/** The filament's name, from its brand, its kind and its colour. */
+	function filamentLabel(filament: Filament) {
+		return filamentName({ ...filament, kind: kindName(filament) });
 	}
 
 	/** The name of the filament's kind, or a dash without one. */
@@ -378,15 +385,10 @@
 		await deletion?.remove();
 	}
 
-	/** Deletes the filament for good, with its offers, then lists what remains. */
-	async function deleteFilament(filament: Filament) {
-		const request = api.DELETE('/api/filaments/{filament_id}', {
-			params: { path: { filament_id: filament.id } }
-		});
-
-		await ApiError.unwrap(request).catch(failed);
-		filaments.deleted(filament.id);
-		await reload(filaments);
+	/** Opens the shared confirmation for `target`, which lists what it touches. */
+	function confirmDeletion(target: Deletion) {
+		confirmation = target;
+		confirming = true;
 	}
 
 	/** Deletes the piece for good, with its versions and their files, then lists what remains. */
@@ -400,42 +402,80 @@
 		await reload(pieces);
 	}
 
-	/** Deletes the material for good, with its offers, then lists what remains. */
-	async function deleteMaterial(material: Material) {
-		const request = api.DELETE('/api/materials/{material_id}', {
-			params: { path: { material_id: material.id } }
-		});
+	/**
+	 * The deletion of the material with its offers, the recipe lines using it moved to the replacement or deleted,
+	 * then listing what remains.
+	 */
+	function materialDeletion(material: Material): Deletion {
+		const path = { material_id: material.id };
 
-		await ApiError.unwrap(request).catch(failed);
-		materials.deleted(material.id);
-		await reload(materials);
+		return {
+			title: m.delete_title({ name: material.name }),
+			impact: () =>
+				ApiError.unwrap(
+					api.GET('/api/materials/{material_id}/deletion-impact', { params: { path } })
+				),
+			replacements: async () =>
+				(await listMaterials())
+					.filter((other) => other.id !== material.id)
+					.map((other) => ({ id: other.id, label: other.name })),
+			action: async (replacementId) => {
+				const query = { replacement_id: replacementId };
+
+				await ApiError.unwrap(
+					api.DELETE('/api/materials/{material_id}', { params: { path, query } })
+				);
+				materials.deleted(material.id);
+				await reload(materials);
+			}
+		};
 	}
 
-	/** Asks to delete the supplier, listing the materials and filaments whose offers it would delete. */
-	async function askSupplierDeletion(supplier: Supplier) {
-		const offers = await listSupplierOffers(supplier.id).catch(failed);
-		const items = [...new Set(offers.map((offer) => offer.item_name))];
+	/**
+	 * The deletion of the filament with its offers, the recipe lines using it moved to the replacement or deleted,
+	 * then listing what remains.
+	 */
+	function filamentDeletion(filament: Filament): Deletion {
+		const path = { filament_id: filament.id };
 
-		askDeletion({
+		return {
+			title: m.delete_title({ name: filamentLabel(filament) }),
+			impact: () =>
+				ApiError.unwrap(
+					api.GET('/api/filaments/{filament_id}/deletion-impact', { params: { path } })
+				),
+			replacements: async () =>
+				(await listFilaments())
+					.filter((other) => other.id !== filament.id)
+					.map((other) => ({ id: other.id, label: filamentLabel(other) })),
+			action: async (replacementId) => {
+				const query = { replacement_id: replacementId };
+
+				await ApiError.unwrap(
+					api.DELETE('/api/filaments/{filament_id}', { params: { path, query } })
+				);
+				filaments.deleted(filament.id);
+				await reload(filaments);
+			}
+		};
+	}
+
+	/** The deletion of the supplier with its offers, then listing what remains and the prices left. */
+	function supplierDeletion(supplier: Supplier): Deletion {
+		const path = { supplier_id: supplier.id };
+
+		return {
 			title: m.delete_title({ name: supplier.name }),
-			description:
-				items.length > 0
-					? m.supplier_delete_cascade_description()
-					: m.supplier_delete_description(),
-			alsoDeleted: items,
-			remove: () => deleteSupplier(supplier)
-		});
-	}
-
-	/** Deletes the supplier for good, with its offers, then lists what remains and the prices left. */
-	async function deleteSupplier(supplier: Supplier) {
-		const request = api.DELETE('/api/suppliers/{supplier_id}', {
-			params: { path: { supplier_id: supplier.id } }
-		});
-
-		await ApiError.unwrap(request).catch(failed);
-		suppliers.deleted(supplier.id);
-		await Promise.all([reload(suppliers), reload(materials), reload(filaments)]);
+			impact: () =>
+				ApiError.unwrap(
+					api.GET('/api/suppliers/{supplier_id}/deletion-impact', { params: { path } })
+				),
+			action: async () => {
+				await ApiError.unwrap(api.DELETE('/api/suppliers/{supplier_id}', { params: { path } }));
+				suppliers.deleted(supplier.id);
+				await Promise.all([reload(suppliers), reload(materials), reload(filaments)]);
+			}
+		};
 	}
 </script>
 
@@ -593,12 +633,7 @@
 												}
 											: undefined}
 										onduplicate={() => startDuplicatingMaterial(material)}
-										ondelete={() =>
-											askDeletion({
-												title: m.delete_title({ name: material.name }),
-												description: m.material_delete_description(),
-												remove: () => deleteMaterial(material)
-											})}
+										ondelete={() => confirmDeletion(materialDeletion(material))}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -659,14 +694,7 @@
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicatingFilament(filament)}
-										ondelete={() =>
-											askDeletion({
-												title: m.delete_title({
-													name: filamentName({ ...filament, kind: kindName(filament) })
-												}),
-												description: m.filament_delete_description(),
-												remove: () => deleteFilament(filament)
-											})}
+										ondelete={() => confirmDeletion(filamentDeletion(filament))}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -709,7 +737,7 @@
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicatingSupplier(supplier)}
-										ondelete={() => askSupplierDeletion(supplier)}
+										ondelete={() => confirmDeletion(supplierDeletion(supplier))}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -786,10 +814,13 @@
 	</Dialog.Content>
 </Dialog.Root>
 
+{#if confirmation}
+	<DeletionDialog bind:open={confirming} {...confirmation} />
+{/if}
+
 <DeleteDialog
 	bind:open={deleting}
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
-	alsoDeleted={deletion?.alsoDeleted}
 	action={remove}
 />
