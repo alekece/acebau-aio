@@ -383,7 +383,7 @@
 	"deletion_cleared": "loses the value",
 	"deletion_replacement": "Replace with",
 	"deletion_no_replacement": "No replacement",
-	"deletion_replacement_gone": "This replacement no longer exists; the list is up to date, pick another one.",
+	"deletion_replacement_gone": "This replacement no longer exists; the list is up to date.",
 	"item_kind_filament": "Filament",
 	"item_kind_machine": "Machine",
 	"item_kind_material": "Material",
