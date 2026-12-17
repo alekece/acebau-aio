@@ -233,9 +233,7 @@ impl From<DatabaseError> for ErrorResponse {
                 };
             }
             DatabaseError::UnitInUse => return Self::unit_in_use(),
-            DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
-                return Self::recipe_line_kind_mismatch();
-            }
+            DatabaseError::RecipeLine(RecipeLineError::OtherElement) => return Self::recipe_line_kind_mismatch(),
             DatabaseError::Replacement(error) => {
                 return match error {
                     ReplacementError::Required(items) => Self::replacement_required(items),

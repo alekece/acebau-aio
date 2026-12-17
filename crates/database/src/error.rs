@@ -34,6 +34,9 @@ pub enum Error {
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),
+    /// A change to a recipe line breaks one of its rules.
+    #[error(transparent)]
+    RecipeLine(RecipeLineError),
     /// The replacement given to a deletion cannot take the deleted item's place, or the deletion needs one.
     #[error(transparent)]
     Replacement(ReplacementError),
@@ -192,7 +195,7 @@ impl From<ProductVersionOptionError> for Error {
 
 impl From<RecipeLineError> for Error {
     fn from(error: RecipeLineError) -> Self {
-        Self::InvalidValue(Box::new(error))
+        Self::RecipeLine(error)
     }
 }
 
