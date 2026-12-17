@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, ReadOnlyRepository,
-    Record, Replace, Repository, SqlCompat,
+    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, Item,
+    ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat,
+    impact::ItemRow,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
 };
@@ -337,7 +338,9 @@ impl<C: Connection> Repository<Filament> for C {
 }
 
 impl<C: Connection> Replace<Filament> for C {
-    /// Gives the recipe lines using it the replacement filament, then deletes it with its offers.
+    /// Gives the recipe lines using it the replacement filament, then deletes it with its offers. Fails with
+    /// [`ReplacementError::Duplicates`] naming its recipe lines in a variant that has a line of the same piece version
+    /// in the replacement.
     async fn delete_replacing(&mut self, id: FilamentId, replacement_id: FilamentId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
@@ -345,6 +348,26 @@ impl<C: Connection> Replace<Filament> for C {
             .repository::<Filament>()
             .ensure_replaceable(id, replacement_id)
             .await?;
+
+        let rows: Vec<ItemRow> = sqlx::query_as(
+            "SELECT items.* FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.filament_id = $1 AND EXISTS ( \
+                 SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
+                 AND kept.printed_piece_version_id = lines.printed_piece_version_id AND kept.filament_id = $2 \
+             ) \
+             ORDER BY label, id",
+        )
+        .bind(id)
+        .bind(replacement_id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let duplicates: Vec<Item> = rows.into_iter().map(Item::from).collect();
+
+        if !duplicates.is_empty() {
+            return Err(ReplacementError::Duplicates(duplicates).into());
+        }
 
         sqlx::query("UPDATE recipe_lines SET filament_id = $2 WHERE filament_id = $1")
             .bind(id)
@@ -365,7 +388,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind, ReferenceField,
+        Database, ItemKind, ReferenceField, ReplacementError,
         testing::{
             assert_deletion_impact_contract, assert_expanded_repository_contract, assert_replacement_contract,
             assert_repository_contract, name, store_catalogue, touched,
@@ -453,8 +476,45 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_replacement_takes_the_recipe_lines_of_a_deleted_filament(pool: PgPool) {
         let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
 
-        store_catalogue(&mut database).await;
+        let pearl_line: i64 = sqlx::query_scalar(
+            "INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
+             count) VALUES ($1, $2, $3, 2, 1) RETURNING id",
+        )
+        .bind(catalogue.product_variant)
+        .bind(catalogue.printed_piece)
+        .bind(catalogue.printed_piece_version)
+        .fetch_one(database.executor())
+        .await
+        .unwrap();
+
+        let error = database
+            .repository::<Filament>()
+            .delete_replacing(FilamentId(1), FilamentId(2))
+            .await
+            .unwrap_err();
+
+        let Error::InvalidValue(source) = error else {
+            panic!("{error:?}")
+        };
+
+        let Some(ReplacementError::Duplicates(duplicates)) = source.downcast_ref::<ReplacementError>() else {
+            panic!("{source:?}")
+        };
+
+        assert_eq!(
+            duplicates.iter().map(|item| (item.kind, item.id)).collect::<Vec<_>>(),
+            [(ItemKind::RecipeLine, catalogue.piece_line)],
+            "a variant has one line per piece version and filament"
+        );
+
+        sqlx::query("DELETE FROM recipe_lines WHERE id = $1")
+            .bind(pearl_line)
+            .execute(database.executor())
+            .await
+            .unwrap();
+
         assert_replacement_contract::<Filament>(&mut database, FilamentId(1), FilamentId(2), FilamentId(999)).await;
     }
 }

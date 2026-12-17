@@ -373,7 +373,8 @@ impl<C: Connection> Repository<Material> for C {
 
 impl<C: Connection> Replace<Material> for C {
     /// Gives the recipe lines using it the replacement material, then deletes it with its offers. Fails with
-    /// [`ReplacementError::OtherUnit`] naming its recipe lines when the replacement is counted in another unit.
+    /// [`ReplacementError::OtherUnit`] naming its recipe lines when the replacement is counted in another unit, and
+    /// with [`ReplacementError::Duplicates`] naming its recipe lines in a variant that has a line of the replacement.
     async fn delete_replacing(&mut self, id: MaterialId, replacement_id: MaterialId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
@@ -398,6 +399,26 @@ impl<C: Connection> Replace<Material> for C {
 
         if !lines_in_other_unit.is_empty() {
             return Err(ReplacementError::OtherUnit(lines_in_other_unit).into());
+        }
+
+        let rows: Vec<ItemRow> = sqlx::query_as(
+            "SELECT items.* FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.material_id = $1 AND EXISTS ( \
+                 SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
+                 AND kept.material_id = $2 \
+             ) \
+             ORDER BY label, id",
+        )
+        .bind(id)
+        .bind(replacement_id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let duplicates: Vec<Item> = rows.into_iter().map(Item::from).collect();
+
+        if !duplicates.is_empty() {
+            return Err(ReplacementError::Duplicates(duplicates).into());
         }
 
         sqlx::query("UPDATE recipe_lines SET material_id = $2 WHERE material_id = $1")
@@ -527,6 +548,42 @@ mod tests {
         let cord = database
             .repository::<Material>()
             .insert(&material("Cordon"))
+            .await
+            .unwrap();
+
+        let cord_line: i64 = sqlx::query_scalar(
+            "INSERT INTO recipe_lines (product_variant_id, material_id, material_unit, quantity) \
+             VALUES ($1, $2, 'metre', 2) RETURNING id",
+        )
+        .bind(catalogue.product_variant)
+        .bind(cord.id)
+        .fetch_one(database.executor())
+        .await
+        .unwrap();
+
+        let error = database
+            .repository::<Material>()
+            .delete_replacing(MaterialId(1), cord.id)
+            .await
+            .unwrap_err();
+
+        let Error::InvalidValue(source) = error else {
+            panic!("{error:?}")
+        };
+
+        let Some(ReplacementError::Duplicates(duplicates)) = source.downcast_ref::<ReplacementError>() else {
+            panic!("{source:?}")
+        };
+
+        assert_eq!(
+            duplicates.iter().map(|item| (item.kind, item.id)).collect::<Vec<_>>(),
+            [(ItemKind::RecipeLine, catalogue.material_line)],
+            "a variant has one line per material"
+        );
+
+        sqlx::query("DELETE FROM recipe_lines WHERE id = $1")
+            .bind(cord_line)
+            .execute(database.executor())
             .await
             .unwrap();
 

@@ -1217,7 +1217,7 @@ pub async fn list_recipe_lines(
     responses(
         (status = CREATED, description = "The added recipe line", body = RecipeLineRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, or the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`), or another line of the variant has this material, or this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -1260,7 +1260,7 @@ pub async fn add_recipe_line(
     responses(
         (status = OK, description = "The recipe line as saved", body = RecipeLineRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), the filament does not exist or the version is not one of the piece's (`unknown_reference`), or another line of the variant has this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -3667,6 +3667,103 @@ mod tests {
                 line
             })
             .collect()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_variant_has_one_recipe_line_per_element(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, v1) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
+        )
+        .await;
+        let (_, variant_uri) = add_variant(&app, &v1, json!({ "values": [] })).await;
+        let lines_uri = format!("{variant_uri}/recipe-lines");
+        let elements = recipe_elements(&app).await;
+        let (status, wheat) = app
+            .json(
+                "POST",
+                "/api/filaments",
+                &json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{wheat}");
+
+        let (status, cord) = app
+            .json("POST", "/api/materials", &json!({ "name": "Cord", "unit": "metre" }))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{cord}");
+
+        let cable_line = json!({ "kind": "material", "material_id": elements.cable["id"], "quantity": "1.5" });
+        let cable = add_line(&app, &variant_uri, cable_line.clone()).await;
+
+        add_line(
+            &app,
+            &variant_uri,
+            json!({ "kind": "material", "material_id": cord["id"], "quantity": "2" }),
+        )
+        .await;
+
+        let piece_line = |filament: &Value| {
+            json!({
+                "kind": "printed_piece",
+                "printed_piece_id": elements.piece["id"],
+                "filament_id": filament["id"],
+                "count": 1,
+            })
+        };
+
+        add_line(&app, &variant_uri, piece_line(&elements.filament)).await;
+
+        let wheat_line = add_line(&app, &variant_uri, piece_line(&wheat)).await;
+        let recipe_before = recipe(&app, &variant_uri).await;
+
+        assert_eq!(recipe_before.len(), 4, "a piece can be printed in two filaments");
+
+        for new in [cable_line, piece_line(&elements.filament)] {
+            let (status, error) = app.json("POST", &lines_uri, &new).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{new}: {error}");
+            assert_eq!(error["code"], "recipe_element_taken", "{new}");
+        }
+
+        let (status, error) = app
+            .json(
+                "PATCH",
+                &format!("{lines_uri}/{}", wheat_line["id"]),
+                &json!({ "kind": "printed_piece", "filament_id": elements.filament["id"] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "recipe_element_taken");
+
+        let (status, error) = app
+            .delete(&format!(
+                "/api/materials/{}?replacement_id={}",
+                elements.cable["id"], cord["id"]
+            ))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "replacement_duplicates");
+        assert_eq!(
+            error["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| &item["id"])
+                .collect::<Vec<_>>(),
+            [&cable["id"]],
+            "the refusal names the line"
+        );
+        assert_eq!(
+            recipe(&app, &variant_uri).await,
+            recipe_before,
+            "a refused line or replacement changes nothing"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

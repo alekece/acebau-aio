@@ -177,7 +177,7 @@ pub async fn get_material_impact(
     responses(
         (status = NO_CONTENT, description = "The material is deleted with its offers and their price history, the recipe lines using it moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another material (`unknown_reference`), or it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`); nothing changes", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another material (`unknown_reference`), it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`), or the variants of the listed recipe lines have a line of it (`replacement_duplicates`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]

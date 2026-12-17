@@ -428,7 +428,8 @@ impl<C: Connection> ReadOnlyRepository<RecipeLine> for C {
 impl<C: Connection> Repository<RecipeLine> for C {
     /// Adds a line to the variant's recipe, using its piece's current version when it names none. Fails with
     /// [`Error::ForeignKeyViolation`] when the variant, the piece, the filament or the material does not exist, or the
-    /// version is not one of the piece's.
+    /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
+    /// material, or its piece version and filament.
     async fn insert(
         &mut self,
         (product_variant_id, new): &(ProductVariantId, NewRecipeLine),
@@ -496,8 +497,9 @@ impl<C: Connection> Repository<RecipeLine> for C {
     }
 
     /// Changes the line as [`Repository::update`] does. Fails with [`Error::InvalidValue`] when the change is of the other
-    /// kind of element than the line's, and with [`Error::ForeignKeyViolation`] when the filament does not exist or the
-    /// version is not one of the piece's.
+    /// kind of element than the line's, with [`Error::ForeignKeyViolation`] when the filament does not exist or the
+    /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
+    /// piece version and filament.
     async fn update(&mut self, id: RecipeLineId, patch: RecipeLinePatch) -> Result<Record<RecipeLine>, Error> {
         let mut transaction = self.begin().await?;
 

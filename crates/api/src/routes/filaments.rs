@@ -240,7 +240,7 @@ pub async fn get_filament_impact(
     responses(
         (status = NO_CONTENT, description = "The filament is deleted with its offers and their price history, the recipe lines using it moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another filament (`unknown_reference`); nothing changes", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another filament (`unknown_reference`), or the variants of the listed recipe lines have a line of the same piece version in it (`replacement_duplicates`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]

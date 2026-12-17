@@ -286,6 +286,7 @@
 	"error_variant_taken": "Cette version a déjà une variante avec ces options.",
 	"error_sku_taken": "Une autre variante de cette version a déjà ce SKU.",
 	"error_recipe_line_kind_mismatch": "Cette modification concerne l'autre type de ligne de recette : une pièce imprimée ou une matière.",
+	"error_recipe_element_taken": "Cette variante a déjà une ligne de cet élément : modifiez plutôt sa quantité.",
 	"error_replacement_unit_mismatch": "Le remplaçant est compté dans une autre unité que les lignes de recette listées ; choisissez une matière de la même unité.",
 	"error_replacement_duplicates": "Les éléments listés existent déjà pour le remplaçant ; supprimez-les d'un côté ou choisissez un autre remplaçant.",
 	"error_unknown_reference": "Un élément choisi n'existe plus ; rechargez la page puis réessayez.",

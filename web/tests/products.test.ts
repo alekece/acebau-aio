@@ -1001,6 +1001,43 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 	expect(recipeOf(api, 1)).toHaveLength(2);
 });
 
+test('refuses a second line of the same element, telling why on its row', async ({ page }) => {
+	const api = withLamp([['M', 'Café']]);
+	const taken = 'Cette variante a déjà une ligne de cet élément : modifiez plutôt sa quantité.';
+
+	await open(page, api, '/products/1/versions/2/variants/1');
+	await addRecipeLine(page, 'Câble textile', '150');
+	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Sable');
+	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Ardoise');
+
+	// A second line of the same material stays apart with the reason.
+	await page.getByRole('button', { name: 'Nouvel élément' }).click();
+	await page.locator('#line-new-element').click();
+	await page.getByRole('option', { name: 'Câble textile', exact: true }).click();
+	await page.locator('#line-new-quantity').fill('50');
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	await expect(
+		page.getByRole('row').filter({ has: page.locator('#line-new-element') })
+	).toContainText(taken);
+	expect(recipeOf(api, 1)).toHaveLength(3);
+
+	// A piece printed in the filament of another line of its version is refused on its row.
+	const slateLine = api.recipeLines.find(
+		(line) => line.kind === 'printed_piece' && line.filament_id === 2
+	);
+	const slate = page
+		.getByRole('row')
+		.filter({ has: page.locator(`#line-${slateLine?.id}-filament`) });
+
+	await slate.locator('[id$="-filament"]').click();
+	await page.getByRole('option', { name: 'Sable', exact: true }).click();
+	await expect(slate).toContainText(taken);
+	expect(recipeOf(api, 1).filter((line) => line.kind === 'printed_piece')).toEqual([
+		expect.objectContaining({ filament_id: 1 }),
+		expect.objectContaining({ filament_id: 2 })
+	]);
+});
+
 test('a new variant can start from another recipe, and a copy takes its recipe unless unticked', async ({
 	page
 }) => {
