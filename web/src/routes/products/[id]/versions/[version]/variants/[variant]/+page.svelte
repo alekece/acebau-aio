@@ -148,6 +148,9 @@
 	let newLine = $state<RecipeLineForm | null>(null);
 	/** The new line being saved, which a second confirmation must not send again. */
 	let savingLine: RecipeLineForm | null = null;
+	// Why the API refused the last change of a line, shown on its row until the line is changed again.
+	let newLineError = $state<string>();
+	let lineErrors = $state<Record<number, string>>({});
 	let deletion = $state<{ title: string; remove: () => Promise<unknown> }>();
 	let deleting = $state(false);
 	let photoInput = $state<HTMLInputElement | null>(null);
@@ -226,6 +229,8 @@
 		skuPreview = undefined;
 		loadError = undefined;
 		newLine = null;
+		newLineError = undefined;
+		lineErrors = {};
 		settled(resource(shownAddress))
 			.then(() => fresh(() => readShown(shownAddress)))
 			.then(
@@ -453,6 +458,7 @@
 
 		if (!element || !newLine) return;
 
+		newLineError = undefined;
 		if (element.kind === 'material') {
 			newLine = { ...newLine, kind: element.kind, elementId: element.id, pieceVersionId: null };
 
@@ -474,6 +480,7 @@
 	// A new line stays apart until it is confirmed; it takes its kind from the element chosen.
 	function addLine() {
 		newLine = newRecipeLineForm();
+		newLineError = undefined;
 	}
 
 	/** Adds the new line to the recipe, then shows it as saved. */
@@ -483,6 +490,7 @@
 		const line = newLine;
 
 		savingLine = line;
+		newLineError = undefined;
 		changeRecipe(async (target, recipe) => {
 			const added = await addRecipeLine(
 				target.id,
@@ -494,15 +502,21 @@
 			recipe.push({ ...recipeLineForm(added), id: added.id });
 			if (newLine === line) newLine = null;
 		})
-			.catch(() => {})
+			.catch((error: unknown) => {
+				if (newLine === line) newLineError = ApiError.message(error);
+			})
 			.finally(() => (savingLine = null));
 	}
 
-	/** Saves the fields of `patch` on a saved line. */
-	function saveLine(line: SavedLine, patch: RecipeLinePatch) {
+	/** Saves the fields of `patch` on a saved line; `restore` puts the line back when the API refuses them. */
+	function saveLine(line: SavedLine, patch: RecipeLinePatch, restore?: () => void) {
+		delete lineErrors[line.id];
 		void changeRecipe((target) =>
 			changeRecipeLine(target.id, target.version, target.variant, line.id, patch)
-		).catch(() => {});
+		).catch((error: unknown) => {
+			restore?.();
+			lineErrors[line.id] = ApiError.message(error);
+		});
 	}
 
 	/** Saves the line's quantity as it is when left; a quantity left blank is not sent. */
@@ -522,15 +536,33 @@
 
 		if (!version) return;
 
+		const previous = line.pieceVersionId;
+
 		line.pieceVersionId = version.id;
-		if (!pending) {
-			saveLine(line as SavedLine, { kind: 'printed_piece', printed_piece_version_id: version.id });
+		if (pending) {
+			newLineError = undefined;
+		} else {
+			saveLine(
+				line as SavedLine,
+				{ kind: 'printed_piece', printed_piece_version_id: version.id },
+				() => {
+					line.pieceVersionId = previous;
+				}
+			);
 		}
 	}
 
 	function chooseFilament(line: RecipeLineForm, pending: boolean, filament: number) {
+		const previous = line.filamentId;
+
 		line.filamentId = filament;
-		if (!pending) saveLine(line as SavedLine, { kind: 'printed_piece', filament_id: filament });
+		if (pending) {
+			newLineError = undefined;
+		} else {
+			saveLine(line as SavedLine, { kind: 'printed_piece', filament_id: filament }, () => {
+				line.filamentId = previous;
+			});
+		}
 	}
 
 	function askDeletion(line: SavedLine) {
@@ -690,6 +722,7 @@
 	{@const element = elementOf(line)}
 	{@const versions = versionsOf(line)}
 	{@const filament = filamentOf(line)}
+	{@const error = pending ? newLineError : lineErrors[(line as SavedLine).id]}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<!-- A printed piece is used in one of its versions, so a new product version can move to a new one. -->
@@ -722,6 +755,9 @@
 					/>
 				{/if}
 			</div>
+			{#if error}
+				<p class="mt-1 text-xs text-destructive">{error}</p>
+			{/if}
 		</Table.Cell>
 		{#if line.kind === 'printed_piece'}
 			<Table.Cell class={requiredCell(pending)}>

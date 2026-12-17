@@ -1,7 +1,7 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, Entity, Expanded, Impact, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferFilter, OfferId, OfferItem, OfferPatch,
     },
@@ -149,19 +149,19 @@ pub async fn update_material(
 /// which name `material_id`, which a replacement of the same unit given to the deletion takes instead.
 #[utoipa::path(
     get,
-    path = "/api/materials/{material_id}/impact",
+    path = "/api/materials/{material_id}/deletion-impact",
     tag = "materials",
     params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     responses(
-        (status = OK, description = "What deleting the material deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the material deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_material_impact(
+pub async fn get_material_deletion_impact(
     database: State<Database>,
     material_id: Path<MaterialId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     crud::deletion_impact::<Material>(database, material_id).await
 }
 
@@ -177,6 +177,7 @@ pub async fn get_material_impact(
     responses(
         (status = NO_CONTENT, description = "The material is deleted with its offers and their price history, the recipe lines using it moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
+        (status = CONFLICT, description = "The variants of the listed recipe lines have a line of the replacement (`replacement_duplicates`); nothing changes", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another material (`unknown_reference`), or it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -186,7 +187,7 @@ pub async fn delete_material(
     material_id: Path<MaterialId>,
     replacement: Query<crud::Replacement<MaterialId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_replacing::<Material>(database, material_id, replacement).await
+    crud::delete_or_replace::<Material>(database, material_id, replacement).await
 }
 
 /// Lists the offers of a material, from the oldest.
@@ -885,7 +886,7 @@ mod tests {
         });
 
         assert_eq!(
-            app.get(&format!("{cable_uri}/impact")).await,
+            app.get(&format!("{cable_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([
@@ -931,7 +932,11 @@ mod tests {
         }
 
         assert_eq!(
-            app.get(&format!("{cable_uri}/impact")).await.1.as_array().map(Vec::len),
+            app.get(&format!("{cable_uri}/deletion-impact"))
+                .await
+                .1
+                .as_array()
+                .map(Vec::len),
             Some(2),
             "a refused replacement changes nothing"
         );
@@ -962,9 +967,13 @@ mod tests {
 
         assert_eq!((status, offers), (StatusCode::OK, json!([])), "the offer is gone");
         assert_eq!(
-            app.get(&format!("/api/materials/{}/impact", socket["id"])).await,
+            app.get(&format!("/api/materials/{}/deletion-impact", socket["id"]))
+                .await,
             (StatusCode::OK, json!([]))
         );
-        assert_eq!(app.get(&format!("{cable_uri}/impact")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.get(&format!("{cable_uri}/deletion-impact")).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 }

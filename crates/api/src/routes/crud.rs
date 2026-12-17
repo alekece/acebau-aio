@@ -1,8 +1,8 @@
 //! Generic handlers for plain-record CRUD routes.
 
 use acebau_database::{
-    Connection, Database, Entity, Impact, Page, PageQuery, ReadOnlyRepository, Record, Replace, Repository,
-    Transaction, View,
+    Connection, Database, DeletionImpact, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction,
+    View,
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -87,7 +87,7 @@ where
 pub async fn deletion_impact<E>(
     State(mut database): State<Database>,
     Path(id): Path<E::Id>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse>
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse>
 where
     E: Entity,
     E::Id: DeserializeOwned + Send,
@@ -109,18 +109,19 @@ where
 }
 
 /// Deletes a record for good, after giving the items referring to it the replacement, when the query names one.
-pub async fn delete_replacing<E>(
+pub async fn delete_or_replace<E>(
     State(mut database): State<Database>,
     Path(id): Path<E::Id>,
     Query(query): Query<Replacement<E::Id>>,
 ) -> Result<StatusCode, ErrorResponse>
 where
     E: Entity,
-    E::Id: DeserializeOwned + Send,
-    Database: Replace<E>,
+    E::Id: DeserializeOwned + Copy + PartialEq + Send,
+    Database: Repository<E>,
+    for<'t> Transaction<'t>: Repository<E>,
 {
     match query.replacement_id {
-        Some(replacement_id) => database.repository::<E>().delete_replacing(id, replacement_id).await?,
+        Some(replacement_id) => database.repository::<E>().replace(id, replacement_id).await?,
         None => database.repository::<E>().delete(id).await?,
     }
 

@@ -58,6 +58,9 @@ pub enum ErrorCode {
     /// The change is of the other kind of element than the recipe line's: a printed piece's on a material's line, or
     /// the reverse.
     RecipeLineKindMismatch,
+    /// Another line of the variant's recipe already has this element: this material, or this printed piece version in
+    /// this filament.
+    RecipeElementTaken,
     /// The replacement of a deleted item counts quantities in another unit than the listed items, which refer to the
     /// deleted item.
     ReplacementUnitMismatch,
@@ -177,12 +180,24 @@ impl ErrorResponse {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::RecipeLineKindMismatch)
     }
 
-    /// The replacement of a deleted item cannot take the place of `items`, which refer to the deleted item, for
-    /// `code`.
-    pub fn replacement_refused(code: ErrorCode, items: Vec<Item>) -> Self {
+    pub fn recipe_element_taken() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::RecipeElementTaken)
+    }
+
+    /// The replacement of a deleted item counts quantities in another unit than `items`, which refer to the deleted
+    /// item.
+    pub fn replacement_unit_mismatch(items: Vec<Item>) -> Self {
         Self {
             items,
-            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY, code)
+            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::ReplacementUnitMismatch)
+        }
+    }
+
+    /// `items`, which refer to a deleted item, would duplicate items of its replacement.
+    pub fn replacement_duplicates(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            ..Self::new(StatusCode::CONFLICT, ErrorCode::ReplacementDuplicates)
         }
     }
 
@@ -213,6 +228,7 @@ impl From<DatabaseError> for ErrorResponse {
                     UniqueViolationKind::Profile => Self::profile_taken(),
                     UniqueViolationKind::VariantValues => Self::variant_taken(),
                     UniqueViolationKind::Sku => Self::sku_taken(),
+                    UniqueViolationKind::RecipeElement => Self::recipe_element_taken(),
                 };
             }
             DatabaseError::UnitInUse => return Self::unit_in_use(),
@@ -223,12 +239,8 @@ impl From<DatabaseError> for ErrorResponse {
                 if let Some(error) = source.downcast_ref::<ReplacementError>() {
                     return match error.clone() {
                         ReplacementError::Unknown => Self::unknown_reference(),
-                        ReplacementError::OtherUnit(items) => {
-                            Self::replacement_refused(ErrorCode::ReplacementUnitMismatch, items)
-                        }
-                        ReplacementError::Duplicates(items) => {
-                            Self::replacement_refused(ErrorCode::ReplacementDuplicates, items)
-                        }
+                        ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
+                        ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),
                     };
                 }
 

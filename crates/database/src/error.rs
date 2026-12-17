@@ -67,6 +67,9 @@ pub enum UniqueViolationKind {
     /// A file that already belongs to a product version.
     #[display("the file already belongs to a product version")]
     File,
+    /// The element of another line of a variant's recipe: its material, or its printed piece version and filament.
+    #[display("another line of the variant's recipe has this element")]
+    RecipeElement,
 }
 
 impl Error {
@@ -98,6 +101,10 @@ impl Error {
             (ErrorKind::UniqueViolation, "product_version_files_pkey") => {
                 Self::UniqueViolation(UniqueViolationKind::File)
             }
+            (
+                ErrorKind::UniqueViolation,
+                "recipe_lines_material_key" | "recipe_lines_printed_piece_version_filament_key",
+            ) => Self::UniqueViolation(UniqueViolationKind::RecipeElement),
             (ErrorKind::ForeignKeyViolation, "offers_material_unit_fkey" | "recipe_lines_material_unit_fkey") => {
                 Self::UnitInUse
             }
@@ -268,6 +275,14 @@ mod tests {
                 UniqueViolation,
                 &["product_version_files_pkey"],
                 Error::UniqueViolation(UniqueViolationKind::File),
+            ),
+            (
+                UniqueViolation,
+                &[
+                    "recipe_lines_material_key",
+                    "recipe_lines_printed_piece_version_filament_key",
+                ],
+                Error::UniqueViolation(UniqueViolationKind::RecipeElement),
             ),
             (ForeignKeyViolation, &units, Error::UnitInUse),
             (

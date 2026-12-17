@@ -1,7 +1,7 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, Impact, IsolationLevel, Page, PageQuery, Record,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record,
     Transaction,
 };
 
@@ -97,7 +97,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// default nothing, so a type whose deletion touches no other record need not implement it. Fails with
     /// [`Error::NotFound`] when it does not exist, and may fail with [`Error::IsolationLevel`] inside a transaction
     /// weaker than repeatable read.
-    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send
+    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
     where
         Self: Send,
         E::Id: Send,
@@ -106,6 +106,29 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
             self.ensure_exists(id).await?;
 
             Ok(Vec::new())
+        }
+    }
+
+    /// Gives every item referring to the record `id` the record `replacement_id` instead, then deletes the record for
+    /// good as [`Repository::delete`] does, in one transaction: nothing changes when it fails. By default nothing
+    /// refers to it, so a type whose records nothing refers to need not implement it. Fails with [`Error::NotFound`]
+    /// when the record does not exist, and with [`Error::InvalidValue`] holding a
+    /// [`ReplacementError`](crate::ReplacementError) when the replacement cannot take its place.
+    fn replace(&mut self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
+    where
+        Self: Connection,
+        E::Id: Copy + PartialEq + Send,
+        for<'t> Transaction<'t>: Repository<E>,
+    {
+        async move {
+            let mut transaction = self.begin().await?;
+
+            transaction
+                .repository::<E>()
+                .ensure_replaceable(id, replacement_id)
+                .await?;
+            transaction.repository::<E>().delete(id).await?;
+            transaction.commit().await
         }
     }
 

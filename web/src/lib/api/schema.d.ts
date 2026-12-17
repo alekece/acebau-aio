@@ -47,7 +47,7 @@ export interface paths {
 		patch: operations['update_environment'];
 		trace?: never;
 	};
-	'/api/environments/{environment_id}/impact': {
+	'/api/environments/{environment_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -59,7 +59,7 @@ export interface paths {
 		 *     `environment_id`, which a replacement given to the deletion takes instead. A version takes its variants along, and
 		 *     its product when every version of the product is made there.
 		 */
-		get: operations['get_environment_impact'];
+		get: operations['get_environment_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -142,7 +142,7 @@ export interface paths {
 		patch: operations['update_filament'];
 		trace?: never;
 	};
-	'/api/filaments/{filament_id}/impact': {
+	'/api/filaments/{filament_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -153,7 +153,7 @@ export interface paths {
 		 * Lists what deleting a filament deletes with it: its offers, which are part of it, and the recipe lines using it,
 		 *     which name `filament_id`, which a replacement given to the deletion takes instead.
 		 */
-		get: operations['get_filament_impact'];
+		get: operations['get_filament_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -311,7 +311,7 @@ export interface paths {
 		patch: operations['update_machine_model'];
 		trace?: never;
 	};
-	'/api/machine-models/{machine_model_id}/impact': {
+	'/api/machine-models/{machine_model_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -322,7 +322,7 @@ export interface paths {
 		 * Lists what deleting a model deletes with it: its machines and the print profiles for it, each naming
 		 *     `machine_model_id`, which a replacement given to the deletion takes instead.
 		 */
-		get: operations['get_machine_model_impact'];
+		get: operations['get_machine_model_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -435,7 +435,7 @@ export interface paths {
 		patch: operations['update_material'];
 		trace?: never;
 	};
-	'/api/materials/{material_id}/impact': {
+	'/api/materials/{material_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -446,7 +446,7 @@ export interface paths {
 		 * Lists what deleting a material deletes with it: its offers, which are part of it, and the recipe lines using it,
 		 *     which name `material_id`, which a replacement of the same unit given to the deletion takes instead.
 		 */
-		get: operations['get_material_impact'];
+		get: operations['get_material_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1234,7 +1234,7 @@ export interface paths {
 		patch: operations['update_supplier'];
 		trace?: never;
 	};
-	'/api/suppliers/{supplier_id}/impact': {
+	'/api/suppliers/{supplier_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -1242,7 +1242,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/** Lists what deleting a supplier deletes with it: its offers, which are part of it. */
-		get: operations['get_supplier_impact'];
+		get: operations['get_supplier_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1301,6 +1301,28 @@ export interface components {
 		 * @example 0.5
 		 */
 		DataSize: string;
+		/** @description An item a deletion touches. */
+		DeletionImpact: {
+			/** @description What the deletion does to it. */
+			effect: components['schemas']['Effect'];
+			/**
+			 * @description The field through which it refers to the item to delete, when it refers to it rather than being part of it: a
+			 *     replacement given to the deletion takes the item to delete's place in this field, and the item is kept.
+			 */
+			field?: components['schemas']['ReferenceField'];
+			/**
+			 * Format: int64
+			 * @description Its identifier among the items of its kind.
+			 */
+			id: number;
+			kind: components['schemas']['ItemKind'];
+			/** @description What names it to a person, such as its name. */
+			label: string;
+			/** @description The items it belongs to, outermost first; none for an item that stands on its own. */
+			parents: components['schemas']['Parent'][];
+			/** @description The items deleted with it, by kind then label. */
+			takes: components['schemas']['Item'][];
+		};
 		/**
 		 * @description What a deletion does to an item it touches.
 		 * @enum {string}
@@ -1372,6 +1394,7 @@ export interface components {
 			| 'variant_taken'
 			| 'sku_taken'
 			| 'recipe_line_kind_mismatch'
+			| 'recipe_element_taken'
 			| 'replacement_unit_mismatch'
 			| 'replacement_duplicates'
 			| 'file_too_large'
@@ -1465,28 +1488,6 @@ export interface components {
 			size: components['schemas']['DataSize'];
 		} & {
 			id: components['schemas']['FileId'];
-		};
-		/** @description An item a deletion touches. */
-		Impact: {
-			/** @description What the deletion does to it. */
-			effect: components['schemas']['Effect'];
-			/**
-			 * @description The field through which it refers to the item to delete, when it refers to it rather than being part of it: a
-			 *     replacement given to the deletion takes the item to delete's place in this field, and the item is kept.
-			 */
-			field?: components['schemas']['ReferenceField'];
-			/**
-			 * Format: int64
-			 * @description Its identifier among the items of its kind.
-			 */
-			id: number;
-			kind: components['schemas']['ItemKind'];
-			/** @description What names it to a person, such as its name. */
-			label: string;
-			/** @description The items it belongs to, outermost first; none for an item that stands on its own. */
-			parents: components['schemas']['Parent'][];
-			/** @description The items deleted with it, by kind then label. */
-			takes: components['schemas']['Item'][];
 		};
 		/** @description An item, named to a person and placed under the items it belongs to. */
 		Item: {
@@ -2977,7 +2978,7 @@ export interface operations {
 			};
 		};
 	};
-	get_environment_impact: {
+	get_environment_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -2995,7 +2996,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description No environment has this identifier */
@@ -3242,6 +3243,15 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
+			/** @description The variants of the listed recipe lines have a line of the same piece version in the replacement (`replacement_duplicates`); nothing changes */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
 			/** @description The query is malformed, or the replacement is not another filament (`unknown_reference`); nothing changes */
 			422: {
 				headers: {
@@ -3325,7 +3335,7 @@ export interface operations {
 			};
 		};
 	};
-	get_filament_impact: {
+	get_filament_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -3343,7 +3353,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description No filament has this identifier */
@@ -3947,7 +3957,16 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The query is malformed, the replacement is not another model (`unknown_reference`), or the listed print profiles are for a piece version and nozzle diameter the replacement has a profile for (`replacement_duplicates`); nothing changes */
+			/** @description The listed print profiles are for a piece version and nozzle diameter the replacement has a profile for (`replacement_duplicates`); nothing changes */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The query is malformed, or the replacement is not another model (`unknown_reference`); nothing changes */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -4030,7 +4049,7 @@ export interface operations {
 			};
 		};
 	};
-	get_machine_model_impact: {
+	get_machine_model_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -4048,7 +4067,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description No model has this identifier */
@@ -4515,6 +4534,15 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
+			/** @description The variants of the listed recipe lines have a line of the replacement (`replacement_duplicates`); nothing changes */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
 			/** @description The query is malformed, the replacement is not another material (`unknown_reference`), or it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`); nothing changes */
 			422: {
 				headers: {
@@ -4598,7 +4626,7 @@ export interface operations {
 			};
 		};
 	};
-	get_material_impact: {
+	get_material_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -4616,7 +4644,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description No material has this identifier */
@@ -6975,6 +7003,15 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
+			/** @description Another line of the variant has this material, or this piece version and filament (`recipe_element_taken`) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
 			/** @description The body is malformed or a value breaks a rule, or the piece, the filament or the material does not exist or the version is not one of the piece's (`unknown_reference`) */
 			422: {
 				headers: {
@@ -7073,6 +7110,15 @@ export interface operations {
 			};
 			/** @description No version of this product has this identifier, the version has no such variant, or the variant no such recipe line */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Another line of the variant has this piece version and filament (`recipe_element_taken`) */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -8064,7 +8110,7 @@ export interface operations {
 			};
 		};
 	};
-	get_supplier_impact: {
+	get_supplier_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -8082,7 +8128,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description No supplier has this identifier */

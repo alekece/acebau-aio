@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
@@ -177,7 +177,7 @@ impl<C: Connection> Repository<Supplier> for C {
     }
 
     /// Its offers, which are part of it.
-    async fn deletion_impact(&mut self, id: SupplierId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: SupplierId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<Supplier>().ensure_exists(id).await?;
@@ -194,7 +194,7 @@ impl<C: Connection> Repository<Supplier> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 

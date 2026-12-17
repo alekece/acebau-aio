@@ -8,9 +8,9 @@
 //!
 //! Call `assert_expanded_repository_contract` for every expanded representation, `assert_view_contract`
 //! for every view, `assert_singleton_contract` for every singleton, `assert_deletion_impact_contract` for every
-//! repository that lists its deletion impact, and `assert_replacement_contract` for every replaceable kind. To audit
-//! omissions, compare these calls against
-//! `rg '^impl.*(Repository|View|Singleton|Replace)<|fn deletion_impact' crates/database/src/{models,views}`.
+//! repository that lists its deletion impact, and `assert_replacement_contract` for every repository that implements
+//! `replace`. To audit omissions, compare these calls against
+//! `rg '^impl.*(Repository|View|Singleton)<|fn (deletion_impact|replace)\b' crates/database/src/{models,views}`.
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
@@ -18,9 +18,9 @@ use acebau_unit::{DataSize, Decimal, Price, PricePerEnergy, PricePerTime, Scalar
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Database, Effect, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel,
-    ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, Replace, ReplacementError, Repository,
-    Singleton, Transaction, Validated, View,
+    Connection, Database, DeletionImpact, Effect, Entity, Error, Executor, Expandable, Expanded, Identity,
+    IsolationLevel, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError,
+    Repository, Singleton, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
         NewProductVariant, NewProductVersion, NewReferential, Offer, OfferId, OfferItem, PrintedPiece, Product,
@@ -317,7 +317,7 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
     database: &mut Database,
     untouched: E::Id,
     id: E::Id,
-    expected: &[Impact],
+    expected: &[DeletionImpact],
 ) where
     E: Entity,
     E::Id: Copy + Debug + Send,
@@ -374,18 +374,14 @@ pub(crate) async fn assert_replacement_contract<E>(
     unknown: E::Id,
 ) where
     E: Entity,
-    E::Id: Copy + Debug + Send,
-    Database: Replace<E>,
+    E::Id: Copy + Debug + PartialEq + Send,
+    Database: Repository<E>,
     for<'a> Transaction<'a>: Repository<E>,
 {
     let impacts = database.repository::<E>().deletion_impact(id).await.unwrap();
 
     for refused in [id, unknown] {
-        let error = database
-            .repository::<E>()
-            .delete_replacing(id, refused)
-            .await
-            .unwrap_err();
+        let error = database.repository::<E>().replace(id, refused).await.unwrap_err();
 
         assert!(
             matches!(&error, Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Unknown)),
@@ -394,19 +390,12 @@ pub(crate) async fn assert_replacement_contract<E>(
     }
 
     assert!(matches!(
-        database
-            .repository::<E>()
-            .delete_replacing(unknown, replacement_id)
-            .await,
+        database.repository::<E>().replace(unknown, replacement_id).await,
         Err(Error::NotFound)
     ));
     assert_eq!(database.repository::<E>().deletion_impact(id).await.unwrap(), impacts);
 
-    database
-        .repository::<E>()
-        .delete_replacing(id, replacement_id)
-        .await
-        .unwrap();
+    database.repository::<E>().replace(id, replacement_id).await.unwrap();
 
     assert!(matches!(
         database.repository::<E>().deletion_impact(id).await,
@@ -461,7 +450,7 @@ async fn item_exists(database: &mut Database, kind: ItemKind, id: i64) -> bool {
         .unwrap()
 }
 
-impl Impact {
+impl DeletionImpact {
     /// The kinds and identifiers of the touched item and of the items it takes.
     fn items(&self) -> impl Iterator<Item = (ItemKind, i64)> + '_ {
         [(self.kind, self.id)]
@@ -477,8 +466,8 @@ pub(crate) fn touched(
     label: &str,
     parents: &[(ItemKind, i64)],
     field: Option<ReferenceField>,
-) -> Impact {
-    Impact {
+) -> DeletionImpact {
+    DeletionImpact {
         kind,
         id,
         label: label.to_owned(),

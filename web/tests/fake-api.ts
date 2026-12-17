@@ -487,7 +487,7 @@ export class FakeApi {
 			this.#deleteRecipeLinesOf(path);
 		}
 
-		const environmentImpact = /^\/api\/environments\/(\d+)\/impact$/.exec(path);
+		const environmentImpact = /^\/api\/environments\/(\d+)\/deletion-impact$/.exec(path);
 
 		if (environmentImpact)
 			return this.#answerForEnvironmentImpact(route, Number(environmentImpact[1]));
@@ -1780,7 +1780,10 @@ export class FakeApi {
 							this.pieces.find((piece) => piece.id === body.printed_piece_id)?.current_version_id
 					}
 				: body;
-		const refusal = this.#recipeLineRefusal(fields as RecipeLine);
+		const refusal = this.#recipeLineRefusal({
+			...fields,
+			product_variant_id: variant
+		} as RecipeLine);
 
 		if (refusal) return refusal;
 
@@ -1797,10 +1800,25 @@ export class FakeApi {
 	}
 
 	/**
-	 * Why the API refuses the fields of a line: a count or quantity that is not positive (`invalid_input`), or a
-	 * piece, version, filament or material that does not exist (`unknown_reference`).
+	 * Why the API refuses the fields of a line: a count or quantity that is not positive (`invalid_input`), a
+	 * piece, version, filament or material that does not exist (`unknown_reference`), or the element of another line
+	 * of its variant (`recipe_element_taken`).
 	 */
 	#recipeLineRefusal(line: RecipeLine) {
+		const taken = this.recipeLines.some(
+			(other) =>
+				other.id !== line.id &&
+				other.product_variant_id === line.product_variant_id &&
+				(other.kind === 'printed_piece' && line.kind === 'printed_piece'
+					? other.printed_piece_version_id === line.printed_piece_version_id &&
+						other.filament_id === line.filament_id
+					: other.kind === 'material' &&
+						line.kind === 'material' &&
+						other.material_id === line.material_id)
+		);
+
+		if (taken) return { status: 409, code: 'recipe_element_taken' as const };
+
 		if (line.kind === 'printed_piece') {
 			if (!Number.isInteger(line.count) || line.count <= 0) {
 				return { status: 422, code: 'invalid_input' as const };

@@ -14,7 +14,7 @@
 	import { itemPage, kindLabel, type Replacement } from '#lib/deletion.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	type Impact = components['schemas']['Impact'];
+	type DeletionImpact = components['schemas']['DeletionImpact'];
 	type Item = components['schemas']['Item'];
 
 	/** How long the confirmed deletion stays visible before the dialog closes. */
@@ -30,14 +30,14 @@
 		open?: boolean;
 		title: string;
 		/** Reads what the deletion touches. */
-		impact: () => Promise<Impact[]>;
+		impact: () => Promise<DeletionImpact[]>;
 		/** Reads the items that can replace the deleted one. */
 		replacements: () => Promise<Replacement[]>;
 		/** Deletes the item, the items referring to it moved to the replacement when one is given. */
 		action: (replacementId: number | undefined) => Promise<unknown>;
 	} = $props();
 
-	let rows = $state<Impact[]>();
+	let rows = $state<DeletionImpact[]>();
 	let options = $state<Replacement[]>([]);
 	// The picked replacement's identifier, or '' for none.
 	let chosen = $state('');
@@ -91,7 +91,7 @@
 		}
 	}
 
-	function moves(row: Impact) {
+	function moves(row: DeletionImpact) {
 		return replacement !== undefined && row.field !== undefined;
 	}
 

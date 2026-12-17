@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, Impact, IsolationLevel, Item, ReadOnlyRepository, Record,
-    Replace, ReplacementError, Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository,
+    Record, ReplacementError, Repository, SqlCompat, Validated,
     impact::ItemRow,
     types::{NonBlank, NonNegative, Positive},
 };
@@ -187,7 +187,7 @@ impl<C: Connection> Repository<MachineModel> for C {
     }
 
     /// Its machines and the print profiles for it, each naming `machine_model_id`.
-    async fn deletion_impact(&mut self, id: MachineModelId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: MachineModelId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<MachineModel>().ensure_exists(id).await?;
@@ -207,15 +207,13 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
-}
 
-impl<C: Connection> Replace<MachineModel> for C {
     /// Gives its machines and the print profiles for it the replacement model, then deletes it. Fails with
     /// [`ReplacementError::Duplicates`] naming its print profiles for a piece version and nozzle diameter the
     /// replacement already has a profile for.
-    async fn delete_replacing(&mut self, id: MachineModelId, replacement_id: MachineModelId) -> Result<(), Error> {
+    async fn replace(&mut self, id: MachineModelId, replacement_id: MachineModelId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
         transaction
@@ -413,7 +411,7 @@ mod tests {
 
         let error = database
             .repository::<MachineModel>()
-            .delete_replacing(MachineModelId(1), MachineModelId(2))
+            .replace(MachineModelId(1), MachineModelId(2))
             .await
             .unwrap_err();
 

@@ -1,7 +1,7 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Connection, Database, Entity, Expanded, Impact, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId, OfferItem,
         OfferPatch,
@@ -212,19 +212,19 @@ pub async fn update_filament(
 /// which name `filament_id`, which a replacement given to the deletion takes instead.
 #[utoipa::path(
     get,
-    path = "/api/filaments/{filament_id}/impact",
+    path = "/api/filaments/{filament_id}/deletion-impact",
     tag = "filaments",
     params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
     responses(
-        (status = OK, description = "What deleting the filament deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the filament deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_filament_impact(
+pub async fn get_filament_deletion_impact(
     database: State<Database>,
     filament_id: Path<FilamentId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     crud::deletion_impact::<Filament>(database, filament_id).await
 }
 
@@ -240,6 +240,7 @@ pub async fn get_filament_impact(
     responses(
         (status = NO_CONTENT, description = "The filament is deleted with its offers and their price history, the recipe lines using it moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
+        (status = CONFLICT, description = "The variants of the listed recipe lines have a line of the same piece version in the replacement (`replacement_duplicates`); nothing changes", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another filament (`unknown_reference`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -249,7 +250,7 @@ pub async fn delete_filament(
     filament_id: Path<FilamentId>,
     replacement: Query<crud::Replacement<FilamentId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_replacing::<Filament>(database, filament_id, replacement).await
+    crud::delete_or_replace::<Filament>(database, filament_id, replacement).await
 }
 
 /// Lists the offers of a filament, from the oldest, each with its price history.
@@ -845,7 +846,7 @@ mod tests {
         let line =
             json!({ "kind": "printed_piece", "printed_piece_id": piece["id"], "filament_id": cafe["id"], "count": 1 });
         let line = app.create(&lines_uri, &line).await;
-        let (status, impact) = app.get(&format!("{cafe_uri}/impact")).await;
+        let (status, impact) = app.get(&format!("{cafe_uri}/deletion-impact")).await;
 
         assert_eq!(status, StatusCode::OK, "{impact}");
         assert_eq!(
@@ -875,7 +876,8 @@ mod tests {
             ])
         );
         assert_eq!(
-            app.get(&format!("/api/filaments/{}/impact", other["id"])).await,
+            app.get(&format!("/api/filaments/{}/deletion-impact", other["id"]))
+                .await,
             (StatusCode::OK, json!([]))
         );
         assert_eq!(app.delete(&cafe_uri).await.0, StatusCode::NO_CONTENT);
@@ -884,7 +886,10 @@ mod tests {
             app.get(&format!("/api/suppliers/{supplier}/offers")).await,
             (StatusCode::OK, json!([]))
         );
-        assert_eq!(app.get(&format!("{cafe_uri}/impact")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.get(&format!("{cafe_uri}/deletion-impact")).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
