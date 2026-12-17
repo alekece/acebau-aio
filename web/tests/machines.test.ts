@@ -615,7 +615,7 @@ test('a late list of what a deletion touches never shows in a deletion asked aft
 	const held = new Promise<void>((resolve) => (started = resolve));
 
 	await open(page, api, '/machines?tab=environments');
-	await page.route('**/api/environments/2/impact', async (route) => {
+	await page.route('**/api/environments/2/deletion-impact', async (route) => {
 		started();
 		await released;
 
@@ -638,7 +638,7 @@ test('a late list of what a deletion touches never shows in a deletion asked aft
 	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeEnabled();
 
 	const listed = page.waitForResponse((response) =>
-		response.url().endsWith('/environments/2/impact')
+		response.url().endsWith('/environments/2/deletion-impact')
 	);
 
 	release();

@@ -337,7 +337,7 @@
 
 	/** What deleting the environment touches. */
 	function environmentImpact(environment: Environment) {
-		const request = api.GET('/api/environments/{environment_id}/impact', {
+		const request = api.GET('/api/environments/{environment_id}/deletion-impact', {
 			params: { path: { environment_id: environment.id } }
 		});
 

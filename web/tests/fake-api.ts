@@ -487,7 +487,7 @@ export class FakeApi {
 			this.#deleteRecipeLinesOf(path);
 		}
 
-		const environmentImpact = /^\/api\/environments\/(\d+)\/impact$/.exec(path);
+		const environmentImpact = /^\/api\/environments\/(\d+)\/deletion-impact$/.exec(path);
 
 		if (environmentImpact)
 			return this.#answerForEnvironmentImpact(route, Number(environmentImpact[1]));
