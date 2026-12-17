@@ -1982,7 +1982,6 @@ export class FakeApi {
 		this.recipeLines.splice(0, this.recipeLines.length, ...kept);
 	}
 
-	/** Deletes the variants `deleted` keeps, with their photos and recipes. */
 	/** Deletes the product with its versions, their variants and their files. */
 	#deleteProduct(product: StoredProduct) {
 		for (const version of product.versions) {
@@ -1993,6 +1992,7 @@ export class FakeApi {
 		this.products.splice(this.products.indexOf(product), 1);
 	}
 
+	/** Deletes the variants `deleted` keeps, with their photos and recipes. */
 	#deleteVariants(deleted: (variant: StoredVariant) => boolean) {
 		for (const variant of this.variants.filter(deleted)) {
 			if (variant.photo_file_id) this.files.delete(variant.photo_file_id);

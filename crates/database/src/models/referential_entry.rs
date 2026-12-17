@@ -525,6 +525,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
              AND EXISTS ( \
                  SELECT FROM product_variants AS kept \
                  WHERE kept.product_version_id = moved.product_version_id AND kept.id <> moved.id \
+                 AND (SELECT count(*) FROM product_variant_values WHERE variant_id = kept.id) \
+                     = (SELECT count(*) FROM product_variant_values WHERE variant_id = moved.id) \
                  AND NOT EXISTS ( \
                      SELECT FROM product_variant_values AS moved_value \
                      JOIN product_variant_values AS kept_value ON kept_value.option_id = moved_value.option_id \
@@ -1350,5 +1352,49 @@ mod tests {
             "the option picks the replacement once"
         );
         assert_eq!(variant.data.values[0].value_id, noir);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_ignores_a_variant_taking_an_option_the_moved_one_predates(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let [cafe, ble, ..] = colours.values;
+
+        let taille = database
+            .repository::<Referential>()
+            .insert(&referential("Taille"))
+            .await
+            .unwrap();
+        let small = database
+            .repository::<ReferentialEntry>()
+            .insert(&NewReferentialEntry {
+                referential_id: taille.id,
+                name: name("S"),
+                code: None,
+                shade: None,
+            })
+            .await
+            .unwrap();
+
+        sqlx::query(
+            "WITH option AS (INSERT INTO product_version_options (product_version_id, referential_id) \
+                 VALUES ($1, $2) RETURNING id), \
+             option_value AS (INSERT INTO product_version_option_values (option_id, entry_id) \
+                 SELECT id, $3 FROM option) \
+             INSERT INTO product_variant_values (variant_id, option_id, entry_id) SELECT $4, id, $3 FROM option",
+        )
+        .bind(colours.product_version)
+        .bind(taille.id)
+        .bind(small.id)
+        .bind(colours.variants[1])
+        .execute(database.executor())
+        .await
+        .unwrap();
+
+        database
+            .repository::<ReferentialEntry>()
+            .delete_replacing(cafe, ble)
+            .await
+            .unwrap();
     }
 }
