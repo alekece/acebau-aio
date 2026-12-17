@@ -17,6 +17,7 @@
 	import { euros, exactly } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
@@ -86,6 +87,8 @@
 		remove: () => Promise<unknown>;
 	} | null>(null);
 	let deleting = $state(false);
+	let deletedEnvironment = $state<Environment>();
+	let deletingEnvironment = $state(false);
 	// Each confirmation asked for, and each closing, starts a new session: what an older one finishes late is dropped.
 	let deletionSession = 0;
 	// Saves each change of a machine after its saves still in flight, from any page.
@@ -332,10 +335,31 @@
 		await reload(machines, models, environments);
 	}
 
-	/** Deletes the environment for good, which deletes its machines, then lists what remains. */
-	async function deleteEnvironment(environment: Environment) {
-		const request = api.DELETE('/api/environments/{environment_id}', {
+	/** What deleting the environment touches. */
+	function environmentImpact(environment: Environment) {
+		const request = api.GET('/api/environments/{environment_id}/impact', {
 			params: { path: { environment_id: environment.id } }
+		});
+
+		return ApiError.unwrap(request);
+	}
+
+	/** The environments other than `environment`, which can replace it. */
+	async function otherEnvironments(environment: Environment) {
+		const { records } = await ApiError.unwrap(api.GET('/api/environments'));
+
+		return records
+			.filter((other) => other.id !== environment.id)
+			.map((other) => ({ id: other.id, label: other.name }));
+	}
+
+	/**
+	 * Deletes the environment for good, its machines and product versions moved to the replacement or deleted, then
+	 * lists what remains.
+	 */
+	async function deleteEnvironment(environment: Environment, replacementId: number | undefined) {
+		const request = api.DELETE('/api/environments/{environment_id}', {
+			params: { path: { environment_id: environment.id }, query: { replacement_id: replacementId } }
 		});
 
 		await ApiError.unwrap(request);
@@ -344,8 +368,8 @@
 	}
 
 	/**
-	 * Asks to delete a model or an environment, listing what is deleted with it as the API has it now. Once that
-	 * confirmation is closed or another asked for, nothing more is shown.
+	 * Asks to delete a model, listing what is deleted with it as the API has it now. Once that confirmation is
+	 * closed or another asked for, nothing more is shown.
 	 */
 	async function askCascadeDeletion(
 		attachedTo: () => Promise<string[]>,
@@ -360,9 +384,9 @@
 		showDeletion({ ...ask(attached), remove: () => deleteWith().catch(failed) });
 	}
 
-	/** The nicknames of the machines of a model or in an environment. */
-	async function machineNames(filter: { machine_model: number } | { environment: number }) {
-		const request = api.GET('/api/machines', { params: { query: filter } });
+	/** The nicknames of the machines of a model. */
+	async function machineNames(model: Model) {
+		const request = api.GET('/api/machines', { params: { query: { machine_model: model.id } } });
 
 		return (await ApiError.unwrap(request)).map((machine) => machine.nickname);
 	}
@@ -572,7 +596,7 @@
 										ondelete={() =>
 											askCascadeDeletion(
 												async () => [
-													...(await machineNames({ machine_model: model.id })),
+													...(await machineNames(model)),
 													...(await printProfileNames(model))
 												],
 												(attached) => ({
@@ -668,18 +692,10 @@
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('environments', environment)}
-										ondelete={() =>
-											askCascadeDeletion(
-												() => machineNames({ environment: environment.id }),
-												(attached) => ({
-													title: m.delete_title({ name: environment.name }),
-													description: attached.length
-														? m.environment_delete_cascade_description()
-														: m.environment_delete_description(),
-													alsoDeleted: attached
-												}),
-												() => deleteEnvironment(environment)
-											)}
+										ondelete={() => {
+											deletedEnvironment = environment;
+											deletingEnvironment = true;
+										}}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -729,6 +745,17 @@
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
+
+{#if deletedEnvironment}
+	{@const environment = deletedEnvironment}
+	<DeletionDialog
+		bind:open={deletingEnvironment}
+		title={m.delete_title({ name: environment.name })}
+		impact={() => environmentImpact(environment)}
+		replacements={() => otherEnvironments(environment)}
+		action={(replacementId: number | undefined) => deleteEnvironment(environment, replacementId)}
+	/>
+{/if}
 
 <DeleteDialog
 	bind:open={deleting}
