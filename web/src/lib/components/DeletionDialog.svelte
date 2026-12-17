@@ -1,0 +1,256 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+
+	import ActionButton from '#lib/components/ActionButton.svelte';
+	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import { ApiError } from '#lib/api/errors.js';
+	import type { components } from '#lib/api/schema.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { itemPage, kindLabel, type Replacement } from '#lib/deletion.js';
+	import { m } from '#lib/paraglide/messages.js';
+
+	type Impact = components['schemas']['Impact'];
+	type Item = components['schemas']['Item'];
+
+	/** How long the confirmed deletion stays visible before the dialog closes. */
+	const CLOSE_DELAY = 700;
+
+	let {
+		open = $bindable(false),
+		title,
+		impact,
+		replacements,
+		action
+	}: {
+		open?: boolean;
+		title: string;
+		/** Reads what the deletion touches. */
+		impact: () => Promise<Impact[]>;
+		/** Reads the items that can replace the deleted one. */
+		replacements: () => Promise<Replacement[]>;
+		/** Deletes the item, the items referring to it moved to the replacement when one is given. */
+		action: (replacementId: number | undefined) => Promise<unknown>;
+	} = $props();
+
+	let rows = $state<Impact[]>();
+	let options = $state<Replacement[]>([]);
+	// The picked replacement's identifier, or '' for none.
+	let chosen = $state('');
+	// Why the last read failed, and why the deletion was refused.
+	let readError = $state<string>();
+	let refusal = $state<string>();
+	const expanded = new SvelteSet<string>();
+
+	const replacement = $derived(options.find((option) => String(option.id) === chosen));
+	const replaceable = $derived(options.length > 0 && (rows ?? []).some((row) => row.field));
+
+	let reads = 0;
+	let session = 0;
+	let closeTimer: ReturnType<typeof setTimeout> | undefined;
+
+	// Each opening reads the list afresh; closing drops what an earlier opening reads or deletes late.
+	$effect(() => {
+		if (!open) {
+			clearTimeout(closeTimer);
+			session += 1;
+			reads += 1;
+			return;
+		}
+
+		untrack(() => {
+			rows = undefined;
+			options = [];
+			chosen = '';
+			readError = undefined;
+			refusal = undefined;
+			expanded.clear();
+			void read();
+		});
+	});
+
+	/** Reads the list and the replacements again; a read answering after a newer one is ignored. */
+	async function read() {
+		const started = ++reads;
+
+		try {
+			const [touched, others] = await Promise.all([impact(), replacements()]);
+
+			if (started !== reads) return;
+
+			rows = touched;
+			options = others;
+			readError = undefined;
+			if (!others.some((option) => String(option.id) === chosen)) chosen = '';
+		} catch (error) {
+			if (started === reads) readError = ApiError.message(error);
+		}
+	}
+
+	function moves(row: Impact) {
+		return replacement !== undefined && row.field !== undefined;
+	}
+
+	async function confirm() {
+		const started = session;
+
+		refusal = undefined;
+
+		try {
+			await action(replacement?.id);
+		} catch (error) {
+			if (started !== session) throw error;
+
+			if (error instanceof ApiError && error.code === 'unknown_reference') {
+				refusal = m.deletion_replacement_gone();
+				void read();
+			} else {
+				refusal = ApiError.message(error);
+			}
+
+			throw error;
+		}
+
+		if (started === session) closeTimer = setTimeout(() => (open = false), CLOSE_DELAY);
+	}
+</script>
+
+<svelte:window onfocus={() => open && void read()} />
+
+<AlertDialog.Root bind:open>
+	<AlertDialog.Content
+		class="data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-3xl"
+	>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{title}</AlertDialog.Title>
+			<AlertDialog.Description>
+				{rows?.length ? m.deletion_description_impact() : m.deletion_description()}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+
+		{#if rows?.length}
+			<ScrollArea
+				class="min-w-0 rounded-md border [&_[data-slot=table-container]]:overflow-visible [&>[data-slot=scroll-area-viewport]]:max-h-96"
+			>
+				<Table.Root class="table-fixed">
+					<Table.Header class="sticky top-0 z-10 bg-popover">
+						<Table.Row class="hover:bg-transparent">
+							<Table.Head class="w-10"></Table.Head>
+							<Table.Head class="w-44">{m.deletion_kind()}</Table.Head>
+							<Table.Head>{m.deletion_item()}</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each rows as row (row.kind + row.id)}
+							{@const kept = moves(row)}
+							{@const deleted = row.effect === 'deleted' && !kept}
+							{@const taken = deleted ? row.takes : []}
+							{@const key = `${row.kind}-${row.id}`}
+							<Table.Row>
+								<Table.Cell>
+									{#if taken.length > 0}
+										<ExpandButton
+											bind:open={
+												() => expanded.has(key),
+												(shown) => (shown ? expanded.add(key) : expanded.delete(key))
+											}
+											label={m.deletion_show_cascade({ name: row.label })}
+										/>
+									{/if}
+								</Table.Cell>
+								<Table.Cell class="truncate text-muted-foreground">
+									{kindLabel(row.kind)}
+								</Table.Cell>
+								<Table.Cell>
+									<span class="flex items-center gap-1">
+										{@render link(
+											row,
+											`font-medium ${deleted ? 'text-muted-foreground line-through' : ''}`
+										)}
+										{#if kept}
+											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
+												→ {replacement?.label}
+											</span>
+										{:else if row.effect === 'cleared'}
+											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
+												{m.deletion_cleared()}
+											</span>
+										{:else if taken.length > 0}
+											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
+												{taken.length === 1
+													? m.deletion_cascade_one()
+													: m.deletion_cascade_other({ count: taken.length })}
+											</span>
+										{/if}
+									</span>
+								</Table.Cell>
+							</Table.Row>
+							{#if expanded.has(key)}
+								{#each taken as item (item.kind + item.id)}
+									<Table.Row class="text-muted-foreground hover:bg-transparent">
+										<Table.Cell></Table.Cell>
+										<Table.Cell class="truncate py-1.5 pl-6 text-xs">
+											{kindLabel(item.kind)}
+										</Table.Cell>
+										<Table.Cell class="py-1.5 pl-6">
+											{@render link(item, 'line-through')}
+										</Table.Cell>
+									</Table.Row>
+								{/each}
+							{/if}
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</ScrollArea>
+		{/if}
+
+		{#if replaceable}
+			<div class="flex items-center gap-3">
+				<Label for="deletion-replacement">{m.deletion_replacement()}</Label>
+				<Select.Root type="single" bind:value={chosen} onValueChange={() => (refusal = undefined)}>
+					<Select.Trigger
+						id="deletion-replacement"
+						class="w-56"
+						aria-invalid={refusal !== undefined || undefined}
+					>
+						{replacement?.label ?? m.deletion_no_replacement()}
+					</Select.Trigger>
+					<Select.Content>
+						<Select.Item value="" label={m.deletion_no_replacement()} />
+						{#each options as option (option.id)}
+							<Select.Item value={String(option.id)} label={option.label} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</div>
+		{/if}
+		{#if refusal ?? readError}
+			<p class="text-sm text-destructive">{refusal ?? readError}</p>
+		{/if}
+
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
+			<ActionButton variant="destructive" action={confirm} disabled={rows === undefined}>
+				{m.delete()}
+			</ActionButton>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
+
+<!-- The item's page opens in a new tab, so the confirmation stays open and reads the list again on return. -->
+{#snippet link(item: Item, classes: string)}
+	<!-- eslint-disable svelte/no-navigation-without-resolve -->
+	<a
+		href={itemPage(item)}
+		target="_blank"
+		rel="noopener"
+		class="truncate rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 {classes}"
+	>
+		{item.label}
+	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
+{/snippet}

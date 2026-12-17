@@ -487,6 +487,14 @@ export class FakeApi {
 			this.#deleteRecipeLinesOf(path);
 		}
 
+		const environmentImpact = /^\/api\/environments\/(\d+)\/impact$/.exec(path);
+
+		if (environmentImpact)
+			return this.#answerForEnvironmentImpact(route, Number(environmentImpact[1]));
+		const environment = /^\/api\/environments\/(\d+)$/.exec(path);
+
+		if (environment && route.request().method() === 'DELETE')
+			return this.#deleteEnvironment(route, Number(environment[1]));
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		const modelProfiles = /^\/api\/machine-models\/(\d+)\/print-profiles$/.exec(path);
 
@@ -1273,22 +1281,7 @@ export class FakeApi {
 			}
 
 			if (method === 'DELETE') {
-				const kept = (item: { product_version_id: number }) =>
-					item.product_version_id !== version.id;
-
-				if (version.model_file_id) this.files.delete(version.model_file_id);
-				for (const file of product.files.filter((item) => !kept(item))) this.files.delete(file.id);
-				product.files = product.files.filter(kept);
-				product.options = product.options.filter(kept);
-				this.#deleteVariants((variant) => !kept(variant));
-				product.versions.splice(product.versions.indexOf(version), 1);
-
-				if (product.versions.length === 0) this.products.splice(this.products.indexOf(product), 1);
-				else if (product.current_version_id === version.id) {
-					product.current_version_id = product.versions.toSorted(
-						(a, b) => b.number - a.number
-					)[0].id;
-				}
+				this.#deleteProductVersion(product, version);
 
 				return route.fulfill({ status: 204 });
 			}
@@ -1889,6 +1882,26 @@ export class FakeApi {
 		return route.fulfill({ json: this.#shownLine(line) });
 	}
 
+	/**
+	 * Deletes the version with its files, options and variants, and the product with its last version; the last
+	 * version left becomes current.
+	 */
+	#deleteProductVersion(product: StoredProduct, version: ProductVersion) {
+		const kept = (item: { product_version_id: number }) => item.product_version_id !== version.id;
+
+		if (version.model_file_id) this.files.delete(version.model_file_id);
+		for (const file of product.files.filter((item) => !kept(item))) this.files.delete(file.id);
+		product.files = product.files.filter(kept);
+		product.options = product.options.filter(kept);
+		this.#deleteVariants((variant) => !kept(variant));
+		product.versions.splice(product.versions.indexOf(version), 1);
+
+		if (product.versions.length === 0) this.products.splice(this.products.indexOf(product), 1);
+		else if (product.current_version_id === version.id) {
+			product.current_version_id = product.versions.toSorted((a, b) => b.number - a.number)[0].id;
+		}
+	}
+
 	/** Deletes the recipe lines `deleted` keeps. */
 	#deleteRecipeLines(deleted: (line: RecipeLine) => boolean) {
 		const kept = this.recipeLines.filter((line) => !deleted(line));
@@ -2404,22 +2417,116 @@ export class FakeApi {
 		return `${code}${number}`;
 	}
 
-	/** Deletes the machines, and a model's print profiles, of the model or environment deleted at `path`, as the database cascades. */
+	/** Deletes the machines and print profiles of the model deleted at `path`, as the database cascades. */
 	#deleteMachinesOf(path: string) {
-		const [, kind, id] = /^\/api\/(machine-models|environments)\/(\d+)$/.exec(path) ?? [];
+		const [, id] = /^\/api\/machine-models\/(\d+)$/.exec(path) ?? [];
 
-		if (kind === undefined) return;
+		if (id === undefined) return;
 
-		const field = kind === 'machine-models' ? 'machine_model_id' : 'environment_id';
+		const machines = this.#machines.items;
+		const profiles = this.printProfiles.filter((item) => item.machine_model_id !== Number(id));
+
+		machines.splice(
+			0,
+			machines.length,
+			...machines.filter((item) => item.machine_model_id !== Number(id))
+		);
+		this.printProfiles.splice(0, this.printProfiles.length, ...profiles);
+	}
+
+	/**
+	 * What deleting the environment `id` touches, by kind then label: its machines and the product versions made
+	 * there, a version taking its variants, and its product when every version of the product is made there.
+	 */
+	#answerForEnvironmentImpact(route: Route, id: number) {
+		if (!this.#environments.items.some((item) => item.id === id)) {
+			return FakeApi.#error(route, 404, 'not_found');
+		}
+
+		const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label);
+		const referring = { effect: 'deleted', field: 'environment_id' } as const;
+		const machines = this.#machines.items
+			.filter((machine) => machine.environment_id === id)
+			.map((machine) => ({
+				...referring,
+				kind: 'machine' as const,
+				id: machine.id,
+				label: machine.nickname,
+				parents: [],
+				takes: []
+			}));
+		const versions = this.products.flatMap((product) =>
+			product.versions
+				.filter((version) => version.environment_id === id)
+				.map((version) => {
+					const parents = [{ kind: 'product' as const, id: product.id }];
+					const variants = this.variants
+						.filter((variant) => variant.product_version_id === version.id)
+						.map((variant) => ({
+							kind: 'product_variant' as const,
+							id: variant.id,
+							label: variant.sku,
+							parents: [...parents, { kind: 'product_version' as const, id: version.id }]
+						}))
+						.toSorted(byLabel);
+					const whole = product.versions.every((other) => other.environment_id === id);
+					const name = this.#productNameOf(product);
+
+					return {
+						...referring,
+						kind: 'product_version' as const,
+						id: version.id,
+						label: `${name} v${version.number}`,
+						parents,
+						takes: [
+							...(whole
+								? [{ kind: 'product' as const, id: product.id, label: name, parents: [] }]
+								: []),
+							...variants
+						]
+					};
+				})
+		);
+
+		return route.fulfill({ json: [...machines.toSorted(byLabel), ...versions.toSorted(byLabel)] });
+	}
+
+	/**
+	 * Deletes the environment `id`; its machines and the product versions made there move to the environment
+	 * `replacement_id` names, or are deleted with it.
+	 */
+	#deleteEnvironment(route: Route, id: number) {
+		const environments = this.#environments.items;
+		const environment = environments.find((item) => item.id === id);
+
+		if (!environment) return FakeApi.#error(route, 404, 'not_found');
+
+		const replacementId = new URL(route.request().url()).searchParams.get('replacement_id');
+		const versions = this.products.flatMap((product) =>
+			product.versions
+				.filter((version) => version.environment_id === id)
+				.map((version) => ({ product, version }))
+		);
 		const machines = this.#machines.items;
 
-		machines.splice(0, machines.length, ...machines.filter((item) => item[field] !== Number(id)));
+		if (replacementId !== null) {
+			const replacement = environments.find(
+				(item) => item !== environment && item.id === Number(replacementId)
+			);
 
-		if (kind === 'machine-models') {
-			const profiles = this.printProfiles.filter((item) => item.machine_model_id !== Number(id));
+			if (!replacement) return FakeApi.#error(route, 422, 'unknown_reference');
 
-			this.printProfiles.splice(0, this.printProfiles.length, ...profiles);
+			for (const machine of machines.filter((item) => item.environment_id === id))
+				machine.environment_id = replacement.id;
+			for (const { version } of versions) version.environment_id = replacement.id;
+		} else {
+			machines.splice(0, machines.length, ...machines.filter((item) => item.environment_id !== id));
+			for (const { product, version } of versions) this.#deleteProductVersion(product, version);
 		}
+
+		environments.splice(environments.indexOf(environment), 1);
+
+		return route.fulfill({ status: 204 });
 	}
 
 	/** The machine routes: a list filtered by model or environment, and the shared record routes. */

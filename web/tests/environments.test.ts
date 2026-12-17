@@ -115,7 +115,9 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText("L'environnement est supprimé définitivement.");
+	await expect(confirmation).toContainText('La suppression est définitive.');
+	await expect(confirmation.getByRole('row')).toHaveCount(0);
+	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeEnabled();
 	await page.route('**/api/environments', (route) =>
 		route.request().method() === 'GET'
 			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
@@ -208,7 +210,6 @@ test('does not restore an environment from an older list response after deletion
 
 	await open(page, api);
 	await expect(rows(page)).toHaveCount(2);
-	holdNextRefresh = true;
 	await page.route('**/api/environments', async (route) => {
 		if (route.request().method() !== 'GET' || !holdNextRefresh) return route.fallback();
 
@@ -225,8 +226,13 @@ test('does not restore an environment from an older list response after deletion
 	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
 	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
 
+	const confirm = page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' });
+
 	await atelier.getByRole('button', { name: 'Supprimer' }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	// The confirmation reads the environments to offer a replacement; only the list read after the deletion is held.
+	await expect(confirm).toBeEnabled();
+	holdNextRefresh = true;
+	await confirm.click();
 	await expect.poll(() => api.environments.length).toBe(1);
 	await expect(atelier).toHaveCount(0);
 
@@ -234,7 +240,7 @@ test('does not restore an environment from an older list response after deletion
 
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Annuler' }).click();
 	await lorient.getByRole('button', { name: 'Supprimer' }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await confirm.click();
 	await expect.poll(() => api.environments.length).toBe(0);
 	await expect(lorient).toHaveCount(0);
 	finishFirstRefresh();
