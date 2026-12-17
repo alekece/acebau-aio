@@ -501,7 +501,15 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         replacement
             .refuse_duplicates(
                 self.executor(),
-                "SELECT items.* FROM impact_items AS items JOIN products AS moved \
+                "WITH variant_values AS ( \
+                     SELECT variants.id, variants.product_version_id, bool_or(entry_id = $1) AS takes_entry, \
+                     array_agg(option_id ORDER BY option_id) AS options, \
+                     array_agg(CASE entry_id WHEN $1 THEN $2 ELSE entry_id END ORDER BY option_id) AS entries \
+                     FROM product_variants AS variants \
+                     JOIN product_variant_values AS variant_values ON variant_values.variant_id = variants.id \
+                     GROUP BY variants.id \
+                 ) \
+                 SELECT items.* FROM impact_items AS items JOIN products AS moved \
                  ON items.kind = 'product' AND items.id = moved.id \
                  WHERE $1 IN (moved.category_id, moved.collection_id) AND EXISTS ( \
                      SELECT FROM products AS kept WHERE kept.name IS NOT DISTINCT FROM moved.name \
@@ -514,21 +522,11 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                      SELECT FROM filaments AS kept \
                      WHERE kept.kind_id = $2 AND kept.brand = moved.brand AND kept.colour = moved.colour \
                  ) \
-                 UNION ALL SELECT items.* FROM impact_items AS items JOIN product_variants AS moved \
+                 UNION ALL SELECT items.* FROM impact_items AS items JOIN variant_values AS moved \
                  ON items.kind = 'product_variant' AND items.id = moved.id \
-                 WHERE EXISTS (SELECT FROM product_variant_values WHERE variant_id = moved.id AND entry_id = $1) \
-                 AND EXISTS ( \
-                     SELECT FROM product_variants AS kept \
-                     WHERE kept.product_version_id = moved.product_version_id AND kept.id <> moved.id \
-                     AND (SELECT count(*) FROM product_variant_values WHERE variant_id = kept.id) \
-                         = (SELECT count(*) FROM product_variant_values WHERE variant_id = moved.id) \
-                     AND NOT EXISTS ( \
-                         SELECT FROM product_variant_values AS moved_value \
-                         JOIN product_variant_values AS kept_value ON kept_value.option_id = moved_value.option_id \
-                         WHERE moved_value.variant_id = moved.id AND kept_value.variant_id = kept.id \
-                         AND CASE moved_value.entry_id WHEN $1 THEN $2 ELSE moved_value.entry_id END \
-                             <> CASE kept_value.entry_id WHEN $1 THEN $2 ELSE kept_value.entry_id END \
-                     ) \
+                 WHERE moved.takes_entry AND EXISTS ( \
+                     SELECT FROM variant_values AS kept WHERE kept.product_version_id = moved.product_version_id \
+                     AND kept.id <> moved.id AND kept.options = moved.options AND kept.entries = moved.entries \
                  ) \
                  ORDER BY kind, label, id",
             )
