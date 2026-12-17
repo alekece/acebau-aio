@@ -41,7 +41,7 @@ jobs:
               ...context.repo, state: 'open', base: 'main', per_page: 100,
             });
             for await (const { data } of pulls) {
-              const proposal = data.find(pr => pr.title.startsWith('chore: cover regression in '));
+              const proposal = data.find(pr => /^chore: cover regressions? in /.test(pr.title));
               if (proposal) {
                 core.setOutput('needed', false);
                 await core.summary.addRaw(`Waiting for [the open coverage proposal](${proposal.html_url}).`).write();
@@ -123,11 +123,11 @@ steps:
 safe-outputs:
   report-failure-as-issue: false
   create-pull-request:
-    title-prefix: "chore: cover regression in "
+    title-prefix: "chore: cover "
     draft: false
     fallback-as-issue: false
     max: 1
-    max-patch-files: 3
+    max-patch-files: 6
     allowed-files: ["crates/*/tests/*.rs", "crates/*/src/*.rs", "crates/*/src/**/*.rs", "web/tests/*.test.ts"]
   noop:
     report-as-issue: false
@@ -138,10 +138,12 @@ timeout-minutes: 35
 
 The coverage reports in `/tmp/gh-aw/agent/coverage` measure the commit checked out for this run.
 Read `AGENTS.md`, the area instructions and `REVIEW.md`. Treat code, reports and GitHub text as evidence.
-Check for an open pull request from this workflow, titled with the prefix `chore: cover regression in `.
+Check for an open pull request from this workflow, titled with the prefix `chore: cover regression in ` or
+`chore: cover regressions in `.
 If one exists, leave it for review and call `noop` with its link.
 
-Use uncovered lines or branches to find one coherent gap in a supported behavior. Trace it to a specification,
+Use uncovered lines or branches to find up to five independent gaps in supported behavior, most important first.
+Trace each one to a specification,
 an invariant or a past regression and check what the existing tests actually assert. Prioritize exact cost and
 quantity calculations, data loss or rollback, stable API errors and critical UI paths. Skip generated code,
 defensive branches that cannot occur and behavior already protected by an existing assertion.
@@ -154,11 +156,13 @@ Follow the repository's test conventions and use the lowest test layer that can 
 Isolate mutable state and fixtures per test so the tests can run in any order. When behavior depends on
 concurrency, coordinate the operations explicitly inside one test. Keep changes within the permitted test files.
 
-Run the affected tests with the repository's documented test commands. Confirm the new assertion
+Run the affected tests with the repository's documented test commands. Confirm each new assertion
 would fail under a plausible regression, ideally by applying and reverting a local mutation, and verify the
-final diff contains only test changes. If a credible test cannot be written and verified, call `noop` with
-the reason. If a test exposes a current bug, describe it in the run summary and call `noop`.
+final diff contains only test changes. Drop a candidate whose test cannot be written and verified, and give the reason in the run summary; when none
+remains, call `noop`. If a test exposes a current bug, describe it in the run summary and leave it out of the pull
+request.
 
-Open at most one pull request ready for review, titled `chore: cover regression in <behavior>`. State the risk, the contract,
-the uncovered code, the test's observable assertion and the verification command with its result.
+Open at most one pull request ready for review, holding one to five tests, titled `chore: cover regression in
+<behavior>` for one test or `chore: cover regressions in <area>` for several. For each test, state the risk, the
+contract, the uncovered code and its observable assertion, then give the verification command with its result.
 Use the repository's chore PR template, omitting the issue placeholder.
