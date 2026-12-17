@@ -11,7 +11,7 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, Impact, IsolationLevel,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
     models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
@@ -377,7 +377,7 @@ impl<C: Connection> Repository<Referential> for C {
 
     /// Its values, which are part of it, and the options using it, each taking the variants taking one of its values.
     /// Fails with [`Error::InvalidValue`] when it is built in.
-    async fn deletion_impact(&mut self, id: ReferentialId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: ReferentialId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().fetch_by_id(id).await?.kind {
@@ -405,7 +405,7 @@ impl<C: Connection> Repository<Referential> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -508,7 +508,7 @@ mod tests {
             Some(taille.id),
             ReferentialId(colours.couleur),
             &[
-                Impact {
+                DeletionImpact {
                     takes: vec![variant(1, "FLOOR-BL"), variant(0, "FLOOR-CA")],
                     ..touched(
                         ItemKind::ProductVersionOption,

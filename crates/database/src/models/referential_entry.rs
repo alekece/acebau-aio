@@ -16,8 +16,8 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, Impact, IsolationLevel, Item,
-    ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel, Item,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
     impact::ItemRow,
     models::{
@@ -415,7 +415,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
     }
 
     /// Deletes the entry `id` for good, as [`Repository::delete`] does without a replacement and
-    /// [`Replace::delete_replacing`] with one, and returns the storage keys of the files it removes. After the
+    /// [`Repository::replace`] with one, and returns the storage keys of the files it removes. After the
     /// outermost transaction commits, check which keys are still kept before discarding contents.
     pub async fn delete_with_removed_file_keys(
         mut self,
@@ -574,7 +574,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         mut self,
         referential_id: ReferentialId,
         id: ReferentialEntryId,
-    ) -> Result<Vec<Impact>, Error> {
+    ) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction
@@ -621,7 +621,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -847,7 +847,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     /// its versions and their variants; the materials, filaments and version files it is cleared from, naming
     /// `category_id`, `kind_id` or `file_type_id`; the options picking it, cleared of it in `value_ids`; and the
     /// variants taking it, naming `value_id`.
-    async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<DeletionImpact>, Error> {
         let referential_id = self
             .repository::<ReferentialEntry>()
             .fetch_by_id(id)
@@ -858,17 +858,11 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             .deletion_impact_of(referential_id, id)
             .await
     }
-}
 
-impl<C: Connection> Replace<ReferentialEntry> for C {
     /// Gives the items referring to it the replacement, another entry of its referential, then deletes it; an option
     /// picking both keeps the replacement once. Fails with [`ReplacementError::Duplicates`] naming the products,
     /// filaments and variants that would then be alike another one of theirs.
-    async fn delete_replacing(
-        &mut self,
-        id: ReferentialEntryId,
-        replacement_id: ReferentialEntryId,
-    ) -> Result<(), Error> {
+    async fn replace(&mut self, id: ReferentialEntryId, replacement_id: ReferentialEntryId) -> Result<(), Error> {
         self.repository::<ReferentialEntry>()
             .delete_with_removed_file_keys(id, Some(replacement_id))
             .await?;
@@ -1162,7 +1156,7 @@ mod tests {
             &mut database,
             None,
             ondra,
-            &[Impact {
+            &[DeletionImpact {
                 takes: vec![
                     Item {
                         kind: ItemKind::ProductVariant,
@@ -1229,7 +1223,7 @@ mod tests {
         ] {
             let error = database
                 .repository::<ReferentialEntry>()
-                .delete_replacing(id, replacement_id)
+                .replace(id, replacement_id)
                 .await
                 .unwrap_err();
 
@@ -1249,7 +1243,7 @@ mod tests {
 
         let error = database
             .repository::<ReferentialEntry>()
-            .delete_replacing(mira, pla)
+            .replace(mira, pla)
             .await
             .unwrap_err();
 
@@ -1309,7 +1303,7 @@ mod tests {
 
         let error = database
             .repository::<ReferentialEntry>()
-            .delete_replacing(cafe, ble)
+            .replace(cafe, ble)
             .await
             .unwrap_err();
 
@@ -1393,7 +1387,7 @@ mod tests {
 
         database
             .repository::<ReferentialEntry>()
-            .delete_replacing(cafe, ble)
+            .replace(cafe, ble)
             .await
             .unwrap();
     }

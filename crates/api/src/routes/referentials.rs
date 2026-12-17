@@ -2,7 +2,7 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Connection, Database, Expanded, Impact, IsolationLevel, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
     models::{
         NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
         ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind,
@@ -180,20 +180,20 @@ pub async fn update_referential(
 /// options using it, each taking the variants taking one of its values.
 #[utoipa::path(
     get,
-    path = "/api/referentials/{referential_id}/impact",
+    path = "/api/referentials/{referential_id}/deletion-impact",
     tag = "referentials",
     params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
     responses(
-        (status = OK, description = "What deleting the referential deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the referential deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The referential is built in", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_referential_impact(
+pub async fn get_referential_deletion_impact(
     State(mut database): State<Database>,
     Path(referential_id): Path<ReferentialId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     Ok(Json(
         database
             .repository::<Referential>()
@@ -382,22 +382,22 @@ pub async fn update_entry(
 /// takes its place in each named field.
 #[utoipa::path(
     get,
-    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}/impact",
+    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}/deletion-impact",
     tag = "referentials",
     params(
         ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
         ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     responses(
-        (status = OK, description = "What deleting the entry touches, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the entry touches, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_entry_impact(
+pub async fn get_entry_deletion_impact(
     State(mut database): State<Database>,
     Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<ReferentialEntry>()
         .deletion_impact_of(referential_id, referential_entry_id)
@@ -924,7 +924,7 @@ mod tests {
         );
         let product_parent = json!({ "kind": "product", "id": product["id"] });
 
-        let (status, impact) = app.get(&format!("{category_uri}/impact")).await;
+        let (status, impact) = app.get(&format!("{category_uri}/deletion-impact")).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
@@ -935,7 +935,7 @@ mod tests {
             }])
         );
 
-        let (status, impact) = app.get(&format!("{collection_uri}/impact")).await;
+        let (status, impact) = app.get(&format!("{collection_uri}/deletion-impact")).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
@@ -987,13 +987,13 @@ mod tests {
         let couleur_id = app.get(&couleur).await.1["id"].clone();
 
         for uri in [
-            format!("{collections}/entries/{}/impact", lumen["id"]),
-            format!("{couleur}/entries/{}/impact", cafe["id"]),
+            format!("{collections}/entries/{}/deletion-impact", lumen["id"]),
+            format!("{couleur}/entries/{}/deletion-impact", cafe["id"]),
         ] {
             assert_eq!(app.get(&uri).await, (StatusCode::OK, json!([])), "{uri}");
         }
 
-        let (status, impact) = app.get(&format!("{couleur}/impact")).await;
+        let (status, impact) = app.get(&format!("{couleur}/deletion-impact")).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
@@ -1008,12 +1008,12 @@ mod tests {
 
         for (uri, status, code) in [
             (
-                format!("{couleur}/entries/{}/impact", lumen["id"]),
+                format!("{couleur}/entries/{}/deletion-impact", lumen["id"]),
                 StatusCode::NOT_FOUND,
                 "not_found",
             ),
             (
-                format!("{collections}/impact"),
+                format!("{collections}/deletion-impact"),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_input",
             ),

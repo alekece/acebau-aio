@@ -6607,6 +6607,71 @@
         }
       }
     },
+    "/api/referentials/{referential_id}/deletion-impact": {
+      "get": {
+        "tags": [
+          "referentials"
+        ],
+        "summary": "Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the\noptions using it, each taking the variants taking one of its values.",
+        "operationId": "get_referential_deletion_impact",
+        "parameters": [
+          {
+            "name": "referential_id",
+            "in": "path",
+            "description": "The referential's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReferentialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What deleting the referential deletes with it, by kind then label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeletionImpact"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No referential has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The referential is built in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/referentials/{referential_id}/entries": {
       "get": {
         "tags": [
@@ -6973,13 +7038,13 @@
         }
       }
     },
-    "/api/referentials/{referential_id}/entries/{referential_entry_id}/impact": {
+    "/api/referentials/{referential_id}/entries/{referential_entry_id}/deletion-impact": {
       "get": {
         "tags": [
           "referentials"
         ],
         "summary": "Lists what deleting an entry of a referential touches: the products taking it as their category or collection,\nnaming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and\nversion files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,\ncleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion\ntakes its place in each named field.",
-        "operationId": "get_entry_impact",
+        "operationId": "get_entry_deletion_impact",
         "parameters": [
           {
             "name": "referential_id",
@@ -7008,7 +7073,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Impact"
+                    "$ref": "#/components/schemas/DeletionImpact"
                   }
                 }
               }
@@ -7080,71 +7145,6 @@
           },
           "404": {
             "description": "The referential has no entry with this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/referentials/{referential_id}/impact": {
-      "get": {
-        "tags": [
-          "referentials"
-        ],
-        "summary": "Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the\noptions using it, each taking the variants taking one of its values.",
-        "operationId": "get_referential_impact",
-        "parameters": [
-          {
-            "name": "referential_id",
-            "in": "path",
-            "description": "The referential's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ReferentialId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "What deleting the referential deletes with it, by kind then label",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Impact"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No referential has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The referential is built in",
             "content": {
               "application/json": {
                 "schema": {

@@ -3168,7 +3168,7 @@ mod tests {
             .create(&format!("{couleur_uri}/entries"), &json!({ "name": "Lin" }))
             .await;
         let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
-        let (status, impact) = app.get(&format!("{cafe_uri}/impact")).await;
+        let (status, impact) = app.get(&format!("{cafe_uri}/deletion-impact")).await;
         let shown: Vec<_> = impact
             .as_array()
             .unwrap()
@@ -3211,7 +3211,7 @@ mod tests {
             "L Café would take Blé like L Blé: {error}"
         );
 
-        let (status, attribute_impact) = app.get(&format!("{couleur_uri}/impact")).await;
+        let (status, attribute_impact) = app.get(&format!("{couleur_uri}/deletion-impact")).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(attribute_impact[0]["kind"], "product_version_option");

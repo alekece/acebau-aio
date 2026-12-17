@@ -494,8 +494,8 @@ pub(crate) fn cleared(
     label: &str,
     parents: &[(ItemKind, i64)],
     field: ReferenceField,
-) -> Impact {
-    Impact {
+) -> DeletionImpact {
+    DeletionImpact {
         effect: Effect::Cleared,
         ..touched(kind, id, label, parents, Some(field))
     }

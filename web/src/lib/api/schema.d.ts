@@ -1171,6 +1171,26 @@ export interface paths {
 		patch: operations['update_referential'];
 		trace?: never;
 	};
+	'/api/referentials/{referential_id}/deletion-impact': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the
+		 *     options using it, each taking the variants taking one of its values.
+		 */
+		get: operations['get_referential_deletion_impact'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/referentials/{referential_id}/entries': {
 		parameters: {
 			query?: never;
@@ -1217,7 +1237,7 @@ export interface paths {
 		patch: operations['update_entry'];
 		trace?: never;
 	};
-	'/api/referentials/{referential_id}/entries/{referential_entry_id}/impact': {
+	'/api/referentials/{referential_id}/entries/{referential_entry_id}/deletion-impact': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -1231,7 +1251,7 @@ export interface paths {
 		 *     cleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion
 		 *     takes its place in each named field.
 		 */
-		get: operations['get_entry_impact'];
+		get: operations['get_entry_deletion_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1249,26 +1269,6 @@ export interface paths {
 		};
 		/** Lists the items using an entry of a referential, such as for a confirmation before deleting it. */
 		get: operations['list_entry_uses'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/referentials/{referential_id}/impact': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the
-		 *     options using it, each taking the variants taking one of its values.
-		 */
-		get: operations['get_referential_impact'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -7781,6 +7781,56 @@ export interface operations {
 			};
 		};
 	};
+	get_referential_deletion_impact: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The referential's identifier */
+				referential_id: components['schemas']['ReferentialId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description What deleting the referential deletes with it, by kind then label */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeletionImpact'][];
+				};
+			};
+			/** @description No referential has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The referential is built in */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_entries: {
 		parameters: {
 			query?: never;
@@ -8055,7 +8105,7 @@ export interface operations {
 			};
 		};
 	};
-	get_entry_impact: {
+	get_entry_deletion_impact: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -8075,7 +8125,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Impact'][];
+					'application/json': components['schemas']['DeletionImpact'][];
 				};
 			};
 			/** @description The referential has no entry with this identifier */
@@ -8123,56 +8173,6 @@ export interface operations {
 			};
 			/** @description The referential has no entry with this identifier */
 			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	get_referential_impact: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The referential's identifier */
-				referential_id: components['schemas']['ReferentialId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description What deleting the referential deletes with it, by kind then label */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Impact'][];
-				};
-			};
-			/** @description No referential has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The referential is built in */
-			422: {
 				headers: {
 					[name: string]: unknown;
 				};
