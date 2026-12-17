@@ -387,7 +387,7 @@ pub(crate) async fn assert_replacement_contract<E>(
         let error = database.repository::<E>().replace(id, refused).await.unwrap_err();
 
         assert!(
-            matches!(&error, Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Unknown)),
+            matches!(&error, Error::Replacement(ReplacementError::Unknown)),
             "{refused:?} cannot replace {id:?}: {error:?}"
         );
     }

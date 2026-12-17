@@ -989,10 +989,11 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert!(
-            matches!(&error, Error::InvalidValue(source) if matches!(source.downcast_ref(), Some(ReplacementError::Required(versions)) if versions.len() == 1 && versions[0].id == current.id.0)),
-            "{error:?}"
-        );
+        let Error::Replacement(ReplacementError::Required(versions)) = error else {
+            panic!("{error:?}")
+        };
+
+        assert_eq!(versions.iter().map(|item| item.id).collect::<Vec<_>>(), [current.id.0]);
 
         assert_replacement_contract::<ProductVersion>(&mut database, current.id, first, ProductVersionId(999)).await;
         assert_eq!(

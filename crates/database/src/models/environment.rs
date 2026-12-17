@@ -553,14 +553,19 @@ mod tests {
             .unwrap();
         let error = database.repository::<Environment>().delete(workshop).await.unwrap_err();
 
-        assert!(
-            matches!(
-                &error,
-                Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Required(vec![
-                    item(ItemKind::ProductVersion, floor_v2.0, "Lamp Ondra Floor v2", vec![parent(ItemKind::Product, floor.0)]),
-                ]))
-            ),
-            "a current version with versions made elsewhere needs another current version first: {error:?}"
+        let Error::Replacement(ReplacementError::Required(versions)) = error else {
+            panic!("{error:?}")
+        };
+
+        assert_eq!(
+            versions,
+            [item(
+                ItemKind::ProductVersion,
+                floor_v2.0,
+                "Lamp Ondra Floor v2",
+                vec![parent(ItemKind::Product, floor.0)]
+            )],
+            "a current version with versions made elsewhere needs another current version first"
         );
         assert_eq!(
             database

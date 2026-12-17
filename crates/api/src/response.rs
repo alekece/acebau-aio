@@ -245,16 +245,15 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::InvalidValue(source) if source.is::<RecipeLineError>() => {
                 return Self::recipe_line_kind_mismatch();
             }
+            DatabaseError::Replacement(error) => {
+                return match error {
+                    ReplacementError::Required(items) => Self::replacement_required(items),
+                    ReplacementError::Unknown => Self::unknown_reference(),
+                    ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
+                    ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),
+                };
+            }
             DatabaseError::InvalidValue(source) => {
-                if let Some(error) = source.downcast_ref::<ReplacementError>() {
-                    return match error.clone() {
-                        ReplacementError::Required(items) => Self::replacement_required(items),
-                        ReplacementError::Unknown => Self::unknown_reference(),
-                        ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
-                        ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),
-                    };
-                }
-
                 return match source.downcast_ref::<ReferentialEntryError>() {
                     Some(ReferentialEntryError::InUse) => Self::entry_in_use(),
                     Some(ReferentialEntryError::UnknownReplacement) => Self::unknown_reference(),
