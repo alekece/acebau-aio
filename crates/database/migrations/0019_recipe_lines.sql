@@ -1,8 +1,7 @@
 -- The recipe of a product variant, one line per element it is made of: a printed piece, used in one of its versions
 -- and printed in a filament, with how many of it, or a material with its quantity in the material's unit. A variant
 -- has one line per material and one per piece version and filament. A material's unit cannot change while recipe
--- lines use it. Deleting the variant, the piece version, the filament or the material
--- deletes the line.
+-- lines use it.
 CREATE TABLE recipe_lines (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     product_variant_id bigint NOT NULL REFERENCES product_variants ON DELETE CASCADE,
