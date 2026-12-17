@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    FromRow, Postgres, Row,
+    AssertSqlSafe, FromRow, Postgres, Row,
     postgres::{PgArguments, PgRow},
     query::QueryAs,
 };
@@ -14,6 +14,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
+    impact::IMPACT_ITEMS,
     models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
     types::{Abbreviation, NonBlank},
 };
@@ -384,8 +385,9 @@ impl<C: Connection> Repository<Referential> for C {
             return Err(ReferentialError::Builtin.into());
         }
 
-        let rows = sqlx::query_as(
-            "SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS} \
+             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
              FROM impact_items AS items \
              JOIN referential_entries AS entries ON items.kind = 'referential_entry' AND items.id = entries.id \
              WHERE entries.referential_id = $1 \
@@ -397,8 +399,8 @@ impl<C: Connection> Repository<Referential> for C {
              ON items.kind = 'product_variant' AND items.id = variant_values.variant_id \
              JOIN product_version_options AS options ON options.id = variant_values.option_id \
              WHERE options.referential_id = $1 \
-             ORDER BY kind, label, id",
-        )
+             ORDER BY kind, label, id"
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;

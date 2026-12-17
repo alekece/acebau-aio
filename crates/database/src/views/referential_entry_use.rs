@@ -37,11 +37,13 @@ impl<C: Connection> View<ReferentialEntryUse> for C {
 
     /// The items `filter` keeps, each once, by kind then name; none for an unknown entry or referential.
     async fn find(&mut self, filter: ReferentialEntryUseFilter) -> Result<Vec<ReferentialEntryUse>, Error> {
-        let uses = sqlx::query_as(
-            "SELECT DISTINCT item, item_id, name FROM referential_entry_uses \
+        let uses = sqlx::query_as(concat!(
+            "WITH referential_entry_uses AS (",
+            include_str!("../../sql/referential_entry_uses.sql"),
+            ") SELECT DISTINCT item, item_id, name FROM referential_entry_uses \
              WHERE ($1::bigint IS NULL OR entry_id = $1) AND ($2::bigint IS NULL OR referential_id = $2) \
              ORDER BY item, name, item_id",
-        )
+        ))
         .bind(filter.entry_id)
         .bind(filter.referential_id)
         .fetch_all(self.executor())

@@ -4,7 +4,7 @@ use std::{collections::HashSet, num::NonZeroUsize};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
@@ -12,6 +12,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat,
     handle::AsRepository,
+    impact::IMPACT_ITEMS,
     models::{
         Collections, File, FileId, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId,
         ReferentialEntryRef,
@@ -322,8 +323,9 @@ impl<C: Connection> Repository<Product> for C {
 
         transaction.repository::<Product>().ensure_exists(id).await?;
 
-        let rows = sqlx::query_as(
-            "SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS} \
+             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
              FROM impact_items AS items \
              JOIN product_versions AS versions ON items.kind = 'product_version' AND items.id = versions.id \
              WHERE versions.product_id = $1 \
@@ -331,8 +333,8 @@ impl<C: Connection> Repository<Product> for C {
              JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
              JOIN product_versions AS versions ON versions.id = variants.product_version_id \
              WHERE versions.product_id = $1 \
-             ORDER BY kind, label, id",
-        )
+             ORDER BY kind, label, id"
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;

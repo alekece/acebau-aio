@@ -4,11 +4,13 @@ use std::num::NonZeroUsize;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
+    impact::IMPACT_ITEMS,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
 
@@ -182,12 +184,13 @@ impl<C: Connection> Repository<Supplier> for C {
 
         transaction.repository::<Supplier>().ensure_exists(id).await?;
 
-        let rows = sqlx::query_as(
-            "SELECT items.*, 'deleted' AS effect, NULL AS field \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS} \
+             SELECT items.*, 'deleted' AS effect, NULL AS field \
              FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
              WHERE offers.supplier_id = $1 \
-             ORDER BY kind, label, id",
-        )
+             ORDER BY kind, label, id"
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;
