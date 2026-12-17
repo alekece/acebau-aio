@@ -35,7 +35,8 @@ export interface paths {
 		post?: never;
 		/**
 		 * Deletes an environment for good, with its machines and the product versions made there, as deleting each version
-		 *     does, unless a replacement takes them.
+		 *     does, unless a replacement takes them. Without a replacement, a version made there that is the current version of a
+		 *     product with versions made elsewhere needs another version of the product made current first.
 		 */
 		delete: operations['delete_environment'];
 		options?: never;
@@ -57,7 +58,8 @@ export interface paths {
 		/**
 		 * Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming
 		 *     `environment_id`, which a replacement given to the deletion takes instead. A version takes its variants along, and
-		 *     its product when every version of the product is made there.
+		 *     its product when every version of the product is made there. Without a replacement, the deletion is refused while a
+		 *     listed version is the current version of a product with versions made elsewhere.
 		 */
 		get: operations['get_environment_deletion_impact'];
 		put?: never;
@@ -2979,7 +2981,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The query is malformed, or the replacement is not another environment (`unknown_reference`); nothing changes */
+			/** @description The query is malformed, the replacement is not another environment (`unknown_reference`), or, without a replacement, the listed versions made there are the current versions of products with versions made elsewhere (`replacement_required`); nothing changes */
 			422: {
 				headers: {
 					[name: string]: unknown;

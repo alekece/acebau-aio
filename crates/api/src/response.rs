@@ -61,8 +61,8 @@ pub enum ErrorCode {
     /// Another line of the variant's recipe already has this element: this material, or this printed piece version in
     /// this filament.
     RecipeElementTaken,
-    /// The deleted item is the current version of its piece or product, which has other versions: the deletion names
-    /// one of them to become current.
+    /// The listed items, current versions of a piece or a product that keeps other versions, would be deleted: another
+    /// version must become current first, or the deletion name a replacement.
     ReplacementRequired,
     /// The replacement of a deleted item counts quantities in another unit than the listed items, which refer to the
     /// deleted item.
@@ -187,8 +187,13 @@ impl ErrorResponse {
         Self::new(StatusCode::CONFLICT, ErrorCode::RecipeElementTaken)
     }
 
-    pub fn replacement_required() -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::ReplacementRequired)
+    /// `items`, current versions of a piece or a product that keeps other versions, would be deleted without a
+    /// replacement.
+    pub fn replacement_required(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            ..Self::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::ReplacementRequired)
+        }
     }
 
     /// The replacement of a deleted item counts quantities in another unit than `items`, which refer to the deleted
@@ -245,7 +250,7 @@ impl From<DatabaseError> for ErrorResponse {
             DatabaseError::InvalidValue(source) => {
                 if let Some(error) = source.downcast_ref::<ReplacementError>() {
                     return match error.clone() {
-                        ReplacementError::Missing => Self::replacement_required(),
+                        ReplacementError::Missing(items) => Self::replacement_required(items),
                         ReplacementError::Unknown => Self::unknown_reference(),
                         ReplacementError::OtherUnit(items) => Self::replacement_unit_mismatch(items),
                         ReplacementError::Duplicates(items) => Self::replacement_duplicates(items),

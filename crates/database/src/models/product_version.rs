@@ -13,6 +13,7 @@ use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record, Replace,
     ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
+    impact::ItemRow,
     models::{
         Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
         ProductVersionOption,
@@ -441,7 +442,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
     /// something else holds them; deleting the product's last version deletes the product. Fails with
     /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
-    /// [`ReplacementError::Missing`] when it is the product's current version and the product has others:
+    /// [`ReplacementError::Missing`] naming it when it is the product's current version and the product has others:
     /// [`Replace::delete_replacing`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
@@ -609,7 +610,14 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .await?;
 
                 if has_others {
-                    return Err(ReplacementError::Missing.into());
+                    let version = sqlx::query_as::<_, ItemRow>(
+                        "SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
+                    )
+                    .bind(id)
+                    .fetch_one(transaction.executor())
+                    .await?;
+
+                    return Err(ReplacementError::Missing(vec![version.into()]).into());
                 }
             }
             None => {}
@@ -984,7 +992,7 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            matches!(&error, Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Missing)),
+            matches!(&error, Error::InvalidValue(source) if matches!(source.downcast_ref(), Some(ReplacementError::Missing(versions)) if versions.len() == 1 && versions[0].id == current.id.0)),
             "{error:?}"
         );
 

@@ -486,10 +486,7 @@
 		);
 
 		await ApiError.unwrap(request).catch((error: unknown) => {
-			const items = error instanceof ApiError ? error.items : [];
-			const labels = items.map((item) => item.label).join(', ');
-
-			toast.error(`${ApiError.message(error)} ${labels}`.trim());
+			toast.error(ApiError.message(error));
 			throw error;
 		});
 

@@ -161,6 +161,9 @@ describes.
 - Fields: name, electricity price per kWh, utilization rate, labour rate per hour and fixed costs (per month or per
   year). Fixed costs default to zero.
 - Its page lists its machines: nickname, model, nozzle and state.
+- Deleting an environment without a replacement deletes the product versions made there; while one of them is the
+  current version of a product with versions made elsewhere, the deletion is refused until another version is made
+  current.
 
 ### Acceptance
 

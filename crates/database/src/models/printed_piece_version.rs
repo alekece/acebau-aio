@@ -260,8 +260,8 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
     /// Deletes the version for good, with its print profiles, the recipe lines using it and its file when no other
     /// version holds it; deleting the piece's last version deletes the piece. Fails with [`Error::NotFound`] when it
-    /// does not exist, including when it is deleted meanwhile, and with [`ReplacementError::Missing`] when it is the
-    /// piece's current version and the piece has others: [`Replace::delete_replacing`] deletes it.
+    /// does not exist, including when it is deleted meanwhile, and with [`ReplacementError::Missing`] naming it when it
+    /// is the piece's current version and the piece has others: [`Replace::delete_replacing`] deletes it.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let piece_id = self
             .repository::<PrintedPieceVersion>()
@@ -442,7 +442,14 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
                 .await?;
 
                 if has_others {
-                    return Err(ReplacementError::Missing.into());
+                    let version = sqlx::query_as::<_, ItemRow>(
+                        "SELECT * FROM impact_items WHERE kind = 'printed_piece_version' AND id = $1",
+                    )
+                    .bind(id)
+                    .fetch_one(transaction.executor())
+                    .await?;
+
+                    return Err(ReplacementError::Missing(vec![version.into()]).into());
                 }
             }
             None => {}
@@ -640,7 +647,7 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            matches!(&error, Error::InvalidValue(source) if source.downcast_ref() == Some(&ReplacementError::Missing)),
+            matches!(&error, Error::InvalidValue(source) if matches!(source.downcast_ref(), Some(ReplacementError::Missing(versions)) if versions.len() == 1 && versions[0].id == first.0)),
             "{error:?}"
         );
 

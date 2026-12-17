@@ -7,10 +7,10 @@ use crate::{Entity, Error, Handle, Item, ReadOnlyRepository, handle::AsRepositor
 /// Why a replacement cannot take the place of a deleted item.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ReplacementError {
-    /// The deleted item is the current version of a piece or a product, which keeps other versions: one of them must
-    /// take its place.
-    #[error("the current version of a piece or a product is deleted without another version to replace it")]
-    Missing,
+    /// These items, current versions of a piece or a product that keeps other versions, would be deleted without a
+    /// replacement: another version must become current first, or the deletion name a replacement.
+    #[error("current versions of a piece or a product are deleted without another version to replace them")]
+    Missing(Vec<Item>),
     /// The replacement is not another existing item of the deleted item's kind.
     #[error("the replacement is not another item of the deleted item's kind")]
     Unknown,

@@ -56,11 +56,13 @@ export class ApiError extends Error {
 		return result.data as Data;
 	}
 
-	/** The translated reason of a failure, from its error code. */
+	/** The translated reason of a failure, from its error code, followed by the labels of the items it names. */
 	static message(error: unknown) {
-		const code = error instanceof ApiError ? error.code : undefined;
+		if (!(error instanceof ApiError) || !error.code) return m.error_unreachable();
 
-		return code ? messages[code]() : m.error_unreachable();
+		const labels = error.items.map((item) => item.label).join(', ');
+
+		return `${messages[error.code]()} ${labels}`.trim();
 	}
 
 	static #itemsOf(body: unknown) {
