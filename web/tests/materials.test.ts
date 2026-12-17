@@ -483,7 +483,7 @@ test('a refused replacement shows its reason once and its rows in red, then anot
 	const alert = confirmation.getByRole('alert');
 
 	await expect(alert).toHaveText(
-		`Les éléments listés existent déjà pour le remplaçant ; supprimez-les d'un côté ou choisissez un autre remplaçant. Lampe Nuvo Mira v1 · ${sku} · Câble textile`
+		"Les éléments en rouge existent déjà chez le remplaçant : supprimez-les d'un côté ou choisissez un autre remplaçant."
 	);
 	await expect(line).not.toContainText('→');
 	await expect(line.getByRole('link')).not.toHaveCSS('text-decoration-line', 'line-through');
@@ -529,8 +529,8 @@ test('a replacement of another unit is refused with its reason, and the line sta
 	await page.getByRole('option', { name: 'Douille E14' }).click();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(confirmation.getByRole('alert')).toContainText(
-		'Le remplaçant est compté dans une autre unité que les lignes de recette listées'
+	await expect(confirmation.getByRole('alert')).toHaveText(
+		'Les éléments en rouge sont comptés dans une autre unité que le remplaçant : choisissez un matériau de la même unité.'
 	);
 	await expect(line.getByRole('link')).toHaveClass(/text-destructive/);
 	expect(api.materials).toHaveLength(4);

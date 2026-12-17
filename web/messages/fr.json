@@ -379,6 +379,8 @@
 	"deletion_replacement": "Remplacer par",
 	"deletion_no_replacement": "Aucun remplacement",
 	"deletion_replacement_gone": "Ce remplacement n'existe plus ; la liste est à jour.",
+	"deletion_replacement_duplicates": "Les éléments en rouge existent déjà chez le remplaçant : supprimez-les d'un côté ou choisissez un autre remplaçant.",
+	"deletion_replacement_unit_mismatch": "Les éléments en rouge sont comptés dans une autre unité que le remplaçant : choisissez un matériau de la même unité.",
 	"item_kind_filament": "Filament",
 	"item_kind_machine": "Machine",
 	"item_kind_material": "Matériau",

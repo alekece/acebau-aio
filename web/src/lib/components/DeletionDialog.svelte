@@ -104,6 +104,16 @@
 		return replacement !== undefined && row.field !== undefined && !conflicts.has(keyOf(row));
 	}
 
+	/** Why the deletion was refused; a refused replacement's reason leaves out the items, which turn red in the list. */
+	function refusalOf(error: unknown) {
+		if (error instanceof ApiError && error.code === 'replacement_duplicates')
+			return m.deletion_replacement_duplicates();
+		if (error instanceof ApiError && error.code === 'replacement_unit_mismatch')
+			return m.deletion_replacement_unit_mismatch();
+
+		return ApiError.message(error);
+	}
+
 	/** Forgets the last refusal and the items it conflicted with. */
 	function dropRefusal() {
 		refusal = undefined;
@@ -124,7 +134,7 @@
 				refusal = m.deletion_replacement_gone();
 				void read();
 			} else {
-				refusal = ApiError.message(error);
+				refusal = refusalOf(error);
 				if (error instanceof ApiError) for (const item of error.items) conflicts.add(keyOf(item));
 			}
 
