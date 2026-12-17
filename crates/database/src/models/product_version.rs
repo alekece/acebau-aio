@@ -10,7 +10,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record, Replace,
+    Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
     ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
     impact::ItemRow,
@@ -443,7 +443,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     /// something else holds them; deleting the product's last version deletes the product. Fails with
     /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
     /// [`ReplacementError::Missing`] naming it when it is the product's current version and the product has others:
-    /// [`Replace::delete_replacing`] deletes it.
+    /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
 
@@ -462,12 +462,10 @@ impl<C: Connection> Repository<ProductVersion> for C {
             .deletion_impact_of(product_id, id)
             .await
     }
-}
 
-impl<C: Connection> Replace<ProductVersion> for C {
     /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
     /// it with its variants.
-    async fn delete_replacing(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
+    async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
         let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
 
         self.repository::<ProductVersion>()
@@ -553,7 +551,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
     }
 
     /// Deletes the version `id` of the product `product_id` as [`Repository::delete`] does, or as
-    /// [`Replace::delete_replacing`] does when `replacement_id` is set, and returns the storage keys of the files it
+    /// [`Repository::replace`] does when `replacement_id` is set, and returns the storage keys of the files it
     /// removes. Fails with [`Error::NotFound`] when the product has no such version, and with
     /// [`ReplacementError::Unknown`] when the replacement is no other version of the product. After the outermost
     /// transaction commits, check which keys are still kept before discarding contents.

@@ -8,7 +8,7 @@ use sqlx::{Postgres, query::QueryAs};
 
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, Item, ReadOnlyRepository, Record,
-    Replace, ReplacementError, Repository, SqlCompat,
+    ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
     impact::ItemRow,
     models::{File, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
@@ -261,7 +261,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// Deletes the version for good, with its print profiles, the recipe lines using it and its file when no other
     /// version holds it; deleting the piece's last version deletes the piece. Fails with [`Error::NotFound`] when it
     /// does not exist, including when it is deleted meanwhile, and with [`ReplacementError::Missing`] naming it when it
-    /// is the piece's current version and the piece has others: [`Replace::delete_replacing`] deletes it.
+    /// is the piece's current version and the piece has others: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         let piece_id = self
             .repository::<PrintedPieceVersion>()
@@ -289,17 +289,11 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             .deletion_impact_of(piece_id, id)
             .await
     }
-}
 
-impl<C: Connection> Replace<PrintedPieceVersion> for C {
     /// Gives the recipe lines using it the replacement version, another version of its piece, which becomes current
     /// when it was, then deletes it with its print profiles. Fails with [`ReplacementError::Duplicates`] naming its
     /// recipe lines in a variant that has a line of the replacement in the same filament.
-    async fn delete_replacing(
-        &mut self,
-        id: PrintedPieceVersionId,
-        replacement_id: PrintedPieceVersionId,
-    ) -> Result<(), Error> {
+    async fn replace(&mut self, id: PrintedPieceVersionId, replacement_id: PrintedPieceVersionId) -> Result<(), Error> {
         let piece_id = self
             .repository::<PrintedPieceVersion>()
             .fetch_by_id(id)
@@ -357,7 +351,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
         Ok((record, removed_file_keys))
     }
 
-    /// Deletes the version as [`Repository::delete`] does, or as [`Replace::delete_replacing`] does when
+    /// Deletes the version as [`Repository::delete`] does, or as [`Repository::replace`] does when
     /// `replacement_id` is set, and returns the storage keys of the files it removes. Fails with [`Error::NotFound`]
     /// for another piece's version, and with [`ReplacementError::Unknown`] when the replacement is no other version of
     /// the piece. After the outermost transaction commits, check which keys are still kept before discarding contents.
