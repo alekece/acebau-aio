@@ -1,7 +1,7 @@
 //! The suppliers materials and filaments are bought from.
 
 use acebau_database::{
-    Connection, Database, Impact, IsolationLevel, Page, PageQuery, Record, Validated,
+    Connection, Database, DeletionImpact, IsolationLevel, Page, PageQuery, Record, Validated,
     models::{Supplier, SupplierId, SupplierPatch},
     types::NonBlank,
     views::{SupplierOffer, SupplierOfferFilter},
@@ -123,19 +123,19 @@ pub async fn update_supplier(
 /// Lists what deleting a supplier deletes with it: its offers, which are part of it.
 #[utoipa::path(
     get,
-    path = "/api/suppliers/{supplier_id}/impact",
+    path = "/api/suppliers/{supplier_id}/deletion-impact",
     tag = "suppliers",
     params(("supplier_id" = SupplierId, Path, description = "The supplier's identifier")),
     responses(
-        (status = OK, description = "What deleting the supplier deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the supplier deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No supplier has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_supplier_impact(
+pub async fn get_supplier_deletion_impact(
     database: State<Database>,
     supplier_id: Path<SupplierId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     crud::deletion_impact::<Supplier>(database, supplier_id).await
 }
 
@@ -432,7 +432,7 @@ mod tests {
             .await;
 
         assert_eq!(
-            app.get(&format!("{supplier_uri}/impact")).await,
+            app.get(&format!("{supplier_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([
@@ -456,7 +456,8 @@ mod tests {
             )
         );
         assert_eq!(
-            app.get(&format!("/api/suppliers/{}/impact", amazon["id"])).await,
+            app.get(&format!("/api/suppliers/{}/deletion-impact", amazon["id"]))
+                .await,
             (StatusCode::OK, json!([]))
         );
         assert_eq!(app.delete(&supplier_uri).await.0, StatusCode::NO_CONTENT);
@@ -469,7 +470,7 @@ mod tests {
             (StatusCode::OK, json!([]))
         );
         assert_eq!(
-            app.get(&format!("{supplier_uri}/impact")).await.0,
+            app.get(&format!("{supplier_uri}/deletion-impact")).await.0,
             StatusCode::NOT_FOUND
         );
     }

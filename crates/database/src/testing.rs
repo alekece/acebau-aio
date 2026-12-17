@@ -18,9 +18,9 @@ use acebau_unit::{DataSize, Decimal, Price, PricePerEnergy, PricePerTime, Scalar
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Database, Effect, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel,
-    ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError, Repository, Singleton,
-    Transaction, Validated, View,
+    Connection, Database, DeletionImpact, Effect, Entity, Error, Executor, Expandable, Expanded, Identity,
+    IsolationLevel, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError,
+    Repository, Singleton, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
         NewProductVariant, NewProductVersion, NewReferential, Offer, OfferId, OfferItem, PrintedPiece, Product,
@@ -317,7 +317,7 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
     database: &mut Database,
     untouched: E::Id,
     id: E::Id,
-    expected: &[Impact],
+    expected: &[DeletionImpact],
 ) where
     E: Entity,
     E::Id: Copy + Debug + Send,
@@ -450,7 +450,7 @@ async fn item_exists(database: &mut Database, kind: ItemKind, id: i64) -> bool {
         .unwrap()
 }
 
-impl Impact {
+impl DeletionImpact {
     /// The kinds and identifiers of the touched item and of the items it takes.
     fn items(&self) -> impl Iterator<Item = (ItemKind, i64)> + '_ {
         [(self.kind, self.id)]
@@ -466,8 +466,8 @@ pub(crate) fn touched(
     label: &str,
     parents: &[(ItemKind, i64)],
     field: Option<ReferenceField>,
-) -> Impact {
-    Impact {
+) -> DeletionImpact {
+    DeletionImpact {
         kind,
         id,
         label: label.to_owned(),

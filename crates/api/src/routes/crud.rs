@@ -1,7 +1,8 @@
 //! Generic handlers for plain-record CRUD routes.
 
 use acebau_database::{
-    Connection, Database, Entity, Impact, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction, View,
+    Connection, Database, DeletionImpact, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction,
+    View,
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -86,7 +87,7 @@ where
 pub async fn deletion_impact<E>(
     State(mut database): State<Database>,
     Path(id): Path<E::Id>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse>
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse>
 where
     E: Entity,
     E::Id: DeserializeOwned + Send,

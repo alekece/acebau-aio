@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, Impact, IsolationLevel, Item, ReadOnlyRepository, Record,
-    ReplacementError, Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository,
+    Record, ReplacementError, Repository, SqlCompat, Validated,
     impact::ItemRow,
     types::{NonBlank, NonNegative, Positive},
 };
@@ -187,7 +187,7 @@ impl<C: Connection> Repository<MachineModel> for C {
     }
 
     /// Its machines and the print profiles for it, each naming `machine_model_id`.
-    async fn deletion_impact(&mut self, id: MachineModelId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: MachineModelId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<MachineModel>().ensure_exists(id).await?;
@@ -207,7 +207,7 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 
     /// Gives its machines and the print profiles for it the replacement model, then deletes it. Fails with

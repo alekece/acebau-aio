@@ -34,7 +34,7 @@ pub use crate::{
     error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,
-    impact::{Effect, Impact, Item, ItemKind, Parent, ReferenceField},
+    impact::{DeletionImpact, Effect, Item, ItemKind, Parent, ReferenceField},
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,

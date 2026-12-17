@@ -1,7 +1,7 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, Impact, IsolationLevel, Page, PageQuery, Record,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record,
     Transaction,
 };
 
@@ -97,7 +97,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// default nothing, so a type whose deletion touches no other record need not implement it. Fails with
     /// [`Error::NotFound`] when it does not exist, and may fail with [`Error::IsolationLevel`] inside a transaction
     /// weaker than repeatable read.
-    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<Impact>, Error>> + Send
+    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
     where
         Self: Send,
         E::Id: Send,

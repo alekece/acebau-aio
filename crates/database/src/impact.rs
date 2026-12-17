@@ -77,7 +77,7 @@ pub struct Item {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct Impact {
+pub struct DeletionImpact {
     pub kind: ItemKind,
     /// Its identifier among the items of its kind.
     pub id: i64,
@@ -121,7 +121,7 @@ pub(crate) struct ImpactRow {
     field: Option<ReferenceField>,
 }
 
-impl Impact {
+impl DeletionImpact {
     /// The impacts `rows` list, each with the items it takes along, in the order of the rows.
     pub(crate) fn from_rows(rows: Vec<ImpactRow>) -> Vec<Self> {
         let (touched, taken): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.taker_id.is_none());

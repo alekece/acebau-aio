@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Identity, Impact, IsolationLevel, Item,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
     ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
     impact::ItemRow,
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
@@ -347,7 +347,7 @@ impl<C: Connection> Repository<Material> for C {
     }
 
     /// Its offers, which are part of it, and the recipe lines using it, which name `material_id`.
-    async fn deletion_impact(&mut self, id: MaterialId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: MaterialId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<Material>().ensure_exists(id).await?;
@@ -367,7 +367,7 @@ impl<C: Connection> Repository<Material> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 
     /// Gives the recipe lines using it the replacement material, then deletes it with its offers. Fails with

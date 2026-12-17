@@ -1,7 +1,7 @@
 //! The environments machines run in.
 
 use acebau_database::{
-    Connection, Database, Impact, Page, PageQuery, Record, Validated,
+    Connection, Database, DeletionImpact, Page, PageQuery, Record, Validated,
     models::{Environment, EnvironmentId, EnvironmentPatch},
 };
 use axum::{extract::State, http::StatusCode};
@@ -98,19 +98,19 @@ pub async fn update_environment(
 /// its product when every version of the product is made there.
 #[utoipa::path(
     get,
-    path = "/api/environments/{environment_id}/impact",
+    path = "/api/environments/{environment_id}/deletion-impact",
     tag = "environments",
     params(("environment_id" = EnvironmentId, Path, description = "The environment's identifier")),
     responses(
-        (status = OK, description = "What deleting the environment deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the environment deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No environment has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_environment_impact(
+pub async fn get_environment_deletion_impact(
     database: State<Database>,
     environment_id: Path<EnvironmentId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     crud::deletion_impact::<Environment>(database, environment_id).await
 }
 
@@ -453,7 +453,7 @@ mod tests {
 
         for uri in ["/api/environments/1", "/api/environments/unknown"] {
             let (get_status, get_error) = app.get(uri).await;
-            let (impact_status, impact_error) = app.get(&format!("{uri}/impact")).await;
+            let (impact_status, impact_error) = app.get(&format!("{uri}/deletion-impact")).await;
             let (patch_status, patch_error) = app.json("PATCH", uri, &json!({})).await;
             let (delete_status, delete_error) = app.delete(uri).await;
 
@@ -602,7 +602,7 @@ mod tests {
             variants.push(create(&app, &format!("{desk_version_uri}/variants"), &new).await);
         }
 
-        let (status, impact) = app.get(&format!("{uri}/impact")).await;
+        let (status, impact) = app.get(&format!("{uri}/deletion-impact")).await;
         let desk_parents = json!([
             { "kind": "product", "id": versions[0].0["id"] },
             { "kind": "product_version", "id": versions[0].1["id"] },
@@ -697,7 +697,10 @@ mod tests {
         let created = create(&app, "/api/environments", &environment("Atelier")).await;
         let uri = format!("/api/environments/{}", created["id"]);
 
-        assert_eq!(app.get(&format!("{uri}/impact")).await, (StatusCode::OK, json!([])));
+        assert_eq!(
+            app.get(&format!("{uri}/deletion-impact")).await,
+            (StatusCode::OK, json!([]))
+        );
         assert_eq!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
     }
 

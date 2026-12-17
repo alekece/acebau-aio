@@ -1,7 +1,7 @@
 //! The printer machine models machines are bought as.
 
 use acebau_database::{
-    Connection, Database, Impact, IsolationLevel, Page, PageQuery, Record, Validated,
+    Connection, Database, DeletionImpact, IsolationLevel, Page, PageQuery, Record, Validated,
     models::{MachineModel, MachineModelId, MachineModelPatch},
     views::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
 };
@@ -98,19 +98,19 @@ pub async fn update_machine_model(
 /// `machine_model_id`, which a replacement given to the deletion takes instead.
 #[utoipa::path(
     get,
-    path = "/api/machine-models/{machine_model_id}/impact",
+    path = "/api/machine-models/{machine_model_id}/deletion-impact",
     tag = "machine-models",
     params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
-        (status = OK, description = "What deleting the model deletes with it, by kind then label", body = Vec<Impact>),
+        (status = OK, description = "What deleting the model deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn get_machine_model_impact(
+pub async fn get_machine_model_deletion_impact(
     database: State<Database>,
     machine_model_id: Path<MachineModelId>,
-) -> Result<Json<Vec<Impact>>, ErrorResponse> {
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     crud::deletion_impact::<MachineModel>(database, machine_model_id).await
 }
 
@@ -398,7 +398,7 @@ mod tests {
         let profile = app.create(&profiles_uri, &profile).await;
 
         assert_eq!(
-            app.get(&format!("{p1s_uri}/impact")).await,
+            app.get(&format!("{p1s_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([
@@ -427,7 +427,8 @@ mod tests {
             )
         );
         assert_eq!(
-            app.get(&format!("/api/machine-models/{}/impact", a1["id"])).await,
+            app.get(&format!("/api/machine-models/{}/deletion-impact", a1["id"]))
+                .await,
             (StatusCode::OK, json!([]))
         );
         assert_eq!(app.delete(&p1s_uri).await.0, StatusCode::NO_CONTENT);

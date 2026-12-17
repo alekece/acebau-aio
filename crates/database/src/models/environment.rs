@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, Impact, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository,
+    Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
@@ -205,7 +205,7 @@ impl<C: Connection> Repository<Environment> for C {
 
     /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
     /// and its product when every version of the product is made there.
-    async fn deletion_impact(&mut self, id: EnvironmentId) -> Result<Vec<Impact>, Error> {
+    async fn deletion_impact(&mut self, id: EnvironmentId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction.repository::<Environment>().ensure_exists(id).await?;
@@ -235,7 +235,7 @@ impl<C: Connection> Repository<Environment> for C {
 
         transaction.commit().await?;
 
-        Ok(Impact::from_rows(rows))
+        Ok(DeletionImpact::from_rows(rows))
     }
 
     /// Gives its machines and the product versions made there the replacement environment, then deletes it.
@@ -509,7 +509,7 @@ mod tests {
             label: label.to_owned(),
             parents,
         };
-        let referring = |kind, id, label: &str, parents, takes| Impact {
+        let referring = |kind, id, label: &str, parents, takes| DeletionImpact {
             kind,
             id,
             label: label.to_owned(),
