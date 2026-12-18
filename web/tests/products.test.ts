@@ -129,8 +129,8 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await choose(page, '#product-collection', 'Ondra');
 	await dialog.locator('#product-price').fill('157.5');
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
-	// The only environment needs no choice: the API takes it.
-	await expect(dialog.locator('#product-environment')).toHaveCount(0);
+	// The only environment shows without a choice: the API takes it.
+	await expect(dialog.locator('#product-environment')).toHaveText('Atelier');
 	await dialog.locator('#product-labour-time').fill('30');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
@@ -207,6 +207,45 @@ test('saves each field when it is left, to the product or its current version', 
 		'Vela'
 	);
 	expect(api.currentVersionOf(product)?.price).toBe('135');
+	// The only environment shows without a choice.
+	await expect(page.locator('#product-environment')).toHaveText('Atelier');
+	await expect(page.getByRole('combobox', { name: 'Environnement' })).toHaveCount(0);
+});
+
+test('edits the labour time and environment of the current version, its labour cost following them', async ({
+	page
+}) => {
+	const api = withProducts(
+		[{ category: 'Lampe', collection: 'Ondra', prices: ['120', '135'] }],
+		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
+	);
+	const product = api.products[0];
+	const [v1, v2] = product.versions;
+	const labourCost = page.locator('#product-labour-cost');
+
+	await open(page, api, '/products/1');
+	await expect(page.getByRole('heading', { name: 'Prix et fabrication' })).toBeVisible();
+	await expect(labourCost).toHaveText(/^10,00\s€$/);
+
+	await page.locator('#product-labour-time').fill('45');
+	await page.locator('#product-price').click();
+	await expect(labourCost).toHaveText(/^15,00\s€$/);
+	await page.locator('#product-environment').click();
+	await page.getByRole('option', { name: 'Annexe' }).click();
+	await expect(labourCost).toHaveText(/^22,50\s€$/);
+	expect(v2).toMatchObject({ labour_time: '2700', environment_id: 2 });
+
+	await page.reload();
+	await expect(page.locator('#product-labour-time')).toHaveValue('45');
+	await expect(page.locator('#product-environment')).toHaveText('Annexe');
+	await expect(labourCost).toHaveText(/^22,50\s€$/);
+
+	// Choosing another version makes it current at once and shows its own fields.
+	await chooseVersion(page, 'v1');
+	await expect.poll(() => product.current_version_id).toBe(v1.id);
+	await expect(page.locator('#product-labour-time')).toHaveValue('30');
+	await expect(page.locator('#product-environment')).toHaveText('Atelier');
+	await expect(labourCost).toHaveText(/^10,00\s€$/);
 });
 
 test('a STEP model can be downloaded and replaced, but not previewed', async ({ page }) => {
@@ -837,6 +876,8 @@ test('unpicking a value or removing an option lists the variants deleted with it
 	await expect(confirmation).toContainText('NUV-LAM-L-CA');
 	await expect(confirmation).toContainText('NUV-LAM-M-CA');
 	await expect(confirmation).not.toContainText('NUV-LAM-M-BL');
+	// The list of values closes, so it cannot cover the confirmation.
+	await expect(page.getByRole('listbox')).toBeHidden();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText(['NUV-LAM-M-BL']);
 	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-M-BL']);

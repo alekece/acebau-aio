@@ -15,7 +15,6 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
-	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -26,16 +25,14 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { floor } from '#lib/cost.js';
-	import { display } from '#lib/display.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import { timeUnits, type Environment } from '../machines/machines.js';
+	import type { Environment } from '../machines/machines.js';
 	import ProductFields from './ProductFields.svelte';
 	import {
 		createProduct,
@@ -52,7 +49,7 @@
 		variantPage,
 		type Attribute,
 		type ListedProduct,
-		type NewProductForm,
+		type ProductForm,
 		type ProductVariant,
 		type Vocabularies
 	} from './products.js';
@@ -102,7 +99,7 @@
 
 	// What the dialog creates: a new product from its essential fields, or a copy of an existing one.
 	let creating = $state<{ copy: boolean } | null>(null);
-	let draft = $state<NewProductForm>(blank());
+	let draft = $state<ProductForm>(blank());
 	// The names the dialog offers, which a name typed in it joins.
 	let names = $state<{ categories: string[]; collections: string[] }>({
 		categories: [],
@@ -111,15 +108,14 @@
 	let deletion = $state<ListedProduct | null>(null);
 	let deleting = $state(false);
 
-	const environment = $derived(environments.find((item) => item.id === draft.environment_id));
 	const ready = $derived(
 		Boolean(
 			draft.category && draft.collection && draft.price && draft.divider && draft.labour_time
 		) &&
-			(environments.length <= 1 || environment !== undefined)
+			(environments.length <= 1 || environments.some((item) => item.id === draft.environment_id))
 	);
 
-	function blank(): NewProductForm {
+	function blank(): ProductForm {
 		return {
 			category: vocabularies.categories[0]?.name ?? '',
 			collection: vocabularies.collections[0]?.name ?? '',
@@ -169,7 +165,7 @@
 		void goto(productPage(product));
 	}
 
-	function startDialog(form: NewProductForm, copy: boolean) {
+	function startDialog(form: ProductForm, copy: boolean) {
 		names = {
 			categories: vocabularies.categories.map((entry) => entry.name),
 			collections: vocabularies.collections.map((entry) => entry.name)
@@ -180,11 +176,12 @@
 
 	/** Prefills the dialog with the product and its current version, so the copy can be adjusted before it exists. */
 	function startDuplicating(product: ListedProduct) {
-		const form = {
-			...productForm(product, categoryOf(product), collectionOf(product), product.current_version),
-			labour_time: product.current_version?.labour_time ?? '',
-			environment_id: product.current_version?.environment_id ?? null
-		};
+		const form = productForm(
+			product,
+			categoryOf(product),
+			collectionOf(product),
+			product.current_version
+		);
 
 		form.name = form.name ? m.copy_of({ name: form.name }) : m.copy();
 		startDialog(form, true);
@@ -331,44 +328,9 @@
 				bind:form={draft}
 				categories={names.categories}
 				collections={names.collections}
+				{environments}
 				onchange={() => {}}
 			/>
-			<!-- Where and how long the first version's variants take to make. -->
-			<div class="grid items-start gap-4 sm:grid-cols-3">
-				<Field.Field>
-					<Field.Label for="product-labour-time" required hint={m.product_labour_time_hint()}>
-						{m.product_labour_time()}
-					</Field.Label>
-					<QuantityInput
-						id="product-labour-time"
-						required
-						bind:value={draft.labour_time}
-						preferred={display.duration_unit}
-						units={timeUnits()}
-					/>
-				</Field.Field>
-				{#if environments.length > 1}
-					<Field.Field class="sm:col-span-2">
-						<Field.Label for="product-environment" required hint={m.product_environment_hint()}>
-							{m.product_environment()}
-						</Field.Label>
-						<Select.Root
-							type="single"
-							value={draft.environment_id === null ? '' : String(draft.environment_id)}
-							onValueChange={(picked) => (draft.environment_id = Number(picked))}
-						>
-							<Select.Trigger id="product-environment" aria-required="true" class="w-full">
-								{environment?.name ?? m.recipe_choose()}
-							</Select.Trigger>
-							<Select.Content>
-								{#each environments as item (item.id)}
-									<Select.Item value={String(item.id)} label={item.name} />
-								{/each}
-							</Select.Content>
-						</Select.Root>
-					</Field.Field>
-				{/if}
-			</div>
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>

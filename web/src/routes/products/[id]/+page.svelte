@@ -59,6 +59,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { fileContent, readFile, replaceFile, type StoredFile } from '../../components/pieces.js';
+	import type { Environment } from '../../machines/machines.js';
 	import { addEntry, addReferential } from '../../settings/referentials.js';
 	import ProductFields from '../ProductFields.svelte';
 	import {
@@ -72,6 +73,7 @@
 		deleteVariant,
 		entryName,
 		listAttributes,
+		listEnvironments,
 		listOptions,
 		listVariants,
 		listVersionFiles,
@@ -81,6 +83,7 @@
 		previewVariantSku,
 		productForm,
 		productName,
+		readLabourCost,
 		removeVersionFile,
 		valueNames,
 		variantOptions,
@@ -106,6 +109,7 @@
 		'product-name': 'name',
 		'product-price': 'price',
 		'product-divider': 'divider',
+		'product-labour-time': 'labour_time',
 		'product-description': 'description'
 	} as const satisfies Record<string, keyof ProductForm>;
 
@@ -113,14 +117,15 @@
 	const autosave = new Autosave(() => Promise.resolve());
 
 	/**
-	 * A product as its page shows it: its versions, and the current version with its 3D model, files, options and
-	 * variants.
+	 * A product as its page shows it: its versions, and the current version with its labour cost, 3D model, files,
+	 * options and variants.
 	 */
 	type ShownProduct = {
 		id: number;
 		record: ProductRecord;
 		versions: ProductVersion[];
 		current: ProductVersion | null;
+		labourCost: string | null;
 		model?: StoredFile;
 		files: VersionFile[];
 		options: ProductVersionOption[];
@@ -135,6 +140,7 @@
 	const id = $derived(Number(page.params.id));
 	let shown = $state<ShownProduct>();
 	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
+	let environments = $state<Environment[]>([]);
 	// The names the fields offer, which a name typed in them joins.
 	let names = $state<{ categories: string[]; collections: string[]; fileTypes: string[] }>({
 		categories: [],
@@ -147,6 +153,8 @@
 		name: '',
 		price: '',
 		divider: '',
+		labour_time: '',
+		environment_id: null,
 		description: ''
 	});
 	// The fields as last saved, so a save sends only what changed since.
@@ -234,16 +242,17 @@
 			ApiError.unwrap(api.GET('/api/products/{product_id}/versions', params))
 		]);
 		const current = versions.find((item) => item.id === record.current_version_id) ?? null;
-		const [model, files, options, variants] = current
+		const [labourCost, model, files, options, variants] = current
 			? await Promise.all([
+					readLabourCost(id, current.id),
 					current.model_file_id ? readFile(current.model_file_id) : undefined,
 					listVersionFiles(id, current.id),
 					listOptions(id, current.id),
 					listVariants(id, current.id)
 				])
-			: [undefined, [], [], []];
+			: [null, undefined, [], [], []];
 
-		return { id, record, versions, current, model, files, options, variants };
+		return { id, record, versions, current, labourCost, model, files, options, variants };
 	}
 
 	function showVocabularies(read: Vocabularies) {
@@ -262,13 +271,18 @@
 		shown = undefined;
 		loadError = undefined;
 		settled(resource(id))
-			.then(() => fresh(() => Promise.all([readProduct(id), listVocabularies(), listAttributes()])))
+			.then(() =>
+				fresh(() =>
+					Promise.all([readProduct(id), listVocabularies(), listAttributes(), listEnvironments()])
+				)
+			)
 			.then(
-				([product, read, attributesRead]) => {
+				([product, read, attributesRead, environmentsRead]) => {
 					if (load !== loads) return;
 
 					showVocabularies(read);
 					attributes = attributesRead;
+					environments = environmentsRead;
 					form = productForm(
 						product.record,
 						entryName(read.categories, product.record.category_id),
@@ -298,10 +312,16 @@
 		const switched = shown.current?.id !== read.current?.id;
 
 		if (switched) {
-			const { price, divider, description } = productForm(read.record, '', '', read.current);
+			const { price, divider, labour_time, environment_id, description } = productForm(
+				read.record,
+				'',
+				'',
+				read.current
+			);
+			const fields = { price, divider, labour_time, environment_id, description };
 
-			Object.assign(form, { price, divider, description });
-			Object.assign(saved, { price, divider, description });
+			Object.assign(form, fields);
+			Object.assign(saved, fields);
 		}
 		shown = read;
 		if (switched) showOptions(read.options);
@@ -358,6 +378,8 @@
 			const values = {
 				price: { price: current.price },
 				divider: { reseller_divider: current.divider },
+				labour_time: { labour_time: current.labour_time },
+				environment_id: { environment_id: current.environment_id ?? undefined },
 				description: { description: optional(current.description) }
 			};
 			const updated = await ApiError.unwrap(
@@ -367,9 +389,18 @@
 				})
 			);
 
+			// The labour time and the environment change what the labour costs.
+			const labourCost =
+				field === 'labour_time' || field === 'environment_id'
+					? await readLabourCost(id, updated.id)
+					: undefined;
+
 			if (shown?.id === id) {
 				shown.versions = shown.versions.map((item) => (item.id === updated.id ? updated : item));
-				if (shown.current?.id === updated.id) shown.current = updated;
+				if (shown.current?.id === updated.id) {
+					shown.current = updated;
+					if (labourCost !== undefined) shown.labourCost = labourCost;
+				}
 			}
 		}
 
@@ -860,14 +891,18 @@
 			<!-- All but the name, collection and category belongs to the chosen version, the current one. -->
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
-				<Section title={m.section_price()} padded class="xl:col-span-2">
-					<ProductFields
-						bind:form
-						categories={names.categories}
-						collections={names.collections}
-						onchange={save}
-						part="price"
-					/>
+				<Section title={m.section_price_and_making()} padded class="xl:col-span-2">
+					<Field.Group>
+						<ProductFields
+							bind:form
+							categories={names.categories}
+							collections={names.collections}
+							{environments}
+							labourCost={shown.labourCost}
+							onchange={save}
+							part="price"
+						/>
+					</Field.Group>
 				</Section>
 				<Section title={m.section_model()} framed={Boolean(shown.model)} class="xl:row-span-2">
 					<FilePicker
@@ -904,6 +939,7 @@
 							bind:form
 							categories={names.categories}
 							collections={names.collections}
+							{environments}
 							onchange={save}
 							fill
 							part="identity"

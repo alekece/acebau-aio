@@ -220,9 +220,10 @@
 	"product_divider": "Diviseur revendeur",
 	"product_divider_hint": "Le prix revendeur est le prix HT divisé par ce nombre.",
 	"product_labour_time": "Temps de main d'œuvre",
-	"product_labour_time_hint": "Temps total pour fabriquer une variante, du lancement des machines à l'emballage.",
+	"product_labour_time_hint": "Temps total pour fabriquer le produit, du lancement des machines à l'emballage.",
+	"product_labour_cost": "Coût de main d'œuvre",
 	"product_environment": "Environnement",
-	"product_environment_hint": "Lieu de fabrication des variantes : ses machines impriment les pièces et son taux de main d'œuvre paie le travail.",
+	"product_environment_hint": "Lieu de fabrication du produit : ses machines impriment les pièces et son taux de main d'œuvre paie le travail.",
 	"product_options": "Options",
 	"product_no_option": "Aucune option : le produit n'a qu'une seule variante possible",
 	"product_no_variant": "Aucune variante : ajoutez-en une pour définir sa recette",
@@ -374,7 +375,6 @@
 	"section_model": "Modèle 3D",
 	"settings_sku_section": "SKU",
 	"note": "Note",
-	"section_price": "Prix",
 	"deletion_kind": "Type",
 	"deletion_item": "Élément",
 	"deletion_description": "La suppression est définitive.",
@@ -400,5 +400,6 @@
 	"item_kind_product_version_file": "Fichier de version",
 	"item_kind_product_version_option": "Option de version",
 	"item_kind_referential": "Vocabulaire",
-	"item_kind_referential_entry": "Terme"
+	"item_kind_referential_entry": "Terme",
+	"section_price_and_making": "Prix et fabrication"
 }

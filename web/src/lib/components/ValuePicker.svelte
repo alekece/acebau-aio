@@ -23,7 +23,7 @@
 		/** Every value that can be picked. */
 		options: readonly string[];
 		placeholder: string;
-		/** Picks or unpicks a value; the list stays open to pick several. */
+		/** Picks or unpicks a value; the list stays open to pick several, until the focus leaves it. */
 		ontoggle: (value: string, picked: boolean) => void;
 		/** Adds a value that does not exist yet, then picks it. */
 		oncreate: (name: string) => void;
@@ -71,7 +71,11 @@
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
-	<Popover.Content class="w-(--bits-popover-anchor-width) p-0" align="start">
+	<Popover.Content
+		class="w-(--bits-popover-anchor-width) p-0"
+		align="start"
+		onFocusOutside={() => (open = false)}
+	>
 		<Command.Root shouldFilter={false}>
 			<Command.Input placeholder={m.search()} bind:value={search} />
 			<Command.List>

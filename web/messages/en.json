@@ -220,9 +220,10 @@
 	"product_divider": "Reseller divider",
 	"product_divider_hint": "The reseller price is the price excluding VAT divided by this number.",
 	"product_labour_time": "Labour time",
-	"product_labour_time_hint": "All-in time to make a variant, from starting the machines to packing.",
+	"product_labour_time_hint": "All-in time to make the product, from starting the machines to packing.",
+	"product_labour_cost": "Labour cost",
 	"product_environment": "Environment",
-	"product_environment_hint": "Where the variants are made: its machines print the pieces and its labour rate pays the labour.",
+	"product_environment_hint": "Where the product is made: its machines print the pieces and its labour rate pays the labour.",
 	"product_options": "Options",
 	"product_no_option": "No option: the product has a single possible variant",
 	"product_no_variant": "No variant: add one to set its recipe",
@@ -374,7 +375,6 @@
 	"section_model": "3D model",
 	"settings_sku_section": "SKU",
 	"note": "Note",
-	"section_price": "Price",
 	"deletion_kind": "Type",
 	"deletion_item": "Item",
 	"deletion_description": "The deletion is permanent.",
@@ -400,5 +400,6 @@
 	"item_kind_product_version_file": "Version file",
 	"item_kind_product_version_option": "Version option",
 	"item_kind_referential": "Vocabulary",
-	"item_kind_referential_entry": "Term"
+	"item_kind_referential_entry": "Term",
+	"section_price_and_making": "Price and making"
 }

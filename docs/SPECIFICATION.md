@@ -272,8 +272,11 @@ its own page under it.
 - Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
   the version picker.
 - Creating asks for the category, collection, name, price, divider (2.2 by default), labour time and description,
-  and for the environment when there is more than one. A copy starts from the labour time and environment of its
-  source's current version.
+  and for the environment when there is more than one; the only one shows without a choice. A copy starts from the
+  labour time and environment of its source's current version.
+- Its page shows the current version's price, divider, reseller price, labour time, environment and labour cost in
+  one card, **Prix et fabrication**: the environment shows without a choice when there is only one, and the labour
+  cost is the labour time at the environment's labour rate.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
   the version with its assembled 3D model, the fields, the options, the variants and the files (a notice, a visual, a

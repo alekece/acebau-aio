@@ -4504,7 +4504,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's\nfigures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants\nthat have it, saying when a variant's cost among them is a minimum.",
+        "summary": "Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's\nfigures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants\nthat have it, saying when a variant's cost among them is a minimum. Also tells what their labour costs: the\nversion's labour time at the labour rate of its environment.",
         "operationId": "get_product_version_figures",
         "parameters": [
           {
@@ -4528,7 +4528,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What the version's variants sell for and the margins they leave",
+            "description": "What the version's variants sell for, the margins they leave and what their labour costs",
             "content": {
               "application/json": {
                 "schema": {
@@ -10673,9 +10673,10 @@
       },
       "ProductVersionFigures": {
         "type": "object",
-        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span. A span leaves out the archived variants and the variants without the figure.",
+        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.",
         "required": [
           "product_version_id",
+          "labour_cost",
           "variants",
           "price",
           "reseller_price",
@@ -10694,6 +10695,17 @@
               {
                 "$ref": "#/components/schemas/Span_Margin",
                 "description": "None without an active variant that has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labour_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "The version's labour time at the labour rate of its environment; none when too large to be calculated."
               },
               {
                 "type": "null"

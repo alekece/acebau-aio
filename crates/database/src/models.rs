@@ -57,7 +57,7 @@ pub use crate::models::{
     },
     product_version::{
         NewProductVersion, ProductVersion, ProductVersionError, ProductVersionFilter, ProductVersionId,
-        ProductVersionPatch, ResellerDivider,
+        ProductVersionMetadata, ProductVersionPatch, ResellerDivider,
     },
     product_version_file::{
         NewProductVersionFile, ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch,

@@ -14,10 +14,10 @@ use crate::{
     Connection, Error, Expanded, Handle, IsolationLevel, Record, View,
     handle::AsView,
     models::{
-        Environment, EnvironmentId, Filament, FilamentId, Machine, MachineFilter, MachineModelId, MachineState,
-        Material, MaterialId, PrintProfile, PrintProfileFilter, PrintedPieceVersionId, ProductVariant,
-        ProductVariantFilter, ProductVariantId, ProductVersion, ProductVersionId, RecipeElement, RecipeLine,
-        RecipeLineFilter, RecipeLineId, Settings, ShownCost, UnitPrice,
+        EnvironmentId, Filament, FilamentId, Machine, MachineFilter, MachineModelId, MachineState, Material,
+        MaterialId, PrintProfile, PrintProfileFilter, PrintedPieceVersionId, ProductVariant, ProductVariantFilter,
+        ProductVariantId, ProductVersion, ProductVersionId, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
+        Settings, ShownCost, UnitPrice,
     },
     types::{NonNegative, Rating},
 };
@@ -455,7 +455,12 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             .collect();
 
         let version_ids: Vec<ProductVersionId> = variants.iter().map(|variant| variant.product_version_id).collect();
-        let versions = self.repository::<ProductVersion>().fetch_many(&version_ids).await?;
+
+        let versions = self
+            .repository::<Expanded<ProductVersion>>()
+            .fetch_many(&version_ids)
+            .await?;
+
         let lines = self
             .repository::<RecipeLine>()
             .find(RecipeLineFilter {
@@ -522,27 +527,15 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             })
             .collect();
 
-        let environment_ids: Vec<_> = versions.iter().map(|version| version.environment_id).collect();
-
-        let labour_rates_by_environment: HashMap<_, _> = self
-            .repository::<Environment>()
-            .fetch_many(&environment_ids)
-            .await?
-            .into_iter()
-            .map(|environment| (environment.id, environment.labour_rate))
-            .collect();
-
         let productions = versions
             .iter()
-            .filter_map(|version| {
-                let labour_rate = labour_rates_by_environment.get(&version.environment_id)?;
-
+            .map(|version| {
                 let production = Production {
-                    environment_id: version.environment_id,
-                    labour_cost: Exact::from(**labour_rate).times(Exact::from(*version.labour_time)),
+                    environment_id: version.entity.environment_id,
+                    labour_cost: version.labour_cost(),
                 };
 
-                Some((version.id, production))
+                (version.id, production)
             })
             .collect();
 
