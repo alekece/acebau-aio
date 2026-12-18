@@ -1,6 +1,5 @@
 <script lang="ts">
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
-	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import LampIcon from '@lucide/svelte/icons/lamp';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -15,10 +14,7 @@
 	const navigation = [
 		{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon },
 		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon },
-		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon },
-		...(import.meta.env.DEV
-			? [{ href: resolve('/files'), label: m.file_library_title, icon: FolderOpenIcon }]
-			: [])
+		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon }
 	];
 
 	const health = api.GET('/api/health');

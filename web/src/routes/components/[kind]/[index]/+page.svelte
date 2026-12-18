@@ -3,8 +3,6 @@
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import BoxIcon from '@lucide/svelte/icons/box';
-	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
@@ -27,9 +25,7 @@
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
-	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import IconButton from '#lib/components/IconButton.svelte';
@@ -1085,7 +1081,6 @@
 	}
 
 	let fileInput = $state<HTMLInputElement | null>(null);
-	let picking = $state(false);
 
 	/** Puts `file` in place of the shown version's file, keeping the version. */
 	function replaceShownFile(stored: StoredFile, file: File) {
@@ -1174,14 +1169,6 @@
 					<PieceFields bind:piece={piece.form} fill />
 				</Section>
 				<Section title={m.section_model()}>
-					{#snippet actions()}
-						{#if import.meta.env.DEV}
-							<Button variant="outline" onclick={() => (picking = true)}>
-								{#if piece?.file}<FileUpIcon />{m.replace()}{:else}<PlusIcon
-									/>{m.product_file_add()}{/if}
-							</Button>
-						{/if}
-					{/snippet}
 					{#if piece.file}
 						{@const shown = piece.file}
 						<ModelCard
@@ -1190,7 +1177,7 @@
 							added={day.format(new Date(shown.added_at))}
 							download={fileContent(shown.id)}
 							onpreview={() => (previewing = true)}
-							onreplace={import.meta.env.DEV ? undefined : () => fileInput?.click()}
+							onreplace={() => fileInput?.click()}
 						/>
 						<!-- Replacing the file corrects this version in place; a real change is a new version. -->
 						<FilePicker
@@ -1199,8 +1186,6 @@
 							label={m.replace()}
 							onfile={(file: File) => replaceShownFile(shown, file)}
 						/>
-					{:else if import.meta.env.DEV}
-						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
 					{:else}
 						{@const version = piece.current}
 						<!-- A version may have no file yet: the one dropped becomes its file. -->
@@ -1216,9 +1201,6 @@
 									)}
 							/>
 						</div>
-					{/if}
-					{#if import.meta.env.DEV}
-						<LibraryPicker bind:open={picking} field="piece" description={title} />
 					{/if}
 				</Section>
 			</div>

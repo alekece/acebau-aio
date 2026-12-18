@@ -38,7 +38,7 @@
 		</Field.Label>
 		<Input id="piece-reference" class="font-mono" required bind:value={piece.reference} />
 	</Field.Field>
-	{#if creating && !import.meta.env.DEV}
+	{#if creating}
 		<Field.Field>
 			<Field.Label for="piece-file" hint={m.piece_file_hint()}>{m.piece_file()}</Field.Label>
 			<FileDrop
