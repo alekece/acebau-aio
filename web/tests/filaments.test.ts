@@ -1,13 +1,12 @@
 import type { Page } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
-import { expect, test } from './coverage.js';
-import { FakeApi } from './fake-api.js';
+import { created, type Client } from './seed.js';
+import { expect, test } from './services.js';
 
 type NewFilament = components['schemas']['NewFilament'];
 
 const LIST = '/components?tab=filaments';
-const KINDS = [{ name: 'PLA' }, { name: 'PLA Matte' }];
 
 const cafe: NewFilament = {
 	brand: 'Marque Alpha',
@@ -16,24 +15,72 @@ const cafe: NewFilament = {
 	shade: '#6f4e37'
 };
 
-function fakeApi(filaments: NewFilament[] = [], suppliers: string[] = []) {
-	return new FakeApi(
-		[],
-		[],
-		[],
-		suppliers.map((name) => ({ name })),
-		{ filament_kind: KINDS },
-		[],
-		[],
-		[],
-		[],
-		filaments
+async function seedFilaments(api: Client, list: NewFilament[] = [], supplierNames: string[] = []) {
+	const referentials = created(await api.GET('/api/referentials'));
+	const kindRef = referentials.find(
+		(item) => 'builtin' in item && item.builtin === 'filament_kind'
+	)!;
+
+	for (const name of supplierNames) created(await api.POST('/api/suppliers', { body: { name } }));
+	for (const body of list) created(await api.POST('/api/filaments', { body }));
+
+	return kindRef.id;
+}
+
+async function filament(api: Client, id: number) {
+	return created(
+		await api.GET('/api/filaments/{filament_id}', { params: { path: { filament_id: id } } })
 	);
 }
 
-async function open(page: Page, api: FakeApi, path = LIST) {
-	await api.install(page);
-	await page.goto(path);
+async function filaments(api: Client) {
+	return created(await api.GET('/api/filaments')).records;
+}
+
+async function filamentOffers(api: Client, id: number) {
+	return created(
+		await api.GET('/api/filaments/{filament_id}/offers', { params: { path: { filament_id: id } } })
+	);
+}
+
+async function kindEntries(api: Client, referentialId: number) {
+	return created(
+		await api.GET('/api/referentials/{referential_id}/entries', {
+			params: { path: { referential_id: referentialId } }
+		})
+	);
+}
+
+/** The bodies the page sends from now on to create or change a filament, in order. */
+function savedFilaments(page: Page) {
+	const bodies: unknown[] = [];
+
+	page.on('request', (request) => {
+		if (
+			['POST', 'PATCH'].includes(request.method()) &&
+			/^\/api\/filaments(\/\d+)?$/.test(new URL(request.url()).pathname)
+		) {
+			bodies.push(request.postDataJSON());
+		}
+	});
+
+	return bodies;
+}
+
+/** The bodies the page sends from now on to create or change a filament offer, in order. */
+function savedOffers(page: Page) {
+	const bodies: unknown[] = [];
+
+	page.on('request', (request) => {
+		if (
+			['POST', 'PATCH'].includes(request.method()) &&
+			/^\/api\/filaments\/\d+\/offers(\/\d+)?$/.test(new URL(request.url()).pathname)
+		) {
+			bodies.push(request.postDataJSON());
+		}
+	});
+
+	return bodies;
 }
 
 function rows(page: Page) {
@@ -68,21 +115,36 @@ async function addOffer(page: Page, offer: { supplier: string; price: string; li
 }
 
 test('lists filaments with their shade and best price, sorting, search and pages of 15 rows', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([
-		cafe,
-		...Array.from({ length: 15 }, (_, index) => ({
-			brand: 'Marque Beta',
-			kind: { name: 'PLA' },
-			colour: `Teinte ${String(index + 1).padStart(2, '0')}`,
-			shade: '#ffffff'
-		}))
-	]);
+	await seedFilaments(
+		api,
+		[
+			cafe,
+			...Array.from({ length: 15 }, (_, index) => ({
+				brand: 'Marque Beta',
+				kind: { name: 'PLA' },
+				colour: `Teinte ${String(index + 1).padStart(2, '0')}`,
+				shade: '#ffffff'
+			}))
+		],
+		['Boutique Nord']
+	);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: 1 } },
+			body: { supplier_id: 1, lot_price: '14.39', quantity_per_lot: '1000' }
+		})
+	);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: 1 } },
+			body: { supplier_id: 1, lot_price: '16.99', quantity_per_lot: '1000' }
+		})
+	);
 
-	api.filaments[0].best_price = '14.39';
-	api.filaments[0].offer_count = 2;
-	await open(page, api);
+	await page.goto(LIST);
 
 	await expect(rows(page)).toHaveCount(15);
 
@@ -112,11 +174,13 @@ test('lists filaments with their shade and best price, sorting, search and pages
 });
 
 test('adds a filament taking the shade of a known colour, saves its fields, duplicates and deletes it', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([cafe]);
+	const kindId = await seedFilaments(api, [cafe]);
+	const saved = savedFilaments(page);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await page.getByRole('button', { name: 'Nouveau filament' }).click();
 
 	const dialog = page.getByRole('dialog', { name: 'Nouveau filament' });
@@ -129,7 +193,7 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 
 	await expect(page).toHaveURL(/\/components\/filaments\/2$/);
 	await expect(page.getByRole('heading', { name: 'Marque Gamma PLA Café' })).toBeVisible();
-	expect(api.savedFilaments.at(-1)).toEqual({
+	expect(saved.at(-1)).toEqual({
 		brand: 'Marque Gamma',
 		kind: { name: 'PLA' },
 		colour: 'Café',
@@ -137,23 +201,19 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 		note: null
 	});
 
-	await choose(page, '#filament-kind', 'PLA Silk');
-	await expect(page.getByRole('heading', { name: 'Marque Gamma PLA Silk Café' })).toBeVisible();
-	expect(api.savedFilaments.at(-1)).toEqual({ kind: { name: 'PLA Silk' } });
-	expect(api.entries('filament_kind').map((entry) => entry.name)).toEqual([
-		'PLA',
-		'PLA Matte',
-		'PLA Silk'
-	]);
+	await choose(page, '#filament-kind', 'PLA Bois');
+	await expect(page.getByRole('heading', { name: 'Marque Gamma PLA Bois Café' })).toBeVisible();
+	expect(saved.at(-1)).toEqual({ kind: { name: 'PLA Bois' } });
+	expect((await kindEntries(api, kindId)).map((entry) => entry.name)).toContain('PLA Bois');
 
 	await choose(page, '#filament-colour', 'Sable');
-	await expect.poll(() => api.filaments[1].colour).toBe('Sable');
-	expect(api.savedFilaments.at(-1)).toEqual({ colour: 'Sable' });
+	await expect.poll(async () => (await filament(api, 2)).colour).toBe('Sable');
+	expect(saved.at(-1)).toEqual({ colour: 'Sable' });
 
 	await page.locator('#filament-note').fill('Bobine en carton');
 	await page.locator('#filament-note').press('Tab');
-	await expect.poll(() => api.filaments[1].note).toBe('Bobine en carton');
-	expect(api.savedFilaments.at(-1)).toEqual({ note: 'Bobine en carton' });
+	await expect.poll(async () => (await filament(api, 2)).note).toBe('Bobine en carton');
+	expect(saved.at(-1)).toEqual({ note: 'Bobine en carton' });
 
 	await page.reload();
 	await expect(page.locator('#filament-colour')).toHaveText('Sable');
@@ -163,16 +223,20 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 
 	const gamma = rows(page).filter({ hasText: 'Marque Gamma' });
 
+	await expect(gamma).toContainText('PLA Bois');
 	await gamma.getByRole('button', { name: 'Dupliquer' }).click();
 
 	const copyDialog = page.getByRole('dialog', { name: 'Dupliquer' });
 
 	await expect(copyDialog.locator('#filament-colour')).toHaveText('Sable (copie)');
-	await expect(copyDialog.locator('#filament-kind')).toHaveText('PLA Silk');
+	await expect(copyDialog.locator('#filament-kind')).toHaveText('PLA Bois');
 	await copyDialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/filaments\/3$/);
-	expect(api.filaments[2]).toMatchObject({ colour: 'Sable (copie)', note: 'Bobine en carton' });
+	expect(await filament(api, 3)).toMatchObject({
+		colour: 'Sable (copie)',
+		note: 'Bobine en carton'
+	});
 
 	await page.getByRole('link', { name: 'Filaments' }).click();
 
@@ -182,20 +246,23 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Marque Gamma PLA Silk Sable (copie)');
+	await expect(confirmation).toContainText('Marque Gamma PLA Bois Sable (copie)');
 	await expect(confirmation).toContainText('La suppression est définitive.');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(copy).toHaveCount(0);
-	expect(api.filaments).toHaveLength(2);
+	expect(await filaments(api)).toHaveLength(2);
 });
 
 test('adds a filament with two offers, one from a supplier typed anew, and lists its best price', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([cafe], ['Boutique Nord']);
+	await seedFilaments(api, [cafe], ['Boutique Nord']);
 
-	await open(page, api, '/components/filaments/1');
+	const saved = savedOffers(page);
+
+	await page.goto('/components/filaments/1');
 	await expect(page.getByText('Aucune offre')).toBeVisible();
 
 	await addOffer(page, {
@@ -207,8 +274,10 @@ test('adds a filament with two offers, one from a supplier typed anew, and lists
 	await addOffer(page, { supplier: 'Boutique Sud', price: '16.99', link: '' });
 	await expect(offerRows(page)).toHaveCount(2);
 
-	expect(api.suppliers.map((supplier) => supplier.name)).toEqual(['Boutique Nord', 'Boutique Sud']);
-	expect(api.savedOffers).toEqual([
+	const suppliers = created(await api.GET('/api/suppliers')).records;
+
+	expect(suppliers.map((supplier) => supplier.name)).toEqual(['Boutique Nord', 'Boutique Sud']);
+	expect(saved).toEqual([
 		{ supplier_id: 1, lot_price: '14.39', link: 'https://nord.example/cafe' },
 		{ supplier_id: 2, lot_price: '16.99', link: null }
 	]);
@@ -228,31 +297,44 @@ test('adds a filament with two offers, one from a supplier typed anew, and lists
 	await expect(rows(page).first().getByRole('cell').nth(4)).toHaveText('2');
 });
 
-test('edits a filament offer in place and asks before removing it', async ({ page }) => {
-	const api = fakeApi([cafe], ['Boutique Nord', 'Boutique Sud']);
+test('edits a filament offer in place and asks before removing it', async ({ page, api }) => {
+	await seedFilaments(api, [cafe], ['Boutique Nord', 'Boutique Sud']);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: 1 } },
+			body: { supplier_id: 1, lot_price: '14.39', quantity_per_lot: '1000' }
+		})
+	);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: 1 } },
+			body: { supplier_id: 2, lot_price: '16.99', quantity_per_lot: '1000' }
+		})
+	);
 
-	api.addOffer(1, { supplier_id: 1, lot_price: '14.39', quantity_per_lot: '1000' }, 'filaments');
-	api.addOffer(1, { supplier_id: 2, lot_price: '16.99', quantity_per_lot: '1000' }, 'filaments');
-	await open(page, api, '/components/filaments/1');
+	const saved = savedOffers(page);
+
+	await page.goto('/components/filaments/1');
 
 	await page.locator('#offer-1-price').fill('12.5');
 	await page.locator('#offer-1-price').press('Tab');
-	await expect.poll(() => api.filaments[0].best_price).toBe('12.5');
-	expect(api.savedOffers.at(-1)).toEqual({ lot_price: '12.5' });
+	await expect.poll(async () => (await filament(api, 1)).best_price).toBe('12.5');
+	expect(saved.at(-1)).toEqual({ lot_price: '12.5' });
 
 	await choose(page, '#offer-0-supplier', 'Boutique Sud');
-	await expect.poll(() => api.offers[0].supplier_id).toBe(2);
+	await expect.poll(async () => (await filamentOffers(api, 1))[0].supplier_id).toBe(2);
 
 	await offerRows(page).first().getByRole('button', { name: 'Retirer' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect(offerRows(page)).toHaveCount(1);
-	expect(api.filaments[0]).toMatchObject({ best_price: '12.5', offer_count: 1 });
+	expect(await filament(api, 1)).toMatchObject({ best_price: '12.5', offer_count: 1 });
 });
 
-test('says why a filament request failed from its error code', async ({ page }) => {
-	const api = fakeApi([cafe]);
+test('says why a filament request failed from its error code', async ({ page, api }) => {
+	await seedFilaments(api, [cafe]);
 
-	await open(page, api);
+	await page.goto(LIST);
+	await expect(rows(page).first()).toContainText('PLA Matte');
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 	await choose(page, '#filament-colour', 'Café');
 
@@ -262,7 +344,7 @@ test('says why a filament request failed from its error code', async ({ page }) 
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
 	await expect(dialog).toBeVisible();
-	expect(api.filaments).toHaveLength(1);
+	expect(await filaments(api)).toHaveLength(1);
 
 	await page.goto('/components/filaments/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
