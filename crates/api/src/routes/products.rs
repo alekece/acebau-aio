@@ -2221,6 +2221,141 @@ mod tests {
         );
     }
 
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_version_or_its_environment_keeps_the_files_copied_into_another_version(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        let (status, workshop_north) = app
+            .json(
+                "POST",
+                "/api/environments",
+                &json!({ "name": "Workshop North", "electricity_price": "0", "usage": "0.5", "labour_rate": "20" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{workshop_north}");
+
+        let (status, workshop_south) = app
+            .json(
+                "POST",
+                "/api/environments",
+                &json!({ "name": "Workshop South", "electricity_price": "0", "usage": "0.5", "labour_rate": "20" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{workshop_south}");
+
+        let product = create(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Alpha" } }),
+        )
+        .await;
+        let versions_uri = format!("/api/products/{}/versions", product["id"]);
+
+        let (status, v1) = app
+            .json(
+                "POST",
+                &versions_uri,
+                &json!({ "price": "120", "labour_time": "1800", "environment_id": workshop_north["id"] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v1}");
+
+        let v1_uri = format!("{versions_uri}/{}", v1["id"]);
+        let model = upload(&app, "Lamp Alpha.3mf", MODEL).await;
+        let (status, _) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let manual = upload(&app, "Guide Alpha.pdf", b"%PDF guide").await;
+
+        let (status, _) = app
+            .json(
+                "POST",
+                &format!("{v1_uri}/files"),
+                &json!({ "file_id": manual, "file_type": { "name": "Guide" } }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let photo = upload(&app, "Lamp Alpha.png", b"PNG photo").await;
+        let _ = add_variant(&app, &v1_uri, json!({ "values": [], "photo_file_id": photo })).await;
+
+        let (status, v2) = app
+            .json(
+                "POST",
+                &versions_uri,
+                &json!({ "copy_files": true, "copy_variants": true }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v2}");
+
+        let v2_uri = format!("{versions_uri}/{}", v2["id"]);
+        let (_, v2_files) = app.get(&format!("{v2_uri}/files")).await;
+        let (_, v2_variants) = app.get(&format!("{v2_uri}/variants")).await;
+
+        let (status, _) = app.delete(&v1_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&v1_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            content(&app, &v2["model_file_id"]).await,
+            MODEL,
+            "the copied model still downloads after deleting version 1"
+        );
+        assert_eq!(
+            content(&app, &v2_files[0]["id"]).await,
+            b"%PDF guide",
+            "the copied file still downloads after deleting version 1"
+        );
+        assert_eq!(
+            content(&app, &v2_variants[0]["photo_file_id"]).await,
+            b"PNG photo",
+            "the copied variant photo still downloads after deleting version 1"
+        );
+
+        let (status, v3) = app
+            .json(
+                "POST",
+                &versions_uri,
+                &json!({
+                    "copy_files": true,
+                    "copy_variants": true,
+                    "environment_id": workshop_south["id"],
+                }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v3}");
+
+        let v3_uri = format!("{versions_uri}/{}", v3["id"]);
+        let (_, v3_files) = app.get(&format!("{v3_uri}/files")).await;
+        let (_, v3_variants) = app.get(&format!("{v3_uri}/variants")).await;
+
+        let (status, _) = app.delete(&format!("/api/environments/{}", workshop_north["id"])).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&v2_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            content(&app, &v3["model_file_id"]).await,
+            MODEL,
+            "the copied model still downloads after deleting the source environment"
+        );
+        assert_eq!(
+            content(&app, &v3_files[0]["id"]).await,
+            b"%PDF guide",
+            "the copied file still downloads after deleting the source environment"
+        );
+        assert_eq!(
+            content(&app, &v3_variants[0]["photo_file_id"]).await,
+            b"PNG photo",
+            "the copied variant photo still downloads after deleting the source environment"
+        );
+    }
+
     /// Creates the attribute `name` of shape `shape` with the values `values`: its URI, its identifier and the values.
     async fn attribute(app: &TestApp, name: &str, shape: &str, values: &[&str]) -> (String, Value, Vec<Value>) {
         let (status, attribute) = app
