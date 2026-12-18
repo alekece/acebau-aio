@@ -26,49 +26,57 @@ tools:
   bash: true
   github:
     toolsets: [issues, pull_requests]
-  repo-memory:
-    branch-name: memory/documentation-drift
-    description: "The last commit of main whose changes were checked"
-    file-glob: ["checkpoint.json"]
-    validation:
-      json-schemas:
-        - file: checkpoint.json
-          schema:
-            type: object
-            required: [commit]
-            additionalProperties: false
-            properties:
-              commit: { type: string }
 jobs:
   changes:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-slim
     permissions:
-      contents: read
+      actions: read
     outputs:
       needed: ${{ steps.check.outputs.needed }}
       checked: ${{ steps.check.outputs.checked }}
     steps:
-      - name: Check whether main changed since the last run
+      - name: Check whether main changed since the last check
         id: check
         uses: actions/github-script@v9.0.0
         with:
           script: |
-            let checked = '';
-            try {
-              const { data } = await github.rest.repos.getContent({
-                ...context.repo, path: 'checkpoint.json', ref: 'memory/documentation-drift',
-              });
-              checked = JSON.parse(Buffer.from(data.content, 'base64').toString()).commit ?? '';
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-            core.setOutput('checked', checked);
-            const needed = context.eventName === 'workflow_dispatch' || checked !== context.sha;
+            const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
+              ...context.repo, per_page: 100,
+            });
+            const checks = artifacts
+              .filter(artifact => artifact.name.startsWith('documentation-checked-') && !artifact.expired &&
+                artifact.workflow_run?.head_branch === 'main' &&
+                artifact.workflow_run.head_repository_id === artifact.workflow_run.repository_id)
+              .sort((a, b) => b.created_at.localeCompare(a.created_at));
+            core.setOutput('checked', checks[0]?.workflow_run.head_sha ?? '');
+
+            const checked = checks.some(artifact => artifact.workflow_run.head_sha === context.sha);
+            const needed = context.eventName === 'workflow_dispatch' || !checked;
             core.setOutput('needed', needed);
             if (!needed) {
               await core.summary.addRaw('Main is unchanged since the last documentation check.').write();
             }
+  record_check:
+    needs: [agent, detection, safe_outputs]
+    runs-on: ubuntu-slim
+    steps:
+      - name: Require a completed check
+        env:
+          RESULT: ${{ needs.agent.outputs.output }}
+        run: |
+          test -n "$RESULT"
+          printf '%s' "$RESULT" | jq -e '(.errors | length) == 0 and (.items | length) > 0 and
+            ((.items | length) == 1 and .items[0].type == "noop" and .items[0].message == "No documentation drift" or
+              all(.items[]; .type | IN("create_pull_request", "create_issue")))'
+      - name: Record the checked commit
+        run: printf '%s\n' "$GITHUB_SHA" > checked-commit.txt
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: documentation-checked-${{ github.sha }}
+          path: checked-commit.txt
+          if-no-files-found: error
+          overwrite: true
 sandbox:
   agent:
     runtime: docker-sudo-iptables
@@ -101,12 +109,51 @@ safe-outputs:
             test ${#patches[@]} -gt 0
           fi
           [ ${#patches[@]} -eq 0 ] || awk '
-            /^diff --git / { source = $NF ~ /\.(rs|ts|svelte)$/; next }
-            /^(\+\+\+|---) / { next }
-            /^-- $/ { source = 0; next }
-            source && /^[+-]/ && substr($0, 2) !~ /^[[:space:]]*(\/\/|\/\*|\*|<!--|-->)/ &&
-              substr($0, 2) !~ /^[[:space:]]*$/ {
-              print "Not a comment: " $0; rejected = 1
+            function blank(text) { return text ~ /^[[:space:]]*$/ }
+            function closes(text, marker, at) {
+              at = index(text, marker)
+              return at == 0 || blank(substr(text, at + length(marker)))
+            }
+            function last(text, marker, pos, at, base) {
+              while ((at = index(text, marker)) > 0) {
+                pos = base + at; base = pos; text = substr(text, at + 1)
+              }
+              return pos
+            }
+            function comment(kind, text) {
+              if (blank(text) || text ~ /^[[:space:]]*\/\//) return 1
+              if (kind == "rs") return 0
+              if (text ~ /^[[:space:]]*\/\*/) return closes(text, "*/")
+              if (text ~ /^[[:space:]]*\*[[:space:]]/ || text ~ /^[[:space:]]*\*\//) return open && closes(text, "*/")
+              if (text ~ /^[[:space:]]*\*$/) return open
+              if (text ~ /^[[:space:]]*<!--/) return closes(text, "-->")
+              if (text ~ /^[[:space:]]*-->/) return closes(text, "-->")
+              return 0
+            }
+            /^@@ / && !old && !new {
+              open = 0
+              split($2, before, ","); split($3, after, ",")
+              old = before[2] == "" ? 1 : before[2]; new = after[2] == "" ? 1 : after[2]
+              next
+            }
+            old || new {
+              mark = substr($0, 1, 1)
+              if (mark == "\\") next
+              body = substr($0, 2)
+              if (mark != "+") old--
+              if (mark != "-") new--
+              if (kind != "" && mark != " " && !comment(kind, body)) {
+                print "Not a comment: " $0; rejected = 1
+              }
+              opened = last(body, "/*"); closed = last(body, "*/")
+              if (opened > closed) open = 1
+              else if (closed > opened) open = 0
+              next
+            }
+            /^diff --git / {
+              kind = ""
+              if ($NF ~ /\.rs$/) kind = "rs"
+              else if ($NF ~ /\.ts$/ || $NF ~ /\.svelte$/) kind = "web"
             }
             END { exit rejected }
           ' "${patches[@]}"
@@ -148,7 +195,7 @@ architecture, the agent instructions (`AGENTS.md`, `CLAUDE.md`, `REVIEW.md`), th
 templates: they record decisions and policy that only the maintainer changes.
 
 `/tmp/gh-aw/agent/last-checked-commit` holds the last commit whose changes were checked, or is empty on a first
-run; then take the last commit on main from 30 days ago. The repo memory's `checkpoint.json` holds that commit.
+run; then take the last commit on main from 30 days ago.
 
 ## Steps
 
@@ -180,8 +227,7 @@ run; then take the last commit on main from 30 days ago. The repo memory's `chec
      are reasonable, or the correction belongs in a file this workflow never edits. Change nothing for it. Title it
      as a plain sentence and follow the feature form's sections: the statement with its location, the commit and
      the code that contradict it, each option with its trade-off, and your recommendation. Open at most two.
-5. **Record.** Write `checkpoint.json` with this commit as `commit`.
 
-When evidence is unavailable or a step fails, leave `checkpoint.json` unchanged so the next run checks the same
-changes again, and call `noop` with the reason. When nothing drifted, call `noop` with the number of changed
-contracts checked.
+When nothing drifted, call `noop` with exactly `No documentation drift`; it is then the only output. When evidence
+is unavailable or a step fails, call `noop` with the reason instead: the run then fails and the next one checks the
+same changes again.
