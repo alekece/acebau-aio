@@ -802,12 +802,14 @@ pub(crate) async fn store_colours(database: &mut Database) -> Colours {
     let mut values = Vec::new();
 
     for label in ["Café", "Blé", "Noir", "Lin"] {
-        let new = NewReferentialEntry {
-            referential_id: couleur.id,
-            name: name(label),
-            code: None,
-            shade: None,
-        };
+        let new = (
+            couleur.id,
+            NewReferentialEntry {
+                name: name(label),
+                code: None,
+                shade: None,
+            },
+        );
 
         values.push(database.repository::<ReferentialEntry>().insert(&new).await.unwrap().id);
     }

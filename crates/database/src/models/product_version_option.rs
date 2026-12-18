@@ -623,12 +623,14 @@ mod tests {
             .unwrap();
         let cafe = database
             .repository::<ReferentialEntry>()
-            .insert(&NewReferentialEntry {
-                referential_id: couleur.id,
-                name: name("Café"),
-                code: None,
-                shade: None,
-            })
+            .insert(&(
+                couleur.id,
+                NewReferentialEntry {
+                    name: name("Café"),
+                    code: None,
+                    shade: None,
+                },
+            ))
             .await
             .unwrap();
 
@@ -666,12 +668,14 @@ mod tests {
             .unwrap();
         let cafe = database
             .repository::<ReferentialEntry>()
-            .insert(&NewReferentialEntry {
-                referential_id: couleur.id,
-                name: name("Café"),
-                code: None,
-                shade: None,
-            })
+            .insert(&(
+                couleur.id,
+                NewReferentialEntry {
+                    name: name("Café"),
+                    code: None,
+                    shade: None,
+                },
+            ))
             .await
             .unwrap();
 

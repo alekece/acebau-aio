@@ -1,10 +1,8 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
-    models::{
-        Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferFilter, OfferId, OfferItem, OfferPatch,
-    },
+    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
+    models::{Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferId, OfferItem, OfferPatch},
 };
 use acebau_unit::Price;
 use axum::{extract::State, http::StatusCode};
@@ -210,12 +208,11 @@ pub async fn list_material_offers(
 
     transaction.repository::<Material>().ensure_exists(material_id).await?;
 
-    let filter = OfferFilter {
-        material_id: Some(material_id),
-        ..OfferFilter::default()
-    };
-
-    let offers = transaction.repository::<Offer>().find(filter).await?;
+    let offers = transaction
+        .repository::<Offer>()
+        .of(OfferItem::Material(material_id))
+        .find()
+        .await?;
 
     transaction.commit().await?;
 
@@ -241,14 +238,11 @@ pub async fn add_material_offer(
     Path(material_id): Path<MaterialId>,
     Json(new): Json<NewOffer>,
 ) -> Result<(StatusCode, Json<OfferResponse>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction.repository::<Material>().ensure_exists(material_id).await?;
-
-    let offer = new.offer(OfferItem::Material(material_id)).validate()?;
-    let offer = transaction.repository::<Offer>().insert(&offer).await?;
-
-    transaction.commit().await?;
+    let offer = database
+        .repository::<Offer>()
+        .of(OfferItem::Material(material_id))
+        .insert(&new)
+        .await?;
 
     Ok((StatusCode::CREATED, Json(offer.into())))
 }
@@ -277,14 +271,11 @@ pub async fn update_material_offer(
     Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<OfferResponse>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    let offer = transaction
+    let offer = database
         .repository::<Offer>()
-        .update_of(OfferItem::Material(material_id), offer_id, patch)
+        .of(OfferItem::Material(material_id))
+        .update(offer_id, patch)
         .await?;
-
-    transaction.commit().await?;
 
     Ok(Json(offer.into()))
 }
@@ -310,7 +301,8 @@ pub async fn delete_material_offer(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .delete_of(OfferItem::Material(material_id), offer_id)
+        .of(OfferItem::Material(material_id))
+        .delete(offer_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)

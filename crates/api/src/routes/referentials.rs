@@ -2,11 +2,10 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
+    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
     models::{
         NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
-        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind,
-        ReferentialPatch, ReferentialShape,
+        ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
 };
@@ -256,7 +255,8 @@ pub async fn list_entries(
 
         let entries = transaction
             .repository::<Expanded<ReferentialEntry>>()
-            .find(ReferentialEntryFilter::from_referential(referential_id))
+            .of(referential_id)
+            .find()
             .await?;
 
         transaction.commit().await?;
@@ -288,16 +288,23 @@ pub async fn create_entry(
     Json(request): Json<NewReferentialEntryRequest>,
 ) -> Result<(StatusCode, Json<ReferentialEntryResponse>), ErrorResponse> {
     let new = NewReferentialEntry {
-        referential_id,
         name: request.name,
         code: request.code,
         shade: request.shade,
     };
 
-    let record = database
+    let mut transaction = database.begin().await?;
+    let entry = transaction
         .repository::<ReferentialEntry>()
-        .insert_then_expand(&new)
+        .of(referential_id)
+        .insert(&new)
         .await?;
+    let record = transaction
+        .repository::<Expanded<ReferentialEntry>>()
+        .of(referential_id)
+        .fetch_by_id(entry.id)
+        .await?;
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -323,7 +330,8 @@ pub async fn get_entry(
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
     let record = database
         .repository::<Expanded<ReferentialEntry>>()
-        .fetch_of(referential_id, referential_entry_id)
+        .of(referential_id)
+        .fetch_by_id(referential_entry_id)
         .await?;
 
     Ok(Json(record.into()))
@@ -358,12 +366,13 @@ pub async fn update_entry(
 
         transaction
             .repository::<ReferentialEntry>()
-            .ensure_of(referential_id, referential_entry_id)
+            .of(referential_id)
+            .update(referential_entry_id, patch)
             .await?;
-
         let record = transaction
-            .repository::<ReferentialEntry>()
-            .update_then_expand(referential_entry_id, patch)
+            .repository::<Expanded<ReferentialEntry>>()
+            .of(referential_id)
+            .fetch_by_id(referential_entry_id)
             .await?;
 
         transaction.commit().await?;
@@ -399,7 +408,8 @@ pub async fn get_entry_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<ReferentialEntry>()
-        .deletion_impact_of(referential_id, referential_entry_id)
+        .of(referential_id)
+        .deletion_impact(referential_entry_id)
         .await?;
 
     Ok(Json(impacts))
@@ -433,23 +443,11 @@ pub async fn delete_entry(
     Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
     Query(query): Query<ReferentialEntryDeletionQuery>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = {
-        let mut transaction = database.begin().await?;
-
-        transaction
-            .repository::<ReferentialEntry>()
-            .ensure_of(referential_id, referential_entry_id)
-            .await?;
-
-        let removed_file_keys = transaction
-            .repository::<ReferentialEntry>()
-            .delete_with_removed_file_keys(referential_entry_id, query.replacement_id)
-            .await?;
-
-        transaction.commit().await?;
-
-        removed_file_keys
-    };
+    let removed_file_keys = database
+        .repository::<ReferentialEntry>()
+        .of(referential_id)
+        .delete_with_removed_file_keys(referential_entry_id, query.replacement_id)
+        .await?;
 
     files.discard_unkept(&removed_file_keys).await;
 
@@ -766,9 +764,11 @@ mod tests {
         let elsewhere = format!("{taille}/entries/{}", cafe["id"]);
 
         for (status, error) in [
+            app.json("POST", "/api/referentials/0/entries", &json!({ "name": "Inconnu" }))
+                .await,
             app.get(&elsewhere).await,
             app.get(&format!("{elsewhere}/deletion-impact")).await,
-            app.json("PATCH", &elsewhere, &json!({})).await,
+            app.json("PATCH", &elsewhere, &json!({ "name": "Inconnu" })).await,
             app.delete(&elsewhere).await,
         ] {
             assert_eq!(
@@ -778,6 +778,9 @@ mod tests {
             );
             assert_eq!(error["code"], "not_found");
         }
+
+        assert_eq!(app.get(&cafe_uri).await.1, renamed);
+        assert!(entries(&app, &taille).await.is_empty());
 
         let ble = create(&app, &couleur, json!({ "name": "Blé" })).await;
         let ble = format!("{couleur}/entries/{}", ble["id"]);

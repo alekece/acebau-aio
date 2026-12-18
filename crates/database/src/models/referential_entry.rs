@@ -16,11 +16,11 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel, Item,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
+    Child, ChildRepository, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle,
+    Identity, IsolationLevel, Item, ReadOnlyRepository, Record, ReplacementError, Repository, Scoped, SqlCompat,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
-    models::{Builtin, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape},
+    models::{Builtin, ProductVariant, Referential, ReferentialId, ReferentialShape},
     replacement::Replacement,
     types::{Code, NonBlank, Shade},
 };
@@ -212,8 +212,6 @@ pub struct ReferentialEntry {
 /// name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewReferentialEntry {
-    /// The referential it belongs to.
-    pub referential_id: ReferentialId,
     /// Unique within its referential.
     pub name: NonBlank,
     /// Its code for SKUs, unique within its referential, only in a code or colour referential.
@@ -356,7 +354,7 @@ impl Expandable for ReferentialEntry {
 }
 
 impl Entity for ReferentialEntry {
-    type New = NewReferentialEntry;
+    type New = (ReferentialId, NewReferentialEntry);
     type Patch = ReferentialEntryPatch;
 }
 
@@ -385,12 +383,14 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                     .fetch_one(transaction.executor())
                     .await?;
 
-                let new = NewReferentialEntry {
+                let new = (
                     referential_id,
-                    name: name.clone(),
-                    code: None,
-                    shade: None,
-                };
+                    NewReferentialEntry {
+                        name: name.clone(),
+                        code: None,
+                        shade: None,
+                    },
+                );
 
                 ReferentialEntryId::new(*transaction.repository::<ReferentialEntry>().insert(&new).await?.id)
             }
@@ -400,35 +400,29 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 
         Ok(id)
     }
+}
 
-    /// Fails with [`Error::NotFound`] when the referential `referential_id` has no entry `id`.
-    pub async fn ensure_of(mut self, referential_id: ReferentialId, id: ReferentialEntryId) -> Result<(), Error> {
-        let exists =
-            sqlx::query_scalar("SELECT EXISTS (SELECT FROM referential_entries WHERE id = $1 AND referential_id = $2)")
-                .bind(id)
-                .bind(referential_id)
-                .fetch_one(self.executor())
-                .await?;
-
-        if exists { Ok(()) } else { Err(Error::NotFound) }
-    }
-
+impl<C: Connection> Scoped<'_, C, ReferentialEntry> {
     /// Deletes the entry `id` for good, as [`Repository::delete`] does without a replacement and
     /// [`Repository::replace`] with one, and returns the storage keys of the files it removes. After the
     /// outermost transaction commits, check which keys are still kept before discarding contents.
     pub async fn delete_with_removed_file_keys(
-        mut self,
+        &mut self,
         id: ReferentialEntryId,
         replacement_id: Option<ReferentialEntryId>,
     ) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
+        let mut transaction = self.connection.begin().await?;
 
-        let referential_id: ReferentialId =
-            sqlx::query_scalar("SELECT referential_id FROM referential_entries WHERE id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_optional(transaction.executor())
-                .await?
-                .ok_or(Error::NotFound)?;
+        let referential_id = self.parent;
+
+        sqlx::query_scalar::<_, ReferentialEntryId>(
+            "SELECT id FROM referential_entries WHERE id = $1 AND referential_id = $2 FOR UPDATE",
+        )
+        .bind(id)
+        .bind(referential_id)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
 
         let removed_file_keys = match replacement_id {
             Some(replacement_id) => {
@@ -457,8 +451,9 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             }
         };
 
-        sqlx::query("DELETE FROM referential_entries WHERE id = $1")
+        sqlx::query("DELETE FROM referential_entries WHERE id = $1 AND referential_id = $2")
             .bind(id)
+            .bind(referential_id)
             .execute(transaction.executor())
             .await?;
 
@@ -466,7 +461,9 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 
         Ok(removed_file_keys)
     }
+}
 
+impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
     /// Gives every item referring to the entry `id` of the referential `referential_id` the entry `replacement_id`
     /// instead; an option picking both keeps the replacement once. Fails with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the
     /// replacement is not another entry of the referential, and with [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming the
@@ -477,9 +474,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         id: ReferentialEntryId,
         replacement_id: ReferentialEntryId,
     ) -> Result<(), Error> {
-        let found = self
-            .repository::<ReferentialEntry>()
-            .ensure_of(referential_id, replacement_id);
+        let mut entries = self.repository::<ReferentialEntry>().of(referential_id);
+        let found = entries.fetch_by_id(replacement_id);
         let replacement = Replacement::check(id, replacement_id, found).await?;
 
         // Products and filaments are told apart by their other fields, variants by the values they take.
@@ -539,19 +535,153 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 
         Ok(())
     }
+}
+
+impl Child for ReferentialEntry {
+    type Parent = ReferentialId;
+}
+
+impl<C: Connection> ChildRepository<ReferentialEntry> for Scoped<'_, C, ReferentialEntry> {
+    type New = NewReferentialEntry;
+
+    async fn find(&mut self) -> Result<Vec<Record<ReferentialEntry>>, Error> {
+        self.connection
+            .repository::<ReferentialEntry>()
+            .find(ReferentialEntryFilter::from_referential(self.parent))
+            .await
+    }
+
+    async fn fetch_by_id(&mut self, id: ReferentialEntryId) -> Result<Record<ReferentialEntry>, Error> {
+        ReferentialEntry::query(
+            ReferentialEntryFilter::from_referential(self.parent),
+            Some(&[id]),
+            0,
+            None,
+        )
+        .fetch_optional(self.connection.executor())
+        .await?
+        .ok_or(Error::NotFound)
+    }
+
+    async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
+        self.delete_with_removed_file_keys(id, None).await?;
+        Ok(())
+    }
+
+    async fn replace(&mut self, id: ReferentialEntryId, replacement_id: ReferentialEntryId) -> Result<(), Error> {
+        self.delete_with_removed_file_keys(id, Some(replacement_id)).await?;
+        Ok(())
+    }
+
+    /// Stores a new entry after its referential's other entries, coded from its name when its referential gives codes
+    /// and it has none. Fails with [`Error::NotFound`] when its referential does not exist, [`Error::InvalidValue`]
+    /// when it breaks a rule of its referential's shape or its name cannot make a code, and
+    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
+    async fn insert(&mut self, new: &NewReferentialEntry) -> Result<Record<ReferentialEntry>, Error> {
+        let referential_id = self.parent;
+        let mut transaction = self.connection.begin().await?;
+
+        // Locking the referential lets one entry at a time take a code and a position among its entries.
+        let referential = transaction.repository::<Referential>().lock(referential_id).await?;
+
+        let code = match &new.code {
+            None if referential.shape != ReferentialShape::Plain => {
+                let taken: HashSet<Code> = sqlx::query_scalar(
+                    "SELECT code FROM referential_entries WHERE referential_id = $1 AND code IS NOT NULL",
+                )
+                .bind(referential_id)
+                .fetch_all(transaction.executor())
+                .await?
+                .into_iter()
+                .collect();
+
+                Some(Code::abbreviate(&new.name, &taken, referential.kind.abbreviation())?)
+            }
+            code => code.clone(),
+        };
+
+        let entry = ReferentialEntry {
+            referential_id,
+            name: new.name.clone(),
+            shape: ReferentialEntryShape::new(referential.shape, code, new.shade.clone())?,
+        };
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO referential_entries (referential_id, shape, builtin, position, name, code, shade) \
+             SELECT id, shape, builtin, \
+             (SELECT coalesce(max(position), 0) + 1 FROM referential_entries WHERE referential_id = $1), $2, $3, $4 \
+             FROM referentials WHERE id = $1 RETURNING id",
+        )
+        .bind(entry.referential_id)
+        .bind(&entry.name)
+        .bind(entry.shape.code())
+        .bind(entry.shape.shade())
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        transaction.commit().await?;
+
+        Ok(Record { id, data: entry })
+    }
+
+    /// Changes the fields of the entry `id` that `patch` holds and keeps the others. Fails with [`Error::NotFound`]
+    /// when it does not exist, [`Error::InvalidValue`] when it would break a rule of its referential's shape, and
+    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
+    async fn update(
+        &mut self,
+        id: ReferentialEntryId,
+        patch: ReferentialEntryPatch,
+    ) -> Result<Record<ReferentialEntry>, Error> {
+        let referential_id = self.parent;
+        let mut transaction = self.connection.begin().await?;
+
+        let entry: Record<ReferentialEntry> = sqlx::query_as(
+            "SELECT id, referential_id, name, shape, code, shade FROM referential_entries WHERE id = $1 AND referential_id = $2 FOR UPDATE",
+        )
+        .bind(id).bind(referential_id)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        let entry = entry.data;
+
+        let entry = ReferentialEntry {
+            referential_id: entry.referential_id,
+            name: patch.name.unwrap_or(entry.name),
+            shape: ReferentialEntryShape::new(
+                entry.shape.shape(),
+                patch.code.or_else(|| entry.shape.code().cloned()),
+                patch.shade.unwrap_or_else(|| entry.shape.shade().cloned()),
+            )?,
+        };
+
+        sqlx::query(
+            "UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5",
+        )
+        .bind(id)
+        .bind(&entry.name)
+        .bind(entry.shape.code())
+        .bind(entry.shape.shade())
+        .bind(referential_id)
+        .execute(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record { id, data: entry })
+    }
 
     /// What deleting the entry `id` of the referential `referential_id` touches, as [`Repository::deletion_impact`]
     /// lists it. Fails with [`Error::NotFound`] when the referential has no such entry.
-    pub async fn deletion_impact_of(
-        mut self,
-        referential_id: ReferentialId,
-        id: ReferentialEntryId,
-    ) -> Result<Vec<DeletionImpact>, Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+    async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<DeletionImpact>, Error> {
+        let referential_id = self.parent;
+        let mut transaction = self.connection.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction
             .repository::<ReferentialEntry>()
-            .ensure_of(referential_id, id)
+            .of(referential_id)
+            .fetch_by_id(id)
             .await?;
 
         let rows = sqlx::query_as(AssertSqlSafe(format!(
@@ -587,21 +717,25 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
     }
 }
 
-impl<C: Connection> Handle<'_, C, Expanded<ReferentialEntry>, AsRepository> {
+impl<C: Connection> Scoped<'_, C, Expanded<ReferentialEntry>> {
+    /// The entries of this referential, each with how many items use it.
+    pub async fn find(&mut self) -> Result<Vec<Record<Expanded<ReferentialEntry>>>, Error> {
+        self.connection
+            .repository::<Expanded<ReferentialEntry>>()
+            .find(ReferentialEntryFilter::from_referential(self.parent))
+            .await
+    }
+
     /// The entry `id` of the referential `referential_id`. Fails with [`Error::NotFound`] when the referential has no
     /// such entry.
-    pub async fn fetch_of(
-        mut self,
-        referential_id: ReferentialId,
-        id: ReferentialEntryId,
-    ) -> Result<Record<Expanded<ReferentialEntry>>, Error> {
+    pub async fn fetch_by_id(&mut self, id: ReferentialEntryId) -> Result<Record<Expanded<ReferentialEntry>>, Error> {
         Expanded::<ReferentialEntry>::query(
-            ReferentialEntryFilter::from_referential(referential_id),
+            ReferentialEntryFilter::from_referential(self.parent),
             Some(&[id]),
             0,
             None,
         )
-        .fetch_optional(self.executor())
+        .fetch_optional(self.connection.executor())
         .await?
         .ok_or(Error::NotFound)
     }
@@ -693,104 +827,24 @@ impl<C: Connection> ReadOnlyRepository<Expanded<ReferentialEntry>> for C {
 }
 
 impl<C: Connection> Repository<ReferentialEntry> for C {
-    /// Stores a new entry after its referential's other entries, coded from its name when its referential gives codes
-    /// and it has none. Fails with [`Error::NotFound`] when its referential does not exist, [`Error::InvalidValue`]
-    /// when it breaks a rule of its referential's shape or its name cannot make a code, and
-    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
-    async fn insert(&mut self, new: &NewReferentialEntry) -> Result<Record<ReferentialEntry>, Error> {
-        let mut transaction = self.begin().await?;
-
-        // Locking the referential lets one entry at a time take a code and a position among its entries.
-        let referential = transaction.repository::<Referential>().lock(new.referential_id).await?;
-
-        let code = match &new.code {
-            None if referential.shape != ReferentialShape::Plain => {
-                let taken: HashSet<Code> = sqlx::query_scalar(
-                    "SELECT code FROM referential_entries WHERE referential_id = $1 AND code IS NOT NULL",
-                )
-                .bind(new.referential_id)
-                .fetch_all(transaction.executor())
-                .await?
-                .into_iter()
-                .collect();
-
-                Some(Code::abbreviate(&new.name, &taken, referential.kind.abbreviation())?)
-            }
-            code => code.clone(),
-        };
-
-        let entry = ReferentialEntry {
-            referential_id: new.referential_id,
-            name: new.name.clone(),
-            shape: ReferentialEntryShape::new(referential.shape, code, new.shade.clone())?,
-        };
-
-        let builtin = match referential.kind {
-            ReferentialKind::Builtin(builtin) => Some(builtin),
-            ReferentialKind::Custom(_) => None,
-        };
-
-        let id = sqlx::query_scalar(
-            "INSERT INTO referential_entries (referential_id, shape, builtin, position, name, code, shade) \
-             VALUES ($1, $2, $3, \
-             (SELECT coalesce(max(position), 0) + 1 FROM referential_entries WHERE referential_id = $1), $4, $5, $6) \
-             RETURNING id",
-        )
-        .bind(entry.referential_id)
-        .bind(entry.shape.shape())
-        .bind(builtin)
-        .bind(&entry.name)
-        .bind(entry.shape.code())
-        .bind(entry.shape.shade())
-        .fetch_one(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record { id, data: entry })
+    async fn insert(
+        &mut self,
+        (parent, new): &(ReferentialId, NewReferentialEntry),
+    ) -> Result<Record<ReferentialEntry>, Error> {
+        self.repository::<ReferentialEntry>().of(*parent).insert(new).await
     }
 
-    /// Changes the fields of the entry `id` that `patch` holds and keeps the others. Fails with [`Error::NotFound`]
-    /// when it does not exist, [`Error::InvalidValue`] when it would break a rule of its referential's shape, and
-    /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
     async fn update(
         &mut self,
         id: ReferentialEntryId,
         patch: ReferentialEntryPatch,
     ) -> Result<Record<ReferentialEntry>, Error> {
-        let mut transaction = self.begin().await?;
-
-        let entry: Record<ReferentialEntry> = sqlx::query_as(
-            "SELECT id, referential_id, name, shape, code, shade FROM referential_entries WHERE id = $1 FOR UPDATE",
-        )
-        .bind(id)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
-
-        let entry = entry.data;
-
-        let entry = ReferentialEntry {
-            referential_id: entry.referential_id,
-            name: patch.name.unwrap_or(entry.name),
-            shape: ReferentialEntryShape::new(
-                entry.shape.shape(),
-                patch.code.or_else(|| entry.shape.code().cloned()),
-                patch.shade.unwrap_or_else(|| entry.shape.shade().cloned()),
-            )?,
-        };
-
-        sqlx::query("UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1")
-            .bind(id)
-            .bind(&entry.name)
-            .bind(entry.shape.code())
-            .bind(entry.shape.shade())
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record { id, data: entry })
+        let parent = self
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(id)
+            .await?
+            .referential_id;
+        self.repository::<ReferentialEntry>().of(parent).update(id, patch).await
     }
 
     /// Deletes the entry for good, with the variants taking it as a value and their photos unless something else
@@ -798,7 +852,13 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     /// the options picking it lose that value. Fails with [`ReplacementError::Required`]
     /// naming the products taking it as their category or collection: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
+        let parent = self
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(id)
+            .await?
+            .referential_id;
         self.repository::<ReferentialEntry>()
+            .of(parent)
             .delete_with_removed_file_keys(id, None)
             .await?;
 
@@ -817,7 +877,8 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             .referential_id;
 
         self.repository::<ReferentialEntry>()
-            .deletion_impact_of(referential_id, id)
+            .of(referential_id)
+            .deletion_impact(id)
             .await
     }
 
@@ -825,7 +886,13 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     /// picking both keeps the replacement once. Fails with [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming the products,
     /// filaments and variants that would then be alike another one of theirs.
     async fn replace(&mut self, id: ReferentialEntryId, replacement_id: ReferentialEntryId) -> Result<(), Error> {
+        let parent = self
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(id)
+            .await?
+            .referential_id;
         self.repository::<ReferentialEntry>()
+            .of(parent)
             .delete_with_removed_file_keys(id, Some(replacement_id))
             .await?;
 
@@ -990,12 +1057,14 @@ mod tests {
             let code = code(abbreviation);
 
             (
-                NewReferentialEntry {
-                    referential_id: sizes.id,
-                    name: name(label),
-                    code: Some(code.clone()),
-                    shade: None,
-                },
+                (
+                    sizes.id,
+                    NewReferentialEntry {
+                        name: name(label),
+                        code: Some(code.clone()),
+                        shade: None,
+                    },
+                ),
                 ReferentialEntry {
                     referential_id: sizes.id,
                     name: name(label),
@@ -1305,12 +1374,14 @@ mod tests {
             .unwrap();
         let small = database
             .repository::<ReferentialEntry>()
-            .insert(&NewReferentialEntry {
-                referential_id: taille.id,
-                name: name("S"),
-                code: None,
-                shade: None,
-            })
+            .insert(&(
+                taille.id,
+                NewReferentialEntry {
+                    name: name("S"),
+                    code: None,
+                    shade: None,
+                },
+            ))
             .await
             .unwrap();
 

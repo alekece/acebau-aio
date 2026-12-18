@@ -4,6 +4,7 @@
 //! The `serde` feature reads and writes the model types, and the `utoipa` feature describes them in OpenAPI
 //! documents.
 
+mod child;
 mod database;
 mod entity;
 mod error;
@@ -29,6 +30,7 @@ use sqlx::migrate::Migrator;
 
 pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
+    child::{Child, ChildRepository, Scoped},
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::{Error, UniqueViolationKind},

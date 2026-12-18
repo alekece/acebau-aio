@@ -914,12 +914,14 @@ mod tests {
         for label in ["Café", "Blé", "Lin"] {
             let colour = database
                 .repository::<ReferentialEntry>()
-                .insert(&NewReferentialEntry {
-                    referential_id: couleur.id,
-                    name: name(label),
-                    code: None,
-                    shade: None,
-                })
+                .insert(&(
+                    couleur.id,
+                    NewReferentialEntry {
+                        name: name(label),
+                        code: None,
+                        shade: None,
+                    },
+                ))
                 .await
                 .unwrap();
 
