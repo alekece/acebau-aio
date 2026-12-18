@@ -8,7 +8,7 @@ use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
-    NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
+    NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Transaction, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
@@ -285,9 +285,13 @@ impl From<MaterialPatch> for crate::FieldPatch<Material, MaterialPatch> {
 }
 
 impl<C: Connection> Repository<Material> for C {
-    async fn apply(&mut self, mut row: Material, patch: MaterialPatch) -> Result<Material, Error> {
+    async fn apply(
+        transaction: &mut Transaction<'_>,
+        mut row: Material,
+        patch: MaterialPatch,
+    ) -> Result<Material, Error> {
         let category_id = match &patch.category {
-            Some(category) => Material::category_id(category.as_ref(), self).await?,
+            Some(category) => Material::category_id(category.as_ref(), transaction).await?,
             None => row.category_id,
         };
 
@@ -493,6 +497,41 @@ mod tests {
             database.repository::<ReferentialEntry>().fetch_all().await.unwrap(),
             before
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn plain_and_expanded_patches_resolve_named_references_the_same_way(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let plain = database
+            .repository::<Material>()
+            .insert(&material("Cable"))
+            .await
+            .unwrap();
+        let expanded = database
+            .repository::<Material>()
+            .expand()
+            .insert(&material("Tape"))
+            .await
+            .unwrap();
+        let patch = MaterialPatch {
+            category: Some(Some(ReferentialEntryRef::Name(name("Textiles")))),
+            ..Default::default()
+        };
+
+        let plain = database
+            .repository::<Material>()
+            .patch(plain.id, patch.clone())
+            .await
+            .unwrap();
+        let expanded = database
+            .repository::<Material>()
+            .expand()
+            .patch(expanded.id, patch)
+            .await
+            .unwrap();
+
+        assert_eq!(plain.data.category_id, expanded.data.entity.category_id);
+        assert_ne!(plain.data.category_id, None);
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

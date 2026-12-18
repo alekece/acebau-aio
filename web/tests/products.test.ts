@@ -2,22 +2,177 @@ import { readFileSync } from 'node:fs';
 
 import type { Locator, Page } from '@playwright/test';
 
-import { expect, test } from './coverage.js';
-import { FakeApi, type ProductSeed } from './fake-api.js';
+import type { components } from '../src/lib/api/schema.js';
+import { created, upload, type Client } from './seed.js';
+import { expect, test } from './services.js';
+
+type BuiltinReferential = components['schemas']['BuiltinReferential'];
+type NewEnvironment = components['schemas']['Environment'];
 
 const SAMPLE = readFileSync('static/samples/sample.3mf');
 const MODEL_DROP = 'Déposez le modèle 3D ici ou cliquez pour le choisir';
 
-async function open(page: Page, api: FakeApi, path = '/products') {
-	await api.install(page);
-	await page.goto(path);
+const workshop: NewEnvironment = {
+	name: 'Atelier',
+	electricity_price: '0.2',
+	usage: '0.5',
+	labour_rate: '20'
+};
+
+type ProductSeed = {
+	category: string;
+	collection: string;
+	name?: string;
+	prices: string[];
+};
+
+async function fileText(api: Client, id: number) {
+	return created(
+		await api.GET('/api/files/{file_id}/content', {
+			params: { path: { file_id: id } },
+			parseAs: 'text'
+		})
+	);
 }
 
-const workshop = { name: 'Atelier', electricity_price: '0.2', usage: '0.5', labour_rate: '20' };
+async function builtinEntries(api: Client, builtin: BuiltinReferential) {
+	const referentials = created(await api.GET('/api/referentials'));
+	const ref = referentials.find((item) => 'builtin' in item && item.builtin === builtin)!;
 
-/** The products `products`, made in the workshop, the only environment unless `environments` lists others. */
-function withProducts(products: ProductSeed[], environments = [workshop]) {
-	return new FakeApi(environments, [], [], [], {}, [], [], [], products);
+	return created(
+		await api.GET('/api/referentials/{referential_id}/entries', {
+			params: { path: { referential_id: ref.id } }
+		})
+	);
+}
+
+async function customReferentials(api: Client) {
+	const referentials = created(await api.GET('/api/referentials'));
+
+	return referentials.filter((item) => 'name' in item);
+}
+
+async function entriesOf(api: Client, referentialId: number) {
+	return created(
+		await api.GET('/api/referentials/{referential_id}/entries', {
+			params: { path: { referential_id: referentialId } }
+		})
+	);
+}
+
+async function productOf(api: Client, id: number) {
+	return created(
+		await api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
+	);
+}
+
+async function allProducts(api: Client) {
+	return created(await api.GET('/api/products')).records;
+}
+
+async function productVersions(api: Client, id: number) {
+	return created(
+		await api.GET('/api/products/{product_id}/versions', { params: { path: { product_id: id } } })
+	);
+}
+
+async function currentVersionOf(api: Client, productId: number) {
+	const product = await productOf(api, productId);
+	if (!product.current_version_id) return null;
+
+	return created(
+		await api.GET('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: productId, product_version_id: product.current_version_id } }
+		})
+	);
+}
+
+async function filesOf(api: Client, productId: number, versionId: number) {
+	const [links, fileTypes] = await Promise.all([
+		api.GET('/api/products/{product_id}/versions/{product_version_id}/files', {
+			params: { path: { product_id: productId, product_version_id: versionId } }
+		}),
+		builtinEntries(api, 'file_type')
+	]);
+	const records = created(links);
+
+	return Promise.all(
+		records.map(async (link) => {
+			const stored = created(
+				await api.GET('/api/files/{file_id}', { params: { path: { file_id: link.id } } })
+			);
+			const type = fileTypes.find((entry) => entry.id === link.file_type_id)?.name ?? null;
+
+			return { name: stored.name, type };
+		})
+	);
+}
+
+async function optionsOf(api: Client, productId: number, versionId: number) {
+	const [options, referentials] = await Promise.all([
+		api.GET('/api/products/{product_id}/versions/{product_version_id}/options', {
+			params: { path: { product_id: productId, product_version_id: versionId } }
+		}),
+		customReferentials(api)
+	]);
+
+	return Promise.all(
+		created(options).map(async (option) => {
+			const ref = referentials.find((item) => item.id === option.referential_id)!;
+			const entries = await entriesOf(api, ref.id);
+
+			return {
+				name: option.name,
+				attribute: ref.name,
+				values: option.value_ids.map((id) => entries.find((entry) => entry.id === id)!.name)
+			};
+		})
+	);
+}
+
+async function variantsOf(api: Client, productId: number, versionId: number) {
+	return created(
+		await api.GET('/api/products/{product_id}/versions/{product_version_id}/variants', {
+			params: { path: { product_id: productId, product_version_id: versionId } }
+		})
+	);
+}
+
+/** Seeds the products `products`, made in the workshop, the only environment unless `environments` lists others. */
+async function seedProducts(
+	api: Client,
+	products: ProductSeed[],
+	environments: NewEnvironment[] = [workshop]
+) {
+	const envs = [];
+	for (const body of environments)
+		envs.push(created(await api.POST('/api/environments', { body })));
+
+	for (const item of products) {
+		const product = created(
+			await api.POST('/api/products', {
+				body: {
+					category: { name: item.category },
+					collection: { name: item.collection },
+					...(item.name ? { name: item.name } : {})
+				}
+			})
+		);
+
+		for (const price of item.prices) {
+			created(
+				await api.POST('/api/products/{product_id}/versions', {
+					params: { path: { product_id: product.id } },
+					body: {
+						price,
+						reseller_divider: '2.2',
+						labour_time: '1800',
+						environment_id: envs[0].id
+					}
+				})
+			);
+		}
+	}
 }
 
 function rows(page: Page) {
@@ -84,14 +239,17 @@ async function chooseReplacement(page: Page, version: string) {
 	await page.getByRole('option', { name: version, exact: true }).click();
 }
 
-test('lists products with their current version and its price, and opens one', async ({ page }) => {
-	const api = withProducts([
+test('lists products with their current version and its price, and opens one', async ({
+	page,
+	api
+}) => {
+	await seedProducts(api, [
 		{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120', '157.5'] },
 		{ category: 'Suspension', collection: 'Vela', prices: ['89'] },
 		{ category: 'Table', collection: 'Ondra', name: 'Sol', prices: ['40'] }
 	]);
 
-	await open(page, api);
+	await page.goto('/products');
 
 	await expect(rows(page)).toHaveCount(3);
 	await expect(rows(page).nth(0)).toContainText('Lampe Ondra Mira');
@@ -113,10 +271,11 @@ test('lists products with their current version and its price, and opens one', a
 });
 
 test('a failed figures refresh does not lose a later edit back to the original price', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([['M', 'Café']]);
-	await open(page, api, '/products/1');
+	await seedLamp(api, [['M', 'Café']]);
+	await page.goto('/products/1');
 	const product = page.locator('#product-price');
 	await expect(product).toHaveValue('157.5');
 	await page.route(
@@ -126,10 +285,10 @@ test('a failed figures refresh does not lose a later edit back to the original p
 	);
 	await product.fill('170');
 	await product.press('Tab');
-	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('170');
+	await expect.poll(async () => (await currentVersionOf(api, 1))?.price).toBe('170');
 	await product.fill('157.5');
 	await product.press('Tab');
-	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('157.5');
+	await expect.poll(async () => (await currentVersionOf(api, 1))?.price).toBe('157.5');
 
 	await page.getByRole('link', { name: 'NUV-LAM-M-CA' }).click();
 	const variant = page.locator('#variant-price');
@@ -141,20 +300,21 @@ test('a failed figures refresh does not lose a later edit back to the original p
 	);
 	await variant.fill('170');
 	await variant.press('Tab');
-	await expect.poll(() => api.variants[0].price).toBe('170');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBe('170');
 	await expect(page.getByText('Coût de fabrication', { exact: true })).toHaveCount(0);
 	await variant.fill('');
 	await variant.press('Tab');
-	await expect.poll(() => api.variants[0].price).toBeNull();
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBeNull();
 	await expect(page.getByText('Coût de fabrication', { exact: true })).toBeVisible();
 });
 
 test('creates Lampe Ondra with its model and notice, adds a version keeping them, then makes v1 current again', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withProducts([]);
+	await seedProducts(api, []);
 
-	await open(page, api);
+	await page.goto('/products');
 	await expect(rows(page)).toContainText(["Aucun produit pour l'instant"]);
 
 	await page.getByRole('button', { name: 'Nouveau produit' }).click();
@@ -173,8 +333,10 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 
 	await expect(page).toHaveURL(/\/products\/1$/);
 	await expect(page.getByRole('heading', { name: 'Lampe Ondra' })).toBeVisible();
-	expect(api.entries('product_category').map((entry) => entry.name)).toEqual(['Lampe']);
-	expect(api.currentVersionOf(api.products[0])).toMatchObject({
+	expect((await builtinEntries(api, 'product_category')).map((entry) => entry.name)).toEqual([
+		'Lampe'
+	]);
+	expect(await currentVersionOf(api, 1)).toMatchObject({
 		number: 1,
 		price: '157.5',
 		reseller_divider: '2.2',
@@ -203,15 +365,14 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await expect(page.getByText('ondra.3mf')).toBeVisible();
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
-	const product = api.products[0];
-	const v2 = api.currentVersionOf(product)!;
+	const [v1, v2] = await productVersions(api, 1);
 
 	expect(v2).toMatchObject({ number: 2, price: '157.5' });
-	expect(v2.model_file_id).not.toBe(product.versions[0].model_file_id);
-	expect(api.filesOf(product, v2)).toEqual([{ name: 'notice.pdf', type: 'Notice' }]);
+	expect(v2.model_file_id).not.toBe(v1.model_file_id);
+	expect(await filesOf(api, 1, v2.id)).toEqual([{ name: 'notice.pdf', type: 'Notice' }]);
 
 	await chooseVersion(page, 'v1');
-	await expect.poll(() => api.currentVersionOf(product)?.number).toBe(1);
+	await expect.poll(async () => (await currentVersionOf(api, 1))?.number).toBe(1);
 
 	await breadcrumb(page).click();
 	await expect(rows(page).first()).toContainText('Lampe Ondra');
@@ -220,11 +381,12 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 });
 
 test('saves each field when it is left, to the product or its current version', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withProducts([{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await expect(page.getByRole('heading', { name: 'Lampe Ondra' })).toBeVisible();
 
 	await page.locator('#product-name').fill('Mira');
@@ -236,31 +398,34 @@ test('saves each field when it is left, to the product or its current version', 
 
 	await expect(page.getByRole('heading', { name: 'Lampe Vela Mira' })).toBeVisible();
 
-	const product = api.products[0];
+	await expect
+		.poll(async () => (await currentVersionOf(api, 1))?.description)
+		.toBe('Lampe à poser en PLA.');
 
-	await expect.poll(() => api.currentVersionOf(product)?.description).toBe('Lampe à poser en PLA.');
+	const product = await productOf(api, 1);
+	const collections = await builtinEntries(api, 'collection');
+
 	expect(product).toMatchObject({ name: 'Mira', code: 'MIR' });
-	expect(api.entries('collection').find((entry) => entry.id === product.collection_id)?.name).toBe(
-		'Vela'
-	);
-	expect(api.currentVersionOf(product)?.price).toBe('135');
+	expect(collections.find((entry) => entry.id === product.collection_id)?.name).toBe('Vela');
+	expect((await currentVersionOf(api, 1))?.price).toBe('135');
 	// The only environment shows without a choice.
 	await expect(page.locator('#product-environment')).toHaveText('Atelier');
 	await expect(page.getByRole('combobox', { name: 'Environnement' })).toHaveCount(0);
 });
 
 test('edits the labour time and environment of the current version, its labour cost following them', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withProducts(
+	await seedProducts(
+		api,
 		[{ category: 'Lampe', collection: 'Ondra', prices: ['120', '135'] }],
 		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
 	);
-	const product = api.products[0];
-	const [v1, v2] = product.versions;
+	const [v1] = await productVersions(api, 1);
 	const labourCost = page.locator('#product-labour-cost');
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await expect(page.getByRole('heading', { name: 'Prix et fabrication' })).toBeVisible();
 	await expect(labourCost).toHaveText(/^10,00\s€$/);
 
@@ -270,7 +435,7 @@ test('edits the labour time and environment of the current version, its labour c
 	await page.locator('#product-environment').click();
 	await page.getByRole('option', { name: 'Annexe' }).click();
 	await expect(labourCost).toHaveText(/^22,50\s€$/);
-	expect(v2).toMatchObject({ labour_time: '2700', environment_id: 2 });
+	expect(await currentVersionOf(api, 1)).toMatchObject({ labour_time: '2700', environment_id: 2 });
 
 	await page.reload();
 	await expect(page.locator('#product-labour-time')).toHaveValue('45');
@@ -279,16 +444,16 @@ test('edits the labour time and environment of the current version, its labour c
 
 	// Choosing another version makes it current at once and shows its own fields.
 	await chooseVersion(page, 'v1');
-	await expect.poll(() => product.current_version_id).toBe(v1.id);
+	await expect.poll(async () => (await productOf(api, 1)).current_version_id).toBe(v1.id);
 	await expect(page.locator('#product-labour-time')).toHaveValue('30');
 	await expect(page.locator('#product-environment')).toHaveText('Atelier');
 	await expect(labourCost).toHaveText(/^10,00\s€$/);
 });
 
-test('a STEP model can be downloaded and replaced, but not previewed', async ({ page }) => {
-	const api = withProducts([{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+test('a STEP model can be downloaded and replaced, but not previewed', async ({ page, api }) => {
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('ondra.step', 'step'));
 	await expect(page.getByText('ondra.step')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Télécharger' })).toHaveAttribute('download');
@@ -305,15 +470,15 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 	await (await chooser).setFiles(file('ondra-corrige.step', 'corrected'));
 	await expect(page.getByText('ondra-corrige.step')).toBeVisible();
 
-	const model = api.currentVersionOf(api.products[0])!.model_file_id!;
+	const model = (await currentVersionOf(api, 1))!.model_file_id!;
 
-	expect(api.files.get(model)?.content.toString()).toBe('corrected');
+	expect(await fileText(api, model)).toBe('corrected');
 });
 
-test('replaces and removes a file', async ({ page }) => {
-	const api = withProducts([{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+test('replaces and removes a file', async ({ page, api }) => {
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await addFile(page, file('notice.pdf', 'v1'), 'Notice');
 	await addFile(page, file('visuel.png', 'png'), 'Visuel');
 
@@ -332,17 +497,15 @@ test('replaces and removes a file', async ({ page }) => {
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page.getByRole('row').filter({ hasText: 'visuel.png' })).toHaveCount(0);
 
-	const product = api.products[0];
+	const current = (await currentVersionOf(api, 1))!;
 
-	expect(api.filesOf(product, api.currentVersionOf(product)!)).toEqual([
-		{ name: 'notice-v2.pdf', type: 'Notice' }
-	]);
+	expect(await filesOf(api, 1, current.id)).toEqual([{ name: 'notice-v2.pdf', type: 'Notice' }]);
 });
 
-test('a new version can start from another price, without the files', async ({ page }) => {
-	const api = withProducts([{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+test('a new version can start from another price, without the files', async ({ page, api }) => {
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await page.locator('#product-description').fill('Première version.');
 	await page.locator('#product-name').click();
 	await addFile(page, file('notice.pdf', 'v1'), 'Notice');
@@ -352,19 +515,20 @@ test('a new version can start from another price, without the files', async ({ p
 	await expect(page.locator('#product-price')).toHaveValue('139');
 	await expect(page.locator('#product-description')).toHaveValue('');
 	await expect(page.getByText('Aucun fichier')).toBeVisible();
-	expect(api.currentVersionOf(api.products[0])).toMatchObject({ price: '139', description: null });
+	expect(await currentVersionOf(api, 1)).toMatchObject({ price: '139', description: null });
 });
 
 test('deletes versions down to the product, a replacement becoming current, the picker greying out the deleted numbers', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withProducts([
+	await seedProducts(api, [
 		{ category: 'Lampe', collection: 'Brume', name: 'Tilda', prices: ['100', '110', '120'] }
 	]);
 	const picker = page.getByRole('combobox', { name: 'Version', exact: true });
 	const confirmation = page.getByRole('alertdialog');
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await expect(picker).toHaveText('v3');
 
 	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
@@ -399,7 +563,7 @@ test('deletes versions down to the product, a replacement becoming current, the 
 	await chooseReplacement(page, 'v2');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v2');
-	expect(api.products[0].versions.map((version) => version.number)).toEqual([1, 2]);
+	expect((await productVersions(api, 1)).map((version) => version.number)).toEqual([1, 2]);
 
 	await chooseVersion(page, 'v1');
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
@@ -427,17 +591,18 @@ test('deletes versions down to the product, a replacement becoming current, the 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page).toHaveURL(/\/products$/);
 	await expect(rows(page)).toContainText(["Aucun produit pour l'instant"]);
-	expect(api.products).toEqual([]);
+	expect(await allProducts(api)).toEqual([]);
 });
 
 test('duplicates a product through the dialog, and deletes one once confirmed', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withProducts([
+	await seedProducts(api, [
 		{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }
 	]);
 
-	await open(page, api);
+	await page.goto('/products');
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 
 	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
@@ -461,18 +626,20 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 	);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(rows(page)).toHaveCount(1);
-	expect(api.products.map((product) => product.name)).toEqual(['Sol']);
+	expect((await allProducts(api)).map((product) => product.name)).toEqual(['Sol']);
 });
 
 test('asks where a new product is made when there are several environments, and a copy keeps its own', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withProducts(
+	await seedProducts(
+		api,
 		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }],
 		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
 	);
 
-	await open(page, api);
+	await page.goto('/products');
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 
 	const copy = page.getByRole('dialog', { name: 'Dupliquer' });
@@ -496,16 +663,16 @@ test('asks where a new product is made when there are several environments, and 
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/products\/2$/);
-	expect(api.currentVersionOf(api.products[1])).toMatchObject({
+	expect(await currentVersionOf(api, 2)).toMatchObject({
 		labour_time: '2700',
 		environment_id: 2
 	});
 });
 
-test('creates no product when its first version is refused', async ({ page }) => {
-	const api = withProducts([]);
+test('creates no product when its first version is refused', async ({ page, api }) => {
+	await seedProducts(api, []);
 
-	await open(page, api);
+	await page.goto('/products');
 	await page.route('**/api/products/*/versions', (route) =>
 		route.fulfill({ status: 422, json: { code: 'invalid_input' } })
 	);
@@ -522,7 +689,7 @@ test('creates no product when its first version is refused', async ({ page }) =>
 		page.getByText('Une valeur est manquante ou invalide ; corrigez-la puis réessayez.')
 	).toBeVisible();
 	await expect(dialog).toBeVisible();
-	await expect.poll(() => api.products.length).toBe(0);
+	await expect.poll(async () => (await allProducts(api)).length).toBe(0);
 });
 
 /** Picks the values in the value picker `id`, creating those it does not offer yet; each must leave one option. */
@@ -552,52 +719,51 @@ async function addOption(page: Page, attribute: string, values: string[]) {
 	await expect(page.locator('#option-new-name')).toHaveCount(0);
 }
 
-function withAttributes(products: ProductSeed[]) {
-	return new FakeApi(
-		[],
-		[],
-		[],
-		[],
-		{},
-		[{ name: 'Couleur', shape: 'colour', entries: [{ name: 'Café', shade: '#6f4e37' }] }],
-		[],
-		[],
-		products
+async function seedWithAttributes(api: Client, products: ProductSeed[]) {
+	const colour = created(
+		await api.POST('/api/referentials', { body: { name: 'Couleur', shape: 'colour' } })
 	);
+
+	created(
+		await api.POST('/api/referentials/{referential_id}/entries', {
+			params: { path: { referential_id: colour.id } },
+			body: { name: 'Café', shade: '#6f4e37' }
+		})
+	);
+	await seedProducts(api, products);
 }
 
 test('picks options from shared attributes, creating attributes and values on the way', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withAttributes([
+	await seedWithAttributes(api, [
 		{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] },
 		{ category: 'Applique', collection: 'Nuvo', prices: ['90'] }
 	]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await addOption(page, 'Taille', ['M', 'L']);
 	await addOption(page, 'Couleur', ['Café', 'Blé', 'Lin']);
 
-	const [lamp, sconce] = api.products;
-
 	await expect
-		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
+		.poll(async () => optionsOf(api, 1, 1))
 		.toEqual([
 			{ name: null, attribute: 'Taille', values: ['M', 'L'] },
 			{ name: null, attribute: 'Couleur', values: ['Café', 'Blé', 'Lin'] }
 		]);
-	expect(api.referentials.find((item) => item.name === 'Taille')?.shape).toBe('code');
+	expect((await customReferentials(api)).find((item) => item.name === 'Taille')?.shape).toBe(
+		'code'
+	);
 
 	// An option takes its attribute's name until renamed, and gets it back once its name is cleared.
 	await page.locator('#option-1-name').fill('Couleur du socle');
 	await page.locator('#option-1-name').press('Tab');
-	await expect
-		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!)[1].name)
-		.toBe('Couleur du socle');
+	await expect.poll(async () => (await optionsOf(api, 1, 1))[1].name).toBe('Couleur du socle');
 	await page.locator('#option-1-name').fill('');
 	await page.locator('#option-1-name').press('Tab');
 	await expect(page.locator('#option-1-name')).toHaveValue('Couleur');
-	await expect.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!)[1].name).toBeNull();
+	await expect.poll(async () => (await optionsOf(api, 1, 1))[1].name).toBeNull();
 
 	await page.reload();
 	await expect(page.locator('#option-0-name')).toHaveValue('Taille');
@@ -610,31 +776,37 @@ test('picks options from shared attributes, creating attributes and values on th
 
 	// Both products offer the same Café, with its code and shade.
 	await expect
-		.poll(() => api.optionsOf(sconce, api.currentVersionOf(sconce)!))
+		.poll(async () => optionsOf(api, 2, 2))
 		.toEqual([{ name: null, attribute: 'Couleur', values: ['Café'] }]);
 
-	const colours = api.referentials.find((item) => item.name === 'Couleur')!;
-	const cafe = colours.entries.filter((entry) => entry.name === 'Café');
+	const colours = (await customReferentials(api)).find((item) => item.name === 'Couleur')!;
+	const cafe = (await entriesOf(api, colours.id)).filter((entry) => entry.name === 'Café');
+	const lampOptions = created(
+		await api.GET('/api/products/{product_id}/versions/{product_version_id}/options', {
+			params: { path: { product_id: 1, product_version_id: 1 } }
+		})
+	);
+	const sconceOptions = created(
+		await api.GET('/api/products/{product_id}/versions/{product_version_id}/options', {
+			params: { path: { product_id: 2, product_version_id: 2 } }
+		})
+	);
 
 	expect(cafe).toMatchObject([{ code: 'CA', shade: '#6f4e37' }]);
-	expect(lamp.options[1].value_ids).toContain(cafe[0].id);
-	expect(sconce.options[0].value_ids).toEqual([cafe[0].id]);
+	expect(lampOptions[1].value_ids).toContain(cafe[0].id);
+	expect(sconceOptions[0].value_ids).toEqual([cafe[0].id]);
 });
 
-test('unpicks a value and removes an option', async ({ page }) => {
-	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+test('unpicks a value and removes an option', async ({ page, api }) => {
+	await seedWithAttributes(api, [{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await addOption(page, 'Couleur', ['Café', 'Blé']);
 	await addOption(page, 'Taille', ['M']);
 
-	const lamp = api.products[0];
-
 	await pickValues(page, '#option-0-values', ['Café']);
 	await expect(page.locator('#option-0-values')).toHaveText('Blé');
-	await expect
-		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!)[0].values)
-		.toEqual(['Blé']);
+	await expect.poll(async () => (await optionsOf(api, 1, 1))[0].values).toEqual(['Blé']);
 
 	await page
 		.getByRole('row')
@@ -643,17 +815,20 @@ test('unpicks a value and removes an option', async ({ page }) => {
 		.click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page.locator('#option-1-name')).toHaveCount(0);
-	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([
+	expect(await optionsOf(api, 1, 1)).toEqual([
 		{ name: null, attribute: 'Couleur', values: ['Blé'] }
 	]);
 });
 
-test('an option confirmed while the model uploads stays once the upload ends', async ({ page }) => {
-	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+test('an option confirmed while the model uploads stays once the upload ends', async ({
+	page,
+	api
+}) => {
+	await seedWithAttributes(api, [{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
 	let release = () => {};
 	const uploaded = new Promise<void>((resolve) => (release = resolve));
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await page.route('**/api/files', async (route) => {
 		await uploaded;
 		await route.fallback();
@@ -663,30 +838,25 @@ test('an option confirmed while the model uploads stays once the upload ends', a
 	release();
 
 	await expect(page.getByText('nuvo.3mf')).toBeVisible();
-
-	const lamp = api.products[0];
-
 	await expect
-		.poll(() => api.optionsOf(lamp, api.currentVersionOf(lamp)!))
+		.poll(async () => optionsOf(api, 1, 1))
 		.toEqual([{ name: null, attribute: 'Couleur', values: ['Café'] }]);
 	await expect(page.locator('#option-0-values')).toHaveText('Café');
 });
 
 test('a new version starts from the options of the previous one, or without them', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withAttributes([{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+	await seedWithAttributes(api, [{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await addOption(page, 'Couleur', ['Café']);
 
 	await addVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
 	await expect(page.locator('#option-0-values')).toHaveText('Café');
-
-	const lamp = api.products[0];
-
-	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([
+	expect(await optionsOf(api, 1, 2)).toEqual([
 		{ name: null, attribute: 'Couleur', values: ['Café'] }
 	]);
 
@@ -700,64 +870,117 @@ test('a new version starts from the options of the previous one, or without them
 	await expect(
 		page.getByText("Aucune option : le produit n'a qu'une seule variante possible")
 	).toBeVisible();
-	expect(api.optionsOf(lamp, api.currentVersionOf(lamp)!)).toEqual([]);
+	expect(await optionsOf(api, 1, 3)).toEqual([]);
 });
 
 /**
- * A lamp whose current version offers two sizes and three colours, with the variants given by their values, and what
- * a recipe can use: a base in two versions, the second current, a lampshade, a filament, a cable in metres and a box
- * of the packaging kind.
+ * Seeds a lamp whose current version offers two sizes and three colours, with the variants given by their values, and
+ * what a recipe can use: a base in two versions, the second current, a lampshade, a filament, a cable in metres and a
+ * box of the packaging kind.
  */
-function withLamp(variants: string[][] = []) {
-	return new FakeApi(
-		[],
-		[],
-		[],
-		[],
-		{ filament_kind: [{ name: 'PLA' }] },
-		[
-			{ name: 'Taille', shape: 'code', entries: [{ name: 'M' }, { name: 'L' }] },
-			{
-				name: 'Couleur',
-				shape: 'colour',
-				entries: [
-					{ name: 'Café', shade: '#6f4e37' },
-					{ name: 'Blé', shade: '#dec48c' },
-					{ name: 'Lin', shade: '#eee4d0' }
-				]
-			}
-		],
-		[
-			{
-				reference: 'NUV-SOCLE-M',
-				files: [
-					{ name: 'socle-1.3mf', content: 'v1' },
-					{ name: 'socle-2.3mf', content: 'v2' }
-				]
-			},
-			{ reference: 'NUV-ABAT-M' }
-		],
-		[
-			{ name: 'Câble textile', unit: 'metre' },
-			{ name: 'Boîte kraft', unit: 'piece', kind: 'packaging' }
-		],
-		[
-			{
-				category: 'Lampe',
-				collection: 'Nuvo',
-				prices: ['120', '157.5'],
-				options: [
-					{ attribute: 'Taille', values: ['M', 'L'] },
-					{ attribute: 'Couleur', values: ['Café', 'Blé', 'Lin'] }
-				],
-				variants
-			}
-		],
-		[
-			{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' },
-			{ brand: 'Filix', kind: { name: 'PLA' }, colour: 'Ardoise', shade: '#5b6670' }
-		]
+async function seedLamp(api: Client, variants: string[][] = []) {
+	const sizeRef = created(
+		await api.POST('/api/referentials', { body: { name: 'Taille', shape: 'code' } })
 	);
+	const sizeEntries = [];
+	for (const name of ['M', 'L']) {
+		sizeEntries.push(
+			created(
+				await api.POST('/api/referentials/{referential_id}/entries', {
+					params: { path: { referential_id: sizeRef.id } },
+					body: { name }
+				})
+			)
+		);
+	}
+	const colourRef = created(
+		await api.POST('/api/referentials', { body: { name: 'Couleur', shape: 'colour' } })
+	);
+	const colourEntries = [];
+	for (const body of [
+		{ name: 'Café', shade: '#6f4e37' },
+		{ name: 'Blé', shade: '#dec48c' },
+		{ name: 'Lin', shade: '#eee4d0' }
+	]) {
+		colourEntries.push(
+			created(
+				await api.POST('/api/referentials/{referential_id}/entries', {
+					params: { path: { referential_id: colourRef.id } },
+					body
+				})
+			)
+		);
+	}
+
+	const f1 = await upload(api, 'socle-1.3mf', 'v1');
+	const base = created(
+		await api.POST('/api/printed-pieces', { body: { reference: 'NUV-SOCLE-M', file_id: f1 } })
+	);
+	const baseV2 = created(
+		await api.POST('/api/printed-pieces/{printed_piece_id}/versions', {
+			params: { path: { printed_piece_id: base.id } },
+			body: {}
+		})
+	);
+	const f2 = await upload(api, 'socle-2.3mf', 'v2');
+	created(
+		await api.PATCH('/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}', {
+			params: { path: { printed_piece_id: base.id, printed_piece_version_id: baseV2.id } },
+			body: { file_id: f2 }
+		})
+	);
+	created(await api.POST('/api/printed-pieces', { body: { reference: 'NUV-ABAT-M' } }));
+
+	created(await api.POST('/api/materials', { body: { name: 'Câble textile', unit: 'metre' } }));
+	created(
+		await api.POST('/api/materials', {
+			body: { name: 'Boîte kraft', unit: 'piece', kind: 'packaging' }
+		})
+	);
+
+	created(
+		await api.POST('/api/filaments', {
+			body: { brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' }
+		})
+	);
+	created(
+		await api.POST('/api/filaments', {
+			body: { brand: 'Filix', kind: { name: 'PLA' }, colour: 'Ardoise', shade: '#5b6670' }
+		})
+	);
+
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Nuvo', prices: ['120', '157.5'] }]);
+	const sizeOption = created(
+		await api.POST('/api/products/{product_id}/versions/{product_version_id}/options', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { referential_id: sizeRef.id, value_ids: sizeEntries.map((entry) => entry.id) }
+		})
+	);
+	const colourOption = created(
+		await api.POST('/api/products/{product_id}/versions/{product_version_id}/options', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { referential_id: colourRef.id, value_ids: colourEntries.map((entry) => entry.id) }
+		})
+	);
+
+	for (const [sizeName, colourName] of variants) {
+		const sizeId = sizeEntries.find((entry) => entry.name === sizeName)!.id;
+		const colourId = colourEntries.find((entry) => entry.name === colourName)!.id;
+
+		created(
+			await api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
+				params: { path: { product_id: 1, product_version_id: 2 } },
+				body: {
+					values: [
+						{ option_id: sizeOption.id, value_id: sizeId },
+						{ option_id: colourOption.id, value_id: colourId }
+					]
+				}
+			})
+		);
+	}
+
+	return { colourEntries };
 }
 
 /** Picks `value` for the option `option` among the fields of `scope`. */
@@ -771,45 +994,115 @@ function variantRow(page: Page, sku: string) {
 }
 
 test('shows API figures, explains incomplete costs and warns only for flagged margins', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([
+	await seedLamp(api, [
 		['M', 'Café'],
 		['L', 'Lin']
 	]);
-	api.addRecipeLine(1, { kind: 'material', material_id: 1, quantity: '1' });
-	api.addRecipeLine(1, { kind: 'material', material_id: 2, quantity: '1' });
-	api.variantCosts.set(1, {
-		product_variant_id: 1,
-		complete: false,
-		labour_cost: '4',
-		manufacturing_cost: { best_price: '12.4', best_quality: '12.4' },
-		recipe_lines: [
-			{ recipe_line_id: api.recipeLines[0].id, cost: null, missing: 'material_without_offer' },
-			{
-				recipe_line_id: api.recipeLines[1].id,
-				cost: { best_price: '0.3', best_quality: '0.4' },
-				missing: null
+	const supplier = created(await api.POST('/api/suppliers', { body: { name: 'Filéo' } }));
+	const machineModel = created(
+		await api.POST('/api/machine-models', {
+			body: {
+				brand: 'Bambu Lab',
+				name: 'P1S',
+				power_consumption: '1000',
+				average_lifetime: '36000000',
+				maintenance_cost: '0'
 			}
-		]
-	});
-	api.variantFigures.set(1, {
-		product_variant_id: 1,
-		price: '120',
-		reseller_price: '54',
-		complete: false,
-		unpriced_lines: 1,
-		manufacturing_cost: {
-			printing: '6',
-			materials: '2',
-			packaging: '0.4',
-			labour: '4',
-			total: '12.4'
-		},
-		direct_margin: { rate: '0.38', under_target: true },
-		reseller_margin: { rate: '0.49', under_target: null }
-	});
-	await open(page, api, '/products/1/versions/2/variants/1');
+		})
+	);
+	created(
+		await api.POST('/api/machines', {
+			body: {
+				nickname: 'Bambi',
+				machine_model_id: machineModel.id,
+				environment_id: 1,
+				purchase_price: '0',
+				additional_parts: '0',
+				nozzle_diameter: '400',
+				purchase_date: null,
+				printed_time: '0',
+				state: 'available'
+			}
+		})
+	);
+	created(
+		await api.POST(
+			'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+			{
+				params: { path: { printed_piece_id: 1, printed_piece_version_id: 2 } },
+				body: {
+					machine_model_id: machineModel.id,
+					nozzle_diameter: '400',
+					printing_time: '3600',
+					filament_mass: '100',
+					pieces_per_plate: 1,
+					quality: 5
+				}
+			}
+		)
+	);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: 1 } },
+			body: { supplier_id: supplier.id, lot_price: '20', quantity_per_lot: '1000' }
+		})
+	);
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: 2 } },
+			body: { supplier_id: supplier.id, lot_price: '4', quantity_per_lot: '10' }
+		})
+	);
+	created(
+		await api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { labour_time: '5400' }
+		})
+	);
+	created(
+		await api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } },
+				body: { price: '120' }
+			}
+		)
+	);
+	const recipePath = {
+		params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } }
+	};
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ ...recipePath, body: { kind: 'material', material_id: 1, quantity: '1' } }
+		)
+	);
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ ...recipePath, body: { kind: 'material', material_id: 2, quantity: '1' } }
+		)
+	);
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{
+				...recipePath,
+				body: {
+					kind: 'printed_piece',
+					printed_piece_id: 1,
+					printed_piece_version_id: 2,
+					filament_id: 1,
+					count: 1
+				}
+			}
+		)
+	);
+
+	await page.goto('/products/1/versions/2/variants/1');
 	const block = (label: string) => page.getByText(label, { exact: true }).first().locator('../..');
 	const labelHint = (label: string) =>
 		page.getByText(label, { exact: true }).first().locator('..').getByRole('button');
@@ -821,46 +1114,46 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 		await expect(tooltip).toHaveText('Coût incomplet');
 	}
 	const cost = block('Coût de fabrication');
-	await expect(cost).toContainText('≥ 12,40 €');
+	await expect(cost).toContainText('≥ 32,76 €');
 	await expect(cost.getByRole('button')).toHaveCount(1);
 	await labelHint('Coût de fabrication').hover();
 	await expect(tooltip).toContainText('Impression');
-	await expect(tooltip).toContainText('6,00 €');
+	await expect(tooltip).toContainText('2,36 €');
 	await incompleteHint(
 		page
 			.getByRole('heading', { name: 'NUV-LAM-M-CA' })
 			.locator('..')
 			.getByRole('button', { name: "Plus d'informations" })
 	);
-	const direct = block('Marge directe');
-	await expect(direct).toContainText('≤ 38 %');
-	await expect(direct.locator('span.text-warning')).toHaveText('≤ 38 %');
-	await expect(direct.getByRole('button')).toHaveCount(1);
-	await expect(labelHint('Marge directe').locator('svg.lucide-info')).toBeVisible();
-	await labelHint('Marge directe').hover();
-	await expect(tooltip).toHaveText('Objectif : 70 %');
-	await expect(block('Marge revendeur').locator('.text-warning')).toHaveCount(0);
+	const reseller = block('Marge revendeur');
+	await expect(reseller).toContainText('≤ 39,9 %');
+	await expect(reseller.locator('span.text-warning')).toHaveText('≤ 39,9 %');
+	await expect(reseller.getByRole('button')).toHaveCount(1);
+	await expect(labelHint('Marge revendeur').locator('svg.lucide-info')).toBeVisible();
 	await labelHint('Marge revendeur').hover();
 	await expect(tooltip).toHaveText('Objectif : 45 %');
+	await expect(block('Marge directe').locator('.text-warning')).toHaveCount(0);
+	await labelHint('Marge directe').hover();
+	await expect(tooltip).toHaveText('Objectif : 70 %');
 	await block('Prix HT').getByRole('button').hover();
-	await expect(tooltip).toContainText('54,00 €');
+	await expect(tooltip).toContainText('54,55 €');
 	await page.getByRole('cell').getByRole('button', { name: 'Coût', exact: true }).hover();
 	await expect(tooltip).toContainText('aucune offre');
 	await expect(page.getByRole('row').filter({ hasText: 'Boîte kraft' })).toContainText('0,40 €');
 	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
 	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
-	await expect(recipeElements(page)).toHaveText(['Boîte kraft', 'Câble textile']);
+	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Boîte kraft', 'Câble textile']);
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
 	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
 	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
-	await expect(incomplete).toContainText('≥ 12,40 €');
+	await expect(incomplete).toContainText('≥ 32,76 €');
 	await incompleteHint(
 		incomplete.getByRole('cell').filter({ hasText: 'NUV-LAM-M-CA' }).getByRole('button')
 	);
 	await expect(
-		incomplete.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+		incomplete.getByRole('cell').filter({ hasText: '≤ 39,9 %' }).getByRole('button')
 	).toHaveCount(0);
 	await expect(
 		variantRow(page, 'NUV-LAM-L-LI')
@@ -881,9 +1174,9 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	await breadcrumb(page).click();
 	const product = rows(page).first();
 	await expect(product).toContainText('≥ 120,00 €');
-	await expect(product).toContainText('≤ 38 %');
+	await expect(product).toContainText('≤ 39,9 %');
 	await expect(
-		product.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+		product.getByRole('cell').filter({ hasText: '≤ 39,9 %' }).getByRole('button')
 	).toHaveCount(0);
 	await incompleteHint(
 		product.getByRole('cell').filter({ hasText: 'Lampe Nuvo' }).getByRole('button')
@@ -898,26 +1191,26 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 });
 
 test('a negative margin uses the error colour, but zero below target only warns', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([['M', 'Café']]);
-	api.variantFigures.set(1, {
-		product_variant_id: 1,
-		price: '20',
-		reseller_price: '16',
-		complete: true,
-		unpriced_lines: 0,
-		manufacturing_cost: {
-			printing: '0',
-			materials: '0',
-			packaging: '0',
-			labour: '20',
-			total: '20'
-		},
-		direct_margin: { rate: '0', under_target: true },
-		reseller_margin: { rate: '-0.25', under_target: true }
-	});
-	await open(page, api, '/products/1/versions/2/variants/1');
+	await seedLamp(api, [['M', 'Café']]);
+	created(
+		await api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { labour_time: '3600', reseller_divider: '1.25' }
+		})
+	);
+	created(
+		await api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } },
+				body: { price: '20' }
+			}
+		)
+	);
+	await page.goto('/products/1/versions/2/variants/1');
 	const negative = page.getByText('-25 %', { exact: true });
 	await expect(negative).toHaveClass(/text-destructive/);
 	await expect(negative).not.toHaveClass(/text-warning/);
@@ -927,13 +1220,14 @@ test('a negative margin uses the error colour, but zero below target only warns'
 });
 
 test('adds a variant and a copy, keeping their SKUs while their values change', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp();
+	const { colourEntries } = await seedLamp(api);
 	const dialog = page.getByRole('dialog', { name: 'Nouvelle variante' });
 	const sku = dialog.locator('#variant-sku');
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
 	await expect(sku).toHaveText('NUV-LAM-M-CA');
 	await pickValue(page, dialog, 'Taille', 'L');
@@ -955,7 +1249,7 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 		.setInputFiles({ name: 'lampe.png', mimeType: 'image/png', buffer: Buffer.from('png') });
 	await expect(page.getByRole('img', { name: 'NUV-LAM-L-CA' })).toBeVisible();
 	await expect
-		.poll(() => api.variants[0])
+		.poll(async () => (await variantsOf(api, 1, 2))[0])
 		.toMatchObject({ price: '189', weight: '1100', photo_file_id: expect.any(Number) });
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
@@ -977,8 +1271,13 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	await copy.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-BL' })).toBeVisible();
-	expect(api.variants[1]).toMatchObject({ price: '189', weight: '1100' });
-	expect(api.variants[1].photo_file_id).not.toBe(api.variants[0].photo_file_id);
+
+	const list = await variantsOf(api, 1, 2);
+	const first = list.find((variant) => variant.id === 1)!;
+	const second = list.find((variant) => variant.id === 2)!;
+
+	expect(second).toMatchObject({ price: '189', weight: '1100' });
+	expect(second.photo_file_id).not.toBe(first.photo_file_id);
 
 	// L Café becomes L Lin: its SKU stays, and the one its values make is free.
 	await page.goto('/products/1/versions/2/variants/1');
@@ -989,9 +1288,14 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	// L Blé becomes L Café, whose SKU L Lin still has.
 	await page.goto('/products/1/versions/2/variants/2');
 	await pickValue(page, page.locator('main'), 'Couleur', 'Café');
-	const cafe = api.referentials.find((item) => item.name === 'Couleur')!.entries[0];
+	const cafe = colourEntries[0];
 
-	await expect.poll(() => api.variants[1].values[1].value_id).toBe(cafe.id);
+	await expect
+		.poll(
+			async () =>
+				(await variantsOf(api, 1, 2)).find((variant) => variant.id === 2)!.values[1].value_id
+		)
+		.toBe(cafe.id);
 	await page.reload();
 	await expect(page.getByRole('combobox', { name: 'Couleur' })).toHaveText('Café');
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-BL' })).toBeVisible();
@@ -1001,15 +1305,25 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	await page.getByRole('button', { name: 'Régénérer le SKU' }).click();
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-LI' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Régénérer le SKU' })).toHaveCount(0);
-	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-L-LI', 'NUV-LAM-L-BL']);
+	expect((await variantsOf(api, 1, 2)).map((variant) => variant.sku)).toEqual([
+		'NUV-LAM-L-BL',
+		'NUV-LAM-L-LI'
+	]);
 });
 
-test('a copy can leave out its photo, characteristics and price', async ({ page }) => {
-	const api = withLamp([['M', 'Café']]);
+test('a copy can leave out its photo, characteristics and price', async ({ page, api }) => {
+	await seedLamp(api, [['M', 'Café']]);
+	created(
+		await api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } },
+				body: { price: '140', weight: '750' }
+			}
+		)
+	);
 
-	api.variants[0].price = '140';
-	api.variants[0].weight = '750';
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await variantRow(page, 'NUV-LAM-M-CA').getByRole('button', { name: 'Dupliquer' }).click();
 
 	const copy = page.getByRole('dialog', { name: 'Dupliquer' });
@@ -1019,17 +1333,23 @@ test('a copy can leave out its photo, characteristics and price', async ({ page 
 	await copy.getByRole('button', { name: 'Créer' }).click();
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
 	await expect(page.locator('#variant-price')).toHaveValue('');
-	expect(api.variants[1]).toMatchObject({ price: null, weight: null });
+	expect((await variantsOf(api, 1, 2)).find((variant) => variant.id === 2)).toMatchObject({
+		price: null,
+		weight: null
+	});
 });
 
-test('lists, searches, sorts and deletes the variants of the current version', async ({ page }) => {
-	const api = withLamp([
+test('lists, searches, sorts and deletes the variants of the current version', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [
 		['M', 'Café'],
 		['M', 'Blé'],
 		['L', 'Lin']
 	]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText([
 		'NUV-LAM-L-LI',
 		'NUV-LAM-M-BL',
@@ -1050,23 +1370,27 @@ test('lists, searches, sorts and deletes the variants of the current version', a
 	await expect(confirmation).toContainText('Supprimer NUV-LAM-M-BL ?');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(variantRow(page, 'NUV-LAM-M-BL')).toHaveCount(0);
-	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-M-CA', 'NUV-LAM-L-LI']);
+	expect((await variantsOf(api, 1, 2)).map((variant) => variant.sku)).toEqual([
+		'NUV-LAM-L-LI',
+		'NUV-LAM-M-CA'
+	]);
 
 	await variantRow(page, 'NUV-LAM-L-LI').getByRole('cell').nth(2).click();
 	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/3$/);
 });
 
 test('unpicking a value or removing an option lists the variants deleted with it', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([
+	await seedLamp(api, [
 		['M', 'Café'],
 		['L', 'Café'],
 		['M', 'Blé']
 	]);
 	const confirmation = page.getByRole('alertdialog');
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await page.locator('#option-1-values').click();
 	await page.getByRole('option', { name: 'Café', exact: true }).click();
 	await expect(confirmation).toContainText('Supprimer Café ?');
@@ -1077,7 +1401,7 @@ test('unpicking a value or removing an option lists the variants deleted with it
 	await expect(page.getByRole('listbox')).toBeHidden();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText(['NUV-LAM-M-BL']);
-	expect(api.variants.map((variant) => variant.sku)).toEqual(['NUV-LAM-M-BL']);
+	expect((await variantsOf(api, 1, 2)).map((variant) => variant.sku)).toEqual(['NUV-LAM-M-BL']);
 
 	await page.getByRole('heading', { name: 'Lampe Nuvo' }).click();
 	await expect(page.getByRole('listbox')).toBeHidden();
@@ -1094,18 +1418,19 @@ test('unpicking a value or removing an option lists the variants deleted with it
 	await expect(confirmation).toContainText('NUV-LAM-M-BL');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page.getByText('Aucune variante')).toBeVisible();
-	expect(api.variants).toEqual([]);
+	expect(await variantsOf(api, 1, 2)).toEqual([]);
 });
 
 test('a new version starts from the variants of the previous one, which keep their SKUs', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([
+	await seedLamp(api, [
 		['M', 'Café'],
 		['L', 'Lin']
 	]);
 
-	await open(page, api, '/products/1');
+	await page.goto('/products/1');
 	await addVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
 	await expect(page.getByRole('link', { name: /^NUV-LAM-/ })).toHaveText([
@@ -1114,23 +1439,30 @@ test('a new version starts from the variants of the previous one, which keep the
 	]);
 	await expect(variantRow(page, 'NUV-LAM-M-CA')).toContainText('M · Café');
 
-	const lamp = api.products[0];
+	const currentVersionId = (await productOf(api, 1)).current_version_id!;
 
-	expect(
-		api.variants.filter((variant) => variant.product_version_id === lamp.current_version_id)
-	).toHaveLength(2);
+	expect(await variantsOf(api, 1, currentVersionId)).toHaveLength(2);
 });
 
 test('the Products list counts the variants and unfolds them, each opening its page', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([
+	await seedLamp(api, [
 		['M', 'Café'],
 		['L', 'Lin']
 	]);
+	created(
+		await api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 2 } },
+				body: { price: '189' }
+			}
+		)
+	);
 
-	api.variants[1].price = '189';
-	await open(page, api);
+	await page.goto('/products');
 
 	const lamp = rows(page).first();
 
@@ -1163,10 +1495,16 @@ async function addRecipeLine(page: Page, element: string, quantity: string, fila
 	await expect(page.locator('#line-new-element')).toHaveCount(0);
 }
 
-test('previews the cost of a complete recipe line without saving it', async ({ page }) => {
-	const api = withLamp([['M', 'Café']]);
-	api.recipeCostPreview = { cost: { best_price: '1.21', best_quality: '1.98' } };
-	await open(page, api, '/products/1/versions/2/variants/1');
+test('previews the cost of a complete recipe line without saving it', async ({ page, api }) => {
+	await seedLamp(api, [['M', 'Café']]);
+	const supplier = created(await api.POST('/api/suppliers', { body: { name: 'Filéo' } }));
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: 1 } },
+			body: { supplier_id: supplier.id, lot_price: '13.2', quantity_per_lot: '10' }
+		})
+	);
+	await page.goto('/products/1/versions/2/variants/1');
 	await page.getByRole('button', { name: 'Nouvel élément' }).click();
 	await page.locator('#line-new-element').click();
 	await page.getByRole('option', { name: 'Câble textile', exact: true }).click();
@@ -1174,7 +1512,7 @@ test('previews the cost of a complete recipe line without saving it', async ({ p
 	await expect(
 		page.getByRole('row').filter({ has: page.locator('#line-new-element') })
 	).toContainText('1,98 €');
-	expect(api.recipeLines).toHaveLength(0);
+	expect(await recipeOf(api, 1)).toHaveLength(0);
 });
 
 /** The elements of the recipe shown, in the order of its rows. */
@@ -1182,29 +1520,37 @@ function recipeElements(page: Page) {
 	return page.locator('[id^="line-"][id$="-element"]');
 }
 
-/** The recipe of the variant `variant` in the fake API: what each line uses, and how much of it. */
-function recipeOf(api: FakeApi, variant: number) {
-	return api.recipeLines
-		.filter((line) => line.product_variant_id === variant)
-		.map((line) =>
-			line.kind === 'printed_piece'
-				? {
-						kind: line.kind,
-						printed_piece_id: line.printed_piece_id,
-						printed_piece_version_id: line.printed_piece_version_id,
-						filament_id: line.filament_id,
-						count: line.count
-					}
-				: { kind: line.kind, material_id: line.material_id, quantity: line.quantity }
-		);
+/** The recipe of the variant `variant` in the API: what each line uses, and how much of it. */
+async function recipeOf(api: Client, variant: number) {
+	const lines = created(
+		await api.GET(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: variant } }
+			}
+		)
+	);
+
+	return lines.map((line) =>
+		line.kind === 'printed_piece'
+			? {
+					kind: line.kind,
+					printed_piece_id: line.printed_piece_id,
+					printed_piece_version_id: line.printed_piece_version_id,
+					filament_id: line.filament_id,
+					count: line.count
+				}
+			: { kind: line.kind, material_id: line.material_id, quantity: line.quantity }
+	);
 }
 
 test('saves the recipe through the API, grouped, and edits and removes its lines', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([['M', 'Café']]);
+	await seedLamp(api, [['M', 'Café']]);
 
-	await open(page, api, '/products/1/versions/2/variants/1');
+	await page.goto('/products/1/versions/2/variants/1');
 	await expect(page.getByText("Rien pour l'instant")).toBeVisible();
 
 	// Lines take the units of their element and show no cost.
@@ -1214,8 +1560,7 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 	await addRecipeLine(page, 'Câble textile', '150');
 	await expect(page.getByRole('columnheader', { name: 'Coût' })).toBeVisible();
 	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Câble textile', 'Boîte kraft']);
-	expect(recipeOf(api, 1)).toEqual([
-		{ kind: 'material', material_id: 2, quantity: '1' },
+	expect(await recipeOf(api, 1)).toEqual([
 		{
 			kind: 'printed_piece',
 			printed_piece_id: 1,
@@ -1223,7 +1568,8 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 			filament_id: 1,
 			count: 1
 		},
-		{ kind: 'material', material_id: 1, quantity: '1.5' }
+		{ kind: 'material', material_id: 1, quantity: '1.5' },
+		{ kind: 'material', material_id: 2, quantity: '1' }
 	]);
 
 	// The lines stay, grouped, and each field saves as it changes.
@@ -1239,9 +1585,8 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 	await page.locator('[id^="line-"][id$="-filament"]').click();
 	await page.getByRole('option', { name: 'Ardoise', exact: true }).click();
 	await expect
-		.poll(() => recipeOf(api, 1))
+		.poll(async () => recipeOf(api, 1))
 		.toEqual([
-			{ kind: 'material', material_id: 2, quantity: '1' },
 			{
 				kind: 'printed_piece',
 				printed_piece_id: 1,
@@ -1249,8 +1594,17 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 				filament_id: 2,
 				count: 3
 			},
-			{ kind: 'material', material_id: 1, quantity: '2' }
+			{ kind: 'material', material_id: 1, quantity: '2' },
+			{ kind: 'material', material_id: 2, quantity: '1' }
 		]);
+
+	// The saved recipe edits survive a reload from Rust and PostgreSQL.
+	await page.reload();
+	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Câble textile', 'Boîte kraft']);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
+	await expect(page.locator('[id^="line-"][id$="-quantity"]').nth(0)).toHaveValue('3');
+	await expect(page.locator('[id^="line-"][id$="-quantity"]').nth(1)).toHaveValue('200');
+	await expect(page.locator('[id^="line-"][id$="-filament"]')).toHaveText('Filix PLA Ardoise');
 
 	// The table sorts by a column, then removes a line once confirmed.
 	await page.getByRole('button', { name: 'Élément', exact: true }).click();
@@ -1262,14 +1616,14 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 		.click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect(recipeElements(page)).toHaveText(['Câble textile', 'NUV-SOCLE-M']);
-	expect(recipeOf(api, 1)).toHaveLength(2);
+	expect(await recipeOf(api, 1)).toHaveLength(2);
 });
 
-test('refuses a second line of the same element, telling why on its row', async ({ page }) => {
-	const api = withLamp([['M', 'Café']]);
+test('refuses a second line of the same element, telling why on its row', async ({ page, api }) => {
+	await seedLamp(api, [['M', 'Café']]);
 	const taken = 'Cette variante a déjà une ligne de cet élément : modifiez plutôt sa quantité.';
 
-	await open(page, api, '/products/1/versions/2/variants/1');
+	await page.goto('/products/1/versions/2/variants/1');
 	await addRecipeLine(page, 'Câble textile', '150');
 	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Sable');
 	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Ardoise');
@@ -1283,12 +1637,16 @@ test('refuses a second line of the same element, telling why on its row', async 
 	await expect(
 		page.getByRole('row').filter({ has: page.locator('#line-new-element') })
 	).toContainText(taken);
-	expect(recipeOf(api, 1)).toHaveLength(3);
+	expect(await recipeOf(api, 1)).toHaveLength(3);
 
 	// A piece printed in the filament of another line of its version is refused on its row.
-	const slateLine = api.recipeLines.find(
-		(line) => line.kind === 'printed_piece' && line.filament_id === 2
+	const lines = created(
+		await api.GET(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } } }
+		)
 	);
+	const slateLine = lines.find((line) => line.kind === 'printed_piece' && line.filament_id === 2);
 	const slate = page
 		.getByRole('row')
 		.filter({ has: page.locator(`#line-${slateLine?.id}-filament`) });
@@ -1297,20 +1655,35 @@ test('refuses a second line of the same element, telling why on its row', async 
 	await page.getByRole('option', { name: 'Sable', exact: true }).click();
 	await expect(slate).toContainText(taken);
 	await expect(slate.locator('[id$="-filament"]')).toContainText('Ardoise');
-	expect(recipeOf(api, 1).filter((line) => line.kind === 'printed_piece')).toEqual([
+	expect((await recipeOf(api, 1)).filter((line) => line.kind === 'printed_piece')).toEqual([
 		expect.objectContaining({ filament_id: 1 }),
 		expect.objectContaining({ filament_id: 2 })
 	]);
 });
 
 test('a new variant can start from another recipe, and a copy takes its recipe unless unticked', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([['M', 'Café']]);
+	await seedLamp(api, [['M', 'Café']]);
 
-	api.addRecipeLine(1, { kind: 'material', material_id: 1, quantity: '1.5' });
-	api.addRecipeLine(1, { kind: 'material', material_id: 2, quantity: '1' });
-	await open(page, api, '/products/1');
+	const recipePath = {
+		params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } }
+	};
+
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ ...recipePath, body: { kind: 'material', material_id: 1, quantity: '1.5' } }
+		)
+	);
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ ...recipePath, body: { kind: 'material', material_id: 2, quantity: '1' } }
+		)
+	);
+	await page.goto('/products/1');
 
 	// A new variant starts with an empty recipe unless another one is picked.
 	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
@@ -1326,7 +1699,7 @@ test('a new variant can start from another recipe, and a copy takes its recipe u
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
 	await expect(recipeElements(page)).toHaveText(['Câble textile', 'Boîte kraft']);
-	expect(recipeOf(api, 2)).toEqual(recipeOf(api, 1));
+	expect(await recipeOf(api, 2)).toEqual(await recipeOf(api, 1));
 
 	// A copy takes the recipe of its source, unless unticked.
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
@@ -1348,5 +1721,5 @@ test('a new variant can start from another recipe, and a copy takes its recipe u
 	await copy.getByRole('button', { name: 'Créer' }).click();
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-M-LI' })).toBeVisible();
 	await expect(page.getByText("Rien pour l'instant")).toBeVisible();
-	expect(recipeOf(api, 4)).toEqual([]);
+	expect(await recipeOf(api, 4)).toEqual([]);
 });

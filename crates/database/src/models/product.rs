@@ -10,7 +10,7 @@ use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, NewEntity,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{
@@ -249,13 +249,13 @@ impl From<ProductPatch> for crate::FieldPatch<Product, ProductPatch> {
 }
 
 impl<C: Connection> Repository<Product> for C {
-    async fn apply(&mut self, mut row: Product, patch: ProductPatch) -> Result<Product, Error> {
+    async fn apply(transaction: &mut Transaction<'_>, mut row: Product, patch: ProductPatch) -> Result<Product, Error> {
         let category_id = match &patch.category {
-            Some(category) => self.repository::<ReferentialEntry>().resolve(category).await?,
+            Some(category) => transaction.repository::<ReferentialEntry>().resolve(category).await?,
             None => row.category_id,
         };
         let collection_id = match &patch.collection {
-            Some(collection) => self.repository::<ReferentialEntry>().resolve(collection).await?,
+            Some(collection) => transaction.repository::<ReferentialEntry>().resolve(collection).await?,
             None => row.collection_id,
         };
 
@@ -263,7 +263,7 @@ impl<C: Connection> Repository<Product> for C {
         let code = match (&name, row.code) {
             (None, _) => None,
             (Some(_), Some(code)) => Some(code),
-            (Some(name), None) => Some(self.repository::<Product>().code_of(name).await?),
+            (Some(name), None) => Some(transaction.repository::<Product>().code_of(name).await?),
         };
 
         row.category_id = category_id;
@@ -467,6 +467,52 @@ mod tests {
             |row| &row.name,
         )
         .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_failed_application_rolls_back_named_references_it_created(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let product = database
+            .repository::<Product>()
+            .insert(&NewProduct {
+                name: None,
+                ..product("Desk")
+            })
+            .await
+            .unwrap();
+        let entries_before = database
+            .repository::<ReferentialEntry>()
+            .fetch_all()
+            .await
+            .unwrap()
+            .len();
+
+        let result = database
+            .repository::<Product>()
+            .patch(
+                product.id,
+                ProductPatch {
+                    category: Some(ReferentialEntryRef::Name(name("Furniture"))),
+                    name: Some(Some(name("123"))),
+                    ..Default::default()
+                },
+            )
+            .await;
+
+        assert!(result.is_err());
+        assert_eq!(
+            database
+                .repository::<ReferentialEntry>()
+                .fetch_all()
+                .await
+                .unwrap()
+                .len(),
+            entries_before
+        );
+        assert_eq!(
+            database.repository::<Product>().fetch_by_id(product.id).await.unwrap(),
+            product
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

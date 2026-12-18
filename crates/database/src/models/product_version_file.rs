@@ -10,7 +10,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Validated,
+    SqlCompat, Transaction, Validated,
     handle::AsRepository,
     models::{
         File, FileId, FileTypes, ProductId, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
@@ -292,12 +292,12 @@ impl From<ProductVersionFilePatch> for crate::FieldPatch<ProductVersionFile, Pro
 
 impl<C: Connection> Repository<ProductVersionFile> for C {
     async fn apply(
-        &mut self,
+        transaction: &mut Transaction<'_>,
         mut row: ProductVersionFile,
         patch: ProductVersionFilePatch,
     ) -> Result<ProductVersionFile, Error> {
         let file_type_id = match &patch.file_type {
-            Some(file_type) => Some(self.repository::<ReferentialEntry>().resolve(file_type).await?),
+            Some(file_type) => Some(transaction.repository::<ReferentialEntry>().resolve(file_type).await?),
             None => row.file_type_id,
         };
 

@@ -265,13 +265,11 @@ where
     for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<E, Filter = E::Filter>,
     <E::Base as Entity>::New: crate::NewEntity<E>,
 {
-    async fn patch(&mut self, (parent, id): (E::Parent, E::Id), patch: E::Patch) -> Result<Record<Child<E>>, Error> {
-        let mut transaction = self.begin().await?;
-        E::lock_parent(parent, &mut transaction).await?;
-        E::lock_child(parent, id, &mut transaction).await?;
-        let record = transaction.repository::<E>().patch(id, patch).await?;
-        transaction.commit().await?;
-        Ok(Child::under(parent, record))
+    async fn apply(transaction: &mut Transaction<'_>, row: Child<E>, patch: E::Patch) -> Result<Child<E>, Error> {
+        Ok(Child(
+            <Transaction<'_> as Repository<E>>::apply(transaction, row.0, patch).await?,
+            row.1,
+        ))
     }
 
     async fn context(&mut self, row: &Child<E>, stored: Option<&Record<Child<E>>>) -> Result<E::Context, Error> {

@@ -8,7 +8,7 @@ use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, NewEntity,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
@@ -252,9 +252,13 @@ impl From<FilamentPatch> for crate::FieldPatch<Filament, FilamentPatch> {
 }
 
 impl<C: Connection> Repository<Filament> for C {
-    async fn apply(&mut self, mut row: Filament, patch: FilamentPatch) -> Result<Filament, Error> {
+    async fn apply(
+        transaction: &mut Transaction<'_>,
+        mut row: Filament,
+        patch: FilamentPatch,
+    ) -> Result<Filament, Error> {
         let kind_id = match &patch.kind {
-            Some(kind) => Some(self.repository::<ReferentialEntry>().resolve(kind).await?),
+            Some(kind) => Some(transaction.repository::<ReferentialEntry>().resolve(kind).await?),
             None => row.kind_id,
         };
 

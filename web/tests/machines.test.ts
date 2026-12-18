@@ -1,7 +1,10 @@
 import type { Page } from '@playwright/test';
 
-import { expect, test } from './coverage.js';
-import { FakeApi, type MachineSeed, type PieceSeed, type ProductSeed } from './fake-api.js';
+import type { components } from '../src/lib/api/schema.js';
+import { created, type Client } from './seed.js';
+import { expect, test } from './services.js';
+
+type NewMachine = components['schemas']['Machine'];
 
 const LIST = '/machines?tab=machines';
 
@@ -22,7 +25,7 @@ const model = {
 };
 
 /** A machine nicknamed `nickname`, of the first model in the first environment unless `fields` say otherwise. */
-function machine(nickname: string, fields: Partial<MachineSeed> = {}): MachineSeed {
+function machine(nickname: string, fields: Partial<NewMachine> = {}): NewMachine {
 	return {
 		nickname,
 		machine_model_id: 1,
@@ -32,32 +35,85 @@ function machine(nickname: string, fields: Partial<MachineSeed> = {}): MachineSe
 		nozzle_diameter: '400',
 		purchase_date: null,
 		printed_time: '0',
+		state: 'available',
 		...fields
 	};
 }
 
-/** A fake API with two environments, two models, `machines`, `pieces` and `products`. */
-function fakeApi(
-	machines: MachineSeed[] = [],
-	pieces: PieceSeed[] = [],
-	products: ProductSeed[] = []
+/** Seeds two environments, two models, `list` of machines, and optional products. */
+async function seedMachines(
+	api: Client,
+	list: NewMachine[] = [],
+	products: { category: string; collection: string; name?: string; prices: string[] }[] = []
 ) {
-	return new FakeApi(
-		[environment, { ...environment, name: 'Atelier maison', fixed_costs: '0' }],
-		[model, { ...model, name: 'H2D', power_consumption: '200' }],
-		machines,
-		[],
-		{},
-		[],
-		pieces,
-		[],
-		products
+	created(await api.POST('/api/environments', { body: environment }));
+	created(
+		await api.POST('/api/environments', {
+			body: { ...environment, name: 'Atelier maison', fixed_costs: '0' }
+		})
+	);
+	created(await api.POST('/api/machine-models', { body: model }));
+	created(
+		await api.POST('/api/machine-models', {
+			body: { ...model, name: 'H2D', power_consumption: '200' }
+		})
+	);
+	for (const body of list) created(await api.POST('/api/machines', { body }));
+	for (const item of products) {
+		const product = created(
+			await api.POST('/api/products', {
+				body: {
+					category: { name: item.category },
+					collection: { name: item.collection },
+					...(item.name ? { name: item.name } : {})
+				}
+			})
+		);
+
+		for (const price of item.prices) {
+			created(
+				await api.POST('/api/products/{product_id}/versions', {
+					params: { path: { product_id: product.id } },
+					body: {
+						price,
+						reseller_divider: '2.2',
+						labour_time: '1800',
+						environment_id: 1
+					}
+				})
+			);
+		}
+	}
+}
+
+async function readMachine(api: Client, id: number) {
+	return created(
+		await api.GET('/api/machines/{machine_id}', { params: { path: { machine_id: id } } })
 	);
 }
 
-async function open(page: Page, api: FakeApi, path = LIST) {
-	await api.install(page);
-	await page.goto(path);
+async function allMachines(api: Client) {
+	return created(await api.GET('/api/machines'));
+}
+
+async function allEnvironments(api: Client) {
+	return created(await api.GET('/api/environments')).records;
+}
+
+/** The bodies the page sends from now on to create or change a machine, in order. */
+function savedMachines(page: Page) {
+	const bodies: unknown[] = [];
+
+	page.on('request', (request) => {
+		if (
+			['POST', 'PATCH'].includes(request.method()) &&
+			/^\/api\/machines(\/\d+)?$/.test(new URL(request.url()).pathname)
+		) {
+			bodies.push(request.postDataJSON());
+		}
+	});
+
+	return bodies;
 }
 
 function rows(page: Page) {
@@ -79,9 +135,10 @@ async function changeState(page: Page, scope: ReturnType<Page['locator']>, state
 }
 
 test('lists machines with their model and environment, sorting, search and pages of 15 rows', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([
+	await seedMachines(api, [
 		machine('Bambi'),
 		machine('Krakken', { machine_model_id: 2, environment_id: 2, nozzle_diameter: '600' }),
 		...Array.from({ length: 14 }, (_, index) =>
@@ -89,7 +146,7 @@ test('lists machines with their model and environment, sorting, search and pages
 		)
 	]);
 
-	await open(page, api);
+	await page.goto(LIST);
 
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toHaveText(
@@ -112,11 +169,14 @@ test('lists machines with their model and environment, sorting, search and pages
 });
 
 test('adds a machine, then shows its figures and saves its fields on its page', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi();
+	await seedMachines(api);
 
-	await open(page, api);
+	const saved = savedMachines(page);
+
+	await page.goto(LIST);
 	await expect(rows(page)).toContainText(["Aucune machine pour l'instant"]);
 	await page.getByRole('button', { name: 'Nouvelle machine' }).click();
 
@@ -133,7 +193,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
-	expect(api.savedMachines[0]).toMatchObject({
+	expect(saved[0]).toMatchObject({
 		nickname: 'Bambi',
 		machine_model_id: 1,
 		environment_id: 2,
@@ -142,20 +202,17 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 		printed_time: '5400'
 	});
 	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
-	await expect(page.getByText('Disponible')).toBeVisible();
-	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
+	await expect(content(page).getByText('Disponible')).toBeVisible();
+	await expect(page.getByText(/0,09\s€\/h/)).toBeVisible();
 	await expect(page.getByText(/^0\s%$/)).toBeVisible();
 
 	await page.locator('#machine-parts').fill('45');
 	await page.locator('#machine-parts').press('Tab');
 	await page.locator('#machine-date').fill('2025-03-14');
 	await page.locator('#machine-date').press('Tab');
-	await expect.poll(() => api.machines[0].purchase_date).toBe('2025-03-14');
-	expect(api.machines[0]).toMatchObject({ additional_parts: '45', state: 'available' });
-	expect(api.savedMachines.slice(1)).toEqual([
-		{ additional_parts: '45' },
-		{ purchase_date: '2025-03-14' }
-	]);
+	await expect.poll(async () => (await readMachine(api, 1)).purchase_date).toBe('2025-03-14');
+	expect(await readMachine(api, 1)).toMatchObject({ additional_parts: '45', state: 'available' });
+	expect(saved.slice(1)).toEqual([{ additional_parts: '45' }, { purchase_date: '2025-03-14' }]);
 
 	await page.reload();
 	await expect(page.locator('#machine-parts')).toHaveValue('45');
@@ -164,13 +221,13 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await expect(page.locator('#machine-environment')).toHaveText('Atelier maison');
 });
 
-test('shows the lifetime used with the tone the API rates it', async ({ page }) => {
-	const api = fakeApi([
-		machine('Vieille', { printed_time: '67014000', lifetime_used: '0.85', lifetime: 'ageing' }),
-		machine('Origine', { printed_time: '98550000', lifetime_used: '1.25', lifetime: 'worn_out' })
+test('shows the lifetime used with the tone the API rates it', async ({ page, api }) => {
+	await seedMachines(api, [
+		machine('Vieille', { printed_time: '67014000' }),
+		machine('Origine', { printed_time: '98550000' })
 	]);
 
-	await open(page, api, '/machines/machines/1');
+	await page.goto('/machines/machines/1');
 	await expect(page.getByText(/^85\s%$/)).toBeVisible();
 	await expect(page.locator('[data-slot="progress"] > div')).toHaveClass(/bg-warning/);
 
@@ -180,14 +237,18 @@ test('shows the lifetime used with the tone the API rates it', async ({ page }) 
 });
 
 test('changes a state from the list and from the page, through the machine patch', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+	await seedMachines(api, [machine('Bambi'), machine('Krakken')]);
 
-	await open(page, api);
+	const saved = savedMachines(page);
+
+	await page.goto(LIST);
 	await changeState(page, rows(page).filter({ hasText: 'Bambi' }), 'En panne');
 
-	await expect.poll(() => api.savedMachines).toEqual([{ state: 'broken' }]);
+	await expect.poll(async () => (await readMachine(api, 1)).state).toBe('broken');
+	expect(saved).toEqual([{ state: 'broken' }]);
 	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
 
 	await page.reload();
@@ -197,22 +258,23 @@ test('changes a state from the list and from the page, through the machine patch
 	await expect(page).toHaveURL(/\/machines\/machines\/2$/);
 	await changeState(page, content(page), 'En maintenance');
 
-	await expect.poll(() => api.machines[1].state).toBe('maintenance');
-	expect(api.savedMachines.at(-1)).toEqual({ state: 'maintenance' });
+	await expect.poll(async () => (await readMachine(api, 2)).state).toBe('maintenance');
+	expect(saved.at(-1)).toEqual({ state: 'maintenance' });
 	await page.reload();
 	await expect(content(page)).toContainText('En maintenance');
 });
 
 test('model and environment pages list their machines, and their lists count them', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([
+	await seedMachines(api, [
 		machine('Bambi'),
 		machine('Krakken', { environment_id: 2 }),
 		machine('Vieille', { machine_model_id: 2 })
 	]);
 
-	await open(page, api, '/machines?tab=models');
+	await page.goto('/machines?tab=models');
 	await expect(rows(page).filter({ hasText: 'P1S' }).getByRole('cell').nth(4)).toHaveText('2');
 	await expect(rows(page).filter({ hasText: 'H2D' }).getByRole('cell').nth(4)).toHaveText('1');
 
@@ -240,7 +302,7 @@ test('model and environment pages list their machines, and their lists count the
 	await expect(attached).toHaveCount(2);
 	await expect(attached.last()).toHaveText(/Vieille\s*Bambu Lab H2D/);
 	await changeState(page, attached.last(), 'En panne');
-	await expect.poll(() => api.machines[2].state).toBe('broken');
+	await expect.poll(async () => (await readMachine(api, 3)).state).toBe('broken');
 
 	await attached.last().getByRole('link').click();
 	await expect(page).toHaveURL(/\/machines\/machines\/3$/);
@@ -248,15 +310,16 @@ test('model and environment pages list their machines, and their lists count the
 });
 
 test('deleting an environment without a replacement deletes its machines and product versions', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi(
+	await seedMachines(
+		api,
 		[machine('Bambi'), machine('Krakken'), machine('Ailleurs', { environment_id: 2 })],
-		[],
 		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }]
 	);
 
-	await open(page, api, '/machines?tab=environments');
+	await page.goto('/machines?tab=environments');
 	await rows(page)
 		.filter({ hasText: 'Local Lorient' })
 		.getByRole('button', { name: 'Supprimer' })
@@ -295,22 +358,23 @@ test('deleting an environment without a replacement deletes its machines and pro
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
-	expect(api.products).toHaveLength(0);
+	expect(created(await api.GET('/api/products')).records).toHaveLength(0);
 	await page.getByRole('tab', { name: 'Machines' }).click();
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('Ailleurs');
 });
 
 test('deleting an environment with a replacement moves its machines and product versions there', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi(
+	await seedMachines(
+		api,
 		[machine('Bambi')],
-		[],
 		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }]
 	);
 
-	await open(page, api, '/machines?tab=environments');
+	await page.goto('/machines?tab=environments');
 	await rows(page)
 		.filter({ hasText: 'Local Lorient' })
 		.getByRole('button', { name: 'Supprimer' })
@@ -335,17 +399,22 @@ test('deleting an environment with a replacement moves its machines and product 
 	expect(new URL((await deletion).url()).searchParams.get('replacement_id')).toBe('2');
 
 	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
-	expect(api.environments.map((item) => item.name)).toEqual(['Atelier maison']);
-	expect(api.machines.map((item) => item.environment_id)).toEqual([2]);
-	expect(api.products[0].versions.map((version) => version.environment_id)).toEqual([2]);
+	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Atelier maison']);
+	expect((await allMachines(api)).map((item) => item.environment_id)).toEqual([2]);
+	expect(
+		created(
+			await api.GET('/api/products/{product_id}/versions', { params: { path: { product_id: 1 } } })
+		).map((version) => version.environment_id)
+	).toEqual([2]);
 });
 
 test('a replacement deleted meanwhile changes nothing and the confirmation reads its lists again', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi')]);
+	await seedMachines(api, [machine('Bambi')]);
 
-	await open(page, api, '/machines?tab=environments');
+	await page.goto('/machines?tab=environments');
 	await rows(page)
 		.filter({ hasText: 'Local Lorient' })
 		.getByRole('button', { name: 'Supprimer' })
@@ -361,7 +430,9 @@ test('a replacement deleted meanwhile changes nothing and the confirmation reads
 		'line-through'
 	);
 	// Another tab deletes the replacement while the confirmation is open.
-	await page.evaluate(() => fetch('/api/environments/2', { method: 'DELETE' }));
+	await api.DELETE('/api/environments/{environment_id}', {
+		params: { path: { environment_id: 2 } }
+	});
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(confirmation).toContainText("Ce remplacement n'existe plus");
@@ -370,28 +441,32 @@ test('a replacement deleted meanwhile changes nothing and the confirmation reads
 		'text-decoration-line',
 		'line-through'
 	);
-	expect(api.environments.map((item) => item.name)).toEqual(['Local Lorient']);
-	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
+	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Local Lorient']);
+	expect((await allMachines(api)).map((item) => item.nickname)).toEqual(['Bambi']);
 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(confirmation).toBeHidden();
-	expect(api.environments).toHaveLength(0);
-	expect(api.machines).toHaveLength(0);
+	expect(await allEnvironments(api)).toHaveLength(0);
+	expect(await allMachines(api)).toHaveLength(0);
 });
 
-test('deleting a model lists the machines and print profiles deleted with it', async ({ page }) => {
-	const api = fakeApi(
-		[machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })],
-		[
-			{
-				reference: 'ONDRA-SOCLE-M',
-				files: [
-					{ name: 'socle-v1.3mf', content: 'v1' },
-					{ name: 'socle-v2.3mf', content: 'v2' }
-				]
-			},
-			{ reference: 'AUTRE-PIECE' }
-		]
+test('deleting a model lists the machines and print profiles deleted with it', async ({
+	page,
+	api
+}) => {
+	await seedMachines(api, [machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })]);
+
+	const piece1 = created(
+		await api.POST('/api/printed-pieces', { body: { reference: 'ONDRA-SOCLE-M' } })
+	);
+	const v2 = created(
+		await api.POST('/api/printed-pieces/{printed_piece_id}/versions', {
+			params: { path: { printed_piece_id: piece1.id } },
+			body: {}
+		})
+	);
+	const piece2 = created(
+		await api.POST('/api/printed-pieces', { body: { reference: 'AUTRE-PIECE' } })
 	);
 	const profile = {
 		nozzle_diameter: '400',
@@ -401,12 +476,31 @@ test('deleting a model lists the machines and print profiles deleted with it', a
 		quality: 5
 	};
 
-	api.printProfiles.push(
-		{ ...profile, id: 1, machine_model_id: 1, printed_piece_version_id: 2 },
-		{ ...profile, id: 2, machine_model_id: 2, printed_piece_version_id: 3 }
+	created(
+		await api.POST(
+			'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+			{
+				params: { path: { printed_piece_id: piece1.id, printed_piece_version_id: v2.id } },
+				body: { ...profile, machine_model_id: 1 }
+			}
+		)
+	);
+	created(
+		await api.POST(
+			'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+			{
+				params: {
+					path: {
+						printed_piece_id: piece2.id,
+						printed_piece_version_id: piece2.current_version.id
+					}
+				},
+				body: { ...profile, machine_model_id: 2 }
+			}
+		)
 	);
 
-	await open(page, api, '/machines?tab=models');
+	await page.goto('/machines?tab=models');
 	await rows(page).filter({ hasText: 'P1S' }).getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
@@ -417,24 +511,46 @@ test('deleting a model lists the machines and print profiles deleted with it', a
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'P1S' })).toHaveCount(0);
-	expect(api.printProfiles.map((profile) => profile.id)).toEqual([2]);
+	expect(
+		created(
+			await api.GET(
+				'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+				{ params: { path: { printed_piece_id: piece1.id, printed_piece_version_id: v2.id } } }
+			)
+		)
+	).toHaveLength(0);
+	expect(
+		created(
+			await api.GET(
+				'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+				{
+					params: {
+						path: {
+							printed_piece_id: piece2.id,
+							printed_piece_version_id: piece2.current_version.id
+						}
+					}
+				}
+			)
+		).map((item) => item.id)
+	).toEqual([2]);
 });
 
-test('deletes a machine from the list', async ({ page }) => {
-	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+test('deletes a machine from the list', async ({ page, api }) => {
+	await seedMachines(api, [machine('Bambi'), machine('Krakken')]);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await rows(page).filter({ hasText: 'Bambi' }).getByRole('button', { name: 'Supprimer' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page)).toHaveCount(1);
-	expect(api.machines.map((item) => item.nickname)).toEqual(['Krakken']);
+	expect((await allMachines(api)).map((item) => item.nickname)).toEqual(['Krakken']);
 });
 
-test('says why a machine request failed from its error code', async ({ page }) => {
-	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+test('says why a machine request failed from its error code', async ({ page, api }) => {
+	await seedMachines(api, [machine('Bambi'), machine('Krakken')]);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await rows(page)
 		.filter({ hasText: 'Krakken' })
 		.getByRole('button', { name: 'Dupliquer' })
@@ -449,7 +565,7 @@ test('says why a machine request failed from its error code', async ({ page }) =
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
 	await expect(dialog).toBeVisible();
-	expect(api.machines).toHaveLength(2);
+	expect(await allMachines(api)).toHaveLength(2);
 
 	await page.goto('/machines/machines/2');
 	await page.locator('#machine-name').fill('Bambi');
@@ -461,7 +577,7 @@ test('says why a machine request failed from its error code', async ({ page }) =
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
 });
 
-/** Holds the requests `matches` keeps until `release` is called, then lets the fake API answer them. */
+/** Holds the requests `matches` keeps until `release` is called, then lets the API answer them. */
 async function hold(page: Page, url: string, matches: (method: string) => boolean) {
 	let release!: () => void;
 	let started!: () => void;
@@ -481,34 +597,34 @@ async function hold(page: Page, url: string, matches: (method: string) => boolea
 }
 
 test('a machine opened while its environment saves shows the figures of the saved environment', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi')]);
+	await seedMachines(api, [machine('Bambi')]);
 
-	await open(page, api, '/machines/environments/1');
+	await page.goto('/machines/environments/1');
 
 	const save = await hold(page, '**/api/environments/1', (method) => method === 'PATCH');
 
-	await page.locator('#environment-labour-rate').fill('25');
+	await page.locator('#environment-fixed-costs').fill('900');
 	await page.getByRole('main').getByRole('link', { name: 'Bambi' }).click();
 	await save.held;
 	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
-	// The fake API only stores figures; the saved environment makes the machine cost more.
-	api.machines[0].hourly_cost = '1.03';
 	save.release();
 
-	await expect(page.getByText(/1,03\s€\/h/)).toBeVisible();
-	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
+	await expect(page.getByText(/3,61\s€\/h/)).toBeVisible();
+	await expect(page.getByText(/1,85\s€\/h/)).toHaveCount(0);
 });
 
 test('a machine read while its environment save ends shows the figures of the saved environment', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi')]);
+	await seedMachines(api, [machine('Bambi')]);
 	let answer!: () => void;
 	const answered = new Promise<void>((resolve) => (answer = resolve));
 
-	await open(page, api, '/machines/environments/1');
+	await page.goto('/machines/environments/1');
 
 	const save = await hold(page, '**/api/environments/1', (method) => method === 'PATCH');
 
@@ -516,20 +632,18 @@ test('a machine read while its environment save ends shows the figures of the sa
 	await page.route('**/api/machines/1', async (route) => {
 		if (route.request().method() !== 'GET') return route.fallback();
 
-		const before = { ...api.machines[0] };
+		const response = await route.fetch();
+		const before: unknown = await response.json();
 
 		await page.unroute('**/api/machines/1');
 		await answered;
 
-		return route.fulfill({ json: before });
+		return route.fulfill({ response, json: before });
 	});
-	await page.locator('#environment-labour-rate').fill('25');
+	await page.locator('#environment-fixed-costs').fill('900');
 	await page.getByRole('main').getByRole('link', { name: 'Bambi' }).click();
 	await save.held;
 	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
-
-	// The fake API only stores figures; the saved environment makes the machine cost more.
-	api.machines[0].hourly_cost = '1.03';
 
 	const saved = page.waitForResponse(
 		(response) =>
@@ -540,14 +654,14 @@ test('a machine read while its environment save ends shows the figures of the sa
 	await saved;
 	answer();
 
-	await expect(page.getByText(/1,03\s€\/h/)).toBeVisible();
-	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
+	await expect(page.getByText(/3,61\s€\/h/)).toBeVisible();
+	await expect(page.getByText(/1,85\s€\/h/)).toHaveCount(0);
 });
 
-test('the list opened while a state saves shows the saved state', async ({ page }) => {
-	const api = fakeApi([machine('Bambi')]);
+test('the list opened while a state saves shows the saved state', async ({ page, api }) => {
+	await seedMachines(api, [machine('Bambi')]);
 
-	await open(page, api, '/machines/machines/1');
+	await page.goto('/machines/machines/1');
 	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
 
 	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
@@ -561,11 +675,16 @@ test('the list opened while a state saves shows the saved state', async ({ page 
 	await expect(rows(page).filter({ hasText: 'Bambi' })).toContainText('En panne');
 });
 
-test('a failed state save is sent again with the next save, like any field', async ({ page }) => {
-	const api = fakeApi([machine('Bambi')]);
+test('a failed state save is sent again with the next save, like any field', async ({
+	page,
+	api
+}) => {
+	await seedMachines(api, [machine('Bambi')]);
+
+	const saved = savedMachines(page);
 	let failures = 1;
 
-	await open(page, api, '/machines/machines/1');
+	await page.goto('/machines/machines/1');
 	await page.route('**/api/machines/1', (route) =>
 		route.request().method() === 'PATCH' && failures-- > 0
 			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
@@ -579,24 +698,40 @@ test('a failed state save is sent again with the next save, like any field', asy
 		page.getByText("L'API ne peut pas répondre pour l'instant ; réessayez plus tard.")
 	).toBeVisible();
 	await expect(badge).toHaveText('En panne');
-	expect(api.machines[0].state).toBe('available');
+	expect((await readMachine(api, 1)).state).toBe('available');
 
 	await page.locator('#machine-name').fill('Bambino');
 	await page.locator('#machine-name').press('Tab');
 	await expect(page.getByRole('heading', { name: 'Bambino' })).toBeVisible();
-	await expect.poll(() => api.machines[0].state).toBe('broken');
-	expect(api.savedMachines).toEqual([{ nickname: 'Bambino', state: 'broken' }]);
+	await expect.poll(async () => (await readMachine(api, 1)).state).toBe('broken');
+	expect(saved.at(-1)).toEqual({ nickname: 'Bambino', state: 'broken' });
 	await expect(badge).toHaveText('En panne');
 });
 
-test('shows exact amounts rounded only for display', async ({ page }) => {
-	const api = new FakeApi(
-		[{ ...environment, electricity_price: '0.064999999999999999987', labour_rate: '20.005' }],
-		[model],
-		[machine('Bambi', { hourly_cost: '0.064999999999999999987' })]
+test('shows exact amounts rounded only for display', async ({ page, api }) => {
+	created(await api.PATCH('/api/settings', { body: { overhead_rate: '0' } }));
+	created(
+		await api.POST('/api/environments', {
+			body: {
+				...environment,
+				electricity_price: '0.064999999999999999987',
+				fixed_costs: '0',
+				labour_rate: '20.005'
+			}
+		})
+	);
+	created(
+		await api.POST('/api/machine-models', {
+			body: { ...model, power_consumption: '1000', maintenance_cost: '0' }
+		})
+	);
+	created(
+		await api.POST('/api/machines', {
+			body: machine('Bambi', { purchase_price: '0', additional_parts: '0' })
+		})
 	);
 
-	await open(page, api, '/machines/machines/1');
+	await page.goto('/machines/machines/1');
 	await expect(page.getByText(/^0,06\s€\/h$/)).toBeVisible();
 
 	await page.goto('/machines?tab=environments');
@@ -605,15 +740,16 @@ test('shows exact amounts rounded only for display', async ({ page }) => {
 });
 
 test('a late list of what a deletion touches never shows in a deletion asked after it', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi', { environment_id: 2 })]);
+	await seedMachines(api, [machine('Bambi', { environment_id: 2 })]);
 	let release!: () => void;
 	let started!: () => void;
 	const released = new Promise<void>((resolve) => (release = resolve));
 	const held = new Promise<void>((resolve) => (started = resolve));
 
-	await open(page, api, '/machines?tab=environments');
+	await page.goto('/machines?tab=environments');
 	await page.route('**/api/environments/2/deletion-impact', async (route) => {
 		started();
 		await released;
@@ -647,14 +783,14 @@ test('a late list of what a deletion touches never shows in a deletion asked aft
 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
-	expect(api.environments.map((item) => item.name)).toEqual(['Atelier maison']);
-	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
+	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Atelier maison']);
+	expect((await allMachines(api)).map((item) => item.nickname)).toEqual(['Bambi']);
 });
 
-test('a save in flight never delays the lists it does not change', async ({ page }) => {
-	const api = fakeApi([machine('Bambi')]);
+test('a save in flight never delays the lists it does not change', async ({ page, api }) => {
+	await seedMachines(api, [machine('Bambi')]);
 
-	await open(page, api, '/machines/machines/1');
+	await page.goto('/machines/machines/1');
 	await expect(page.getByRole('heading', { name: 'Bambi' })).toBeVisible();
 
 	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
@@ -673,10 +809,12 @@ test('a save in flight never delays the lists it does not change', async ({ page
 	await expect(rows(page).first()).toContainText('Bambino');
 });
 
-test('a save ending never discards a field still being typed', async ({ page }) => {
-	const api = fakeApi([machine('Bambi')]);
+test('a save ending never discards a field still being typed', async ({ page, api }) => {
+	await seedMachines(api, [machine('Bambi')]);
 
-	await open(page, api, '/machines/machines/1');
+	const saved = savedMachines(page);
+
+	await page.goto('/machines/machines/1');
 	await expect(page.locator('#machine-parts')).toHaveValue('45');
 
 	const save = await hold(page, '**/api/machines/1', (method) => method === 'PATCH');
@@ -686,45 +824,48 @@ test('a save ending never discards a field still being typed', async ({ page }) 
 	await save.held;
 	await page.locator('#machine-parts').fill('99');
 
-	const saved = page.waitForResponse(
+	const finished = page.waitForResponse(
 		(response) => response.request().method() === 'PATCH' && response.ok()
 	);
 
 	save.release();
-	await saved;
+	await finished;
 	await expect(page.getByRole('heading', { name: 'Bambino' })).toBeVisible();
 	await expect(page.locator('#machine-parts')).toHaveValue('99');
 	await expect(page.locator('#machine-parts')).toBeFocused();
 
 	await page.locator('#machine-parts').press('Tab');
-	await expect.poll(() => api.machines[0].additional_parts).toBe('99');
-	expect(api.savedMachines).toEqual([{ nickname: 'Bambino' }, { additional_parts: '99' }]);
-	expect(api.machines[0].nickname).toBe('Bambino');
+	await expect.poll(async () => (await readMachine(api, 1)).additional_parts).toBe('99');
+	expect(saved).toEqual([{ nickname: 'Bambino' }, { additional_parts: '99' }]);
+	expect((await readMachine(api, 1)).nickname).toBe('Bambino');
 });
 
-test('saves cleared additional parts and purchase date as null', async ({ page }) => {
-	const api = fakeApi([machine('Bambi', { purchase_date: '2025-03-14' })]);
+test('saves cleared additional parts and purchase date as null', async ({ page, api }) => {
+	await seedMachines(api, [machine('Bambi', { purchase_date: '2025-03-14' })]);
 
-	await open(page, api, '/machines/machines/1');
+	const saved = savedMachines(page);
+
+	await page.goto('/machines/machines/1');
 	await expect(page.locator('#machine-date')).toHaveValue('2025-03-14');
 
 	await page.locator('#machine-parts').fill('');
 	await page.locator('#machine-parts').press('Tab');
-	await expect.poll(() => api.machines[0].additional_parts).toBeNull();
+	await expect.poll(async () => (await readMachine(api, 1)).additional_parts).toBeNull();
 
 	await page.locator('#machine-date').fill('');
 	await page.locator('#machine-date').press('Tab');
-	await expect.poll(() => api.machines[0].purchase_date).toBeNull();
-	expect(api.savedMachines).toEqual([{ additional_parts: null }, { purchase_date: null }]);
+	await expect.poll(async () => (await readMachine(api, 1)).purchase_date).toBeNull();
+	expect(saved).toEqual([{ additional_parts: null }, { purchase_date: null }]);
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 
 test('a held machine save never blocks another machine, its counts or the machines of an environment', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi'), machine('Krakken', { environment_id: 2 })]);
+	await seedMachines(api, [machine('Bambi'), machine('Krakken', { environment_id: 2 })]);
 
-	await open(page, api, '/machines/machines/2');
+	await page.goto('/machines/machines/2');
 	await expect(page.getByRole('heading', { name: 'Krakken' })).toBeVisible();
 	await page.getByRole('link', { name: 'Machines' }).first().click();
 	await rows(page).filter({ hasText: 'Bambi' }).getByRole('link').click();
@@ -742,7 +883,7 @@ test('a held machine save never blocks another machine, its counts or the machin
 	await expect(page).toHaveURL(/\/machines\/machines\/2$/);
 	await expect(page.getByRole('heading', { name: 'Krakken' })).toBeVisible();
 	await expect(page.locator('#machine-name')).toHaveValue('Krakken');
-	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
+	await expect(page.getByText(/0,09\s€\/h/)).toBeVisible();
 
 	await page.getByRole('link', { name: 'Machines' }).first().click();
 	await page.getByRole('tab', { name: 'Environnements' }).click();
@@ -762,11 +903,12 @@ test('a held machine save never blocks another machine, its counts or the machin
 });
 
 test('moving a machine updates the counts and the costs of the machines it leaves', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+	await seedMachines(api, [machine('Bambi'), machine('Krakken')]);
 
-	await open(page, api, '/machines/machines/2');
+	await page.goto('/machines/machines/2');
 	await expect(page.getByRole('heading', { name: 'Krakken' })).toBeVisible();
 	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
 	await page.getByRole('link', { name: 'Machines' }).first().click();
@@ -784,8 +926,6 @@ test('moving a machine updates the counts and the costs of the machines it leave
 	await page.goBack();
 	await expect(page).toHaveURL(/\/machines\/machines\/2$/);
 	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
-	// The fake API only stores figures; alone in Local Lorient, Krakken bears all its fixed costs.
-	api.machines[1].hourly_cost = '1.8498630072';
 	save.release();
 
 	await expect(page.getByText(/1,85\s€\/h/)).toBeVisible();
@@ -793,11 +933,12 @@ test('moving a machine updates the counts and the costs of the machines it leave
 });
 
 test('a deletion reads its list again when the window regains focus, keeping a machine that moved away', async ({
-	page
+	page,
+	api
 }) => {
-	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
+	await seedMachines(api, [machine('Bambi'), machine('Krakken')]);
 
-	await open(page, api, '/machines?tab=environments');
+	await page.goto('/machines?tab=environments');
 
 	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
 
@@ -811,14 +952,13 @@ test('a deletion reads its list again when the window regains focus, keeping a m
 
 	await expect(confirmation).toContainText('Bambi');
 	// Another tab moves Bambi away while the confirmation is open, then the user comes back.
-	await page.evaluate(async () => {
-		await fetch('/api/machines/1', {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ environment_id: 2 })
-		});
-		window.dispatchEvent(new Event('focus'));
-	});
+	created(
+		await api.PATCH('/api/machines/{machine_id}', {
+			params: { path: { machine_id: 1 } },
+			body: { environment_id: 2 }
+		})
+	);
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 	await expect(confirmation).not.toContainText('Bambi');
 	await expect(confirmation).toContainText('Krakken');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
@@ -828,5 +968,5 @@ test('a deletion reads its list again when the window regains focus, keeping a m
 	await page.getByRole('tab', { name: 'Machines' }).click();
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('Bambi');
-	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
+	expect((await allMachines(api)).map((item) => item.nickname)).toEqual(['Bambi']);
 });

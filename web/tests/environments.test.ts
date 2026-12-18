@@ -1,11 +1,14 @@
 import type { Page, Request } from '@playwright/test';
 
-import { expect, test } from './coverage.js';
-import { FakeApi } from './fake-api.js';
+import type { components } from '../src/lib/api/schema.js';
+import { created, type Client } from './seed.js';
+import { expect, test } from './services.js';
+
+type NewEnvironment = components['schemas']['Environment'];
 
 const LIST = '/machines?tab=environments';
 
-const workshop = {
+const workshop: NewEnvironment = {
 	name: 'Atelier maison',
 	electricity_price: '0.18',
 	usage: '0.5',
@@ -13,9 +16,37 @@ const workshop = {
 	labour_rate: '15'
 };
 
-async function open(page: Page, api: FakeApi, path = LIST) {
-	await api.install(page);
-	await page.goto(path);
+/** Adds `list` in order, so the first gets the identifier 1. */
+async function addEnvironments(api: Client, list: NewEnvironment[]) {
+	for (const body of list) created(await api.POST('/api/environments', { body }));
+}
+
+async function environment(api: Client, id: number) {
+	return created(
+		await api.GET('/api/environments/{environment_id}', {
+			params: { path: { environment_id: id } }
+		})
+	);
+}
+
+async function environments(api: Client) {
+	return created(await api.GET('/api/environments')).records;
+}
+
+/** The bodies the page sends from now on to create or change an environment, in order. */
+function savedEnvironments(page: Page) {
+	const bodies: unknown[] = [];
+
+	page.on('request', (request) => {
+		if (
+			['POST', 'PATCH'].includes(request.method()) &&
+			/^\/api\/environments(\/\d+)?$/.test(new URL(request.url()).pathname)
+		) {
+			bodies.push(request.postDataJSON());
+		}
+	});
+
+	return bodies;
 }
 
 function rows(page: Page) {
@@ -25,8 +56,8 @@ function rows(page: Page) {
 		.filter({ hasNot: page.getByRole('columnheader') });
 }
 
-test('lists environments with sorting, search and pages of 15 rows', async ({ page }) => {
-	const api = new FakeApi([
+test('lists environments with sorting, search and pages of 15 rows', async ({ page, api }) => {
+	await addEnvironments(api, [
 		workshop,
 		{ ...workshop, name: 'Local Lorient', labour_rate: '20', fixed_costs: '5400' },
 		...Array.from({ length: 15 }, (_, index) => ({
@@ -36,7 +67,7 @@ test('lists environments with sorting, search and pages of 15 rows', async ({ pa
 		}))
 	]);
 
-	await open(page, api);
+	await page.goto(LIST);
 
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toContainText('Atelier maison');
@@ -66,10 +97,13 @@ test('lists environments with sorting, search and pages of 15 rows', async ({ pa
 	await expect(rows(page)).toContainText(['Aucun environnement']);
 });
 
-test('adds an environment, edits it on its page and deletes it from the list', async ({ page }) => {
-	const api = new FakeApi();
+test('adds an environment, edits it on its page and deletes it from the list', async ({
+	page,
+	api
+}) => {
+	const saved = savedEnvironments(page);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await expect(rows(page)).toContainText(["Aucun environnement pour l'instant"]);
 
 	await page.getByRole('button', { name: 'Nouvel environnement' }).click();
@@ -86,11 +120,11 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
 	await expect(page.getByRole('heading', { name: 'Local Lorient' })).toBeVisible();
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
-	expect(api.saved[0]).toMatchObject({ usage: '0.35', fixed_costs: '5400' });
+	expect(saved[0]).toMatchObject({ usage: '0.35', fixed_costs: '5400' });
 
 	await page.locator('#environment-labour-rate').fill('22.5');
 	await page.locator('#environment-labour-rate').press('Tab');
-	await expect.poll(() => api.environments[0].labour_rate).toBe('22.5');
+	await expect.poll(async () => (await environment(api, 1)).labour_rate).toBe('22.5');
 
 	const fixedCosts = page.locator('#environment-fixed-costs');
 
@@ -126,13 +160,13 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(lorient).toHaveCount(0);
-	expect(api.environments).toHaveLength(0);
+	expect(await environments(api)).toHaveLength(0);
 });
 
-test('saves cleared fixed costs as 0 on creation and on the page', async ({ page }) => {
-	const api = new FakeApi();
+test('saves cleared fixed costs as 0 on creation and on the page', async ({ page, api }) => {
+	const saved = savedEnvironments(page);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await page.getByRole('button', { name: 'Nouvel environnement' }).click();
 
 	const dialog = page.getByRole('dialog');
@@ -144,31 +178,36 @@ test('saves cleared fixed costs as 0 on creation and on the page', async ({ page
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
-	expect(api.saved[0]).not.toHaveProperty('fixed_costs');
-	expect(api.environments[0].fixed_costs).toBeNull();
+	expect(saved[0]).not.toHaveProperty('fixed_costs');
+	expect((await environment(api, 1)).fixed_costs).toBeNull();
 
 	const fixedCosts = page.locator('#environment-fixed-costs');
 
 	await fixedCosts.fill('450');
 	await fixedCosts.press('Tab');
-	await expect.poll(() => api.environments[0].fixed_costs).toBe('5400');
+	await expect.poll(async () => (await environment(api, 1)).fixed_costs).toBe('5400');
 
 	await fixedCosts.fill('');
 	await fixedCosts.press('Tab');
-	await expect.poll(() => api.environments[0].fixed_costs).toBeNull();
-	expect(api.saved.at(-1)).toEqual({ fixed_costs: null });
+	await expect.poll(async () => (await environment(api, 1)).fixed_costs).toBeNull();
+	expect(saved.at(-1)).toEqual({ fixed_costs: null });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 
-test('serializes delayed environment saves without losing the newer values', async ({ page }) => {
-	const api = new FakeApi([workshop]);
+test('serializes delayed environment saves without losing the newer values', async ({
+	page,
+	api
+}) => {
+	await addEnvironments(api, [workshop]);
+
+	const saved = savedEnvironments(page);
 	let startFirstPatch!: () => void;
 	let finishFirstPatch!: () => void;
 	const firstPatchStarted = new Promise<void>((resolve) => (startFirstPatch = resolve));
 	const firstPatchFinished = new Promise<void>((resolve) => (finishFirstPatch = resolve));
 	let patches = 0;
 
-	await open(page, api, '/machines/environments/1');
+	await page.goto('/machines/environments/1');
 	await page.route('**/api/environments/1', async (route) => {
 		if (route.request().method() !== 'PATCH' || patches++ > 0) return route.fallback();
 
@@ -190,8 +229,9 @@ test('serializes delayed environment saves without losing the newer values', asy
 	await fixedCosts.fill('-1');
 	finishFirstPatch();
 
-	await expect.poll(() => api.saved.length).toBe(2);
-	expect(api.saved).toEqual([{ electricity_price: '0.25' }, { labour_rate: '25' }]);
+	await expect.poll(() => saved.length).toBe(2);
+	expect(saved).toEqual([{ electricity_price: '0.25' }, { labour_rate: '25' }]);
+	await expect.poll(async () => (await environment(api, 1)).labour_rate).toBe('25');
 	await page.reload();
 	await expect(electricity).toHaveValue('0.25');
 	await expect(labourRate).toHaveValue('25');
@@ -199,28 +239,31 @@ test('serializes delayed environment saves without losing the newer values', asy
 });
 
 test('does not restore an environment from an older list response after deletion', async ({
-	page
+	page,
+	api
 }) => {
-	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
+	await addEnvironments(api, [workshop, { ...workshop, name: 'Local Lorient' }]);
+
 	let finishFirstRefresh!: () => void;
 	const firstRefreshFinished = new Promise<void>((resolve) => (finishFirstRefresh = resolve));
 	let captureRefresh!: (request: Request) => void;
 	const firstRefreshCaptured = new Promise<Request>((resolve) => (captureRefresh = resolve));
 	let holdNextRefresh = false;
 
-	await open(page, api);
+	await page.goto(LIST);
 	await expect(rows(page)).toHaveCount(2);
 	await page.route('**/api/environments', async (route) => {
 		if (route.request().method() !== 'GET' || !holdNextRefresh) return route.fallback();
 
 		holdNextRefresh = false;
 
-		const stale = structuredClone(api.environments);
+		const response = await route.fetch();
+		const body = (await response.json()) as { records: unknown[]; total: number };
 
-		expect(stale).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
+		expect(body.records).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
 		captureRefresh(route.request());
 		await firstRefreshFinished;
-		return route.fulfill({ json: { records: stale, total: stale.length } });
+		return route.fulfill({ response, json: body });
 	});
 
 	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
@@ -233,7 +276,7 @@ test('does not restore an environment from an older list response after deletion
 	await expect(confirm).toBeEnabled();
 	holdNextRefresh = true;
 	await confirm.click();
-	await expect.poll(() => api.environments.length).toBe(1);
+	await expect.poll(async () => (await environments(api)).length).toBe(1);
 	await expect(atelier).toHaveCount(0);
 
 	const heldRefresh = await firstRefreshCaptured;
@@ -241,7 +284,7 @@ test('does not restore an environment from an older list response after deletion
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Annuler' }).click();
 	await lorient.getByRole('button', { name: 'Supprimer' }).click();
 	await confirm.click();
-	await expect.poll(() => api.environments.length).toBe(0);
+	await expect.poll(async () => (await environments(api)).length).toBe(0);
 	await expect(lorient).toHaveCount(0);
 	finishFirstRefresh();
 
@@ -259,10 +302,10 @@ test('does not restore an environment from an older list response after deletion
 	await expect(lorient).toHaveCount(0);
 });
 
-test('duplicates an environment through the dialog, then opens the copy', async ({ page }) => {
-	const api = new FakeApi([workshop]);
+test('duplicates an environment through the dialog, then opens the copy', async ({ page, api }) => {
+	await addEnvironments(api, [workshop]);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 
 	const dialog = page.getByRole('dialog');
@@ -273,20 +316,20 @@ test('duplicates an environment through the dialog, then opens the copy', async 
 
 	await expect(page).toHaveURL(/\/machines\/environments\/2$/);
 	await expect(page.getByRole('heading', { name: 'Atelier maison (copie)' })).toBeVisible();
-	expect(api.environments[1]).toMatchObject({ ...workshop, name: 'Atelier maison (copie)' });
+	expect(await environment(api, 2)).toMatchObject({ ...workshop, name: 'Atelier maison (copie)' });
 });
 
-test('says why a request failed from its error code', async ({ page }) => {
-	const api = new FakeApi([workshop, { ...workshop, name: 'Local Lorient' }]);
+test('says why a request failed from its error code', async ({ page, api }) => {
+	await addEnvironments(api, [workshop, { ...workshop, name: 'Local Lorient' }]);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 	await page.getByRole('dialog').locator('#environment-name').fill('Local Lorient');
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
 	await expect(page.getByRole('dialog')).toBeVisible();
-	expect(api.environments).toHaveLength(2);
+	expect(await environments(api)).toHaveLength(2);
 
 	await page.goto('/machines/environments/1');
 	await page.locator('#environment-name').fill('Local Lorient');

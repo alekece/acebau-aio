@@ -138,7 +138,11 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection + RowLock<E>
     fn update(&mut self, id: E::Id, row: crate::Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Applies the patch to the locked row, resolving any named references in the caller's transaction.
-    fn apply(&mut self, row: E, patch: E::Patch) -> impl Future<Output = Result<E, Error>> + Send {
+    fn apply(
+        _transaction: &mut Transaction<'_>,
+        row: E,
+        patch: E::Patch,
+    ) -> impl Future<Output = Result<E, Error>> + Send {
         std::future::ready(patch.into().on(row))
     }
 
@@ -151,7 +155,8 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection + RowLock<E>
             let mut transaction = self.begin().await?;
             let stored = Repository::<E>::lock(&mut transaction, id).await?;
             let stored = Record { id, data: stored };
-            let candidate = Repository::<E>::apply(&mut transaction, stored.data.clone(), patch).await?;
+            let candidate =
+                <Transaction<'_> as Repository<E>>::apply(&mut transaction, stored.data.clone(), patch).await?;
             let row = Repository::<E>::validate_row(&mut transaction, candidate, Some(&stored)).await?;
             let changed = Repository::<E>::update(&mut transaction, id, row).await?;
             transaction.commit().await?;

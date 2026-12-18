@@ -91,6 +91,13 @@ where
     C: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
 {
+    async fn apply(transaction: &mut Transaction<'_>, row: Expanded<E>, patch: E::Patch) -> Result<Expanded<E>, Error> {
+        Ok(Expanded {
+            entity: <Transaction<'_> as Repository<E>>::apply(transaction, row.entity, patch).await?,
+            metadata: row.metadata,
+        })
+    }
+
     async fn context(&mut self, row: &Expanded<E>, stored: Option<&Record<Expanded<E>>>) -> Result<E::Context, Error> {
         let stored = stored.map(|record| Record {
             id: record.id,
@@ -111,13 +118,6 @@ where
         let mut transaction = self.begin().await?;
 
         Repository::<E>::update(&mut transaction, id, Validated::new(row.into_inner().entity)).await?;
-        let expanded = transaction.repository::<Expanded<E>>().fetch_by_id(id).await?;
-        transaction.commit().await?;
-        Ok(expanded)
-    }
-    async fn patch(&mut self, id: E::Id, patch: E::Patch) -> Result<Record<Expanded<E>>, Error> {
-        let mut transaction = self.begin().await?;
-        Repository::<E>::patch(&mut transaction, id, patch).await?;
         let expanded = transaction.repository::<Expanded<E>>().fetch_by_id(id).await?;
         transaction.commit().await?;
         Ok(expanded)

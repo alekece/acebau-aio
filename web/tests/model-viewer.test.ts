@@ -2,24 +2,19 @@ import { readFileSync } from 'node:fs';
 
 import type { Locator, Page } from '@playwright/test';
 
-import { expect, test } from './coverage.js';
-import { FakeApi } from './fake-api.js';
+import { created, upload, type Client } from './seed.js';
+import { expect, test } from './services.js';
 
 /** Opens the page of a piece whose only version holds the sample 3MF model. */
-async function openPiece(page: Page) {
-	const content = readFileSync('static/samples/sample.3mf');
-	const api = new FakeApi(
-		[],
-		[],
-		[],
-		[],
-		{},
-		[],
-		[{ reference: 'ONDRA-SOCLE-L', files: [{ name: 'socle-l.3mf', content }] }]
+async function openPiece(page: Page, api: Client) {
+	const fileId = await upload(api, 'socle-l.3mf', readFileSync('static/samples/sample.3mf'));
+	const piece = created(
+		await api.POST('/api/printed-pieces', {
+			body: { reference: 'ONDRA-SOCLE-L', file_id: fileId }
+		})
 	);
 
-	await api.install(page);
-	await page.goto('/components/pieces/1');
+	await page.goto(`/components/pieces/${piece.id}`);
 }
 
 async function openPreview(page: Page) {
@@ -39,9 +34,10 @@ async function expectRendered(viewer: Locator) {
 }
 
 test('previews a 3MF model in 3D, moves it with the pointer and closes back to the page', async ({
-	page
+	page,
+	api
 }) => {
-	await openPiece(page);
+	await openPiece(page, api);
 	const { dialog, viewer } = await openPreview(page);
 
 	await expect(dialog.getByRole('img', { name: 'ONDRA-SOCLE-L · v1' })).toBeVisible();
@@ -61,21 +57,35 @@ test('previews a 3MF model in 3D, moves it with the pointer and closes back to t
 	await expect(page.getByRole('button', { name: 'Voir en 3D' })).toBeVisible();
 });
 
-test('previews an STL model, and says a STEP model has no preview', async ({ page }) => {
-	const api = new FakeApi(
-		[],
-		[],
-		[],
-		[],
-		{},
-		[],
-		[],
-		[],
-		[{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]
+test('previews an STL model, and says a STEP model has no preview', async ({ page, api }) => {
+	const environment = created(
+		await api.POST('/api/environments', {
+			body: {
+				name: 'Atelier',
+				electricity_price: '0.2',
+				usage: '0.5',
+				labour_rate: '20'
+			}
+		})
+	);
+	const product = created(
+		await api.POST('/api/products', {
+			body: { category: { name: 'Lampe' }, collection: { name: 'Ondra' } }
+		})
 	);
 
-	await api.install(page);
-	await page.goto('/products/1');
+	created(
+		await api.POST('/api/products/{product_id}/versions', {
+			params: { path: { product_id: product.id } },
+			body: {
+				price: '120',
+				reseller_divider: '2.2',
+				labour_time: '1800',
+				environment_id: environment.id
+			}
+		})
+	);
+	await page.goto(`/products/${product.id}`);
 	const input = page.locator('input[type="file"][accept*=".stl"]').first();
 
 	await input.setInputFiles({
@@ -101,7 +111,7 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 	await expect(viewer).toHaveCount(0);
 });
 
-test('shows a failure message when WebGL is unavailable', async ({ page }) => {
+test('shows a failure message when WebGL is unavailable', async ({ page, api }) => {
 	await page.addInitScript(() => {
 		const getContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext')!
 			.value as typeof HTMLCanvasElement.prototype.getContext;
@@ -115,7 +125,7 @@ test('shows a failure message when WebGL is unavailable', async ({ page }) => {
 		} as typeof HTMLCanvasElement.prototype.getContext;
 	});
 
-	await openPiece(page);
+	await openPiece(page, api);
 	const { viewer } = await openPreview(page);
 
 	await expect(viewer).toHaveAttribute('data-status', 'failed');
