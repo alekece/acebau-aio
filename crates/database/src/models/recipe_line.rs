@@ -14,15 +14,15 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, Entity, Error, Executor, Handle, Identity, Previous, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Stored, Transaction, Validated,
     handle::AsRepository,
     models::{
-        FilamentId, MaterialId, MaterialUnit, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariant,
-        ProductVariantId, ProductVersionId,
+        FilamentId, MaterialId, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariant, ProductVariantId,
+        ProductVersionId,
     },
     types::Positive,
 };
-
 /// Why a change to a recipe line breaks a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum RecipeLineError {
@@ -425,18 +425,11 @@ impl<C: Connection> ReadOnlyRepository<RecipeLine> for C {
     }
 }
 
-impl<C: Connection> Repository<RecipeLine> for C {
-    /// Adds a line to the variant's recipe, using its piece's current version when it names none. Fails with
-    /// [`Error::ForeignKeyViolation`] when the variant, the piece, the filament or the material does not exist, or the
-    /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
-    /// material, or its piece version and filament.
-    async fn insert(
-        &mut self,
-        (product_variant_id, new): &(ProductVariantId, NewRecipeLine),
-    ) -> Result<Record<RecipeLine>, Error> {
-        let mut transaction = self.begin().await?;
+impl Stored for RecipeLine {
+    type Effect = ();
 
-        let (element, material_unit) = match *new {
+    async fn create((product_variant_id, new): &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+        let (element, packaging) = match *new {
             NewRecipeLine::PrintedPiece {
                 printed_piece_id,
                 printed_piece_version_id,
@@ -459,50 +452,27 @@ impl<C: Connection> Repository<RecipeLine> for C {
                     count,
                 };
 
-                (element, None)
+                (element, false)
             }
             NewRecipeLine::Material { material_id, quantity } => {
-                let material_unit: MaterialUnit = sqlx::query_scalar("SELECT unit FROM materials WHERE id = $1")
+                let packaging: bool = sqlx::query_scalar("SELECT kind = 'packaging' FROM materials WHERE id = $1")
                     .bind(material_id)
                     .fetch_optional(transaction.executor())
                     .await?
                     .ok_or(Error::ForeignKeyViolation)?;
 
-                (RecipeElement::Material { material_id, quantity }, Some(material_unit))
+                (RecipeElement::Material { material_id, quantity }, packaging)
             }
         };
 
-        let columns = RecipeElementColumns::from(element);
-
-        let id = sqlx::query_scalar(
-            "INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
-             count, material_id, material_unit, quantity) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-        )
-        .bind(product_variant_id)
-        .bind(columns.printed_piece_id)
-        .bind(columns.printed_piece_version_id)
-        .bind(columns.filament_id)
-        .bind(columns.count)
-        .bind(columns.material_id)
-        .bind(material_unit)
-        .bind(columns.quantity)
-        .fetch_one(transaction.executor())
-        .await?;
-
-        let record = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
+        Ok(Self {
+            product_variant_id: *product_variant_id,
+            element,
+            packaging,
+        })
     }
 
-    /// Changes the line as [`Repository::update`] does. Fails with [`Error::RecipeLine`] when the change is of the other
-    /// kind of element than the line's, with [`Error::ForeignKeyViolation`] when the filament does not exist or the
-    /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
-    /// piece version and filament.
-    async fn update(&mut self, id: RecipeLineId, patch: RecipeLinePatch) -> Result<Record<RecipeLine>, Error> {
-        let mut transaction = self.begin().await?;
-
+    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
         sqlx::query_scalar::<_, RecipeLineId>("SELECT id FROM recipe_lines WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(transaction.executor())
@@ -510,30 +480,62 @@ impl<C: Connection> Repository<RecipeLine> for C {
             .ok_or(Error::NotFound)?;
 
         let stored = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
-        let element = patch.apply(stored.element)?;
+        Ok(stored.data)
+    }
 
-        let columns = RecipeElementColumns::from(element);
-
-        sqlx::query(
-            "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, quantity = $5 \
-             WHERE id = $1",
-        )
-        .bind(id)
-        .bind(columns.printed_piece_version_id)
-        .bind(columns.filament_id)
-        .bind(columns.count)
-        .bind(columns.quantity)
-        .execute(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: RecipeLine { element, ..stored.data },
+    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            element: patch.apply(stored.element)?,
+            ..*stored
         })
     }
 
+    async fn write(
+        row: Validated<Self>,
+        previous: Previous<'_, Self>,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<(Record<Self>, Self::Effect), Error> {
+        let columns = RecipeElementColumns::from(row.element);
+        let id = match previous {
+            Previous::New(_) => {
+
+
+                sqlx::query_scalar(
+                    "INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
+                     count, material_id, material_unit, quantity) VALUES ($1, $2, $3, $4, $5, $6, (SELECT unit FROM materials WHERE id = $6), $7) RETURNING id",
+                )
+                .bind(row.product_variant_id)
+                .bind(columns.printed_piece_id)
+                .bind(columns.printed_piece_version_id)
+                .bind(columns.filament_id)
+                .bind(columns.count)
+                .bind(columns.material_id)
+                .bind(columns.quantity)
+                .fetch_one(transaction.executor())
+                .await?
+            }
+            Previous::Stored(old) => {
+                let id = old.id;
+                sqlx::query(
+                    "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, quantity = $5 \
+                     WHERE id = $1",
+                )
+                .bind(id)
+                .bind(columns.printed_piece_version_id)
+                .bind(columns.filament_id)
+                .bind(columns.count)
+                .bind(columns.quantity)
+                .execute(transaction.executor())
+                .await?;
+
+                id
+            }
+        };
+        Ok((transaction.repository::<Self>().fetch_by_id(id).await?, ()))
+    }
+}
+
+impl<C: Connection> Repository<RecipeLine> for C {
     /// Deletes the line for good.
     async fn delete(&mut self, id: RecipeLineId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM recipe_lines WHERE id = $1")
@@ -675,7 +677,7 @@ mod tests {
                 .insert(&NewMaterial {
                     name: name(label),
                     category: None,
-                    unit: MaterialUnit::Metre,
+                    unit: crate::models::MaterialUnit::Metre,
                     kind,
                     note: None,
                 })

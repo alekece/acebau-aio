@@ -2,7 +2,7 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
     models::{
         NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
         ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
@@ -255,7 +255,7 @@ pub async fn list_entries(
 
         let entries = transaction
             .repository::<Expanded<ReferentialEntry>>()
-            .of(referential_id)
+            .child(referential_id)
             .find()
             .await?;
 
@@ -296,12 +296,12 @@ pub async fn create_entry(
     let mut transaction = database.begin().await?;
     let entry = transaction
         .repository::<ReferentialEntry>()
-        .of(referential_id)
+        .child(referential_id)
         .insert(&new)
         .await?;
     let record = transaction
         .repository::<Expanded<ReferentialEntry>>()
-        .of(referential_id)
+        .child(referential_id)
         .fetch_by_id(entry.id)
         .await?;
     transaction.commit().await?;
@@ -330,7 +330,7 @@ pub async fn get_entry(
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
     let record = database
         .repository::<Expanded<ReferentialEntry>>()
-        .of(referential_id)
+        .child(referential_id)
         .fetch_by_id(referential_entry_id)
         .await?;
 
@@ -366,12 +366,12 @@ pub async fn update_entry(
 
         transaction
             .repository::<ReferentialEntry>()
-            .of(referential_id)
+            .child(referential_id)
             .update(referential_entry_id, patch)
             .await?;
         let record = transaction
             .repository::<Expanded<ReferentialEntry>>()
-            .of(referential_id)
+            .child(referential_id)
             .fetch_by_id(referential_entry_id)
             .await?;
 
@@ -408,7 +408,7 @@ pub async fn get_entry_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<ReferentialEntry>()
-        .of(referential_id)
+        .child(referential_id)
         .deletion_impact(referential_entry_id)
         .await?;
 
@@ -445,7 +445,7 @@ pub async fn delete_entry(
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ReferentialEntry>()
-        .of(referential_id)
+        .child(referential_id)
         .delete_with_removed_file_keys(referential_entry_id, query.replacement_id)
         .await?;
 

@@ -80,15 +80,19 @@ pub trait ReadOnlyRepository<T: Identity> {
 }
 
 /// The stored records of type `E`, read and written.
-pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
+pub trait Repository<E: Entity>: ReadOnlyRepository<E> + crate::Writes<E> {
     /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would
     /// duplicate a unique value, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
-    fn insert(&mut self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send;
+    fn insert(&mut self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send {
+        self.persist(crate::Change::Insert(new))
+    }
 
     /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates
     /// of other fields are kept. Fails with [`Error::NotFound`] when it does not exist, [`Error::InvalidValue`] when
     /// the changed record breaks one of its rules, and as [`Repository::insert`] does.
-    fn update(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send;
+    fn update(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send {
+        self.persist(crate::Change::Update(id, patch))
+    }
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;

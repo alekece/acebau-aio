@@ -1,7 +1,7 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferId, OfferItem, OfferPatch,
     },
@@ -279,7 +279,7 @@ pub async fn list_filament_offers(
 
     let offers = transaction
         .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
+        .child(OfferItem::Filament(filament_id))
         .find()
         .await?;
     let prices = transaction.view::<OfferPrice>().find(prices).await?;
@@ -318,7 +318,7 @@ pub async fn add_filament_offer(
     let new = new.into_new_offer()?;
     let offer = transaction
         .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
+        .child(OfferItem::Filament(filament_id))
         .insert(&new)
         .await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
@@ -356,7 +356,7 @@ pub async fn update_filament_offer(
 
     let offer = transaction
         .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
+        .child(OfferItem::Filament(filament_id))
         .update(offer_id, patch)
         .await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
@@ -387,7 +387,7 @@ pub async fn delete_filament_offer(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
+        .child(OfferItem::Filament(filament_id))
         .delete(offer_id)
         .await?;
 

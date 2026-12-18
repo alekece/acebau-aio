@@ -1,7 +1,7 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileId, PrintProfilePatch,
         PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion, PrintedPieceVersionId,
@@ -235,7 +235,7 @@ pub async fn list_printed_piece_versions(
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
     let versions = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .find()
         .await?;
 
@@ -275,7 +275,7 @@ pub async fn add_printed_piece_version(
 
     let version = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .insert(&new)
         .await?;
 
@@ -308,7 +308,7 @@ pub async fn update_printed_piece_version(
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let (version, removed_file_keys) = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .update_with_removed_file_keys(printed_piece_version_id, patch)
         .await?;
 
@@ -340,7 +340,7 @@ pub async fn get_printed_piece_version_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .deletion_impact(printed_piece_version_id)
         .await?;
 
@@ -375,7 +375,7 @@ pub async fn delete_printed_piece_version(
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .delete_with_removed_file_keys(printed_piece_version_id, query.replacement_id)
         .await?;
 
@@ -407,13 +407,13 @@ pub async fn list_print_profiles(
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .fetch_by_id(printed_piece_version_id)
         .await?;
 
     let profiles = transaction
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
+        .child((printed_piece_id, printed_piece_version_id))
         .find()
         .await?;
 
@@ -447,7 +447,7 @@ pub async fn add_print_profile(
 ) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
     let profile = database
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
+        .child((printed_piece_id, printed_piece_version_id))
         .insert(&new)
         .await?;
 
@@ -485,7 +485,7 @@ pub async fn update_print_profile(
 ) -> Result<Json<PrintProfileRecord>, ErrorResponse> {
     let profile = database
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
+        .child((printed_piece_id, printed_piece_version_id))
         .update(print_profile_id, patch)
         .await?;
 
@@ -518,7 +518,7 @@ pub async fn delete_print_profile(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
+        .child((printed_piece_id, printed_piece_version_id))
         .delete(print_profile_id)
         .await?;
 

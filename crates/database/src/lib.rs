@@ -21,6 +21,7 @@ mod repository;
 pub mod serde;
 mod singleton;
 mod sql;
+mod stored;
 #[cfg(test)]
 mod testing;
 pub mod types;
@@ -28,9 +29,8 @@ pub mod views;
 
 use sqlx::migrate::Migrator;
 
-pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
-    child::{Child, ChildRepository, Scoped},
+    child::{Child, ChildOf, Children},
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
     error::{Error, UniqueViolationKind},
@@ -44,7 +44,12 @@ pub use crate::{
     repository::{ReadOnlyRepository, Repository},
     singleton::Singleton,
     sql::TryFromSql,
+    stored::{Change, Writes},
     views::View,
+};
+pub(crate) use crate::{
+    sql::SqlCompat,
+    stored::{Previous, Stored},
 };
 
 /// The migrations that bring a database to the current schema. They only add to it.

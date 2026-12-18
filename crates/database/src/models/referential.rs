@@ -12,7 +12,7 @@ use sqlx::{
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Previous, ReadOnlyRepository, Record, Repository, SqlCompat, Stored, Transaction, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
@@ -310,36 +310,23 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Referential>> for C {
     }
 }
 
-impl<C: Connection> Repository<Referential> for C {
-    /// Stores a new referential the user created, without entries. Fails with [`Error::InvalidValue`] when it is
-    /// plain, and [`Error::UniqueViolation`] when another referential has its name.
-    async fn insert(&mut self, new: &NewReferential) -> Result<Record<Referential>, Error> {
+impl Stored for Referential {
+    type Effect = ();
+
+    async fn create(new: &Self::New, _: &mut Transaction<'_>) -> Result<Self, Error> {
         let referential = Referential {
             kind: ReferentialKind::Custom(new.name.clone()),
             shape: new.shape,
-        }
-        .validate()?;
-
-        let id = sqlx::query_scalar("INSERT INTO referentials (name, shape) VALUES ($1, $2) RETURNING id")
-            .bind(&new.name)
-            .bind(new.shape)
-            .fetch_one(self.executor())
-            .await?;
-
-        Ok(Record {
-            id,
-            data: referential.into_inner(),
-        })
+        };
+        Ok(referential)
     }
 
-    /// Renames a referential the user created; its shape is kept. Fails with [`Error::NotFound`] when it does not
-    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::UniqueViolation`] when another referential has the
-    /// name.
-    async fn update(&mut self, id: ReferentialId, patch: ReferentialPatch) -> Result<Record<Referential>, Error> {
-        let mut transaction = self.begin().await?;
-        let referential = transaction.repository::<Referential>().lock(id).await?;
+    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+        transaction.repository::<Referential>().lock(id).await
+    }
 
-        let ReferentialKind::Custom(name) = referential.kind else {
+    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        let ReferentialKind::Custom(name) = stored.kind.clone() else {
             return Err(ReferentialError::Builtin.into());
         };
 
@@ -347,24 +334,47 @@ impl<C: Connection> Repository<Referential> for C {
 
         let referential = Referential {
             kind: ReferentialKind::Custom(name.clone()),
-            shape: referential.shape,
-        }
-        .validate()?;
+            shape: stored.shape,
+        };
 
-        sqlx::query("UPDATE referentials SET name = $2 WHERE id = $1")
-            .bind(id)
-            .bind(&name)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: referential.into_inner(),
-        })
+        Ok(referential)
     }
 
+    async fn write(
+        row: Validated<Self>,
+        previous: Previous<'_, Self>,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<(Record<Self>, Self::Effect), Error> {
+        let id = match previous {
+            Previous::New(new) => {
+                sqlx::query_scalar("INSERT INTO referentials (name, shape) VALUES ($1, $2) RETURNING id")
+                    .bind(&new.name)
+                    .bind(new.shape)
+                    .fetch_one(transaction.executor())
+                    .await?
+            }
+            Previous::Stored(previous) => {
+                let id = previous.id;
+                let ReferentialKind::Custom(name) = &row.kind else {
+                    return Err(ReferentialError::Builtin.into());
+                };
+                sqlx::query("UPDATE referentials SET name = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(name)
+                    .execute(transaction.executor())
+                    .await?;
+                id
+            }
+        };
+        let record = Record {
+            id,
+            data: row.into_inner(),
+        };
+        Ok((record, ()))
+    }
+}
+
+impl<C: Connection> Repository<Referential> for C {
     /// Deletes a referential the user created for good, with its entries, the options using it as their attribute
     /// and the variants taking one of its values, with their photos unless something else holds them. Fails with
     /// [`Error::NotFound`] when it does not exist, and [`Error::InvalidValue`] when it is built in.

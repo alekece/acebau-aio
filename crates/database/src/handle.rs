@@ -38,10 +38,10 @@ impl<'a, C, T, K> Handle<'a, C, T, K> {
     }
 }
 
-impl<'a, C, T: crate::Child> Handle<'a, C, T, AsRepository> {
+impl<'a, C, T: crate::ChildOf> Handle<'a, C, T, AsRepository> {
     /// Narrows access to children of `parent`, including every identifier in its chain.
-    pub fn of(self, parent: T::Parent) -> crate::Scoped<'a, C, T> {
-        crate::Scoped {
+    pub fn child(self, parent: T::Parent) -> crate::Children<'a, C, T> {
+        crate::Children {
             connection: self.connection,
             parent,
         }

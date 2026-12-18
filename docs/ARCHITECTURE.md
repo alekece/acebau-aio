@@ -58,6 +58,10 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
 ## Data
 
 - PostgreSQL 19, accessed through SQLx.
+- A child addressed by its parent chain uses the same repository as a record addressed by its own identifier.
+  The parent chain is locked before the operation; a record under another parent is not found.
+- Creates and updates validate the complete record and check its rules against related rows in one transaction.
+  Updates apply the patch to the locked row. Related writes, such as a copied recipe, commit or roll back with it.
 - Money and quantities are exact `NUMERIC` values.
 - As text, such as in the configuration, a quantity is a number followed by its unit's symbols (`5 s`, `450 €/mo`).
 - Migrations run at startup. Editing the migration of a table no deployed release has included means a

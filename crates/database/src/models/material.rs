@@ -8,7 +8,7 @@ use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
+    Previous, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Stored, Transaction, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
@@ -251,58 +251,38 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Material>> for C {
     }
 }
 
-impl<C: Connection> Repository<Material> for C {
-    /// Stores a new material, adding a category given by name to the material categories when they lack it.
-    /// Fails with [`Error::UniqueViolation`] when another material has its name, and [`Error::ForeignKeyViolation`] when its
-    /// category is no material category.
-    async fn insert(&mut self, new: &NewMaterial) -> Result<Record<Material>, Error> {
-        let mut transaction = self.begin().await?;
+impl Stored for Material {
+    type Effect = ();
 
+    async fn create(new: &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
         let material = Material {
             name: new.name.clone(),
-            category_id: Material::category_id(new.category.as_ref(), &mut transaction).await?,
+            category_id: Material::category_id(new.category.as_ref(), transaction).await?,
             unit: new.unit,
             kind: new.kind,
             note: new.note.clone(),
-        }
-        .validate()?;
-
-        let id = sqlx::query_scalar(
-            "INSERT INTO materials (name, category_id, unit, kind, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-        )
-        .bind(&material.name)
-        .bind(material.category_id)
-        .bind(material.unit)
-        .bind(material.kind)
-        .bind(&material.note)
-        .fetch_one(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: material.into_inner(),
-        })
+        };
+        Ok(material)
     }
 
-    /// Changes the material as [`Repository::update`] does, adding a category given by name to the material
-    /// categories when they lack it. Fails as [`Repository::insert`] does too, and with
-    /// [`Error::UnitInUse`] when it changes the unit of a material that has offers or recipe lines.
-    async fn update(&mut self, id: MaterialId, patch: MaterialPatch) -> Result<Record<Material>, Error> {
-        let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
-        let mut transaction = self.begin().await?;
-
-        let record: Record<Material> = sqlx::query_as("SELECT * FROM materials WHERE id = $1 FOR UPDATE")
+    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+        sqlx::query_as("SELECT * FROM materials WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(transaction.executor())
             .await?
-            .ok_or(Error::NotFound)?;
+            .ok_or(Error::NotFound)
+    }
 
-        let stored = record.data;
+    async fn apply(
+        _: Self::Id,
+        stored: &Self,
+        patch: Self::Patch,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<Self, Error> {
+        let stored = stored.clone();
 
         let category_id = match patch.category {
-            Some(category) => Material::category_id(category.as_ref(), &mut transaction).await?,
+            Some(category) => Material::category_id(category.as_ref(), transaction).await?,
             None => stored.category_id,
         };
 
@@ -312,27 +292,51 @@ impl<C: Connection> Repository<Material> for C {
             unit: patch.unit.unwrap_or(stored.unit),
             kind: patch.kind.unwrap_or(stored.kind),
             note: patch.note.unwrap_or(stored.note),
-        }
-        .validate()?;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&material.name)
-            .bind(material.category_id)
-            .bind(material.unit)
-            .bind(material.kind)
-            .bind(&material.note)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: material.into_inner(),
-        })
+        };
+        Ok(material)
     }
 
+    async fn write(
+        row: Validated<Self>,
+        previous: Previous<'_, Self>,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<(Record<Self>, Self::Effect), Error> {
+        let id = match previous {
+            Previous::New(_) => sqlx::query_scalar(
+                "INSERT INTO materials (name, category_id, unit, kind, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+            )
+            .bind(&row.name)
+            .bind(row.category_id)
+            .bind(row.unit)
+            .bind(row.kind)
+            .bind(&row.note)
+            .fetch_one(transaction.executor())
+            .await?,
+            Previous::Stored(previous) => {
+                let id = previous.id;
+                let query =
+                    "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
+                sqlx::query(query)
+                    .bind(id)
+                    .bind(&row.name)
+                    .bind(row.category_id)
+                    .bind(row.unit)
+                    .bind(row.kind)
+                    .bind(&row.note)
+                    .execute(transaction.executor())
+                    .await?;
+                id
+            }
+        };
+        let record = Record {
+            id,
+            data: row.into_inner(),
+        };
+        Ok((record, ()))
+    }
+}
+
+impl<C: Connection> Repository<Material> for C {
     async fn delete(&mut self, id: MaterialId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM materials WHERE id = $1")
             .bind(id)
@@ -451,6 +455,39 @@ mod tests {
             kind: MaterialKind::Component,
             note: None,
         }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_refused_write_does_not_create_its_category(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let cable = database
+            .repository::<Material>()
+            .insert(&material("Cable"))
+            .await
+            .unwrap();
+        database
+            .repository::<Material>()
+            .insert(&material("Tape"))
+            .await
+            .unwrap();
+        let before = database.repository::<ReferentialEntry>().fetch_all().await.unwrap();
+
+        let patch = MaterialPatch {
+            name: Some(name("Tape")),
+            category: Some(Some(ReferentialEntryRef::Name(name("Cordage")))),
+            ..Default::default()
+        };
+        let result = database.repository::<Material>().update(cable.id, patch).await;
+
+        assert!(matches!(result, Err(Error::UniqueViolation(_))));
+        assert_eq!(
+            database.repository::<Material>().fetch_by_id(cable.id).await.unwrap(),
+            cable
+        );
+        assert_eq!(
+            database.repository::<ReferentialEntry>().fetch_all().await.unwrap(),
+            before
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

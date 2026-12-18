@@ -1,7 +1,7 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferId, OfferItem, OfferPatch},
 };
 use acebau_unit::Price;
@@ -210,7 +210,7 @@ pub async fn list_material_offers(
 
     let offers = transaction
         .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
+        .child(OfferItem::Material(material_id))
         .find()
         .await?;
 
@@ -240,7 +240,7 @@ pub async fn add_material_offer(
 ) -> Result<(StatusCode, Json<OfferResponse>), ErrorResponse> {
     let offer = database
         .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
+        .child(OfferItem::Material(material_id))
         .insert(&new)
         .await?;
 
@@ -273,7 +273,7 @@ pub async fn update_material_offer(
 ) -> Result<Json<OfferResponse>, ErrorResponse> {
     let offer = database
         .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
+        .child(OfferItem::Material(material_id))
         .update(offer_id, patch)
         .await?;
 
@@ -301,7 +301,7 @@ pub async fn delete_material_offer(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
+        .child(OfferItem::Material(material_id))
         .delete(offer_id)
         .await?;
 

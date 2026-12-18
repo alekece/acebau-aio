@@ -51,19 +51,19 @@ where
     for<'a> Transaction<'a>: Repository<E>,
 {
     let mut expected = database.repository::<E>().fetch_all().await.unwrap();
-    let removed = check_insert(database, &remove, inserted_data).await;
-    let mut changed = check_insert(database, &change, inserted_data).await;
+    let removed = check_insert::<E, D>(database, &remove, inserted_data).await;
+    let mut changed = check_insert::<E, D>(database, &change, inserted_data).await;
     let before = database.repository::<E>().fetch_all().await.unwrap();
     let mut observer = database.clone();
     let mut transaction = database.begin().await.unwrap();
 
     apply(&mut changed.data);
-    writes(&mut transaction, &add, inserted_data, &changed, patch, removed.id).await;
+    writes::<E, D>(&mut transaction, &add, inserted_data, &changed, patch, removed.id).await;
     assert_eq!(observer.repository::<E>().fetch_all().await.unwrap(), before);
     transaction.rollback().await.unwrap();
     assert_eq!(database.repository::<E>().fetch_all().await.unwrap(), before);
 
-    let added = writes(database, &add, inserted_data, &changed, patch, removed.id).await;
+    let added = writes::<E, D>(database, &add, inserted_data, &changed, patch, removed.id).await;
     let updated = changed.id;
     let mut survivors = [changed, added];
 
@@ -109,7 +109,7 @@ async fn writes<E: Entity + Debug + Eq, D: Debug + Eq>(
 where
     E::Id: Copy + Debug + Eq,
 {
-    let added = check_insert(connection, new, inserted_data).await;
+    let added = check_insert::<E, D>(connection, new, inserted_data).await;
     let updated = connection.update(expected.id, patch()).await.unwrap();
 
     assert_eq!(&updated, expected);
@@ -166,7 +166,7 @@ async fn read_across_connections<T, E>(
     Database: ReadOnlyRepository<T>,
     for<'a> Transaction<'a>: ReadOnlyRepository<T> + Repository<E>,
 {
-    check_reads(database, expected, missing).await;
+    check_reads::<T>(database, expected, missing).await;
 
     let remaining: Vec<_> = expected
         .iter()
@@ -183,7 +183,7 @@ async fn read_across_connections<T, E>(
             .delete(delete_in_transaction)
             .await
             .unwrap();
-        check_reads(&mut transaction, &remaining, delete_in_transaction).await;
+        check_reads::<T>(&mut transaction, &remaining, delete_in_transaction).await;
         transaction.rollback().await.unwrap();
     }
 

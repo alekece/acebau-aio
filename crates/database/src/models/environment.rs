@@ -9,8 +9,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item, Previous,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Stored, Transaction, Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ProductId, ProductVersion, ProductVersionId},
@@ -136,65 +136,74 @@ impl<C: Connection> ReadOnlyRepository<Environment> for C {
     }
 }
 
-impl<C: Connection> Repository<Environment> for C {
-    async fn insert(&mut self, entity: &Validated<Environment>) -> Result<Record<Environment>, Error> {
-        let environment: &Environment = entity;
+impl Stored for Environment {
+    type Effect = ();
 
-        let id = sqlx::query_scalar(
-            "INSERT INTO environments (name, electricity_price, usage, fixed_costs, labour_rate) \
-             VALUES ($1, $2, $3, $4, $5) RETURNING id",
-        )
-        .bind(&environment.name)
-        .bind(environment.electricity_price)
-        .bind(environment.usage)
-        .bind(environment.fixed_costs)
-        .bind(environment.labour_rate)
-        .fetch_one(self.executor())
-        .await?;
-
-        Ok(Record {
-            id,
-            data: environment.clone(),
-        })
+    async fn create(new: &Self::New, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        Ok((**new).clone())
     }
 
-    async fn update(&mut self, id: EnvironmentId, patch: EnvironmentPatch) -> Result<Record<Environment>, Error> {
-        let query = "UPDATE environments SET \
+    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+        sqlx::query_as("SELECT * FROM environments WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        Ok(patch.apply(stored.clone()))
+    }
+
+    async fn write(
+        row: Validated<Self>,
+        previous: Previous<'_, Self>,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<(Record<Self>, Self::Effect), Error> {
+        let id = match previous {
+            Previous::New(_) => {
+                sqlx::query_scalar(
+                    "INSERT INTO environments (name, electricity_price, usage, fixed_costs, labour_rate) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+                )
+                .bind(&row.name)
+                .bind(row.electricity_price)
+                .bind(row.usage)
+                .bind(row.fixed_costs)
+                .bind(row.labour_rate)
+                .fetch_one(transaction.executor())
+                .await?
+            }
+            Previous::Stored(previous) => {
+                let id = previous.id;
+                let query = "UPDATE environments SET \
                      name = $2, \
                      electricity_price = $3, \
                      usage = $4, \
                      fixed_costs = $5, \
                      labour_rate = $6 \
                      WHERE id = $1";
-        let mut transaction = self.begin().await?;
-
-        let record: Record<Environment> = sqlx::query_as("SELECT * FROM environments WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
-
-        let validated = patch.apply(record.data).validate()?;
-        let environment: &Environment = &validated;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&environment.name)
-            .bind(environment.electricity_price)
-            .bind(environment.usage)
-            .bind(environment.fixed_costs)
-            .bind(environment.labour_rate)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
+                sqlx::query(query)
+                    .bind(id)
+                    .bind(&row.name)
+                    .bind(row.electricity_price)
+                    .bind(row.usage)
+                    .bind(row.fixed_costs)
+                    .bind(row.labour_rate)
+                    .execute(transaction.executor())
+                    .await?;
+                id
+            }
+        };
+        let record = Record {
             id,
-            data: validated.into_inner(),
-        })
+            data: row.into_inner(),
+        };
+        Ok((record, ()))
     }
+}
 
+impl<C: Connection> Repository<Environment> for C {
     /// Deletes the environment for good, with its machines and the product versions made there, each as deleting the
     /// version does. Fails with [`ReplacementError::Required`] naming the versions made there that are the current
     /// version of a product with versions made elsewhere: another version of each must become current first.

@@ -13,7 +13,7 @@ pub trait Identity {
 pub trait Entity: Identity {
     /// What creates one: usually the entity itself once checked, or what a client sends that the repository
     /// completes, such as a term given by name.
-    type New;
+    type New: 'static;
     /// The fields that a client may change.
     type Patch;
 

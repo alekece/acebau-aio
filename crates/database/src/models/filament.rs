@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Previous,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Stored, Transaction, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
@@ -218,54 +218,35 @@ impl<C: Connection> ReadOnlyRepository<Filament> for C {
     }
 }
 
-impl<C: Connection> Repository<Filament> for C {
-    /// Stores a new filament, adding a kind given by name to the filament kinds when they lack it. Fails with
-    /// [`Error::UniqueViolation`] when another filament has its brand, kind and colour, and [`Error::ForeignKeyViolation`]
-    /// when its kind is no filament kind.
-    async fn insert(&mut self, new: &NewFilament) -> Result<Record<Filament>, Error> {
-        let mut transaction = self.begin().await?;
+impl Stored for Filament {
+    type Effect = ();
 
+    async fn create(new: &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
         let filament = Filament {
             brand: new.brand.clone(),
             kind_id: Some(transaction.repository::<ReferentialEntry>().resolve(&new.kind).await?),
             colour: new.colour.clone(),
             shade: new.shade.clone(),
             note: new.note.clone(),
-        }
-        .validate()?;
-
-        let id = sqlx::query_scalar(
-            "INSERT INTO filaments (brand, kind_id, colour, shade, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-        )
-        .bind(&filament.brand)
-        .bind(filament.kind_id)
-        .bind(&filament.colour)
-        .bind(&filament.shade)
-        .bind(&filament.note)
-        .fetch_one(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: filament.into_inner(),
-        })
+        };
+        Ok(filament)
     }
 
-    /// Changes the filament as [`Repository::update`] does, adding a kind given by name to the filament kinds
-    /// when they lack it. Fails as [`Repository::insert`] does too.
-    async fn update(&mut self, id: FilamentId, patch: FilamentPatch) -> Result<Record<Filament>, Error> {
-        let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1";
-        let mut transaction = self.begin().await?;
-
-        let record: Record<Filament> = sqlx::query_as("SELECT * FROM filaments WHERE id = $1 FOR UPDATE")
+    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+        sqlx::query_as("SELECT * FROM filaments WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(transaction.executor())
             .await?
-            .ok_or(Error::NotFound)?;
+            .ok_or(Error::NotFound)
+    }
 
-        let stored = record.data;
+    async fn apply(
+        _: Self::Id,
+        stored: &Self,
+        patch: Self::Patch,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<Self, Error> {
+        let stored = stored.clone();
 
         let kind_id = match patch.kind {
             Some(kind) => Some(transaction.repository::<ReferentialEntry>().resolve(&kind).await?),
@@ -278,27 +259,51 @@ impl<C: Connection> Repository<Filament> for C {
             colour: patch.colour.unwrap_or(stored.colour),
             shade: patch.shade.unwrap_or(stored.shade),
             note: patch.note.unwrap_or(stored.note),
-        }
-        .validate()?;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&filament.brand)
-            .bind(filament.kind_id)
-            .bind(&filament.colour)
-            .bind(&filament.shade)
-            .bind(&filament.note)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: filament.into_inner(),
-        })
+        };
+        Ok(filament)
     }
 
+    async fn write(
+        row: Validated<Self>,
+        previous: Previous<'_, Self>,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<(Record<Self>, Self::Effect), Error> {
+        let id = match previous {
+            Previous::New(_) => sqlx::query_scalar(
+                "INSERT INTO filaments (brand, kind_id, colour, shade, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+            )
+            .bind(&row.brand)
+            .bind(row.kind_id)
+            .bind(&row.colour)
+            .bind(&row.shade)
+            .bind(&row.note)
+            .fetch_one(transaction.executor())
+            .await?,
+            Previous::Stored(previous) => {
+                let id = previous.id;
+                let query =
+                    "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1";
+                sqlx::query(query)
+                    .bind(id)
+                    .bind(&row.brand)
+                    .bind(row.kind_id)
+                    .bind(&row.colour)
+                    .bind(&row.shade)
+                    .bind(&row.note)
+                    .execute(transaction.executor())
+                    .await?;
+                id
+            }
+        };
+        let record = Record {
+            id,
+            data: row.into_inner(),
+        };
+        Ok((record, ()))
+    }
+}
+
+impl<C: Connection> Repository<Filament> for C {
     async fn delete(&mut self, id: FilamentId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM filaments WHERE id = $1")
             .bind(id)
