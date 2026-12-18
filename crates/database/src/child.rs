@@ -93,20 +93,21 @@ impl<E: ChildOf> Identity for Child<E> {
     type Id = (E::Parent, E::Id);
 }
 
-impl<E: ChildOf<Base = E> + Entity> crate::Apply for Child<E> {
-    type Patch = E::Patch;
-    async fn apply(self, patch: E::Patch, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(Self(self.0.apply(patch, transaction).await?, self.1))
+impl<P: Into<crate::FieldPatch<E, P>>, E: ChildOf + Entity<Patch = P>> From<P> for crate::FieldPatch<Child<E>, P> {
+    fn from(input: P) -> Self {
+        Self::new(input, |row, patch| Ok(Child(patch.into().on(row.0)?, row.1)))
     }
 }
 
-impl<E: ChildOf<Base = E> + Entity> Entity for Child<E>
+impl<E: ChildOf + Entity> Entity for Child<E>
 where
     for<'t> Transaction<'t>: Repository<E>,
+    <E::Base as Entity>::New: crate::NewEntity<E>,
 {
+    const TABLE: &'static str = E::TABLE;
+    type Patch = E::Patch;
     type Context = E::Context;
     type New = (E::Parent, E::Input);
-    type Effect = E::Effect;
 
     fn validate(self, context: &Self::Context) -> Result<Validated<Self>, Error> {
         <E as Entity>::validate(self.0, context).map(|entity| Validated::new(Self(entity.into_inner(), self.1)))
@@ -212,9 +213,23 @@ where
     }
 }
 
-impl<E: ChildOf<Base = E> + Entity> crate::NewEntity<Child<E>> for (E::Parent, E::Input)
+impl<E: ChildOf + Entity> crate::NewEntity<Child<E>> for Validated<Child<E>>
 where
     for<'t> Transaction<'t>: Repository<E>,
+    <E::Base as Entity>::New: crate::NewEntity<E>,
+{
+    fn insert_into<C: Repository<Child<E>>>(
+        &self,
+        connection: &mut C,
+    ) -> impl Future<Output = Result<Record<Child<E>>, Error>> + Send {
+        Repository::<Child<E>>::insert(connection, self.clone())
+    }
+}
+
+impl<E: ChildOf + Entity> crate::NewEntity<Child<E>> for (E::Parent, E::Input)
+where
+    for<'t> Transaction<'t>: Repository<E>,
+    <E::Base as Entity>::New: crate::NewEntity<E>,
 {
     async fn insert_into<C: Repository<Child<E>>>(&self, connection: &mut C) -> Result<Record<Child<E>>, Error> {
         let (parent, input) = self;
@@ -228,13 +243,37 @@ where
     }
 }
 
-impl<C: Connection, E: ChildOf<Base = E> + Entity> Repository<Child<E>> for C
+impl<C: Connection, E: ChildOf + Entity> crate::repository::RowLock<Child<E>> for C
+where
+    for<'t> Transaction<'t>: Repository<E>,
+{
+    async fn lock_row(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<Child<E>, Error> {
+        let mut transaction = self.begin().await?;
+        E::lock_parent(parent, &mut transaction).await?;
+        E::lock_child(parent, id, &mut transaction).await?;
+        let stored = Repository::<E>::lock(&mut transaction, id).await?;
+        transaction.commit().await?;
+        Ok(Child(stored, parent))
+    }
+}
+
+impl<C: Connection, E: ChildOf + Entity> Repository<Child<E>> for C
 where
     E::Id: Copy + Eq + Send + Sync,
     E::Patch: Send,
     E::New: Send + Sync,
     for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<E, Filter = E::Filter>,
+    <E::Base as Entity>::New: crate::NewEntity<E>,
 {
+    async fn patch(&mut self, (parent, id): (E::Parent, E::Id), patch: E::Patch) -> Result<Record<Child<E>>, Error> {
+        let mut transaction = self.begin().await?;
+        E::lock_parent(parent, &mut transaction).await?;
+        E::lock_child(parent, id, &mut transaction).await?;
+        let record = transaction.repository::<E>().patch(id, patch).await?;
+        transaction.commit().await?;
+        Ok(Child::under(parent, record))
+    }
+
     async fn context(&mut self, row: &Child<E>, stored: Option<&Record<Child<E>>>) -> Result<E::Context, Error> {
         let mut transaction = self.begin().await?;
         let stored = stored.map(|record| Record {
@@ -244,14 +283,6 @@ where
         let context = Repository::<E>::context(&mut transaction, &row.0, stored.as_ref()).await?;
         transaction.commit().await?;
         Ok(context)
-    }
-    async fn lock(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<Child<E>, Error> {
-        let mut transaction = self.begin().await?;
-        E::lock_parent(parent, &mut transaction).await?;
-        E::lock_child(parent, id, &mut transaction).await?;
-        let stored = Repository::<E>::lock(&mut transaction, id).await?;
-        transaction.commit().await?;
-        Ok(Child(stored, parent))
     }
 
     async fn insert(&mut self, row: Validated<Child<E>>) -> Result<Record<Child<E>>, Error> {
@@ -269,7 +300,7 @@ where
         &mut self,
         (parent, id): (E::Parent, E::Id),
         row: Validated<Child<E>>,
-    ) -> Result<(Record<Child<E>>, E::Effect), Error> {
+    ) -> Result<Record<Child<E>>, Error> {
         let Child(entity, owner) = row.into_inner();
         if owner != parent {
             return Err(Error::NotFound);
@@ -279,10 +310,10 @@ where
         E::lock_child(parent, id, &mut transaction).await?;
         let stored = transaction.repository::<E>().fetch_by_id(id).await?;
         let row = Repository::<E>::validate_row(&mut transaction, entity, Some(&stored)).await?;
-        let (record, effect) = Repository::<E>::update(&mut transaction, id, row).await?;
+        let record = Repository::<E>::update(&mut transaction, id, row).await?;
         Child::<E>::ensure_parent(parent, record.id, &mut transaction).await?;
         transaction.commit().await?;
-        Ok((Child::under(parent, record), effect))
+        Ok(Child::under(parent, record))
     }
 
     async fn delete(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<(), Error> {
@@ -324,6 +355,16 @@ pub struct Children<'a, C, E: ChildOf> {
     pub(crate) parent: E::Parent,
 }
 
+impl<'a, C, E: ChildOf + Expandable> Children<'a, C, E> {
+    /// The same parent's children with their metadata.
+    pub fn expand(self) -> Children<'a, C, Expanded<E>> {
+        Children {
+            connection: self.connection,
+            parent: self.parent,
+        }
+    }
+}
+
 impl<C: ReadOnlyRepository<Child<E>, Filter = Option<E::Parent>>, E: ChildOf> Children<'_, C, E> {
     pub async fn find(&mut self) -> Result<Vec<Record<E>>, Error> {
         Ok(self
@@ -340,10 +381,11 @@ impl<C: ReadOnlyRepository<Child<E>, Filter = Option<E::Parent>>, E: ChildOf> Ch
     }
 }
 
-impl<C: Connection + Repository<Child<E>>, E: Entity + ChildOf<Base = E>> Children<'_, C, E>
+impl<C: Connection + Repository<Child<E>>, E: Entity + ChildOf> Children<'_, C, E>
 where
     E::Id: Copy + Eq + Send,
     for<'t> Transaction<'t>: Repository<Child<E>> + Repository<E>,
+    <E::Base as Entity>::New: crate::NewEntity<E>,
 {
     pub async fn insert(&mut self, new: &E::Input) -> Result<Record<E>, Error> {
         Ok(self

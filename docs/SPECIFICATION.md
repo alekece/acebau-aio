@@ -76,7 +76,8 @@ Every screen follows the same rules, so what is learnt on one works on the other
   cancelled; removing a row asks first.
 - **Files.** A file is dropped on a zone or picked with a click on it. A 3D model shows as a card with the picture
   saved in its file: a click on it shows the model in 3D, to rotate, zoom and pan, and its actions download or
-  replace it. A missing model leaves the card a drop zone.
+  replace it. A missing model leaves the card a drop zone. Detaching a file or deleting its holder leaves the file
+  available for download and reuse.
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
   machine states (available, in maintenance, broken).
 - **Costs.** A manufacturing cost shows one value: at best quality by default, or at best price, as set in the

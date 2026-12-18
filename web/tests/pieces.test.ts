@@ -332,7 +332,11 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page).toHaveURL(/\/components$/);
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
-	expect(api.files.size).toBe(0);
+	expect([...api.files.values()].map((file) => file.content.toString()).sort()).toEqual([
+		'v1',
+		'v2',
+		'v3'
+	]);
 });
 
 test('refuses to delete a version whose recipe lines the replacement already has, naming the piece', async ({
@@ -570,7 +574,7 @@ test('saves the reference and the version description when left, and shows a ref
 	expect(api.pieces[0].reference).toBe('ONDRA-SOCLE-S');
 });
 
-test('deletes a piece with its versions and their files once confirmed', async ({ page }) => {
+test('deletes a piece and its versions once confirmed, keeping their files', async ({ page }) => {
 	const api = new FakeApi(
 		[],
 		[],
@@ -599,5 +603,8 @@ test('deletes a piece with its versions and their files once confirmed', async (
 
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
 	expect(api.pieces).toHaveLength(0);
-	expect(api.files.size).toBe(0);
+	expect([...api.files.values()].map((file) => file.content.toString()).sort()).toEqual([
+		'v1',
+		'v2'
+	]);
 });

@@ -69,14 +69,6 @@ impl Storage {
                 _ => error.into(),
             })
     }
-
-    /// Deletes the content kept under `key`, if any. Fails with [`Error::Io`] when it cannot be deleted.
-    pub async fn delete(&self, key: &StorageKey) -> Result<(), Error> {
-        match tokio::fs::remove_file(self.directory.join(key)).await {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-            _ => Ok(()),
-        }
-    }
 }
 
 impl Upload {
@@ -110,7 +102,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn content_is_read_whole_under_its_key_until_deleted() {
+    async fn content_is_read_whole_under_its_key() {
         let directory = TempDir::new().unwrap();
         let storage = Storage::open(directory.path().join("storage/files")).unwrap();
 
@@ -135,10 +127,10 @@ mod tests {
         assert_eq!(content, b"PK\x03\x04\xff3D");
         assert_eq!(key.as_str().parse::<StorageKey>().unwrap(), key);
 
-        storage.delete(&key).await.unwrap();
-        storage.delete(&key).await.unwrap();
-
-        assert!(matches!(storage.read(&key).await, Err(Error::NotFound(_))));
+        assert!(matches!(
+            storage.read(&StorageKey::generate()).await,
+            Err(Error::NotFound(_))
+        ));
         assert!(storage.read(&other_key).await.is_ok());
     }
 

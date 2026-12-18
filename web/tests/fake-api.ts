@@ -961,10 +961,7 @@ export class FakeApi {
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
-			if (patch.file_id !== undefined && patch.file_id !== version.file_id) {
-				this.#deleteFileOf(version);
-				version.file_id = patch.file_id;
-			}
+			if (patch.file_id !== undefined) version.file_id = patch.file_id;
 			if (patch.description !== undefined) version.description = patch.description?.trim() || null;
 
 			return route.fulfill({ json: version });
@@ -1063,14 +1060,8 @@ export class FakeApi {
 		return version;
 	}
 
-	#deleteFileOf(version: PrintedPieceVersion) {
-		if (version.file_id) this.files.delete(version.file_id);
-	}
-
-	/** Deletes the file and print profiles of the version, as deleting it does. */
+	/** Deletes the version's profiles and the recipe lines using it. */
 	#deleteVersionData(version: PrintedPieceVersion) {
-		this.#deleteFileOf(version);
-
 		const kept = this.printProfiles.filter(
 			(profile) => profile.printed_piece_version_id !== version.id
 		);
@@ -1380,10 +1371,7 @@ export class FakeApi {
 
 				if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
-				if (patch.model_file_id !== undefined) {
-					if (version.model_file_id) this.files.delete(version.model_file_id);
-					version.model_file_id = patch.model_file_id;
-				}
+				if (patch.model_file_id !== undefined) version.model_file_id = patch.model_file_id;
 				if (patch.price !== undefined) version.price = patch.price;
 				if (patch.reseller_divider !== undefined) version.reseller_divider = patch.reseller_divider;
 				if (patch.labour_time !== undefined) version.labour_time = patch.labour_time;
@@ -1492,7 +1480,6 @@ export class FakeApi {
 
 		if (request.method() === 'DELETE') {
 			product.files.splice(product.files.indexOf(file), 1);
-			this.files.delete(file.id);
 
 			return route.fulfill({ status: 204 });
 		}
@@ -1808,9 +1795,6 @@ export class FakeApi {
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
 
-			if (patch.photo_file_id !== undefined && variant.photo_file_id) {
-				this.files.delete(variant.photo_file_id);
-			}
 			Object.assign(
 				variant,
 				patch,
@@ -2081,14 +2065,12 @@ export class FakeApi {
 	}
 
 	/**
-	 * Deletes the version with its files, options and variants, and the product with its last version; the last
+	 * Deletes the version with its options and variants, and the product with its last version; the last
 	 * version left becomes current.
 	 */
 	#deleteProductVersion(product: StoredProduct, version: ProductVersion) {
 		const kept = (item: { product_version_id: number }) => item.product_version_id !== version.id;
 
-		if (version.model_file_id) this.files.delete(version.model_file_id);
-		for (const file of product.files.filter((item) => !kept(item))) this.files.delete(file.id);
 		product.files = product.files.filter(kept);
 		product.options = product.options.filter(kept);
 		this.#deleteVariants((variant) => !kept(variant));
@@ -2107,20 +2089,15 @@ export class FakeApi {
 		this.recipeLines.splice(0, this.recipeLines.length, ...kept);
 	}
 
-	/** Deletes the product with its versions, their variants and their files. */
+	/** Deletes the product with its versions and their variants. */
 	#deleteProduct(product: StoredProduct) {
-		for (const version of product.versions) {
-			if (version.model_file_id) this.files.delete(version.model_file_id);
-		}
-		for (const file of product.files) this.files.delete(file.id);
 		this.#deleteVariants((variant) => variant.productId === product.id);
 		this.products.splice(this.products.indexOf(product), 1);
 	}
 
-	/** Deletes the variants `deleted` keeps, with their photos and recipes. */
+	/** Deletes the variants `deleted` keeps, with their recipes. */
 	#deleteVariants(deleted: (variant: StoredVariant) => boolean) {
 		for (const variant of this.variants.filter(deleted)) {
-			if (variant.photo_file_id) this.files.delete(variant.photo_file_id);
 			this.#deleteRecipeLines((line) => line.product_variant_id === variant.id);
 			this.variants.splice(this.variants.indexOf(variant), 1);
 		}

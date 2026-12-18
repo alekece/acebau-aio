@@ -11,8 +11,8 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Transaction, Validated,
+    Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Validated,
     handle::AsRepository,
     models::{
         ProductId, ProductVariant, ProductVariantError, ProductVariantValue, ProductVersionId, ReferentialEntryId,
@@ -138,9 +138,10 @@ pub struct OptionContext {
 }
 
 impl Entity for ProductVersionOption {
+    const TABLE: &'static str = "product_version_options";
+    type Patch = ProductVersionOptionPatch;
     type Context = OptionContext;
     type New = (ProductVersionId, NewProductVersionOption);
-    type Effect = Vec<String>;
     fn validate(self, context: &Self::Context) -> Result<Validated<Self>, Error> {
         let distinct: HashSet<_> = self.value_ids.iter().collect();
         if distinct.len() != self.value_ids.len() {
@@ -300,17 +301,15 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
         Ok(())
     }
 
-    /// Changes the option `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::patch`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such option.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    /// Changes the option `id` of the version `product_version_id` of the product `product_id` as [`Repository::patch`]
+    /// does. Fails with [`Error::NotFound`] when the product has no such version or the version no such option.
     pub async fn patch_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: ProductVersionOptionId,
         patch: ProductVersionOptionPatch,
-    ) -> Result<(Record<ProductVersionOption>, Vec<String>), Error> {
+    ) -> Result<Record<ProductVersionOption>, Error> {
         let mut transaction = self.begin().await?;
         transaction
             .repository::<ProductVersionOption>()
@@ -322,16 +321,14 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
         Ok(result)
     }
 
-    /// Deletes the option `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::delete`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such option.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    /// Deletes the option `id` of the version `product_version_id` of the product `product_id` as [`Repository::delete`]
+    /// does. Fails with [`Error::NotFound`] when the product has no such version or the version no such option.
     pub async fn delete_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: ProductVersionOptionId,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
         transaction
@@ -339,7 +336,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
             .lock_of(product_id, product_version_id, id)
             .await?;
 
-        let removed_file_keys = transaction
+        transaction
             .repository::<ProductVariant>()
             .delete_unpicked(id, &[])
             .await?;
@@ -349,9 +346,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
             .execute(transaction.executor())
             .await?;
 
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
+        transaction.commit().await
     }
 }
 
@@ -422,25 +417,25 @@ impl NewEntity<ProductVersionOption> for (ProductVersionId, NewProductVersionOpt
     }
 }
 
-impl Apply for ProductVersionOption {
-    type Patch = ProductVersionOptionPatch;
+impl From<ProductVersionOptionPatch> for crate::FieldPatch<ProductVersionOption, ProductVersionOptionPatch> {
+    fn from(input: ProductVersionOptionPatch) -> Self {
+        Self::new(input, |row, patch| {
+            let attribute_changed = patch
+                .referential_id
+                .is_some_and(|referential_id| referential_id != row.referential_id);
 
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let attribute_changed = patch
-            .referential_id
-            .is_some_and(|referential_id| referential_id != self.referential_id);
+            let value_ids = match patch.value_ids {
+                Some(value_ids) => value_ids,
+                None if attribute_changed => Vec::new(),
+                None => row.value_ids,
+            };
 
-        let value_ids = match patch.value_ids {
-            Some(value_ids) => value_ids,
-            None if attribute_changed => Vec::new(),
-            None => self.value_ids,
-        };
-
-        Ok(ProductVersionOption {
-            product_version_id: self.product_version_id,
-            referential_id: patch.referential_id.unwrap_or(self.referential_id),
-            name: patch.name.unwrap_or(self.name),
-            value_ids,
+            Ok(ProductVersionOption {
+                product_version_id: row.product_version_id,
+                referential_id: patch.referential_id.unwrap_or(row.referential_id),
+                name: patch.name.unwrap_or(row.name),
+                value_ids,
+            })
         })
     }
 }
@@ -516,7 +511,7 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
         &mut self,
         id: ProductVersionOptionId,
         row: Validated<ProductVersionOption>,
-    ) -> Result<(Record<ProductVersionOption>, Vec<String>), Error> {
+    ) -> Result<Record<ProductVersionOption>, Error> {
         let mut transaction = self.begin().await?;
         let old = Repository::<ProductVersionOption>::lock(&mut transaction, id).await?;
         if old.product_version_id != row.product_version_id {
@@ -531,7 +526,7 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
             .execute(transaction.executor())
             .await?;
 
-        let removed_file_keys = transaction
+        transaction
             .repository::<ProductVariant>()
             .delete_unpicked(id, &row.value_ids)
             .await?;
@@ -551,11 +546,10 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
 
         transaction.commit().await?;
 
-        Ok((record, removed_file_keys))
+        Ok(record)
     }
 
-    /// Deletes the option for good, with the variants taking one of its values and their photos unless something else
-    /// holds them.
+    /// Deletes the option for good, with the variants taking one of its values.
     async fn delete(&mut self, id: ProductVersionOptionId) -> Result<(), Error> {
         let (product_id, product_version_id) = self.repository::<ProductVersionOption>().parents_of(id).await?;
 

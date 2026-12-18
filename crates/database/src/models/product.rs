@@ -9,13 +9,12 @@ use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, NewEntity,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, NewEntity,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{
-        Collections, File, FileId, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId,
-        ReferentialEntryRef,
+        Collections, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
     },
     types::{Abbreviation, Code, NonBlank, Positive},
 };
@@ -111,9 +110,10 @@ impl Identity for Product {
 }
 
 impl Entity for Product {
+    const TABLE: &'static str = "products";
+    type Patch = ProductPatch;
     type Context = ();
     type New = NewProduct;
-    type Effect = ();
 
     fn validate(self, (): &()) -> Result<Validated<Self>, Error> {
         if self.name.is_some() != self.code.is_some() {
@@ -169,15 +169,6 @@ impl<C: Connection> Handle<'_, C, Product, AsRepository> {
             .collect();
 
         Ok(Code::abbreviate(name, &taken, Abbreviation::Letters)?)
-    }
-
-    /// The product `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
-    pub(super) async fn lock(mut self, id: ProductId) -> Result<Product, Error> {
-        sqlx::query_as("SELECT * FROM products WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
     }
 }
 
@@ -239,47 +230,47 @@ impl NewEntity<Product> for NewProduct {
             current_version_id: None,
             last_version_number: None,
         };
-        let record = Repository::<Product>::insert(&mut transaction, product.validate(&())?).await?;
+        let record = Repository::<Product>::insert(&mut transaction, product.validate(&Default::default())?).await?;
 
         transaction.commit().await?;
         Ok(record)
     }
 }
 
-impl Apply for Product {
-    type Patch = ProductPatch;
-
-    async fn apply(self, patch: Self::Patch, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        let category_id = match &patch.category {
-            Some(category) => transaction.repository::<ReferentialEntry>().resolve(category).await?,
-            None => self.category_id,
-        };
-        let collection_id = match &patch.collection {
-            Some(collection) => transaction.repository::<ReferentialEntry>().resolve(collection).await?,
-            None => self.collection_id,
-        };
-
-        let name = patch.name.unwrap_or(self.name);
-        let code = match (&name, self.code) {
-            (None, _) => None,
-            (Some(_), Some(code)) => Some(code),
-            (Some(name), None) => Some(transaction.repository::<Product>().code_of(name).await?),
-        };
-
-        Ok(Product {
-            category_id,
-            collection_id,
-            name,
-            code,
-            current_version_id: patch.current_version_id.or(self.current_version_id),
-            last_version_number: self.last_version_number,
+impl From<ProductPatch> for crate::FieldPatch<Product, ProductPatch> {
+    fn from(input: ProductPatch) -> Self {
+        Self::new(input, |row, patch| {
+            Ok(Product {
+                current_version_id: patch.current_version_id.or(row.current_version_id),
+                ..row
+            })
         })
     }
 }
 
 impl<C: Connection> Repository<Product> for C {
-    async fn lock(&mut self, id: ProductId) -> Result<Product, Error> {
-        self.repository::<Product>().lock(id).await
+    async fn apply(&mut self, mut row: Product, patch: ProductPatch) -> Result<Product, Error> {
+        let category_id = match &patch.category {
+            Some(category) => self.repository::<ReferentialEntry>().resolve(category).await?,
+            None => row.category_id,
+        };
+        let collection_id = match &patch.collection {
+            Some(collection) => self.repository::<ReferentialEntry>().resolve(collection).await?,
+            None => row.collection_id,
+        };
+
+        let name = patch.name.clone().unwrap_or(row.name);
+        let code = match (&name, row.code) {
+            (None, _) => None,
+            (Some(_), Some(code)) => Some(code),
+            (Some(name), None) => Some(self.repository::<Product>().code_of(name).await?),
+        };
+
+        row.category_id = category_id;
+        row.collection_id = collection_id;
+        row.code = code;
+        row.name = name;
+        crate::FieldPatch::<Product, _>::from(patch).on(row)
     }
 
     async fn insert(&mut self, row: Validated<Product>) -> Result<Record<Product>, Error> {
@@ -305,7 +296,7 @@ impl<C: Connection> Repository<Product> for C {
         })
     }
 
-    async fn update(&mut self, id: ProductId, row: Validated<Product>) -> Result<(Record<Product>, ()), Error> {
+    async fn update(&mut self, id: ProductId, row: Validated<Product>) -> Result<Record<Product>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Product>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let stored = transaction.repository::<Product>().lock(id).await?;
@@ -336,20 +327,21 @@ impl<C: Connection> Repository<Product> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
-    /// Deletes the product for good, with its versions and their variants, and their files, 3D models and photos
-    /// unless something else holds them.
+    /// Deletes the product with its versions and variants. Their files remain available.
     async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
-        self.repository::<Product>().delete_with_removed_file_keys(id).await?;
-
+        let result = sqlx::query("DELETE FROM products WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
         Ok(())
     }
 
@@ -380,40 +372,6 @@ impl<C: Connection> Repository<Product> for C {
     }
 }
 
-impl<C: Connection> Handle<'_, C, Product, AsRepository> {
-    /// Deletes the product as [`Repository::delete`] does and returns the storage keys of the files it removes.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: ProductId) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction.repository::<Product>().lock(id).await?;
-
-        let file_ids: Vec<FileId> = sqlx::query_scalar(
-            "SELECT model_file_id FROM product_versions WHERE product_id = $1 AND model_file_id IS NOT NULL \
-             UNION ALL SELECT file_id FROM product_version_files \
-             JOIN product_versions ON product_versions.id = product_version_files.product_version_id \
-             WHERE product_versions.product_id = $1 \
-             UNION ALL SELECT photo_file_id FROM product_variants \
-             JOIN product_versions ON product_versions.id = product_variants.product_version_id \
-             WHERE product_versions.product_id = $1 AND photo_file_id IS NOT NULL",
-        )
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        sqlx::query("DELETE FROM products WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -439,7 +397,10 @@ mod tests {
             ..desk.data
         };
         for invalid in [unnamed, uncoded] {
-            assert!(matches!(invalid.validate(&()), Err(Error::InvalidValue(_))));
+            assert!(matches!(
+                invalid.validate(&Default::default()),
+                Err(Error::InvalidValue(_))
+            ));
         }
 
         let workshop = crate::testing::store_environment(&mut database, "Workshop").await;
@@ -451,11 +412,14 @@ mod tests {
         let existing = database.repository::<Product>().fetch_by_id(desk.id).await.unwrap();
         let mut replacement = existing.data.clone();
         replacement.current_version_id = None;
-        assert!(matches!(replacement.clone().validate(&()), Err(Error::InvalidValue(_))));
+        assert!(matches!(
+            replacement.clone().validate(&Default::default()),
+            Err(Error::InvalidValue(_))
+        ));
         replacement.last_version_number = None;
         let result = database
             .repository::<Product>()
-            .update(desk.id, replacement.validate(&()).unwrap())
+            .update(desk.id, replacement.validate(&Default::default()).unwrap())
             .await;
         assert!(matches!(result, Err(Error::InvalidValue(_))));
         assert_eq!(

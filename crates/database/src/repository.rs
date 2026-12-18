@@ -1,8 +1,7 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record,
-    Transaction,
+    Connection, DeletionImpact, Entity, Error, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
 };
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
@@ -79,8 +78,32 @@ pub trait ReadOnlyRepository<T: Identity> {
     }
 }
 
+/// Locks the underlying row of a repository until commit.
+pub trait RowLock<E: Identity> {
+    fn lock_row(&mut self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send;
+}
+
+impl<C, E> RowLock<E> for C
+where
+    C: Connection,
+    E: Entity + Unpin + for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
+    E::Id: Send + for<'q> sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    async fn lock_row(&mut self, id: E::Id) -> Result<E, Error> {
+        let query = sqlx::AssertSqlSafe(format!(
+            r#"SELECT * FROM "{}" WHERE id = $1 FOR UPDATE"#,
+            E::TABLE.replace('"', "\"\"")
+        ));
+        sqlx::query_as(query)
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+}
+
 /// The stored records of type `E`, read and written.
-pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection {
+pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection + RowLock<E> {
     /// Related rows that must agree with this insertion or replacement, read in its transaction.
     fn context(
         &mut self,
@@ -103,25 +126,24 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection {
     }
 
     /// The current row, locked until commit. Fails with [`Error::NotFound`] if it does not exist.
-    fn lock(&mut self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send;
+    fn lock(&mut self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send {
+        self.lock_row(id)
+    }
 
     /// Inserts the validated row after checking its references and uniqueness.
     fn insert(&mut self, row: crate::Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
-    /// Replaces the row `id` and returns what the change releases for cleanup. Fails with [`Error::NotFound`]
+    /// Replaces the row `id` and returns the stored record. Fails with [`Error::NotFound`]
     /// for a missing row, or as [`Self::insert`] does when the replacement breaks a rule.
-    fn update(
-        &mut self,
-        id: E::Id,
-        row: crate::Validated<E>,
-    ) -> impl Future<Output = Result<(Record<E>, E::Effect), Error>> + Send;
+    fn update(&mut self, id: E::Id, row: crate::Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
+
+    /// Applies the patch to the locked row, resolving any named references in the caller's transaction.
+    fn apply(&mut self, row: E, patch: E::Patch) -> impl Future<Output = Result<E, Error>> + Send {
+        std::future::ready(patch.into().on(row))
+    }
 
     /// Applies changes to the locked row and checks its rules before updating it. Fails as [`Self::update`] does.
-    fn patch(
-        &mut self,
-        id: E::Id,
-        patch: E::Patch,
-    ) -> impl Future<Output = Result<(Record<E>, E::Effect), Error>> + Send
+    fn patch(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send
     where
         for<'t> Transaction<'t>: Repository<E>,
     {
@@ -129,7 +151,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection {
             let mut transaction = self.begin().await?;
             let stored = Repository::<E>::lock(&mut transaction, id).await?;
             let stored = Record { id, data: stored };
-            let candidate = stored.data.clone().apply(patch, &mut transaction).await?;
+            let candidate = Repository::<E>::apply(&mut transaction, stored.data.clone(), patch).await?;
             let row = Repository::<E>::validate_row(&mut transaction, candidate, Some(&stored)).await?;
             let changed = Repository::<E>::update(&mut transaction, id, row).await?;
             transaction.commit().await?;
@@ -172,56 +194,6 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection {
             transaction.repository::<E>().replacement(id, replacement_id).await?;
             transaction.repository::<E>().delete(id).await?;
             transaction.commit().await
-        }
-    }
-
-    /// Stores a new record and reads it back expanded; nothing is stored when it cannot be read. Fails as
-    /// [`Repository::insert`] does.
-    fn insert_then_expand(&mut self, new: &E::New) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
-    where
-        Self: Connection,
-        E: Expandable + Send,
-        E::New: Sync,
-        E::Id: Send,
-        E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
-    {
-        async move {
-            let mut transaction = self.begin().await?;
-            let id = transaction.repository::<E>().insert(new).await?.id;
-            let expanded = transaction.repository::<Expanded<E>>().fetch_by_id(id).await?;
-
-            transaction.commit().await?;
-
-            Ok(expanded)
-        }
-    }
-
-    /// Changes the record `id` and reads it back expanded; nothing changes when it cannot be read. Fails as
-    /// [`Repository::patch`] does.
-    fn patch_then_expand(
-        &mut self,
-        id: E::Id,
-        patch: E::Patch,
-    ) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
-    where
-        Self: Connection,
-        E: Expandable + Send,
-        E::Id: Clone + Send,
-        E::Patch: Send,
-        E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
-    {
-        async move {
-            let mut transaction = self.begin().await?;
-
-            transaction.repository::<E>().patch(id, patch).await?;
-
-            let expanded = transaction.repository::<Expanded<E>>().fetch_by_id(id).await?;
-
-            transaction.commit().await?;
-
-            Ok(expanded)
         }
     }
 }

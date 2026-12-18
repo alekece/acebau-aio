@@ -13,8 +13,8 @@ use sqlx::{
 use struct_patch::Patch;
 
 use crate::{
-    Apply, ChildOf, Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Transaction, Validated,
+    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Transaction, Validated,
     handle::AsRepository,
     models::{MachineModelId, PrintedPieceId, PrintedPieceVersionId},
     types::{Positive, Rating},
@@ -105,9 +105,10 @@ impl Identity for PrintProfile {
 }
 
 impl Entity for PrintProfile {
+    const TABLE: &'static str = "print_profiles";
+    type Patch = PrintProfilePatch;
     type Context = ();
     type New = (PrintedPieceVersionId, NewPrintProfile);
-    type Effect = ();
 }
 
 impl PrintProfile {
@@ -307,32 +308,15 @@ impl NewEntity<PrintProfile> for (PrintedPieceVersionId, NewPrintProfile) {
             pieces_per_plate: new.pieces_per_plate.map_or_else(|| Positive::new(1), Ok)?,
             quality: new.quality,
         };
-        let record = Repository::<PrintProfile>::insert(&mut transaction, profile.validate(&())?).await?;
+        let record =
+            Repository::<PrintProfile>::insert(&mut transaction, profile.validate(&Default::default())?).await?;
 
         transaction.commit().await?;
         Ok(record)
     }
 }
 
-impl Apply for PrintProfile {
-    type Patch = PrintProfilePatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let mut row = self;
-        struct_patch::Patch::apply(&mut row, patch);
-        Ok(row)
-    }
-}
-
 impl<C: Connection> Repository<PrintProfile> for C {
-    async fn lock(&mut self, id: PrintProfileId) -> Result<PrintProfile, Error> {
-        sqlx::query_as("SELECT * FROM print_profiles WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn insert(&mut self, row: Validated<PrintProfile>) -> Result<Record<PrintProfile>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<PrintProfile>::validate_row(&mut transaction, row.into_inner(), None).await?;
@@ -363,7 +347,7 @@ impl<C: Connection> Repository<PrintProfile> for C {
         &mut self,
         id: PrintProfileId,
         row: Validated<PrintProfile>,
-    ) -> Result<(Record<PrintProfile>, ()), Error> {
+    ) -> Result<Record<PrintProfile>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<PrintProfile>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let updated = sqlx::query(
@@ -387,13 +371,10 @@ impl<C: Connection> Repository<PrintProfile> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
     async fn delete(&mut self, id: PrintProfileId) -> Result<(), Error> {

@@ -14,8 +14,8 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Transaction, UniqueViolationKind, Validated,
+    Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, UniqueViolationKind, Validated,
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
@@ -280,9 +280,10 @@ fn same_values(first: &[ProductVariantValue], second: &[ProductVariantValue]) ->
 }
 
 impl Entity for ProductVariant {
+    const TABLE: &'static str = "product_variants";
+    type Patch = ProductVariantPatch;
     type Context = VariantContext;
     type New = (ProductVersionId, NewProductVariant);
-    type Effect = Vec<String>;
     fn validate(mut self, context: &Self::Context) -> Result<Validated<Self>, Error> {
         if let Some(previous) = context
             .previous_values
@@ -595,17 +596,15 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         Ok(variant)
     }
 
-    /// Changes the variant `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::patch`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such variant.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    /// Changes the variant `id` of the version `product_version_id` of the product `product_id` as [`Repository::patch`]
+    /// does. Fails with [`Error::NotFound`] when the product has no such version or the version no such variant.
     pub async fn patch_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: ProductVariantId,
         patch: ProductVariantPatch,
-    ) -> Result<(Record<ProductVariant>, Vec<String>), Error> {
+    ) -> Result<Record<ProductVariant>, Error> {
         let mut transaction = self.begin().await?;
         transaction
             .repository::<ProductVersion>()
@@ -622,88 +621,57 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         Ok(result)
     }
 
-    /// Deletes the variant `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::delete`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such variant.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    /// Deletes the variant `id` of the version `product_version_id` of the product `product_id` as [`Repository::delete`]
+    /// does. Fails with [`Error::NotFound`] when the product has no such version or the version no such variant.
     pub async fn delete_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: ProductVariantId,
-    ) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        let photo_file_id: Option<FileId> = sqlx::query_scalar(
-            "DELETE FROM product_variants USING product_versions \
-             WHERE product_variants.id = $1 AND product_version_id = $2 \
-             AND product_versions.id = product_variants.product_version_id AND product_versions.product_id = $3 \
-             RETURNING photo_file_id",
+    ) -> Result<(), Error> {
+        let deleted = sqlx::query(
+            "DELETE FROM product_variants USING product_versions WHERE product_variants.id = $1 \
+             AND product_version_id = $2 AND product_versions.id = product_version_id AND product_versions.product_id = $3",
         )
         .bind(id)
         .bind(product_version_id)
         .bind(product_id)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
+        .execute(self.executor())
+        .await?;
 
-        let removed_file_keys = transaction
-            .repository::<File>()
-            .delete_unheld(photo_file_id.as_slice())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
+        if deleted.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
     }
 
-    /// Deletes for good the variants `ids`, with their photos unless something else holds them, and returns the
-    /// storage keys of the files it removes.
-    async fn delete_many(mut self, ids: &[ProductVariantId]) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        let photo_file_ids: Vec<Option<FileId>> =
-            sqlx::query_scalar("DELETE FROM product_variants WHERE id = ANY($1) RETURNING photo_file_id")
-                .bind(ids)
-                .fetch_all(transaction.executor())
-                .await?;
-
-        let photo_file_ids: Vec<FileId> = photo_file_ids.into_iter().flatten().collect();
-        let removed_file_keys = transaction.repository::<File>().delete_unheld(&photo_file_ids).await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
-    }
-
-    /// Deletes for good the variants taking a value of the option `option_id` other than those of `kept`, as
-    /// [`delete_many`](Self::delete_many) does.
+    /// Deletes the variants taking a value of `option_id` outside `kept`.
     pub(super) async fn delete_unpicked(
         mut self,
         option_id: ProductVersionOptionId,
         kept: &[ReferentialEntryId],
-    ) -> Result<Vec<String>, Error> {
-        let ids: Vec<ProductVariantId> = sqlx::query_scalar(
-            "SELECT variant_id FROM product_variant_values WHERE option_id = $1 AND NOT entry_id = ANY($2)",
+    ) -> Result<(), Error> {
+        sqlx::query(
+            "DELETE FROM product_variants WHERE id IN \
+             (SELECT variant_id FROM product_variant_values WHERE option_id = $1 AND NOT entry_id = ANY($2))",
         )
         .bind(option_id)
         .bind(kept)
-        .fetch_all(self.executor())
+        .execute(self.executor())
         .await?;
-
-        self.repository::<ProductVariant>().delete_many(&ids).await
+        Ok(())
     }
 
-    /// Deletes for good the variants taking one of the values `value_ids`, as [`delete_many`](Self::delete_many)
-    /// does.
-    pub(super) async fn delete_taking(mut self, value_ids: &[ReferentialEntryId]) -> Result<Vec<String>, Error> {
-        let ids: Vec<ProductVariantId> =
-            sqlx::query_scalar("SELECT DISTINCT variant_id FROM product_variant_values WHERE entry_id = ANY($1)")
-                .bind(value_ids)
-                .fetch_all(self.executor())
-                .await?;
-
-        self.repository::<ProductVariant>().delete_many(&ids).await
+    /// Deletes the variants taking one of `value_ids`.
+    pub(super) async fn delete_taking(mut self, value_ids: &[ReferentialEntryId]) -> Result<(), Error> {
+        sqlx::query(
+            "DELETE FROM product_variants WHERE id IN \
+             (SELECT variant_id FROM product_variant_values WHERE entry_id = ANY($1))",
+        )
+        .bind(value_ids)
+        .execute(self.executor())
+        .await?;
+        Ok(())
     }
 }
 
@@ -798,24 +766,24 @@ impl NewEntity<ProductVariant> for (ProductVersionId, NewProductVariant) {
     }
 }
 
-impl Apply for ProductVariant {
-    type Patch = ProductVariantPatch;
+impl From<ProductVariantPatch> for crate::FieldPatch<ProductVariant, ProductVariantPatch> {
+    fn from(input: ProductVariantPatch) -> Self {
+        Self::new(input, |row, patch| {
+            let product_version_id = row.product_version_id;
+            let values = patch.values.unwrap_or(row.values);
 
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let product_version_id = self.product_version_id;
-        let values = patch.values.unwrap_or(self.values);
-
-        Ok(ProductVariant {
-            product_version_id,
-            values,
-            sku: patch.sku.unwrap_or(self.sku),
-            photo_file_id: patch.photo_file_id.unwrap_or(self.photo_file_id),
-            price: patch.price.unwrap_or(self.price),
-            length: patch.length.unwrap_or(self.length),
-            width: patch.width.unwrap_or(self.width),
-            height: patch.height.unwrap_or(self.height),
-            weight: patch.weight.unwrap_or(self.weight),
-            archived: patch.archived.unwrap_or(self.archived),
+            Ok(ProductVariant {
+                product_version_id,
+                values,
+                sku: patch.sku.unwrap_or(row.sku),
+                photo_file_id: patch.photo_file_id.unwrap_or(row.photo_file_id),
+                price: patch.price.unwrap_or(row.price),
+                length: patch.length.unwrap_or(row.length),
+                width: patch.width.unwrap_or(row.width),
+                height: patch.height.unwrap_or(row.height),
+                weight: patch.weight.unwrap_or(row.weight),
+                archived: patch.archived.unwrap_or(row.archived),
+            })
         })
     }
 }
@@ -883,7 +851,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
         &mut self,
         id: ProductVariantId,
         row: Validated<ProductVariant>,
-    ) -> Result<(Record<ProductVariant>, Vec<String>), Error> {
+    ) -> Result<Record<ProductVariant>, Error> {
         let mut transaction = self.begin().await?;
         let stored = Record {
             id,
@@ -917,27 +885,15 @@ impl<C: Connection> Repository<ProductVariant> for C {
                 .await?;
         }
 
-        let removed_file_keys = if stored.photo_file_id == row.photo_file_id {
-            Vec::new()
-        } else {
-            transaction
-                .repository::<File>()
-                .delete_unheld(stored.photo_file_id.as_slice())
-                .await?
-        };
-
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            removed_file_keys,
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
-    /// Deletes the variant for good, with its recipe, and its photo unless something else holds it.
+    /// Deletes the variant for good with its recipe.
     async fn delete(&mut self, id: ProductVariantId) -> Result<(), Error> {
         let (product_id, product_version_id) = self.repository::<ProductVariant>().parents_of(id).await?;
 

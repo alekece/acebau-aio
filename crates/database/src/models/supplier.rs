@@ -8,8 +8,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Transaction, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
@@ -62,9 +62,10 @@ impl Identity for Supplier {
 }
 
 impl Entity for Supplier {
+    const TABLE: &'static str = "suppliers";
+    type Patch = SupplierPatch;
     type Context = ();
     type New = Validated<Self>;
-    type Effect = ();
 }
 
 impl<C: Connection> ReadOnlyRepository<Supplier> for C {
@@ -114,25 +115,7 @@ impl<C: Connection> ReadOnlyRepository<Supplier> for C {
     }
 }
 
-impl Apply for Supplier {
-    type Patch = SupplierPatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let mut row = self;
-        struct_patch::Patch::apply(&mut row, patch);
-        Ok(row)
-    }
-}
-
 impl<C: Connection> Repository<Supplier> for C {
-    async fn lock(&mut self, id: SupplierId) -> Result<Supplier, Error> {
-        sqlx::query_as("SELECT * FROM suppliers WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn insert(&mut self, row: Validated<Supplier>) -> Result<Record<Supplier>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Supplier>::validate_row(&mut transaction, row.into_inner(), None).await?;
@@ -154,7 +137,7 @@ impl<C: Connection> Repository<Supplier> for C {
         })
     }
 
-    async fn update(&mut self, id: SupplierId, row: Validated<Supplier>) -> Result<(Record<Supplier>, ()), Error> {
+    async fn update(&mut self, id: SupplierId, row: Validated<Supplier>) -> Result<Record<Supplier>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Supplier>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let query = "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1";
@@ -174,13 +157,10 @@ impl<C: Connection> Repository<Supplier> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
     async fn delete(&mut self, id: SupplierId) -> Result<(), Error> {

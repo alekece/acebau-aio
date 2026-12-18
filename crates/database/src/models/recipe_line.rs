@@ -14,8 +14,8 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Transaction, Validated,
+    Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Validated,
     handle::AsRepository,
     models::{
         FilamentId, MaterialId, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariant, ProductVariantId,
@@ -282,9 +282,10 @@ impl Identity for RecipeLine {
 }
 
 impl Entity for RecipeLine {
+    const TABLE: &'static str = "recipe_lines";
+    type Patch = RecipeLinePatch;
     type Context = ();
     type New = (ProductVariantId, NewRecipeLine);
-    type Effect = ();
 }
 
 impl RecipeLine {
@@ -479,20 +480,20 @@ impl NewEntity<RecipeLine> for (ProductVariantId, NewRecipeLine) {
             element,
             packaging,
         };
-        let record = Repository::<RecipeLine>::insert(&mut transaction, row.validate(&())?).await?;
+        let record = Repository::<RecipeLine>::insert(&mut transaction, row.validate(&Default::default())?).await?;
 
         transaction.commit().await?;
         Ok(record)
     }
 }
 
-impl Apply for RecipeLine {
-    type Patch = RecipeLinePatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(Self {
-            element: patch.apply(self.element)?,
-            ..self
+impl From<RecipeLinePatch> for crate::FieldPatch<RecipeLine, RecipeLinePatch> {
+    fn from(input: RecipeLinePatch) -> Self {
+        Self::new(input, |row, patch| {
+            Ok(RecipeLine {
+                element: patch.apply(row.element)?,
+                ..row
+            })
         })
     }
 }
@@ -531,11 +532,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
         Ok(result)
     }
 
-    async fn update(
-        &mut self,
-        id: RecipeLineId,
-        row: Validated<RecipeLine>,
-    ) -> Result<(Record<RecipeLine>, ()), Error> {
+    async fn update(&mut self, id: RecipeLineId, row: Validated<RecipeLine>) -> Result<Record<RecipeLine>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<RecipeLine>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let stored = Repository::<RecipeLine>::lock(&mut transaction, id).await?;
@@ -566,7 +563,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
             return Err(Error::NotFound);
         }
 
-        let result = (transaction.repository::<RecipeLine>().fetch_by_id(id).await?, ());
+        let result = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
         transaction.commit().await?;
         Ok(result)
     }

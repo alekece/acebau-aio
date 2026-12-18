@@ -9,8 +9,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Transaction, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
 };
@@ -64,9 +64,10 @@ impl Identity for MachineModel {
 }
 
 impl Entity for MachineModel {
+    const TABLE: &'static str = "machine_models";
+    type Patch = MachineModelPatch;
     type Context = ();
     type New = Validated<Self>;
-    type Effect = ();
 }
 
 impl<C: Connection> ReadOnlyRepository<MachineModel> for C {
@@ -116,25 +117,7 @@ impl<C: Connection> ReadOnlyRepository<MachineModel> for C {
     }
 }
 
-impl Apply for MachineModel {
-    type Patch = MachineModelPatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let mut row = self;
-        struct_patch::Patch::apply(&mut row, patch);
-        Ok(row)
-    }
-}
-
 impl<C: Connection> Repository<MachineModel> for C {
-    async fn lock(&mut self, id: MachineModelId) -> Result<MachineModel, Error> {
-        sqlx::query_as("SELECT * FROM machine_models WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn insert(&mut self, row: Validated<MachineModel>) -> Result<Record<MachineModel>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<MachineModel>::validate_row(&mut transaction, row.into_inner(), None).await?;
@@ -161,7 +144,7 @@ impl<C: Connection> Repository<MachineModel> for C {
         &mut self,
         id: MachineModelId,
         row: Validated<MachineModel>,
-    ) -> Result<(Record<MachineModel>, ()), Error> {
+    ) -> Result<Record<MachineModel>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<MachineModel>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let query = "UPDATE machine_models SET \
@@ -187,13 +170,10 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
     async fn delete(&mut self, id: MachineModelId) -> Result<(), Error> {

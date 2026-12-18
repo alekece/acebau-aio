@@ -533,8 +533,8 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a printed piece for good, with its versions, their print profiles, the recipe lines using them, and their
-		 *     files unless another piece's version holds one.
+		 * Deletes a printed piece with its versions, their print profiles and the recipe lines using them. Its files stay
+		 *     available.
 		 */
 		delete: operations['delete_printed_piece'];
 		options?: never;
@@ -599,16 +599,16 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a version for good, with its print profiles, the recipe lines using it unless a replacement takes them, and
-		 *     its file unless another version holds it. Deleting the current version names another version of the piece, which
-		 *     becomes current; deleting the last version deletes the piece.
+		 * Deletes a version with its print profiles and the recipe lines using it unless a replacement takes them. Its file
+		 *     stays available. Deleting the current version names another version of the piece, which becomes current; deleting
+		 *     the last version deletes the piece.
 		 */
 		delete: operations['delete_printed_piece_version'];
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the
-		 *     version gives up is deleted unless another version holds it.
+		 * Changes the fields the body holds and keeps the others; `null` clears the description or detaches the file without
+		 *     deleting it.
 		 */
 		patch: operations['update_printed_piece_version'];
 		trace?: never;
@@ -723,7 +723,7 @@ export interface paths {
 		get: operations['get_product'];
 		put?: never;
 		post?: never;
-		/** Deletes a product for good, with its versions and their variants, recipes, files, 3D models and photos. */
+		/** Deletes a product with its versions, variants and recipes. Attached files, models and photos stay available. */
 		delete: operations['delete_product'];
 		options?: never;
 		head?: never;
@@ -792,17 +792,16 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'
-		 *     photos unless something else holds them. Deleting the current version names another version of the product, which
-		 *     becomes current; deleting the last version deletes the product.
+		 * Deletes a version with its variants and their recipes. Its files, model and variant photos stay available. Deleting
+		 *     the current version names another version of the product, which becomes current; deleting the last version deletes
+		 *     the product.
 		 */
 		delete: operations['delete_product_version'];
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A 3D
-		 *     model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and
-		 *     answers the version as it is.
+		 * Changes the fields the body holds and keeps the others; `null` clears the description or detaches the 3D model
+		 *     without deleting the file. An empty JSON object changes nothing and answers the version as it is.
 		 */
 		patch: operations['update_product_version'];
 		trace?: never;
@@ -880,7 +879,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** Removes a file from a product version for good, and deletes it unless something else holds it. */
+		/** Detaches a file from a product version. The file remains downloadable and can be used again. */
 		delete: operations['delete_product_version_file'];
 		options?: never;
 		head?: never;
@@ -917,17 +916,17 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes an option of a product version for good, with the variants taking one of its values and their photos
-		 *     unless something else holds them; listing the version's variants with that option tells which beforehand.
+		 * Deletes an option with the variants taking one of its values. Their photos stay available. Listing the version's
+		 *     variants with that option tells which variants are affected.
 		 */
 		delete: operations['delete_product_version_option'];
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.
-		 *     Choosing another attribute without values leaves the option without values. The variants taking a value the option
-		 *     stops using are deleted, with their photos unless something else holds them; listing the version's variants with
-		 *     that option and value tells which beforehand.
+		 * Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name. Choosing
+		 *     another attribute without values leaves the option without values. Variants taking a value the option stops using
+		 *     are deleted, but their photos stay available. Listing the version's variants with that option and value tells which
+		 *     variants are affected.
 		 */
 		patch: operations['update_product_version_option'];
 		trace?: never;
@@ -1012,15 +1011,15 @@ export interface paths {
 		get: operations['get_product_variant'];
 		put?: never;
 		post?: never;
-		/** Deletes a variant of a product version for good, with its recipe, and its photo unless something else holds it. */
+		/** Deletes a variant and its recipe. Its photo stays available. */
 		delete: operations['delete_product_variant'];
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
-		 *     price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
-		 *     archives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds
-		 *     it. An empty JSON object changes nothing and answers the variant as it is.
+		 * Changes the fields the body holds and keeps the others; `null` detaches the photo, gives the variant its version's
+		 *     price or clears a packed dimension. `values` gives all the variant's values, and `archived` archives or restores it.
+		 *     The variant keeps its SKU. A detached photo stays available. An empty JSON object changes nothing and answers the
+		 *     variant as it is.
 		 */
 		patch: operations['update_product_variant'];
 		trace?: never;
@@ -1193,8 +1192,8 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
-		 *     the variants taking one of its values, with their photos unless something else holds them.
+		 * Deletes a user-created referential with its entries, the options using it as their attribute and the variants taking
+		 *     one of its values. Their photos stay available.
 		 */
 		delete: operations['delete_referential'];
 		options?: never;
@@ -1256,11 +1255,10 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes an entry of a referential for good, with the variants taking it as a value and their photos unless
-		 *     something else holds them; the materials, filaments and version files using it lose their category, kind or file
-		 *     type, and the options picking it lose that value. An entry products take as their category or collection is
-		 *     deleted only with a replacement. With a replacement, every item referring to it takes the replacement instead, all at once, and
-		 *     an option picking both keeps the replacement once.
+		 * Deletes an entry with the variants taking it as a value, but keeps their photos. Materials, filaments and version
+		 *     files using the entry lose their category, kind or file type, and options picking it lose that value. An entry used
+		 *     as a product category or collection requires a replacement. Every referring item then takes the replacement in one
+		 *     transaction; an option picking both keeps the replacement once.
 		 */
 		delete: operations['delete_entry'];
 		options?: never;
@@ -5145,7 +5143,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The printed piece, its versions, their print profiles and their files are deleted */
+			/** @description The printed piece, its versions and their print profiles are deleted; files are retained */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -5926,7 +5924,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The product, its versions and their variants, recipes, files, 3D models and photos are deleted */
+			/** @description The product, its versions, variants and recipes are deleted; files are retained */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -6514,7 +6512,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The file is removed */
+			/** @description The file is detached from the version and remains available */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -6714,7 +6712,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The option, the variants taking one of its values and their photos are deleted */
+			/** @description The option and the variants taking one of its values are deleted; photos are retained */
 			204: {
 				headers: {
 					[name: string]: unknown;
@@ -7094,7 +7092,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The variant, its recipe and its photo are deleted */
+			/** @description The variant and its recipe are deleted; the photo is retained */
 			204: {
 				headers: {
 					[name: string]: unknown;

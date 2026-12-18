@@ -16,9 +16,9 @@ use sqlx::{
 };
 
 use crate::{
-    Apply, ChildOf, Children, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle,
-    Identity, IsolationLevel, Item, NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
-    Transaction, Validated,
+    ChildOf, Children, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
+    IsolationLevel, Item, NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Transaction,
+    Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{Builtin, ProductVariant, Referential, ReferentialId, ReferentialShape},
@@ -355,9 +355,10 @@ impl Expandable for ReferentialEntry {
 }
 
 impl Entity for ReferentialEntry {
+    const TABLE: &'static str = "referential_entries";
+    type Patch = ReferentialEntryPatch;
     type Context = ();
     type New = (ReferentialId, NewReferentialEntry);
-    type Effect = ();
 }
 
 impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
@@ -405,39 +406,24 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 }
 
 impl<C: Connection> Children<'_, C, ReferentialEntry> {
-    /// Deletes the entry `id` for good, as [`Repository::delete`] does without a replacement and
-    /// [`Repository::replace`] with one, and returns the storage keys of the files it removes. After the
-    /// outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(
+    async fn remove(
         &mut self,
         id: ReferentialEntryId,
         replacement_id: Option<ReferentialEntryId>,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<(), Error> {
         let mut transaction = self.connection.begin().await?;
 
         let referential_id = self.parent;
 
-        sqlx::query_scalar::<_, ReferentialEntryId>(
-            "WITH parent AS MATERIALIZED ( \
-                 SELECT id FROM referentials WHERE id = $2 FOR UPDATE \
-             ) \
-             SELECT entry.id FROM referential_entries entry JOIN parent ON parent.id = entry.referential_id \
-             WHERE entry.id = $1 FOR UPDATE OF entry",
-        )
-        .bind(id)
-        .bind(referential_id)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
+        ReferentialEntry::lock_parent(referential_id, &mut transaction).await?;
+        ReferentialEntry::lock_child(referential_id, id, &mut transaction).await?;
 
-        let removed_file_keys = match replacement_id {
+        match replacement_id {
             Some(replacement_id) => {
                 transaction
                     .repository::<ReferentialEntry>()
                     .move_uses(referential_id, id, replacement_id)
                     .await?;
-
-                Vec::new()
             }
             None => {
                 let products: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
@@ -453,9 +439,9 @@ impl<C: Connection> Children<'_, C, ReferentialEntry> {
                     return Err(ReplacementError::Required(products.into_iter().map(Item::from).collect()).into());
                 }
 
-                transaction.repository::<ProductVariant>().delete_taking(&[id]).await?
+                transaction.repository::<ProductVariant>().delete_taking(&[id]).await?;
             }
-        };
+        }
 
         sqlx::query("DELETE FROM referential_entries WHERE id = $1 AND referential_id = $2")
             .bind(id)
@@ -463,9 +449,7 @@ impl<C: Connection> Children<'_, C, ReferentialEntry> {
             .execute(transaction.executor())
             .await?;
 
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
+        transaction.commit().await
     }
 }
 
@@ -709,38 +693,31 @@ impl NewEntity<ReferentialEntry> for (ReferentialId, NewReferentialEntry) {
             name: new.name.clone(),
             shape: ReferentialEntryShape::new(referential.shape, code, new.shade.clone())?,
         };
-        let record = Repository::<ReferentialEntry>::insert(&mut transaction, entry.validate(&())?).await?;
+        let record =
+            Repository::<ReferentialEntry>::insert(&mut transaction, entry.validate(&Default::default())?).await?;
 
         transaction.commit().await?;
         Ok(record)
     }
 }
 
-impl Apply for ReferentialEntry {
-    type Patch = ReferentialEntryPatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(ReferentialEntry {
-            referential_id: self.referential_id,
-            name: patch.name.unwrap_or(self.name),
-            shape: ReferentialEntryShape::new(
-                self.shape.shape(),
-                patch.code.or_else(|| self.shape.code().cloned()),
-                patch.shade.unwrap_or_else(|| self.shape.shade().cloned()),
-            )?,
+impl From<ReferentialEntryPatch> for crate::FieldPatch<ReferentialEntry, ReferentialEntryPatch> {
+    fn from(input: ReferentialEntryPatch) -> Self {
+        Self::new(input, |row, patch| {
+            Ok(ReferentialEntry {
+                referential_id: row.referential_id,
+                name: patch.name.unwrap_or(row.name),
+                shape: ReferentialEntryShape::new(
+                    row.shape.shape(),
+                    patch.code.or_else(|| row.shape.code().cloned()),
+                    patch.shade.unwrap_or_else(|| row.shape.shade().cloned()),
+                )?,
+            })
         })
     }
 }
 
 impl<C: Connection> Repository<ReferentialEntry> for C {
-    async fn lock(&mut self, id: ReferentialEntryId) -> Result<ReferentialEntry, Error> {
-        sqlx::query_as("SELECT * FROM referential_entries WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn insert(&mut self, row: Validated<ReferentialEntry>) -> Result<Record<ReferentialEntry>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<ReferentialEntry>::validate_row(&mut transaction, row.into_inner(), None).await?;
@@ -770,7 +747,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         &mut self,
         id: ReferentialEntryId,
         row: Validated<ReferentialEntry>,
-    ) -> Result<(Record<ReferentialEntry>, ()), Error> {
+    ) -> Result<Record<ReferentialEntry>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<ReferentialEntry>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let updated = sqlx::query("UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5 AND shape = $6")
@@ -787,19 +764,16 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
-    /// Deletes the entry for good, with the variants taking it as a value and their photos unless something else
-    /// holds them; the materials, filaments and version files using it lose their category, kind or file type, and
-    /// the options picking it lose that value. Fails with [`ReplacementError::Required`]
-    /// naming the products taking it as their category or collection: [`Repository::replace`] deletes it.
+    /// Deletes the entry for good, with the variants taking it as a value; the materials, filaments and version files
+    /// using it lose their category, kind or file type, and the options picking it lose that value. Fails with
+    /// [`ReplacementError::Required`] naming the products taking it as their category or collection:
+    /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
         let parent = self
             .repository::<ReferentialEntry>()
@@ -808,7 +782,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             .referential_id;
         self.repository::<ReferentialEntry>()
             .child(parent)
-            .delete_with_removed_file_keys(id, None)
+            .remove(id, None)
             .await?;
 
         Ok(())
@@ -863,7 +837,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             .referential_id;
         self.repository::<ReferentialEntry>()
             .child(parent)
-            .delete_with_removed_file_keys(id, Some(replacement_id))
+            .remove(id, Some(replacement_id))
             .await?;
 
         Ok(())
@@ -1012,6 +986,62 @@ mod tests {
         assert!(
             matches!(Error::from(foreign_category.unwrap_err()), Error::ForeignKeyViolation),
             "a material's category is a material category"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn expanded_updates_reread_metadata_and_deletes_join_the_transaction(pool: PgPool) {
+        let mut db = Database::from(pool);
+        let parent = db
+            .repository::<Referential>()
+            .insert(&referential("Finish"))
+            .await
+            .unwrap()
+            .id;
+        let original = db
+            .repository::<ReferentialEntry>()
+            .child(parent)
+            .expand()
+            .insert(&NewReferentialEntry {
+                name: name("Matte"),
+                code: None,
+                shade: None,
+            })
+            .await
+            .unwrap();
+
+        let mut row = original.data.clone();
+        row.entity.name = name("Satin");
+        row.metadata.uses = 100;
+        let mut transaction = db.begin().await.unwrap();
+        let updated = transaction
+            .repository::<Expanded<ReferentialEntry>>()
+            .update(original.id, row.validate(&Default::default()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(updated.entity.name, name("Satin"));
+        assert_eq!(updated.metadata.uses, 0);
+        transaction
+            .repository::<Expanded<ReferentialEntry>>()
+            .delete(original.id)
+            .await
+            .unwrap();
+        assert!(matches!(
+            transaction
+                .repository::<ReferentialEntry>()
+                .fetch_by_id(original.id)
+                .await,
+            Err(Error::NotFound)
+        ));
+        transaction.rollback().await.unwrap();
+
+        assert_eq!(
+            db.repository::<Expanded<ReferentialEntry>>()
+                .fetch_by_id(original.id)
+                .await
+                .unwrap(),
+            original
         );
     }
 

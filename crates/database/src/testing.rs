@@ -544,7 +544,7 @@ pub(crate) fn file(label: &str) -> Validated<File> {
         size: DataSize::from_bytes(12),
         added_at: OffsetDateTime::UNIX_EPOCH,
     }
-    .validate(&false)
+    .validate(&crate::models::FileUse::anywhere())
     .unwrap()
 }
 
@@ -576,7 +576,7 @@ pub(crate) async fn store_environment(database: &mut Database, label: &str) -> E
 
     database
         .repository::<Environment>()
-        .insert(&environment.validate(&()).unwrap())
+        .insert(&environment.validate(&Default::default()).unwrap())
         .await
         .unwrap()
         .id
@@ -638,7 +638,7 @@ pub(crate) async fn store_offers(database: &mut Database, offers: &[Offer]) -> V
     let mut ids = Vec::new();
 
     for offer in offers {
-        let validated = offer.clone().validate(&()).unwrap();
+        let validated = offer.clone().validate(&Default::default()).unwrap();
 
         ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
     }

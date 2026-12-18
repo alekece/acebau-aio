@@ -9,8 +9,8 @@ use struct_patch::Patch;
 use time::OffsetDateTime;
 
 use crate::{
-    Apply, Connection, Database, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Transaction, Validated, handle::AsRepository, models::ProductVersionError, types::FileName,
+    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Validated, handle::AsRepository, models::ProductVersionError, types::FileName,
 };
 
 /// The identifier of a file.
@@ -54,12 +54,28 @@ impl Identity for File {
     type Id = FileId;
 }
 
+/// Where a file is used when its metadata is validated.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FileUse(bool);
+
+impl FileUse {
+    /// No use requires a 3D model.
+    pub const fn anywhere() -> Self {
+        Self(false)
+    }
+    /// A product version uses this file as its model.
+    pub const fn as_model() -> Self {
+        Self(true)
+    }
+}
+
 impl Entity for File {
-    type Context = bool;
+    const TABLE: &'static str = "files";
+    type Patch = FilePatch;
+    type Context = FileUse;
     type New = Validated<Self>;
-    type Effect = Option<String>;
-    fn validate(self, used_as_model: &Self::Context) -> Result<Validated<Self>, Error> {
-        if *used_as_model && !self.is_3d_model() {
+    fn validate(self, usage: &Self::Context) -> Result<Validated<Self>, Error> {
+        if *usage == FileUse::as_model() && !self.is_3d_model() {
             return Err(ProductVersionError::InvalidModel.into());
         }
         Ok(Validated::new(self))
@@ -113,35 +129,21 @@ impl<C: Connection> ReadOnlyRepository<File> for C {
     }
 }
 
-impl Apply for File {
-    type Patch = FilePatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let mut row = self;
-        struct_patch::Patch::apply(&mut row, patch);
-        Ok(row)
-    }
-}
-
 impl<C: Connection> Repository<File> for C {
-    async fn context(&mut self, row: &File, stored: Option<&Record<File>>) -> Result<bool, Error> {
+    async fn context(&mut self, row: &File, stored: Option<&Record<File>>) -> Result<FileUse, Error> {
         let Some(stored) = stored.filter(|_| !row.is_3d_model()) else {
-            return Ok(false);
+            return Ok(FileUse::anywhere());
         };
-        Ok(
+        let is_model: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE model_file_id = $1)")
                 .bind(stored.id)
                 .fetch_one(self.executor())
-                .await?,
-        )
-    }
-
-    async fn lock(&mut self, id: FileId) -> Result<File, Error> {
-        sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+                .await?;
+        Ok(if is_model {
+            FileUse::as_model()
+        } else {
+            FileUse::anywhere()
+        })
     }
 
     async fn insert(&mut self, row: Validated<File>) -> Result<Record<File>, Error> {
@@ -161,14 +163,13 @@ impl<C: Connection> Repository<File> for C {
         Ok(record)
     }
 
-    async fn update(&mut self, id: FileId, row: Validated<File>) -> Result<(Record<File>, Option<String>), Error> {
+    async fn update(&mut self, id: FileId, row: Validated<File>) -> Result<Record<File>, Error> {
         let mut transaction = self.begin().await?;
         let old = Record {
             id,
             data: Repository::<File>::lock(&mut transaction, id).await?,
         };
         let row = Repository::<File>::validate_row(&mut transaction, row.into_inner(), Some(&old)).await?;
-        let previous_key = (row.storage_key != old.storage_key).then_some(old.data.storage_key);
         let updated = sqlx::query_as(
             "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
         )
@@ -182,7 +183,7 @@ impl<C: Connection> Repository<File> for C {
 
         transaction.commit().await?;
 
-        Ok((updated, previous_key))
+        Ok(updated)
     }
 
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
@@ -211,63 +212,6 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
-    }
-
-    /// Changes the file as [`Repository::patch`] does, failing with [`ProductVersionError::InvalidModel`] when it
-    /// would no longer be a 3D model while a product version holds it as its model, and returns its previous storage
-    /// key when the key changes.
-    /// After the outermost transaction commits, check whether any file still keeps that key before discarding it.
-    pub async fn patch_with_previous_key(
-        mut self,
-        id: FileId,
-        patch: FilePatch,
-    ) -> Result<(Record<File>, Option<String>), Error> {
-        let mut transaction = self.begin().await?;
-
-        let result = Repository::<File>::patch(&mut transaction, id, patch).await?;
-        transaction.commit().await?;
-        Ok(result)
-    }
-
-    /// Deletes the files that no version of a printed piece or of a product, nor any variant, holds and returns their
-    /// storage keys.
-    pub(super) async fn delete_unheld(mut self, file_ids: &[FileId]) -> Result<Vec<String>, Error> {
-        if file_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let deleted = sqlx::query_scalar(
-            "DELETE FROM files WHERE id = ANY($1) \
-             AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id) \
-             AND NOT EXISTS (SELECT FROM product_versions WHERE model_file_id = files.id) \
-             AND NOT EXISTS (SELECT FROM product_version_files WHERE file_id = files.id) \
-             AND NOT EXISTS (SELECT FROM product_variants WHERE photo_file_id = files.id) RETURNING storage_key",
-        )
-        .bind(file_ids)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(deleted)
-    }
-}
-
-impl Handle<'_, Database, File, AsRepository> {
-    /// The candidate storage keys that no committed file keeps, once each.
-    /// Call after committing the transaction that removed or replaced their references.
-    pub async fn unkept_keys(mut self, keys: &[String]) -> Result<Vec<String>, Error> {
-        if keys.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let unkept = sqlx::query_scalar(
-            "SELECT DISTINCT storage_key FROM unnest($1::text[]) AS storage_key \
-             WHERE NOT EXISTS (SELECT FROM files WHERE files.storage_key = storage_key.storage_key)",
-        )
-        .bind(keys)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(unkept)
     }
 }
 

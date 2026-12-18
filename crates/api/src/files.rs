@@ -51,7 +51,7 @@ impl Files {
             added_at: OffsetDateTime::now_utc(),
             storage_key: key.to_string(),
         }
-        .validate(&false)?;
+        .validate(&acebau_database::models::FileUse::anywhere())?;
 
         let mut transaction = self.database.begin().await?;
         let record = transaction.repository::<File>().insert(&new).await?;
@@ -62,7 +62,7 @@ impl Files {
         Ok(record)
     }
 
-    /// Replaces the file `id` with `file`, then deletes the content it replaced unless a copy of the file keeps it.
+    /// Replaces the file `id` with `file`.
     /// Fails with not found when the file does not exist.
     pub async fn replace(&mut self, id: FileId, file: ReceivedFile) -> Result<Record<File>, ErrorResponse> {
         let key = StorageKey::generate();
@@ -74,44 +74,12 @@ impl Files {
         };
 
         let mut transaction = self.database.begin().await?;
-        let (record, previous_key) = transaction
-            .repository::<File>()
-            .patch_with_previous_key(id, patch)
-            .await?;
+        let record = transaction.repository::<File>().patch(id, patch).await?;
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;
-        self.discard_unkept(previous_key.as_slice()).await;
 
         Ok(record)
-    }
-
-    /// Deletes contents under the candidate keys that no committed file keeps. Call after the outermost
-    /// transaction commits. If the check or a deletion fails, the affected contents stay in storage.
-    pub async fn discard_unkept(&self, storage_keys: &[String]) {
-        let unkept_keys = self
-            .database
-            .clone()
-            .repository::<File>()
-            .unkept_keys(storage_keys)
-            .await;
-        let unkept_keys = match unkept_keys {
-            Ok(keys) => keys,
-            Err(error) => {
-                tracing::warn!(%error, "cannot check which file contents are still kept");
-
-                return;
-            }
-        };
-
-        for storage_key in unkept_keys {
-            let content_deletion: Result<(), StorageError> =
-                async { self.storage.delete(&storage_key.parse()?).await }.await;
-
-            if let Err(error) = content_deletion {
-                tracing::warn!(%error, "cannot delete a content no file keeps");
-            }
-        }
     }
 
     /// The file `id`. Fails with not found when it does not exist.

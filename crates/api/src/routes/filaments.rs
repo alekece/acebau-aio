@@ -121,7 +121,7 @@ pub async fn create_filament(
     State(mut database): State<Database>,
     Json(new): Json<NewFilament>,
 ) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
-    let filament = database.repository::<Filament>().insert_then_expand(&new).await?;
+    let filament = database.repository::<Filament>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(filament.into())))
 }
@@ -201,7 +201,8 @@ pub async fn update_filament(
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
     let filament = database
         .repository::<Filament>()
-        .patch_then_expand(filament_id, patch)
+        .expand()
+        .patch(filament_id, patch)
         .await?;
 
     Ok(Json(filament.into()))

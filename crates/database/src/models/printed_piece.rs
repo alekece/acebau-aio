@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    NewEntity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    NewEntity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
@@ -83,9 +83,10 @@ impl Identity for PrintedPiece {
 }
 
 impl Entity for PrintedPiece {
+    const TABLE: &'static str = "printed_pieces";
+    type Patch = PrintedPiecePatch;
     type Context = ();
     type New = NewPrintedPiece;
-    type Effect = ();
 }
 
 impl Expandable for PrintedPiece {
@@ -225,27 +226,19 @@ impl NewEntity<PrintedPiece> for NewPrintedPiece {
     }
 }
 
-impl Apply for PrintedPiece {
-    type Patch = PrintedPiecePatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(Self {
-            reference: patch.reference.unwrap_or(self.reference),
-            current_version_id: patch.current_version_id.unwrap_or(self.current_version_id),
-            ..self
+impl From<PrintedPiecePatch> for crate::FieldPatch<PrintedPiece, PrintedPiecePatch> {
+    fn from(input: PrintedPiecePatch) -> Self {
+        Self::new(input, |row, patch| {
+            Ok(PrintedPiece {
+                reference: patch.reference.unwrap_or(row.reference),
+                current_version_id: patch.current_version_id.unwrap_or(row.current_version_id),
+                ..row
+            })
         })
     }
 }
 
 impl<C: Connection> Repository<PrintedPiece> for C {
-    async fn lock(&mut self, id: PrintedPieceId) -> Result<PrintedPiece, Error> {
-        sqlx::query_as("SELECT * FROM printed_pieces WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn insert(&mut self, row: Validated<PrintedPiece>) -> Result<Record<PrintedPiece>, Error> {
         if *row.last_version_number != 1 {
             return Err(Error::InvalidValue("a new printed piece starts at version one".into()));
@@ -266,7 +259,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         &mut self,
         id: PrintedPieceId,
         row: Validated<PrintedPiece>,
-    ) -> Result<(Record<PrintedPiece>, ()), Error> {
+    ) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<PrintedPiece>::validate_row(&mut transaction, row.into_inner(), None).await?;
         sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
@@ -296,16 +289,18 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
         transaction.commit().await?;
 
-        Ok((record, ()))
+        Ok(record)
     }
 
-    /// Deletes the piece for good, with its versions, their print profiles, the recipe lines using them and the files
-    /// no other version holds.
+    /// Deletes the piece for good with its versions, their print profiles and the recipe lines using them.
     async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {
-        self.repository::<PrintedPiece>()
-            .delete_with_removed_file_keys(id)
+        let result = sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
             .await?;
-
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
         Ok(())
     }
 
@@ -375,32 +370,6 @@ impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
         Ok(record)
     }
 
-    /// Deletes the piece as [`Repository::delete`] does and returns the storage keys of the files it removes.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: PrintedPieceId) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction.repository::<PrintedPiece>().lock(id).await?;
-
-        let file_ids: Vec<Option<FileId>> =
-            sqlx::query_scalar("SELECT file_id FROM printed_piece_versions WHERE printed_piece_id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_all(transaction.executor())
-                .await?;
-
-        sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        let file_ids: Vec<_> = file_ids.into_iter().flatten().collect();
-        let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
-    }
-
     /// The files of the versions of the piece `id`, each once; none when it does not exist.
     pub async fn files(mut self, id: PrintedPieceId) -> Result<Vec<Record<File>>, Error> {
         let records = sqlx::query_as(
@@ -412,15 +381,6 @@ impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
         .await?;
 
         Ok(records)
-    }
-
-    /// The piece `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
-    pub(super) async fn lock(mut self, id: PrintedPieceId) -> Result<PrintedPiece, Error> {
-        sqlx::query_as("SELECT * FROM printed_pieces WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
     }
 }
 
@@ -454,7 +414,7 @@ mod tests {
         )
         .await;
 
-        assert_expanded_repository_contract(&mut database, rows).await;
+        assert_expanded_repository_contract::<PrintedPiece>(&mut database, rows).await;
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -469,7 +429,7 @@ mod tests {
         whole_row.reference = name("WHOLE");
         let whole = database
             .repository::<PrintedPiece>()
-            .insert(&whole_row.validate(&()).unwrap())
+            .insert(&whole_row.validate(&Default::default()).unwrap())
             .await
             .unwrap();
         let ordinary = database
@@ -510,10 +470,10 @@ mod tests {
             database.repository::<PrintedPiece>().fetch_by_id(id).await,
             Err(Error::NotFound)
         ));
-        assert!(matches!(
-            database.repository::<File>().fetch_by_id(file_id).await,
-            Err(Error::NotFound)
-        ));
+        assert_eq!(
+            database.repository::<File>().fetch_by_id(file_id).await.unwrap().id,
+            file_id
+        );
         assert!(
             database
                 .repository::<PrintedPieceVersion>()

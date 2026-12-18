@@ -10,7 +10,7 @@ use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    Apply, ChildOf, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    ChildOf, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     Transaction, Validated,
     models::{FilamentId, MaterialId, SupplierId},
     types::{NonBlank, NonNegative, Positive, WebAddress},
@@ -184,9 +184,10 @@ impl Identity for Offer {
 }
 
 impl Entity for Offer {
+    const TABLE: &'static str = "offers";
+    type Patch = OfferPatch;
     type Context = ();
     type New = Validated<Self>;
-    type Effect = ();
 
     fn validate(self, _: &Self::Context) -> Result<Validated<Self>, Error> {
         // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
@@ -339,7 +340,7 @@ impl ChildOf for Offer {
     type Filter = OfferFilter;
 
     fn new_in(parent: Self::Parent, input: &Self::Input) -> Result<<Self as Entity>::New, Error> {
-        input.clone().offer(parent).validate(&())
+        input.clone().offer(parent).validate(&Default::default())
     }
     fn filter(parent: Self::Parent) -> Self::Filter {
         OfferFilter {
@@ -444,25 +445,7 @@ impl<C: Connection> ReadOnlyRepository<Offer> for C {
     }
 }
 
-impl Apply for Offer {
-    type Patch = OfferPatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let mut row = self;
-        struct_patch::Patch::apply(&mut row, patch);
-        Ok(row)
-    }
-}
-
 impl<C: Connection> Repository<Offer> for C {
-    async fn lock(&mut self, id: OfferId) -> Result<Offer, Error> {
-        sqlx::query_as("SELECT * FROM offers WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn insert(&mut self, row: Validated<Offer>) -> Result<Record<Offer>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Offer>::validate_row(&mut transaction, row.into_inner(), None).await?;
@@ -494,7 +477,7 @@ impl<C: Connection> Repository<Offer> for C {
         Ok(record)
     }
 
-    async fn update(&mut self, id: OfferId, row: Validated<Offer>) -> Result<(Record<Offer>, ()), Error> {
+    async fn update(&mut self, id: OfferId, row: Validated<Offer>) -> Result<Record<Offer>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Offer>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let previous = Record {
@@ -526,7 +509,7 @@ impl<C: Connection> Repository<Offer> for C {
         }
         transaction.commit().await?;
 
-        Ok((record, ()))
+        Ok(record)
     }
 
     /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
@@ -604,9 +587,12 @@ mod tests {
             ..spool.clone()
         };
 
-        assert!(material.validate(&()).is_ok());
-        assert!(spool.validate(&()).is_ok());
-        assert!(matches!(short_spool.validate(&()), Err(Error::InvalidValue(_))));
+        assert!(material.validate(&Default::default()).is_ok());
+        assert!(spool.validate(&Default::default()).is_ok());
+        assert!(matches!(
+            short_spool.validate(&Default::default()),
+            Err(Error::InvalidValue(_))
+        ));
     }
 
     #[test]
@@ -618,7 +604,7 @@ mod tests {
         };
 
         assert!(matches!(
-            crate::Child::new(offer.item, offer).validate(&()),
+            crate::Child::new(offer.item, offer).validate(&Default::default()),
             Err(Error::InvalidValue(_))
         ));
     }
@@ -823,7 +809,7 @@ mod tests {
 
         let id = database
             .repository::<Offer>()
-            .insert(&spool.clone().validate(&()).unwrap())
+            .insert(&spool.clone().validate(&Default::default()).unwrap())
             .await
             .unwrap()
             .id;

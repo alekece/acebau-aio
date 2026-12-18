@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
-    NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Transaction, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
+    NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
@@ -126,9 +126,10 @@ impl Expandable for Material {
 }
 
 impl Entity for Material {
+    const TABLE: &'static str = "materials";
+    type Patch = MaterialPatch;
     type Context = ();
     type New = NewMaterial;
-    type Effect = ();
 }
 
 impl Material {
@@ -262,39 +263,36 @@ impl NewEntity<Material> for NewMaterial {
             kind: self.kind,
             note: self.note.clone(),
         };
-        let record = Repository::<Material>::insert(&mut transaction, material.validate(&())?).await?;
+        let record = Repository::<Material>::insert(&mut transaction, material.validate(&Default::default())?).await?;
 
         transaction.commit().await?;
         Ok(record)
     }
 }
 
-impl Apply for Material {
-    type Patch = MaterialPatch;
-
-    async fn apply(self, patch: Self::Patch, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        let category_id = match patch.category {
-            Some(category) => Material::category_id(category.as_ref(), transaction).await?,
-            None => self.category_id,
-        };
-
-        Ok(Material {
-            name: patch.name.unwrap_or(self.name),
-            category_id,
-            unit: patch.unit.unwrap_or(self.unit),
-            kind: patch.kind.unwrap_or(self.kind),
-            note: patch.note.unwrap_or(self.note),
+impl From<MaterialPatch> for crate::FieldPatch<Material, MaterialPatch> {
+    fn from(input: MaterialPatch) -> Self {
+        Self::new(input, |row, patch| {
+            Ok(Material {
+                name: patch.name.unwrap_or(row.name),
+                category_id: row.category_id,
+                unit: patch.unit.unwrap_or(row.unit),
+                kind: patch.kind.unwrap_or(row.kind),
+                note: patch.note.unwrap_or(row.note),
+            })
         })
     }
 }
 
 impl<C: Connection> Repository<Material> for C {
-    async fn lock(&mut self, id: MaterialId) -> Result<Material, Error> {
-        sqlx::query_as("SELECT * FROM materials WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+    async fn apply(&mut self, mut row: Material, patch: MaterialPatch) -> Result<Material, Error> {
+        let category_id = match &patch.category {
+            Some(category) => Material::category_id(category.as_ref(), self).await?,
+            None => row.category_id,
+        };
+
+        row.category_id = category_id;
+        crate::FieldPatch::<Material, _>::from(patch).on(row)
     }
 
     async fn insert(&mut self, row: Validated<Material>) -> Result<Record<Material>, Error> {
@@ -318,7 +316,7 @@ impl<C: Connection> Repository<Material> for C {
         })
     }
 
-    async fn update(&mut self, id: MaterialId, row: Validated<Material>) -> Result<(Record<Material>, ()), Error> {
+    async fn update(&mut self, id: MaterialId, row: Validated<Material>) -> Result<Record<Material>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Material>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
@@ -338,13 +336,10 @@ impl<C: Connection> Repository<Material> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
     async fn delete(&mut self, id: MaterialId) -> Result<(), Error> {
@@ -527,7 +522,7 @@ mod tests {
         )
         .await;
 
-        assert_expanded_repository_contract(&mut database, rows).await;
+        assert_expanded_repository_contract::<Material>(&mut database, rows).await;
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

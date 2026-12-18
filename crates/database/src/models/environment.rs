@@ -9,9 +9,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Transaction, Validated,
-    handle::AsRepository,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository, Record,
+    ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
@@ -76,9 +75,10 @@ impl Identity for Environment {
 }
 
 impl Entity for Environment {
+    const TABLE: &'static str = "environments";
+    type Patch = EnvironmentPatch;
     type Context = ();
     type New = Validated<Self>;
-    type Effect = ();
 
     /// Rejects a usage of 0: machines that never print have no hourly cost.
     fn validate(self, _: &Self::Context) -> Result<Validated<Self>, Error> {
@@ -137,25 +137,7 @@ impl<C: Connection> ReadOnlyRepository<Environment> for C {
     }
 }
 
-impl Apply for Environment {
-    type Patch = EnvironmentPatch;
-
-    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let mut row = self;
-        struct_patch::Patch::apply(&mut row, patch);
-        Ok(row)
-    }
-}
-
 impl<C: Connection> Repository<Environment> for C {
-    async fn lock(&mut self, id: EnvironmentId) -> Result<Environment, Error> {
-        sqlx::query_as("SELECT * FROM environments WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn insert(&mut self, row: Validated<Environment>) -> Result<Record<Environment>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Environment>::validate_row(&mut transaction, row.into_inner(), None).await?;
@@ -178,11 +160,7 @@ impl<C: Connection> Repository<Environment> for C {
         })
     }
 
-    async fn update(
-        &mut self,
-        id: EnvironmentId,
-        row: Validated<Environment>,
-    ) -> Result<(Record<Environment>, ()), Error> {
+    async fn update(&mut self, id: EnvironmentId, row: Validated<Environment>) -> Result<Record<Environment>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Environment>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let query = "UPDATE environments SET \
@@ -208,24 +186,67 @@ impl<C: Connection> Repository<Environment> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
     /// Deletes the environment for good, with its machines and the product versions made there, each as deleting the
     /// version does. Fails with [`ReplacementError::Required`] naming the versions made there that are the current
     /// version of a product with versions made elsewhere: another version of each must become current first.
     async fn delete(&mut self, id: EnvironmentId) -> Result<(), Error> {
-        self.repository::<Environment>()
-            .delete_with_removed_file_keys(id)
+        let mut transaction = self.begin().await?;
+
+        sqlx::query("SELECT FROM environments WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
+             JOIN products ON items.kind = 'product_version' AND items.id = products.current_version_id \
+             JOIN product_versions AS versions ON versions.id = products.current_version_id \
+             WHERE versions.environment_id = $1 AND EXISTS ( \
+                 SELECT FROM product_versions AS others \
+                 WHERE others.product_id = products.id AND others.environment_id IS DISTINCT FROM $1 \
+             ) \
+             ORDER BY label, id",
+        )))
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let current_versions: Vec<Item> = rows.into_iter().map(Item::from).collect();
+
+        if !current_versions.is_empty() {
+            return Err(ReplacementError::Required(current_versions).into());
+        }
+
+        // A current version goes last, so a product whose versions are all made here has no other left by then.
+        let versions: Vec<(ProductId, ProductVersionId)> = sqlx::query_as(
+            "SELECT versions.product_id, versions.id \
+             FROM product_versions AS versions JOIN products ON products.id = versions.product_id \
+             WHERE versions.environment_id = $1 ORDER BY versions.id = products.current_version_id, versions.id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        for (product_id, version_id) in versions {
+            transaction
+                .repository::<ProductVersion>()
+                .delete_of(product_id, version_id, None)
+                .await?;
+        }
+
+        sqlx::query("DELETE FROM environments WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
             .await?;
 
-        Ok(())
+        transaction.commit().await
     }
 
     /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
@@ -290,70 +311,6 @@ impl<C: Connection> Repository<Environment> for C {
     }
 }
 
-impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
-    /// Deletes the environment as [`Repository::delete`] does and returns the storage keys of the files it removes.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: EnvironmentId) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        sqlx::query("SELECT FROM environments WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
-
-        let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
-            "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
-             JOIN products ON items.kind = 'product_version' AND items.id = products.current_version_id \
-             JOIN product_versions AS versions ON versions.id = products.current_version_id \
-             WHERE versions.environment_id = $1 AND EXISTS ( \
-                 SELECT FROM product_versions AS others \
-                 WHERE others.product_id = products.id AND others.environment_id IS DISTINCT FROM $1 \
-             ) \
-             ORDER BY label, id",
-        )))
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        let current_versions: Vec<Item> = rows.into_iter().map(Item::from).collect();
-
-        if !current_versions.is_empty() {
-            return Err(ReplacementError::Required(current_versions).into());
-        }
-
-        // A current version goes last, so a product whose versions are all made here has no other left by then.
-        let versions: Vec<(ProductId, ProductVersionId)> = sqlx::query_as(
-            "SELECT versions.product_id, versions.id \
-             FROM product_versions AS versions JOIN products ON products.id = versions.product_id \
-             WHERE versions.environment_id = $1 ORDER BY versions.id = products.current_version_id, versions.id",
-        )
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        let mut removed_file_keys = Vec::new();
-
-        for (product_id, version_id) in versions {
-            let version_file_keys = transaction
-                .repository::<ProductVersion>()
-                .delete_of(product_id, version_id, None)
-                .await?;
-
-            removed_file_keys.extend(version_file_keys);
-        }
-
-        sqlx::query("DELETE FROM environments WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use acebau_unit::Decimal;
@@ -383,10 +340,10 @@ mod tests {
 
     #[test]
     fn environments_are_valid_only_with_a_usage_above_0() {
-        assert!(environment(dec!(0.001)).validate(&()).is_ok());
-        assert!(environment(dec!(1)).validate(&()).is_ok());
+        assert!(environment(dec!(0.001)).validate(&Default::default()).is_ok());
+        assert!(environment(dec!(1)).validate(&Default::default()).is_ok());
         assert!(matches!(
-            environment(dec!(0)).validate(&()),
+            environment(dec!(0)).validate(&Default::default()),
             Err(Error::InvalidValue(_))
         ));
     }

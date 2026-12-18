@@ -34,7 +34,7 @@ pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
     child::{Child, ChildOf, Children},
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
-    entity::{Apply, Entity, Identity, NewEntity, Validated},
+    entity::{Entity, FieldPatch, Identity, NewEntity, Validated},
     error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,

@@ -84,7 +84,7 @@ pub async fn create_material(
     State(mut database): State<Database>,
     Json(new): Json<NewMaterial>,
 ) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
-    let material = database.repository::<Material>().insert_then_expand(&new).await?;
+    let material = database.repository::<Material>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(material.into())))
 }
@@ -137,7 +137,8 @@ pub async fn update_material(
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
     let material = database
         .repository::<Material>()
-        .patch_then_expand(material_id, patch)
+        .expand()
+        .patch(material_id, patch)
         .await?;
 
     Ok(Json(material.into()))

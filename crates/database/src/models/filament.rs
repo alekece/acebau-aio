@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    NewEntity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, NewEntity,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
@@ -97,9 +97,10 @@ impl Identity for Filament {
 }
 
 impl Entity for Filament {
+    const TABLE: &'static str = "filaments";
+    type Patch = FilamentPatch;
     type Context = ();
     type New = NewFilament;
-    type Effect = ();
 }
 
 impl Expandable for Filament {
@@ -229,39 +230,36 @@ impl NewEntity<Filament> for NewFilament {
             shade: self.shade.clone(),
             note: self.note.clone(),
         };
-        let record = Repository::<Filament>::insert(&mut transaction, filament.validate(&())?).await?;
+        let record = Repository::<Filament>::insert(&mut transaction, filament.validate(&Default::default())?).await?;
 
         transaction.commit().await?;
         Ok(record)
     }
 }
 
-impl Apply for Filament {
-    type Patch = FilamentPatch;
-
-    async fn apply(self, patch: Self::Patch, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        let kind_id = match patch.kind {
-            Some(kind) => Some(transaction.repository::<ReferentialEntry>().resolve(&kind).await?),
-            None => self.kind_id,
-        };
-
-        Ok(Filament {
-            brand: patch.brand.unwrap_or(self.brand),
-            kind_id,
-            colour: patch.colour.unwrap_or(self.colour),
-            shade: patch.shade.unwrap_or(self.shade),
-            note: patch.note.unwrap_or(self.note),
+impl From<FilamentPatch> for crate::FieldPatch<Filament, FilamentPatch> {
+    fn from(input: FilamentPatch) -> Self {
+        Self::new(input, |row, patch| {
+            Ok(Filament {
+                brand: patch.brand.unwrap_or(row.brand),
+                kind_id: row.kind_id,
+                colour: patch.colour.unwrap_or(row.colour),
+                shade: patch.shade.unwrap_or(row.shade),
+                note: patch.note.unwrap_or(row.note),
+            })
         })
     }
 }
 
 impl<C: Connection> Repository<Filament> for C {
-    async fn lock(&mut self, id: FilamentId) -> Result<Filament, Error> {
-        sqlx::query_as("SELECT * FROM filaments WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+    async fn apply(&mut self, mut row: Filament, patch: FilamentPatch) -> Result<Filament, Error> {
+        let kind_id = match &patch.kind {
+            Some(kind) => Some(self.repository::<ReferentialEntry>().resolve(kind).await?),
+            None => row.kind_id,
+        };
+
+        row.kind_id = kind_id;
+        crate::FieldPatch::<Filament, _>::from(patch).on(row)
     }
 
     async fn insert(&mut self, row: Validated<Filament>) -> Result<Record<Filament>, Error> {
@@ -285,7 +283,7 @@ impl<C: Connection> Repository<Filament> for C {
         })
     }
 
-    async fn update(&mut self, id: FilamentId, row: Validated<Filament>) -> Result<(Record<Filament>, ()), Error> {
+    async fn update(&mut self, id: FilamentId, row: Validated<Filament>) -> Result<Record<Filament>, Error> {
         let mut transaction = self.begin().await?;
         let row = Repository::<Filament>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1";
@@ -305,13 +303,10 @@ impl<C: Connection> Repository<Filament> for C {
 
         transaction.commit().await?;
 
-        Ok((
-            Record {
-                id,
-                data: row.into_inner(),
-            },
-            (),
-        ))
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
     async fn delete(&mut self, id: FilamentId) -> Result<(), Error> {
@@ -447,7 +442,7 @@ mod tests {
         )
         .await;
 
-        assert_expanded_repository_contract(&mut database, rows).await;
+        assert_expanded_repository_contract::<Filament>(&mut database, rows).await;
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

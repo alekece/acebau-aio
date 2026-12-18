@@ -272,8 +272,8 @@ mod tests {
         assert_eq!(read, abat_jour);
         assert_eq!(
             fs::read_dir(app.storage_dir()).unwrap().count(),
-            2,
-            "the replaced content is deleted and nothing else is left"
+            3,
+            "replacing a file does not discard stored contents"
         );
     }
 

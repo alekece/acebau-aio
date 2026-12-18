@@ -12,7 +12,7 @@ use acebau_database::{
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 /// A referential with how many entries it holds, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -116,7 +116,7 @@ pub async fn create_referential(
     State(mut database): State<Database>,
     Json(new): Json<NewReferential>,
 ) -> Result<(StatusCode, Json<ReferentialResponse>), ErrorResponse> {
-    let record = database.repository::<Referential>().insert_then_expand(&new).await?;
+    let record = database.repository::<Referential>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -168,7 +168,8 @@ pub async fn update_referential(
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
     let record = database
         .repository::<Referential>()
-        .patch_then_expand(referential_id, patch)
+        .expand()
+        .patch(referential_id, patch)
         .await?;
 
     Ok(Json(record.into()))
@@ -200,8 +201,8 @@ pub async fn get_referential_deletion_impact(
     ))
 }
 
-/// Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
-/// the variants taking one of its values, with their photos unless something else holds them.
+/// Deletes a user-created referential with its entries, the options using it as their attribute and the variants taking
+/// one of its values. Their photos stay available.
 #[utoipa::path(
     delete,
     path = "/api/referentials/{referential_id}",
@@ -216,15 +217,9 @@ pub async fn get_referential_deletion_impact(
 )]
 pub async fn delete_referential(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path(referential_id): Path<ReferentialId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
-        .repository::<Referential>()
-        .delete_with_removed_file_keys(referential_id)
-        .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
+    database.repository::<Referential>().delete(referential_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -293,17 +288,12 @@ pub async fn create_entry(
         shade: request.shade,
     };
 
-    let mut transaction = database.begin().await?;
-    let entry = transaction
+    let record = database
         .repository::<ReferentialEntry>()
         .child(referential_id)
+        .expand()
         .insert(&new)
         .await?;
-    let record = transaction
-        .repository::<Expanded<ReferentialEntry>>()
-        .fetch_by_id(entry.id)
-        .await?;
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -360,23 +350,12 @@ pub async fn update_entry(
     Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
     Json(patch): Json<ReferentialEntryPatch>,
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
-    let record = {
-        let mut transaction = database.begin().await?;
-
-        let entry = transaction
-            .repository::<ReferentialEntry>()
-            .child(referential_id)
-            .patch(referential_entry_id, patch)
-            .await?;
-        let record = transaction
-            .repository::<Expanded<ReferentialEntry>>()
-            .fetch_by_id(entry.id)
-            .await?;
-
-        transaction.commit().await?;
-
-        record
-    };
+    let record = database
+        .repository::<ReferentialEntry>()
+        .child(referential_id)
+        .expand()
+        .patch(referential_entry_id, patch)
+        .await?;
 
     Ok(Json(record.into()))
 }
@@ -413,11 +392,10 @@ pub async fn get_entry_deletion_impact(
     Ok(Json(impacts))
 }
 
-/// Deletes an entry of a referential for good, with the variants taking it as a value and their photos unless
-/// something else holds them; the materials, filaments and version files using it lose their category, kind or file
-/// type, and the options picking it lose that value. An entry products take as their category or collection is
-/// deleted only with a replacement. With a replacement, every item referring to it takes the replacement instead, all at once, and
-/// an option picking both keeps the replacement once.
+/// Deletes an entry with the variants taking it as a value, but keeps their photos. Materials, filaments and version
+/// files using the entry lose their category, kind or file type, and options picking it lose that value. An entry used
+/// as a product category or collection requires a replacement. Every referring item then takes the replacement in one
+/// transaction; an option picking both keeps the replacement once.
 #[utoipa::path(
     delete,
     path = "/api/referentials/{referential_id}/entries/{referential_entry_id}",
@@ -437,17 +415,14 @@ pub async fn get_entry_deletion_impact(
 )]
 pub async fn delete_entry(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
     Query(query): Query<ReferentialEntryDeletionQuery>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
-        .repository::<ReferentialEntry>()
-        .child(referential_id)
-        .delete_with_removed_file_keys(referential_entry_id, query.replacement_id)
-        .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
+    let mut children = database.repository::<ReferentialEntry>().child(referential_id);
+    match query.replacement_id {
+        Some(replacement_id) => children.replace(referential_entry_id, replacement_id).await?,
+        None => children.delete(referential_entry_id).await?,
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }
