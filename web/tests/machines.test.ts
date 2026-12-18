@@ -323,10 +323,7 @@ test('deleting an environment with a replacement moves its machines and product 
 	await confirmation.getByLabel('Remplacer par').click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 
-	await expect(listed).toHaveText([
-		'Machine Bambi → Atelier maison',
-		'Version de produit Lampe Ondra Mira v1 → Atelier maison'
-	]);
+	await expect(listed).toHaveText(['Machine Bambi', 'Version de produit Lampe Ondra Mira v1']);
 	await expect(confirmation.getByRole('link', { name: 'Bambi' })).not.toHaveCSS(
 		'text-decoration-line',
 		'line-through'
@@ -359,14 +356,20 @@ test('a replacement deleted meanwhile changes nothing and the confirmation reads
 
 	await replacement.click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
-	await expect(confirmation).toContainText('→ Atelier maison');
+	await expect(confirmation.getByRole('link', { name: 'Bambi' })).not.toHaveCSS(
+		'text-decoration-line',
+		'line-through'
+	);
 	// Another tab deletes the replacement while the confirmation is open.
 	await page.evaluate(() => fetch('/api/environments/2', { method: 'DELETE' }));
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(confirmation).toContainText("Ce remplacement n'existe plus");
 	await expect(replacement).toHaveCount(0);
-	await expect(confirmation).not.toContainText('→ Atelier maison');
+	await expect(confirmation.getByRole('link', { name: 'Bambi' })).toHaveCSS(
+		'text-decoration-line',
+		'line-through'
+	);
 	expect(api.environments.map((item) => item.name)).toEqual(['Local Lorient']);
 	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
 

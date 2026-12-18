@@ -16,13 +16,11 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel, Item,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
-    impact::IMPACT_ITEMS_SQL,
-    models::{
-        Builtin, Product, ProductId, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape,
-    },
+    impact::{IMPACT_ITEMS_SQL, ItemRow},
+    models::{Builtin, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape},
     replacement::Replacement,
     types::{Code, NonBlank, Shade},
 };
@@ -442,10 +440,20 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                 Vec::new()
             }
             None => {
-                transaction
-                    .repository::<ReferentialEntry>()
-                    .delete_dependents(id)
-                    .await?
+                let products: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items JOIN products \
+                     ON items.kind = 'product' AND items.id = products.id \
+                     WHERE $1 IN (products.category_id, products.collection_id) ORDER BY label, id",
+                )))
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
+
+                if !products.is_empty() {
+                    return Err(ReplacementError::Required(products.into_iter().map(Item::from).collect()).into());
+                }
+
+                transaction.repository::<ProductVariant>().delete_taking(&[id]).await?
             }
         };
 
@@ -455,30 +463,6 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             .await?;
 
         transaction.commit().await?;
-
-        Ok(removed_file_keys)
-    }
-
-    /// Deletes the products taking the entry `id` as their category or collection and the variants taking it as a
-    /// value, with their files, 3D models and photos unless something else holds them, and returns the storage keys
-    /// of the files it removes.
-    async fn delete_dependents(mut self, id: ReferentialEntryId) -> Result<Vec<String>, Error> {
-        let product_ids: Vec<ProductId> =
-            sqlx::query_scalar("SELECT id FROM products WHERE $1 IN (category_id, collection_id)")
-                .bind(id)
-                .fetch_all(self.executor())
-                .await?;
-
-        let mut removed_file_keys = self.repository::<ProductVariant>().delete_taking(&[id]).await?;
-
-        for product_id in product_ids {
-            let product_file_keys = self
-                .repository::<Product>()
-                .delete_with_removed_file_keys(product_id)
-                .await?;
-
-            removed_file_keys.extend(product_file_keys);
-        }
 
         Ok(removed_file_keys)
     }
@@ -571,33 +555,23 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             .await?;
 
         let rows = sqlx::query_as(AssertSqlSafe(format!(
-            "WITH {IMPACT_ITEMS_SQL} , touched_products AS ( \
-                 SELECT id, CASE category_id WHEN $1 THEN 'category_id' ELSE 'collection_id' END AS field \
-                 FROM products WHERE $1 IN (category_id, collection_id) \
-             ) \
-             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, \
-             touched_products.field \
-             FROM impact_items AS items JOIN touched_products ON items.kind = 'product' AND items.id = touched_products.id \
-             UNION ALL SELECT 'product', versions.product_id, items.*, 'deleted', NULL FROM impact_items AS items \
-             JOIN product_versions AS versions ON items.kind = 'product_version' AND items.id = versions.id \
-             JOIN touched_products ON touched_products.id = versions.product_id \
-             UNION ALL SELECT 'product', versions.product_id, items.*, 'deleted', NULL FROM impact_items AS items \
-             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
-             JOIN product_versions AS versions ON versions.id = variants.product_version_id \
-             JOIN touched_products ON touched_products.id = versions.product_id \
-             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'category_id' FROM impact_items AS items \
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'replacement_required' AS effect, \
+             CASE products.category_id WHEN $1 THEN 'category_id' ELSE 'collection_id' END AS field \
+             FROM impact_items AS items JOIN products ON items.kind = 'product' AND items.id = products.id \
+             WHERE $1 IN (products.category_id, products.collection_id) \
+             UNION ALL SELECT items.*, 'cleared', 'category_id' FROM impact_items AS items \
              JOIN materials ON items.kind = 'material' AND items.id = materials.id WHERE materials.category_id = $1 \
-             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'kind_id' FROM impact_items AS items \
+             UNION ALL SELECT items.*, 'cleared', 'kind_id' FROM impact_items AS items \
              JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id WHERE filaments.kind_id = $1 \
-             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'file_type_id' FROM impact_items AS items \
+             UNION ALL SELECT items.*, 'cleared', 'file_type_id' FROM impact_items AS items \
              JOIN product_version_files AS version_files \
              ON items.kind = 'product_version_file' AND items.id = version_files.file_id \
              WHERE version_files.file_type_id = $1 \
-             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'value_ids' FROM impact_items AS items \
+             UNION ALL SELECT items.*, 'cleared', 'value_ids' FROM impact_items AS items \
              JOIN product_version_option_values AS option_values \
              ON items.kind = 'product_version_option' AND items.id = option_values.option_id \
              WHERE option_values.entry_id = $1 \
-             UNION ALL SELECT NULL, NULL, items.*, 'deleted', 'value_id' FROM impact_items AS items \
+             UNION ALL SELECT items.*, 'deleted', 'value_id' FROM impact_items AS items \
              WHERE items.kind = 'product_variant' AND EXISTS ( \
                  SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = $1 \
              ) \
@@ -819,10 +793,10 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         Ok(Record { id, data: entry })
     }
 
-    /// Deletes the entry for good, with the products taking it as their category or collection and the variants
-    /// taking it as a value, and their files, 3D models and photos unless something else holds them; the materials,
-    /// filaments and version files using it lose their category, kind or file type, and the options picking it lose
-    /// that value.
+    /// Deletes the entry for good, with the variants taking it as a value and their photos unless something else
+    /// holds them; the materials, filaments and version files using it lose their category, kind or file type, and
+    /// the options picking it lose that value. Fails with [`ReplacementError::Required`]
+    /// naming the products taking it as their category or collection: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
         self.repository::<ReferentialEntry>()
             .delete_with_removed_file_keys(id, None)
@@ -831,8 +805,8 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         Ok(())
     }
 
-    /// The products taking it as their category or collection, naming `category_id` or `collection_id`, each taking
-    /// its versions and their variants; the materials, filaments and version files it is cleared from, naming
+    /// The products taking it as their category or collection, naming `category_id` or `collection_id`, which need
+    /// a replacement; the materials, filaments and version files it is cleared from, naming
     /// `category_id`, `kind_id` or `file_type_id`; the options picking it, cleared of it in `value_ids`; and the
     /// variants taking it, naming `value_id`.
     async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<DeletionImpact>, Error> {
@@ -865,7 +839,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, Item, ItemKind, Parent, ReferenceField, ReplacementError,
+        Database, Effect, Item, ItemKind, Parent, ReferenceField, ReplacementError,
         models::ProductVersionOption,
         testing::{
             assert_deletion_impact_contract, assert_expanded_repository_contract, assert_replacement_contract,
@@ -1047,7 +1021,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn deleting_a_term_deletes_the_products_taking_it_and_clears_it_from_other_items(pool: PgPool) {
+    async fn deleting_a_term_clears_it_from_other_items_and_requires_a_replacement_for_products(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = store_catalogue(&mut database).await;
         let unused = store_term(&mut database, "collection", "Lumen", Some("LUM")).await;
@@ -1143,23 +1117,7 @@ mod tests {
             None,
             ondra,
             &[DeletionImpact {
-                takes: vec![
-                    Item {
-                        kind: ItemKind::ProductVariant,
-                        id: catalogue.product_variant,
-                        label: "DESK-A".to_owned(),
-                        parents: version_parents.map(|(kind, id)| Parent { kind, id }).to_vec(),
-                    },
-                    Item {
-                        kind: ItemKind::ProductVersion,
-                        id: catalogue.product_version,
-                        label: "Lamp Ondra Desk v1".to_owned(),
-                        parents: vec![Parent {
-                            kind: ItemKind::Product,
-                            id: catalogue.product,
-                        }],
-                    },
-                ],
+                effect: Effect::ReplacementRequired,
                 ..touched(
                     ItemKind::Product,
                     catalogue.product,

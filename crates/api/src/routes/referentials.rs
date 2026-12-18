@@ -9,7 +9,6 @@ use acebau_database::{
         ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
-    views::{ReferentialEntryUse, ReferentialEntryUseFilter},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -376,7 +375,7 @@ pub async fn update_entry(
 }
 
 /// Lists what deleting an entry of a referential touches: the products taking it as their category or collection,
-/// naming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and
+/// naming `category_id` or `collection_id`, which require a replacement; the materials, filaments and
 /// version files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,
 /// cleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion
 /// takes its place in each named field.
@@ -406,10 +405,10 @@ pub async fn get_entry_deletion_impact(
     Ok(Json(impacts))
 }
 
-/// Deletes an entry of a referential for good, with the products taking it as their category or collection and the
-/// variants taking it as a value, and their files, 3D models and photos unless something else holds them; the
-/// materials, filaments and version files using it lose their category, kind or file type, and the options picking it
-/// lose that value. With a replacement, every item referring to it takes the replacement instead, all at once, and
+/// Deletes an entry of a referential for good, with the variants taking it as a value and their photos unless
+/// something else holds them; the materials, filaments and version files using it lose their category, kind or file
+/// type, and the options picking it lose that value. An entry products take as their category or collection is
+/// deleted only with a replacement. With a replacement, every item referring to it takes the replacement instead, all at once, and
 /// an option picking both keeps the replacement once.
 #[utoipa::path(
     delete,
@@ -423,7 +422,7 @@ pub async fn get_entry_deletion_impact(
     responses(
         (status = NO_CONTENT, description = "The entry is deleted, what refers to it moved to the replacement, deleted or cleared"),
         (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another entry of the referential (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or no replacement is given and the listed products take the entry as their category or collection (`replacement_required`); nothing changes", body = ErrorResponse),
         (status = CONFLICT, description = "The replacement would make the listed items alike another of theirs: two products of the same category, collection and name, two filaments of the same brand, kind and colour, or two variants of a version taking the same values (`replacement_duplicates`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -455,82 +454,6 @@ pub async fn delete_entry(
     files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Lists the items using an entry of a referential, such as for a confirmation before deleting it.
-#[utoipa::path(
-    get,
-    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}/uses",
-    tag = "referentials",
-    params(
-        ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
-    ),
-    responses(
-        (status = OK, description = "The items using the entry", body = Vec<ReferentialEntryUse>),
-        (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
-    ),
-)]
-pub async fn list_entry_uses(
-    State(mut database): State<Database>,
-    Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
-) -> Result<Json<Vec<ReferentialEntryUse>>, ErrorResponse> {
-    let uses = {
-        let mut transaction = database.begin().await?;
-
-        transaction
-            .repository::<ReferentialEntry>()
-            .ensure_of(referential_id, referential_entry_id)
-            .await?;
-
-        let filter = ReferentialEntryUseFilter {
-            entry_id: Some(referential_entry_id),
-            ..Default::default()
-        };
-        let uses = transaction.view::<ReferentialEntryUse>().find(filter).await?;
-
-        transaction.commit().await?;
-
-        uses
-    };
-
-    Ok(Json(uses))
-}
-
-/// Lists the items using a referential the user created as an attribute, the options of product versions and the
-/// variants taking one of its values, such as for a confirmation before deleting it.
-#[utoipa::path(
-    get,
-    path = "/api/referentials/{referential_id}/uses",
-    tag = "referentials",
-    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
-    responses(
-        (status = OK, description = "The items using the referential, by kind then name", body = Vec<ReferentialEntryUse>),
-        (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
-    ),
-)]
-pub async fn list_referential_uses(
-    State(mut database): State<Database>,
-    Path(referential_id): Path<ReferentialId>,
-) -> Result<Json<Vec<ReferentialEntryUse>>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
-        .repository::<Referential>()
-        .ensure_exists(referential_id)
-        .await?;
-
-    let filter = ReferentialEntryUseFilter {
-        referential_id: Some(referential_id),
-        ..Default::default()
-    };
-    let uses = transaction.view::<ReferentialEntryUse>().find(filter).await?;
-
-    transaction.commit().await?;
-
-    Ok(Json(uses))
 }
 
 #[cfg(test)]
@@ -842,14 +765,9 @@ mod tests {
 
         let elsewhere = format!("{taille}/entries/{}", cafe["id"]);
 
-        let (status, uses) = app.get(&format!("{cafe_uri}/uses")).await;
-
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(uses, json!([]), "no item uses a value yet");
-
         for (status, error) in [
             app.get(&elsewhere).await,
-            app.get(&format!("{elsewhere}/uses")).await,
+            app.get(&format!("{elsewhere}/deletion-impact")).await,
             app.json("PATCH", &elsewhere, &json!({})).await,
             app.delete(&elsewhere).await,
         ] {
@@ -873,11 +791,6 @@ mod tests {
             [(json!("Moka"), json!("CA"))],
             "only the deleted entry is gone"
         );
-
-        let (status, error) = app.get(&format!("{ble}/uses")).await;
-
-        assert_eq!(status, StatusCode::NOT_FOUND, "a deleted entry has no uses to list");
-        assert_eq!(error["code"], "not_found");
 
         let (status, _) = app.delete(&couleur).await;
 
@@ -906,9 +819,11 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_a_term_clears_it_from_materials_and_deletes_the_products_taking_it(pool: PgPool) {
+    async fn deleting_a_term_clears_it_from_materials_and_requires_a_replacement_for_the_products_taking_it(
+        pool: PgPool,
+    ) {
         let app = TestApp::new(pool);
-        let (_, [product, version, variant]) = app.create_variant("Desk").await;
+        let (_, [product, ..]) = app.create_variant("Desk").await;
         let material = json!({ "name": "Câble textile", "unit": "metre", "category": { "name": "Électrique" } });
         let material = app.create("/api/materials", &material).await;
         let material_uri = format!("/api/materials/{}", material["id"]);
@@ -922,7 +837,6 @@ mod tests {
             app.referential("collection").await,
             product["collection_id"]
         );
-        let product_parent = json!({ "kind": "product", "id": product["id"] });
 
         let (status, impact) = app.get(&format!("{category_uri}/deletion-impact")).await;
 
@@ -941,26 +855,14 @@ mod tests {
         assert_eq!(
             impact,
             json!([{
-                "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "effect": "deleted",
-                "field": "collection_id", "parents": [],
-                "takes": [
-                    {
-                        "kind": "product_variant", "id": variant["id"], "label": variant["sku"],
-                        "parents": [product_parent, { "kind": "product_version", "id": version["id"] }],
-                    },
-                    {
-                        "kind": "product_version", "id": version["id"], "label": "Lamp Ondra Desk v1",
-                        "parents": [product_parent],
-                    },
-                ],
+                "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk",
+                "effect": "replacement_required", "field": "collection_id", "parents": [], "takes": [],
             }])
         );
 
-        for uri in [&category_uri, &collection_uri] {
-            let (status, body) = app.delete(uri).await;
+        let (status, body) = app.delete(&category_uri).await;
 
-            assert_eq!(status, StatusCode::NO_CONTENT, "{uri}: {body}");
-        }
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 
         let (status, material) = app.get(&material_uri).await;
 
@@ -970,10 +872,22 @@ mod tests {
             Value::Null,
             "the material stays without a category"
         );
+
+        let (status, error) = app.delete(&collection_uri).await;
+
+        assert_eq!(
+            (status, &error["code"], &error["items"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("replacement_required"),
+                &json!([{ "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "parents": [] }])
+            ),
+            "the products of a collection need another collection first"
+        );
         assert_eq!(
             app.get(&format!("/api/products/{}", product["id"])).await.0,
-            StatusCode::NOT_FOUND,
-            "the product goes with its collection"
+            StatusCode::OK,
+            "a refused deletion keeps the product"
         );
     }
 

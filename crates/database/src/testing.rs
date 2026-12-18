@@ -19,7 +19,7 @@ use time::OffsetDateTime;
 
 use crate::{
     Connection, Database, DeletionImpact, Effect, Entity, Error, Executor, Expandable, Expanded, Identity,
-    IsolationLevel, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError,
+    IsolationLevel, Item, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError,
     Repository, Singleton, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
@@ -314,7 +314,8 @@ pub(crate) async fn assert_singleton_contract<T: Default + Debug + Eq, P>(
 
 /// Checks that deleting `id` touches the `expected` items, read in a repeatable-read snapshot only, that `untouched`,
 /// when given, touches none, and that the deletion deletes every item it says it deletes, with what each takes, and
-/// keeps the items it clears.
+/// keeps the items it clears; when some items require a replacement, that the deletion is refused naming them and
+/// touches nothing.
 pub(crate) async fn assert_deletion_impact_contract<E>(
     database: &mut Database,
     untouched: Option<E::Id>,
@@ -347,6 +348,31 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
         expected
     );
     transaction.rollback().await.unwrap();
+
+    let required: Vec<Item> = expected
+        .iter()
+        .filter(|impact| impact.effect == Effect::ReplacementRequired)
+        .map(|impact| Item {
+            kind: impact.kind,
+            id: impact.id,
+            label: impact.label.clone(),
+            parents: impact.parents.clone(),
+        })
+        .collect();
+
+    if !required.is_empty() {
+        let error = database.repository::<E>().delete(id).await.unwrap_err();
+
+        assert!(
+            matches!(&error, Error::Replacement(ReplacementError::Required(items)) if *items == required),
+            "deleting {} without a replacement names the items needing one: {error:?}",
+            type_name::<E>()
+        );
+        assert_eq!(database.repository::<E>().deletion_impact(id).await.unwrap(), expected);
+
+        return;
+    }
+
     database.repository::<E>().delete(id).await.unwrap();
 
     assert!(matches!(

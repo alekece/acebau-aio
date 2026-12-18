@@ -4,12 +4,14 @@
 	import { SvelteSet } from 'svelte/reactivity';
 
 	import ActionButton from '#lib/components/ActionButton.svelte';
+	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import Hint from '#lib/components/Hint.svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -27,6 +29,7 @@
 		title,
 		impact,
 		replacements = () => Promise.resolve([]),
+		create,
 		action
 	}: {
 		open?: boolean;
@@ -35,6 +38,11 @@
 		impact: () => Promise<DeletionImpact[]>;
 		/** Reads the items that can replace the deleted one; without it, the deletion offers no replacement. */
 		replacements?: () => Promise<Replacement[]>;
+		/**
+		 * Adds a replacement named `name`; with it, a required replacement can be typed as a new name, added when the
+		 * deletion is confirmed.
+		 */
+		create?: (name: string) => Promise<Replacement>;
 		/** Deletes the item, the items referring to it moved to the replacement when one is given. */
 		action: (replacementId: number | undefined) => Promise<unknown>;
 	} = $props();
@@ -43,6 +51,8 @@
 	let options = $state<Replacement[]>([]);
 	// The picked replacement's identifier, or '' for none.
 	let chosen = $state('');
+	// The name of a new replacement to add when the deletion is confirmed.
+	let newName = $state<string>();
 	// Why the last read failed, and why the deletion was refused.
 	let readError = $state<string>();
 	let refusal = $state<string>();
@@ -52,6 +62,11 @@
 
 	const replacement = $derived(options.find((option) => String(option.id) === chosen));
 	const replaceable = $derived(options.length > 0 && (rows ?? []).some((row) => row.field));
+	// Some items are kept only when a replacement takes the deleted item's place in them.
+	const required = $derived((rows ?? []).some((row) => row.effect === 'replacement_required'));
+	// With `create`, the replacement can also be a new one, typed in the field.
+	const creatable = $derived(create !== undefined && (rows ?? []).some((row) => row.field));
+	const replacing = $derived(replacement !== undefined || newName !== undefined);
 
 	let reads = 0;
 	let session = 0;
@@ -70,6 +85,7 @@
 			rows = undefined;
 			options = [];
 			chosen = '';
+			newName = undefined;
 			readError = undefined;
 			refusal = undefined;
 			conflicts.clear();
@@ -101,7 +117,7 @@
 	}
 
 	function moves(row: DeletionImpact) {
-		return replacement !== undefined && row.field !== undefined && !conflicts.has(keyOf(row));
+		return replacing && row.field !== undefined && !conflicts.has(keyOf(row));
 	}
 
 	/** Why the deletion was refused; a refused replacement's reason leaves out the items, which turn red in the list. */
@@ -126,6 +142,15 @@
 		dropRefusal();
 
 		try {
+			if (newName !== undefined && create) {
+				const added = await create(newName);
+
+				// A retry after a refused deletion picks the added replacement rather than adding it again.
+				options = [...options, added];
+				chosen = String(added.id);
+				newName = undefined;
+			}
+
 			await action(replacement?.id);
 		} catch (error) {
 			if (started !== session) throw error;
@@ -152,7 +177,10 @@
 		class="data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-3xl"
 	>
 		<AlertDialog.Header>
-			<AlertDialog.Title>{title}</AlertDialog.Title>
+			<AlertDialog.Title class="flex items-center gap-1.5">
+				{title}
+				{#if rows?.length}<Hint hint={m.deletion_hint()} />{/if}
+			</AlertDialog.Title>
 			<AlertDialog.Description>
 				{rows?.length ? m.deletion_description_impact() : m.deletion_description()}
 			</AlertDialog.Description>
@@ -173,7 +201,7 @@
 					<Table.Header class="sticky top-0 z-10 bg-popover">
 						<Table.Row class="hover:bg-transparent">
 							<Table.Head class="w-10"></Table.Head>
-							<Table.Head class="w-44">{m.deletion_kind()}</Table.Head>
+							<Table.Head class="w-40">{m.deletion_kind()}</Table.Head>
 							<Table.Head>{m.deletion_item()}</Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -207,15 +235,7 @@
 											row,
 											`font-medium ${deleted ? 'text-muted-foreground line-through' : ''} ${conflicting ? 'text-destructive' : ''}`
 										)}
-										{#if kept}
-											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
-												→ {replacement?.label}
-											</span>
-										{:else if row.effect === 'cleared' && !conflicting}
-											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
-												{m.deletion_cleared()}
-											</span>
-										{:else if taken.length > 0}
+										{#if taken.length > 0}
 											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
 												{taken.length === 1
 													? m.deletion_cascade_one()
@@ -244,19 +264,54 @@
 			</ScrollArea>
 		{/if}
 
-		{#if replaceable}
+		{#if required && options.length === 0 && !creatable}
+			<Alert.Root variant="destructive">
+				<CircleAlertIcon />
+				<Alert.Description>{m.deletion_replacement_unavailable()}</Alert.Description>
+			</Alert.Root>
+		{:else if creatable}
 			<div class="flex items-center gap-3">
-				<Label for="deletion-replacement">{m.deletion_replacement()}</Label>
+				<Field.Label for="deletion-replacement" {required}>{m.deletion_replacement()}</Field.Label>
+				<div class="w-56">
+					<CreatableCombobox
+						id="deletion-replacement"
+						{required}
+						bind:value={
+							() => replacement?.label ?? newName ?? '',
+							(name) => {
+								const existing = options.find((option) => option.label === name);
+
+								chosen = existing ? String(existing.id) : '';
+								newName = existing || name === m.deletion_no_replacement() ? undefined : name;
+								dropRefusal();
+							}
+						}
+						options={[
+							...(required ? [] : [m.deletion_no_replacement()]),
+							...options.map((option) => option.label)
+						]}
+						placeholder={required ? m.deletion_choose_replacement() : m.deletion_no_replacement()}
+						oncreate={(name: string) => (newName = name)}
+					/>
+				</div>
+			</div>
+		{:else if replaceable}
+			<div class="flex items-center gap-3">
+				<Field.Label for="deletion-replacement" {required}>{m.deletion_replacement()}</Field.Label>
 				<Select.Root type="single" bind:value={chosen} onValueChange={dropRefusal}>
 					<Select.Trigger
 						id="deletion-replacement"
 						class="w-56"
+						aria-required={required || undefined}
 						aria-invalid={refusal !== undefined || undefined}
 					>
-						{replacement?.label ?? m.deletion_no_replacement()}
+						{replacement?.label ??
+							(required ? m.deletion_choose_replacement() : m.deletion_no_replacement())}
 					</Select.Trigger>
 					<Select.Content>
-						<Select.Item value="" label={m.deletion_no_replacement()} />
+						{#if !required}
+							<Select.Item value="" label={m.deletion_no_replacement()} />
+						{/if}
 						{#each options as option (option.id)}
 							<Select.Item value={String(option.id)} label={option.label} />
 						{/each}
@@ -267,7 +322,11 @@
 
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
-			<ActionButton variant="destructive" action={confirm} disabled={rows === undefined}>
+			<ActionButton
+				variant="destructive"
+				action={confirm}
+				disabled={rows === undefined || (required && !replacing)}
+			>
 				{m.delete()}
 			</ActionButton>
 		</AlertDialog.Footer>

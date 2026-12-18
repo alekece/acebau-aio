@@ -441,16 +441,9 @@ mod tests {
         assert_eq!(material_categories(&app).await, [(json!("Électrique"), json!(3))]);
 
         let electrique_uri = format!("{}/entries/{electrique}", app.referential("material_category").await);
-        let (status, uses) = app.get(&format!("{electrique_uri}/uses")).await;
-
-        assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            uses,
-            json!([
-                { "item": "material", "item_id": cable["id"], "name": "Câble textile" },
-                { "item": "material", "item_id": wago["id"], "name": "Domino Wago" },
-                { "item": "material", "item_id": socket["id"], "name": "Douille E14" },
-            ])
+            app.touched(&electrique_uri).await,
+            [&cable, &wago, &socket].map(|material| ("material".to_owned(), material["id"].as_i64().unwrap()))
         );
 
         let (status, renamed) = app

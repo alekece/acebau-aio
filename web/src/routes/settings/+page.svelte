@@ -2,6 +2,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
+	import TagsIcon from '@lucide/svelte/icons/tags';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
@@ -15,7 +16,8 @@
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import ColorInput from '#lib/components/ColorInput.svelte';
-	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
@@ -29,6 +31,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import type { Deletion } from '#lib/deletion.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { changeDisplay, display, type DisplayPatch } from '#lib/display.svelte.js';
@@ -42,10 +45,10 @@
 		changeEntry,
 		deleteEntry,
 		deleteReferential,
-		entryUses,
+		entryDeletionImpact,
 		listEntries,
 		listReferentials,
-		referentialUses,
+		referentialDeletionImpact,
 		renameReferential,
 		rgbToShade,
 		shadeToRgb,
@@ -172,15 +175,7 @@
 	let newValue = $state<{ name: string; code: string; colour: string | null } | null>(null);
 	/** Why the API refused the new value, until it is closed. */
 	let newValueError = $state<string>();
-	let deletion = $state<{
-		title: string;
-		description: string;
-		alsoDeleted?: string[];
-		kept?: { caption: string; names: string[] };
-		/** The terms that can replace the used term deleted, the one chosen, and why the API refused it. */
-		replacing?: { terms: Entry[]; chosen: string; error?: string };
-		remove: () => Promise<unknown>;
-	}>();
+	let deletion = $state<Deletion>();
 	let deleting = $state(false);
 	let patternField = $state<HTMLInputElement | null>(null);
 
@@ -345,40 +340,30 @@
 		newEntryError = undefined;
 	}
 
-	/** Deletes the term once confirmed; the items using it take the term chosen to replace it. */
-	async function askEntryDeletion(vocabulary: Builtin, value: Entry) {
-		const uses = await entryUses(vocabulary.id, value.id).catch(failed);
-		const replacing =
-			uses.length > 0
-				? { terms: values.items.filter((term) => term.id !== value.id), chosen: '' }
-				: undefined;
-
+	/**
+	 * Deletes the entry once confirmed; the items referring to it take the entry of the same referential chosen to
+	 * replace it, or lose it.
+	 */
+	function askEntryDeletion(
+		referential: Builtin | UserReferential,
+		value: Entry,
+		list: ApiList<Entry>
+	) {
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
-			description: replacing
-				? m.settings_entry_replace_description()
-				: m.settings_entry_delete_description(),
-			kept: { caption: m.settings_entry_replace_uses(), names: uses.map((use) => use.name) },
-			replacing,
-			remove: async () => {
-				// The dialog's state, which shows a refused replacement's reason.
-				const shown = deletion?.replacing;
+			impact: () => entryDeletionImpact(referential.id, value.id),
+			replacements: async () =>
+				(await listEntries(referential.id))
+					.filter((entry) => entry.id !== value.id)
+					.map((entry) => ({ id: entry.id, label: entry.name })),
+			create: async (name) => {
+				const entry = await addEntry(referential.id, { name });
 
-				if (shown) {
-					shown.error = undefined;
-					await deleteEntry(vocabulary.id, value.id, Number(shown.chosen)).catch(
-						(error: unknown) => {
-							shown.error =
-								error instanceof ApiError && error.code === 'replacement_duplicates'
-									? m.settings_entry_replacement_taken()
-									: ApiError.message(error);
-							throw error;
-						}
-					);
-				} else {
-					await deleteEntry(vocabulary.id, value.id).catch(failed);
-				}
-				values.deleted(value.id);
+				return { id: entry.id, label: entry.name };
+			},
+			action: async (replacementId) => {
+				await deleteEntry(referential.id, value.id, replacementId);
+				list.deleted(value.id);
 				reloadReferentials();
 			}
 		});
@@ -450,50 +435,14 @@
 	}
 
 	/** Deletes the attribute once confirmed, listing its values, the options using it and their variants. */
-	async function askAttributeDeletion(attribute: UserReferential) {
-		const [values, uses] = await Promise.all([
-			listEntries(attribute.id),
-			referentialUses(attribute.id)
-		]).catch(failed);
-		const alsoDeleted = [...values.map((value) => value.name), ...uses];
-
+	function askAttributeDeletion(attribute: UserReferential) {
 		askDeletion({
 			title: m.delete_title({ name: attribute.name }),
-			description:
-				alsoDeleted.length > 0
-					? m.settings_option_delete_listed()
-					: m.settings_option_delete_description(),
-			alsoDeleted,
-			remove: async () => {
-				await deleteReferential(attribute.id).catch(failed);
+			impact: () => referentialDeletionImpact(attribute.id),
+			action: async () => {
+				await deleteReferential(attribute.id);
 				referentials.deleted(attribute.id);
 				attributeValues.items = [];
-				reloadReferentials();
-			}
-		});
-	}
-
-	/** Deletes the value once confirmed, listing the variants deleted with it and the options it is removed from. */
-	async function askAttributeValueDeletion(attribute: UserReferential, value: Entry) {
-		const uses = await entryUses(attribute.id, value.id).catch(failed);
-		const namesOf = (item: string) =>
-			uses.filter((use) => use.item === item).map((use) => use.name);
-		const variants = namesOf('product_variant');
-
-		askDeletion({
-			title: m.delete_title({ name: value.name }),
-			description:
-				variants.length > 0
-					? m.settings_value_delete_variants()
-					: m.settings_value_delete_description(),
-			alsoDeleted: variants,
-			kept: {
-				caption: m.settings_value_delete_options(),
-				names: namesOf('product_version_option')
-			},
-			remove: async () => {
-				await deleteEntry(attribute.id, value.id).catch(failed);
-				attributeValues.deleted(value.id);
 				reloadReferentials();
 			}
 		});
@@ -542,13 +491,9 @@
 		newValueError = undefined;
 	}
 
-	function askDeletion(target: NonNullable<typeof deletion>) {
+	function askDeletion(target: Deletion) {
 		deletion = target;
 		deleting = true;
-	}
-
-	async function remove() {
-		await deletion?.remove();
 	}
 </script>
 
@@ -611,36 +556,40 @@
 							<PlusIcon />{m.settings_attribute_add()}
 						</Button>
 					{/snippet}
-					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
-						<div
-							role="group"
-							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
-							aria-label={m.settings_attributes()}
-						>
-							{#each attributes as attribute (attribute.id)}
-								<div class="flex items-center gap-1">
-									<div class="min-w-0 flex-1">
-										{@render navItem(
-											attribute.name,
-											`${attributeKinds[attribute.shape]()} · ${count(attribute.size, m.settings_value_one, m.settings_value_other)}`,
-											attribute === shownAttribute,
-											() => chooseAttribute(attribute.id)
-										)}
+					{#if attributes.length === 0}
+						<EmptyState icon={TagsIcon} label={m.settings_attribute_none()} />
+					{:else}
+						<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
+							<div
+								role="group"
+								class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
+								aria-label={m.settings_attributes()}
+							>
+								{#each attributes as attribute (attribute.id)}
+									<div class="flex items-center gap-1">
+										<div class="min-w-0 flex-1">
+											{@render navItem(
+												attribute.name,
+												`${attributeKinds[attribute.shape]()} · ${count(attribute.size, m.settings_value_one, m.settings_value_other)}`,
+												attribute === shownAttribute,
+												() => chooseAttribute(attribute.id)
+											)}
+										</div>
+										<IconButton
+											label={m.delete()}
+											tone="destructive"
+											onclick={() => askAttributeDeletion(attribute)}
+										>
+											<Trash2Icon />
+										</IconButton>
 									</div>
-									<IconButton
-										label={m.delete()}
-										tone="destructive"
-										onclick={() => askAttributeDeletion(attribute)}
-									>
-										<Trash2Icon />
-									</IconButton>
-								</div>
-							{/each}
+								{/each}
+							</div>
+							{#if shownAttribute}
+								{@render attributeDetail(shownAttribute)}
+							{/if}
 						</div>
-						{#if shownAttribute}
-							{@render attributeDetail(shownAttribute)}
-						{/if}
-					</div>
+					{/if}
 				</Section>
 			</Tabs.Content>
 
@@ -957,7 +906,7 @@
 						<Table.Cell>
 							<RowEditActions
 								pending={false}
-								onremove={() => askEntryDeletion(vocabulary, value)}
+								onremove={() => askEntryDeletion(vocabulary, value, values)}
 							/>
 						</Table.Cell>
 					</Table.Row>
@@ -1114,7 +1063,7 @@
 						<Table.Cell>
 							<RowEditActions
 								pending={false}
-								onremove={() => askAttributeValueDeletion(attribute, value)}
+								onremove={() => askEntryDeletion(attribute, value, attributeValues)}
 							/>
 						</Table.Cell>
 					</Table.Row>
@@ -1241,41 +1190,6 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<DeleteDialog
-	bind:open={deleting}
-	title={deletion?.title ?? ''}
-	description={deletion?.description ?? ''}
-	alsoDeleted={deletion?.alsoDeleted}
-	kept={deletion?.kept}
-	disabled={deletion?.replacing?.chosen === ''}
-	action={remove}
->
-	{#if deletion?.replacing}
-		{@const replacing = deletion.replacing}
-		{#if replacing.terms.length > 0}
-			<Field.Field>
-				<Field.Label for="entry-replacement" required>{m.settings_entry_replacement()}</Field.Label>
-				<Select.Root type="single" bind:value={replacing.chosen}>
-					<Select.Trigger
-						id="entry-replacement"
-						class="w-full"
-						aria-invalid={replacing.error !== undefined || undefined}
-					>
-						{replacing.terms.find((term) => String(term.id) === replacing.chosen)?.name ??
-							m.recipe_choose()}
-					</Select.Trigger>
-					<Select.Content>
-						{#each replacing.terms as term (term.id)}
-							<Select.Item value={String(term.id)} label={term.name} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				{#if replacing.error}
-					<p class="text-sm text-destructive">{replacing.error}</p>
-				{/if}
-			</Field.Field>
-		{:else}
-			<p class="text-sm text-destructive">{m.settings_entry_no_replacement()}</p>
-		{/if}
-	{/if}
-</DeleteDialog>
+{#if deletion}
+	<DeletionDialog bind:open={deleting} {...deletion} />
+{/if}

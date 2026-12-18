@@ -160,6 +160,20 @@ impl TestApp {
         format!("/api/referentials/{}", referential["id"])
     }
 
+    /// The kind and identifier of each item deleting the item at `uri` touches, in the order the API lists them.
+    pub async fn touched(&self, uri: &str) -> Vec<(String, i64)> {
+        let (status, impact) = self.get(&format!("{uri}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK, "{impact}");
+
+        impact
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| (row["kind"].as_str().unwrap().to_owned(), row["id"].as_i64().unwrap()))
+            .collect()
+    }
+
     /// Sends `request`, answering its JSON body, or null when the body is not JSON.
     pub async fn send(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
         let response = self.router.clone().oneshot(request).await.unwrap();

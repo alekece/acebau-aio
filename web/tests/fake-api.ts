@@ -65,7 +65,6 @@ type ReferentialShape = components['schemas']['ReferentialShape'];
 type NewReferential = components['schemas']['NewReferential'];
 type NewEntry = components['schemas']['NewReferentialEntryRequest'];
 type EntryPatch = components['schemas']['ReferentialEntryPatch'];
-type EntryUse = components['schemas']['ReferentialEntryUse'];
 type Settings = components['schemas']['Settings'];
 type SettingsPatch = components['schemas']['SettingsPatch'];
 
@@ -2196,9 +2195,13 @@ export class FakeApi {
 			shape,
 			size: entries.length
 		});
-		const shownEntry = (entry: StoredEntry) => ({ ...entry, uses: this.#entryUses(entry).length });
-		const [, id, entries, entryId, uses] =
-			/^\/api\/referentials(?:\/(\d+)(\/entries)?(?:\/(\d+))?(\/uses)?)?$/.exec(path) ?? [];
+		const shownEntry = (entry: StoredEntry) => ({
+			...entry,
+			uses: this.#entryImpact(entry).length
+		});
+		const [, id, entries, entryId, impact] =
+			/^\/api\/referentials(?:\/(\d+)(\/entries)?(?:\/(\d+))?(\/deletion-impact)?)?$/.exec(path) ??
+			[];
 
 		if (id === undefined) {
 			if (method === 'GET') {
@@ -2227,7 +2230,8 @@ export class FakeApi {
 		if (!referential) return FakeApi.#error(route, 404, 'not_found');
 
 		if (entries === undefined) {
-			if (uses !== undefined) return route.fulfill({ json: this.#referentialUses(referential) });
+			if (impact !== undefined)
+				return route.fulfill({ json: this.#referentialImpact(referential) });
 
 			if (method === 'GET') return route.fulfill({ json: shownReferential(referential) });
 
@@ -2290,7 +2294,7 @@ export class FakeApi {
 
 		if (!entry) return FakeApi.#error(route, 404, 'not_found');
 
-		if (uses) return route.fulfill({ json: this.#entryUses(entry) });
+		if (impact) return route.fulfill({ json: this.#entryImpact(entry) });
 
 		if (method === 'GET') return route.fulfill({ json: shownEntry(entry) });
 
@@ -2315,6 +2319,16 @@ export class FakeApi {
 			const replacementId = new URL(request.url()).searchParams.get('replacement_id');
 
 			if (replacementId === null) {
+				const products = this.products
+					.filter((product) => [product.category_id, product.collection_id].includes(entry.id))
+					.map((product) => this.#productItem(product));
+
+				if (products.length > 0) {
+					return route.fulfill({
+						status: 422,
+						json: { code: 'replacement_required', items: FakeApi.#byKindThenLabel(products) }
+					});
+				}
 				this.#clearUses(entry.id);
 			} else {
 				const replacement = stored.find(
@@ -2323,8 +2337,13 @@ export class FakeApi {
 
 				if (!replacement) return FakeApi.#error(route, 422, 'unknown_reference');
 
-				if (!this.#moveUses(entry.id, replacement.id)) {
-					return FakeApi.#error(route, 409, 'replacement_duplicates');
+				const duplicates = this.#moveUses(entry.id, replacement.id);
+
+				if (duplicates.length > 0) {
+					return route.fulfill({
+						status: 409,
+						json: { code: 'replacement_duplicates', items: duplicates }
+					});
 				}
 			}
 
@@ -2336,73 +2355,109 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
-	/** The items using the entry, by kind then name, as the API lists them. */
-	#entryUses(entry: StoredEntry) {
-		const uses: EntryUse[] = [
+	/**
+	 * What deleting the entry touches, by kind then label, as the API lists it: the products taking it, which require a
+	 * replacement, the materials, filaments, version files and options losing it, and the variants taking it.
+	 */
+	#entryImpact(entry: StoredEntry): DeletionImpact[] {
+		const rows: DeletionImpact[] = [
 			...this.#materials.items
 				.filter((material) => material.category_id === entry.id)
-				.map((material) => ({ item: 'material', item_id: material.id, name: material.name })),
+				.map((material) =>
+					FakeApi.#row(this.#item('material', material.id, material.name), 'category_id')
+				),
 			...this.#filaments.items
 				.filter((filament) => filament.kind_id === entry.id)
-				.map((filament) => ({
-					item: 'filament',
-					item_id: filament.id,
-					name: `${filament.brand} ${filament.colour}`
-				})),
+				.map((filament) =>
+					FakeApi.#row(
+						this.#item('filament', filament.id, `${filament.brand} ${filament.colour}`),
+						'kind_id'
+					)
+				),
 			...this.products
 				.filter((product) => [product.category_id, product.collection_id].includes(entry.id))
-				.map((product) => ({
-					item: 'product',
-					item_id: product.id,
-					name: this.#productNameOf(product)
-				})),
+				.map((product) =>
+					FakeApi.#row(
+						this.#productItem(product),
+						product.category_id === entry.id ? 'category_id' : 'collection_id',
+						'replacement_required'
+					)
+				),
 			...this.products.flatMap((product) =>
 				product.files
 					.filter((file) => file.file_type_id === entry.id)
-					.map((file) => ({
-						item: 'product_version_file',
-						item_id: file.id,
-						name: this.files.get(file.id)?.record.name ?? ''
-					}))
+					.map((file) =>
+						FakeApi.#row(
+							{
+								kind: 'product_version_file',
+								id: file.id,
+								label: this.files.get(file.id)?.record.name ?? '',
+								parents: this.#versionItem(product, file.product_version_id).parents.concat({
+									kind: 'product_version',
+									id: file.product_version_id
+								})
+							},
+							'file_type_id'
+						)
+					)
 			),
 			...this.products.flatMap((product) =>
 				product.options
 					.filter((option) => option.value_ids.includes(entry.id))
-					.map((option) => this.#optionUse(product, option))
+					.map((option) => FakeApi.#row(this.#optionItem(product, option), 'value_ids'))
 			),
 			...this.variants
 				.filter((variant) => variant.values.some((value) => value.value_id === entry.id))
-				.map((variant) => this.#variantUse(variant))
+				.map((variant) => FakeApi.#row(this.#variantItem(variant), 'value_id', 'deleted'))
 		];
 
-		return FakeApi.#byKindThenName(uses);
+		return FakeApi.#byKindThenLabel(rows);
 	}
 
-	/** The items using the attribute `referential`, by kind then name: its options and the variants taking its values. */
-	#referentialUses(referential: StoredReferential) {
-		const uses: EntryUse[] = [
+	/** What deleting the attribute `referential` deletes with it: its values, and its options taking their variants. */
+	#referentialImpact(referential: StoredReferential): DeletionImpact[] {
+		const deleted = (item: Item, takes: Item[] = []): DeletionImpact => ({
+			...item,
+			effect: 'deleted',
+			takes
+		});
+
+		return FakeApi.#byKindThenLabel([
+			...referential.entries.map((entry) =>
+				deleted({ kind: 'referential_entry', id: entry.id, label: entry.name, parents: [] })
+			),
 			...this.products.flatMap((product) =>
 				product.options
 					.filter((option) => option.referential_id === referential.id)
-					.map((option) => this.#optionUse(product, option))
-			),
-			...this.variants
-				.filter((variant) =>
-					variant.values.some((value) =>
-						referential.entries.some((entry) => entry.id === value.value_id)
+					.map((option) =>
+						deleted(
+							this.#optionItem(product, option),
+							this.variants
+								.filter((variant) => variant.values.some((value) => value.option_id === option.id))
+								.map((variant) => this.#variantItem(variant))
+						)
 					)
-				)
-				.map((variant) => this.#variantUse(variant))
-		];
-
-		return FakeApi.#byKindThenName(uses);
+			)
+		]);
 	}
 
-	static #byKindThenName(uses: EntryUse[]) {
-		return uses.toSorted((a, b) => a.item.localeCompare(b.item) || a.name.localeCompare(b.name));
+	static #row(
+		item: Item,
+		field: DeletionImpact['field'],
+		effect: DeletionImpact['effect'] = 'cleared'
+	): DeletionImpact {
+		return { ...item, effect, field, takes: [] };
 	}
 
-	/** A product's name as the API writes it in a use: its category, its collection, then its own name. */
+	static #byKindThenLabel<Row extends Item>(rows: Row[]) {
+		return rows.toSorted((a, b) => a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label));
+	}
+
+	#item(kind: Item['kind'], id: number, label: string): Item {
+		return { kind, id, label, parents: [] };
+	}
+
+	/** A product's name as the API writes it in an item: its category, its collection, then its own name. */
 	#productNameOf(product: StoredProduct) {
 		const nameOf = (builtin: BuiltinReferential, id: number) =>
 			this.entries(builtin).find((entry) => entry.id === id)?.name;
@@ -2416,56 +2471,88 @@ export class FakeApi {
 			.join(' ');
 	}
 
-	/** The use of an option: its product and version, then its name, its attribute's without one of its own. */
-	#optionUse(product: StoredProduct, option: ProductVersionOption): EntryUse {
-		const version = product.versions.find((item) => item.id === option.product_version_id)!;
-		const attribute = this.referentials.find((item) => item.id === option.referential_id);
+	#productItem(product: StoredProduct): Item {
+		return this.#item('product', product.id, this.#productNameOf(product));
+	}
+
+	/** A version named by its product and number. */
+	#versionItem(product: StoredProduct, versionId: number): Item {
+		const version = product.versions.find((item) => item.id === versionId)!;
 
 		return {
-			item: 'product_version_option',
-			item_id: option.id,
-			name: `${this.#productNameOf(product)} v${version.number} · ${option.name ?? attribute?.name}`
+			kind: 'product_version',
+			id: version.id,
+			label: `${this.#productNameOf(product)} v${version.number}`,
+			parents: [{ kind: 'product', id: product.id }]
 		};
 	}
 
-	/** The use of a variant: its product and version, then its SKU. */
-	#variantUse(variant: StoredVariant): EntryUse {
-		const product = this.products.find((item) => item.id === variant.productId)!;
-		const version = product.versions.find((item) => item.id === variant.product_version_id)!;
+	/** An option named by its version, then its own name or its attribute's. */
+	#optionItem(product: StoredProduct, option: ProductVersionOption): Item {
+		const version = this.#versionItem(product, option.product_version_id);
+		const attribute = this.referentials.find((item) => item.id === option.referential_id);
 
 		return {
-			item: 'product_variant',
-			item_id: variant.id,
-			name: `${this.#productNameOf(product)} v${version.number} · ${variant.sku}`
+			kind: 'product_version_option',
+			id: option.id,
+			label: `${version.label} · ${option.name ?? attribute?.name}`,
+			parents: [...version.parents, { kind: 'product_version', id: version.id }]
+		};
+	}
+
+	/** A variant named by its SKU. */
+	#variantItem(variant: StoredVariant): Item {
+		return {
+			kind: 'product_variant',
+			id: variant.id,
+			label: variant.sku,
+			parents: [
+				{ kind: 'product', id: variant.productId },
+				{ kind: 'product_version', id: variant.product_version_id }
+			]
 		};
 	}
 
 	/**
-	 * Moves every use of the entry `id` to the entry `replacementId`, unless that would make two products or two
-	 * filaments alike; returns whether it did.
+	 * Moves every use of the entry `id` to the entry `replacementId`, unless that would make two products, two
+	 * filaments or two variants of a version alike; returns the moved items that would be, none once it moved them.
 	 */
-	#moveUses(id: number, replacementId: number) {
+	#moveUses(id: number, replacementId: number): Item[] {
 		const replaced = <Id extends number | null | undefined>(entryId: Id) =>
 			(entryId === id ? replacementId : entryId) as Id;
-		const productKeys = this.products.map((product) =>
-			[replaced(product.category_id), replaced(product.collection_id), product.name].join('\u0000')
-		);
-		const filamentKeys = this.#filaments.items.map((filament) =>
-			this.#filaments.key({ ...filament, kind_id: replaced(filament.kind_id) })
-		);
-		const variantKeys = this.variants.map((variant) =>
-			[variant.product_version_id, ...variant.values.map((value) => replaced(value.value_id))].join(
-				'\u0000'
-			)
-		);
+		/** The items that move and end up with the key of another item. */
+		const alike = <T>(items: T[], moves: (item: T) => boolean, key: (item: T) => string) =>
+			items.filter(
+				(item) => moves(item) && items.some((other) => other !== item && key(other) === key(item))
+			);
+		const duplicates = [
+			...alike(
+				this.products,
+				(product) => [product.category_id, product.collection_id].includes(id),
+				(product) =>
+					[replaced(product.category_id), replaced(product.collection_id), product.name].join(
+						'\u0000'
+					)
+			).map((product) => this.#productItem(product)),
+			...alike(
+				this.#filaments.items,
+				(filament) => filament.kind_id === id,
+				(filament) => this.#filaments.key({ ...filament, kind_id: replaced(filament.kind_id) })
+			).map((filament) =>
+				this.#item('filament', filament.id, `${filament.brand} ${filament.colour}`)
+			),
+			...alike(
+				this.variants,
+				(variant) => variant.values.some((value) => value.value_id === id),
+				(variant) =>
+					[
+						variant.product_version_id,
+						...variant.values.map((value) => replaced(value.value_id))
+					].join('\u0000')
+			).map((variant) => this.#variantItem(variant))
+		];
 
-		if (
-			new Set(productKeys).size < productKeys.length ||
-			new Set(filamentKeys).size < filamentKeys.length ||
-			new Set(variantKeys).size < variantKeys.length
-		) {
-			return false;
-		}
+		if (duplicates.length > 0) return duplicates;
 
 		for (const variant of this.variants) {
 			for (const value of variant.values) value.value_id = replaced(value.value_id);
@@ -2484,16 +2571,11 @@ export class FakeApi {
 		}
 		for (const filament of this.#filaments.items) filament.kind_id = replaced(filament.kind_id);
 
-		return true;
+		return [];
 	}
 
-	/** Deletes what needs the entry `id`, products and variants, and clears it from what only uses it. */
+	/** Deletes the variants taking the entry `id` as a value, and clears it from what only uses it. */
 	#clearUses(id: number) {
-		for (const product of this.products.filter((product) =>
-			[product.category_id, product.collection_id].includes(id)
-		)) {
-			this.#deleteProduct(product);
-		}
 		this.#deleteVariants((variant) => variant.values.some((value) => value.value_id === id));
 		for (const product of this.products) {
 			for (const option of product.options) {

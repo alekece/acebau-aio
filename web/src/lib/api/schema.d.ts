@@ -1222,10 +1222,10 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Deletes an entry of a referential for good, with the products taking it as their category or collection and the
-		 *     variants taking it as a value, and their files, 3D models and photos unless something else holds them; the
-		 *     materials, filaments and version files using it lose their category, kind or file type, and the options picking it
-		 *     lose that value. With a replacement, every item referring to it takes the replacement instead, all at once, and
+		 * Deletes an entry of a referential for good, with the variants taking it as a value and their photos unless
+		 *     something else holds them; the materials, filaments and version files using it lose their category, kind or file
+		 *     type, and the options picking it lose that value. An entry products take as their category or collection is
+		 *     deleted only with a replacement. With a replacement, every item referring to it takes the replacement instead, all at once, and
 		 *     an option picking both keeps the replacement once.
 		 */
 		delete: operations['delete_entry'];
@@ -1247,49 +1247,12 @@ export interface paths {
 		};
 		/**
 		 * Lists what deleting an entry of a referential touches: the products taking it as their category or collection,
-		 *     naming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and
+		 *     naming `category_id` or `collection_id`, which require a replacement; the materials, filaments and
 		 *     version files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,
 		 *     cleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion
 		 *     takes its place in each named field.
 		 */
 		get: operations['get_entry_deletion_impact'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/referentials/{referential_id}/entries/{referential_entry_id}/uses': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the items using an entry of a referential, such as for a confirmation before deleting it. */
-		get: operations['list_entry_uses'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/referentials/{referential_id}/uses': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/**
-		 * Lists the items using a referential the user created as an attribute, the options of product versions and the
-		 *     variants taking one of its values, such as for a confirmation before deleting it.
-		 */
-		get: operations['list_referential_uses'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1452,7 +1415,7 @@ export interface components {
 		 * @description What a deletion does to an item it touches.
 		 * @enum {string}
 		 */
-		Effect: 'deleted' | 'cleared';
+		Effect: 'deleted' | 'cleared' | 'replacement_required';
 		/**
 		 * @description An email address, such as `contact@example.com`, without a display name, whose domain has a top-level domain and
 		 *     is a valid hostname once converted to ASCII by IDNA, such as `café.fr`. Building or deserializing one trims its
@@ -2603,21 +2566,6 @@ export interface components {
 			 * @description How many items use it.
 			 */
 			uses: number;
-		};
-		/**
-		 * @description An item using an entry, such as a material of a material category, or using a referential, such as a product
-		 *     version's option of an attribute.
-		 */
-		ReferentialEntryUse: {
-			/** @description The kind of item, such as `material`. */
-			item: string;
-			/**
-			 * Format: int64
-			 * @description The item's identifier among the items of its kind.
-			 */
-			item_id: number;
-			/** @description The item's name. */
-			name: string;
 		};
 		/**
 		 * Format: int64
@@ -8022,7 +7970,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The query is malformed, or the replacement is not another entry of the referential (`unknown_reference`) */
+			/** @description The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or no replacement is given and the listed products take the entry as their category or collection (`replacement_required`); nothing changes */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -8131,90 +8079,6 @@ export interface operations {
 				};
 			};
 			/** @description The referential has no entry with this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_entry_uses: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The referential's identifier */
-				referential_id: components['schemas']['ReferentialId'];
-				/** @description The entry's identifier */
-				referential_entry_id: components['schemas']['ReferentialEntryId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The items using the entry */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ReferentialEntryUse'][];
-				};
-			};
-			/** @description The referential has no entry with this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_referential_uses: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The referential's identifier */
-				referential_id: components['schemas']['ReferentialId'];
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The items using the referential, by kind then name */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ReferentialEntryUse'][];
-				};
-			};
-			/** @description No referential has this identifier */
 			404: {
 				headers: {
 					[name: string]: unknown;
