@@ -700,7 +700,10 @@
 					onfile={choosePhoto}
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{variant.sku}</h1>
-				{#if shown.pricing?.figures.complete === false}<Hint hint={m.figure_incomplete()} />{/if}
+				{#if shown.pricing?.figures.complete === false}<Hint
+						problem
+						hint={m.figure_incomplete()}
+					/>{/if}
 				<!-- Shown only when the values no longer make the SKU and the one they make is free. -->
 				{#if skuPreview?.status === 'free' && skuPreview.sku !== variant.sku}
 					<Button variant="outline" class="ml-auto" onclick={regenerate}>

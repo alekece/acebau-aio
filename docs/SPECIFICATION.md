@@ -330,11 +330,13 @@ its own page under it.
 ### Acceptance
 
 - Every cost, price and margin comes from the API; the web app only shows them.
-- An incomplete cost shows « ≥ » and its margins « ≤ », including in a range. One icon says « Coût incomplet » beside
-  the SKU on the variant page and in the product's variants table, or beside the product name in the Products list.
+- An incomplete cost shows « ≥ » and its margins « ≤ », including in a range. One muted warning triangle says
+  « Coût incomplet » beside the SKU on the variant page and in the product's variants table, or beside the product
+  name in the Products list.
 - Hints sit beside labels: the price gives the reseller price, the manufacturing cost gives its split on the variant
-  page only, and each margin label gives its target whether the margin meets it or not. A below-target margin uses
-  only the warning colour. The values themselves have no icons or tooltips.
+  page only, and each margin label gives its target whether the margin meets it or not. A negative margin uses the
+  error colour; a nonnegative margin below target uses the warning colour. The values themselves have no icons or
+  tooltips.
 - A variant created from a version's options gets the SKU of the pattern; changing its options never changes its
   SKU by itself.
 

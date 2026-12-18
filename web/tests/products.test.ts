@@ -810,22 +810,29 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	const labelHint = (label: string) =>
 		page.getByText(label, { exact: true }).first().locator('..').getByRole('button');
 	const tooltip = page.locator('[data-slot="tooltip-content"]:visible').last();
+	async function incompleteHint(button: Locator) {
+		await expect(button.locator('svg.lucide-triangle-alert')).toBeVisible();
+		await expect(button).toHaveClass(/text-muted-foreground/);
+		await button.hover();
+		await expect(tooltip).toHaveText('Coût incomplet');
+	}
 	const cost = block('Coût de fabrication');
 	await expect(cost).toContainText('≥ 12,40 €');
 	await expect(cost.getByRole('button')).toHaveCount(1);
 	await labelHint('Coût de fabrication').hover();
 	await expect(tooltip).toContainText('Impression');
 	await expect(tooltip).toContainText('6,00 €');
-	await page
-		.getByRole('heading', { name: 'NUV-LAM-M-CA' })
-		.locator('..')
-		.getByRole('button', { name: "Plus d'informations" })
-		.hover();
-	await expect(tooltip).toHaveText('Coût incomplet');
+	await incompleteHint(
+		page
+			.getByRole('heading', { name: 'NUV-LAM-M-CA' })
+			.locator('..')
+			.getByRole('button', { name: "Plus d'informations" })
+	);
 	const direct = block('Marge directe');
 	await expect(direct).toContainText('≤ 38 %');
 	await expect(direct.locator('span.text-warning')).toHaveText('≤ 38 %');
 	await expect(direct.getByRole('button')).toHaveCount(1);
+	await expect(labelHint('Marge directe').locator('svg.lucide-info')).toBeVisible();
 	await labelHint('Marge directe').hover();
 	await expect(tooltip).toHaveText('Objectif : 70 %');
 	await expect(block('Marge revendeur').locator('.text-warning')).toHaveCount(0);
@@ -845,12 +852,9 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
 	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
 	await expect(incomplete).toContainText('≥ 12,40 €');
-	await incomplete
-		.getByRole('cell')
-		.filter({ hasText: 'NUV-LAM-M-CA' })
-		.getByRole('button')
-		.hover();
-	await expect(tooltip).toHaveText('Coût incomplet');
+	await incompleteHint(
+		incomplete.getByRole('cell').filter({ hasText: 'NUV-LAM-M-CA' }).getByRole('button')
+	);
 	await expect(
 		incomplete.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
 	).toHaveCount(0);
@@ -877,8 +881,9 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	await expect(
 		product.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
 	).toHaveCount(0);
-	await product.getByRole('cell').filter({ hasText: 'Lampe Nuvo' }).getByRole('button').hover();
-	await expect(tooltip).toHaveText('Coût incomplet');
+	await incompleteHint(
+		product.getByRole('cell').filter({ hasText: 'Lampe Nuvo' }).getByRole('button')
+	);
 	await page
 		.getByRole('columnheader', { name: /Marge revendeur/ })
 		.getByRole('button')
@@ -886,6 +891,35 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	await expect(tooltip).toHaveText('Objectif : 45 %');
 	await page.setViewportSize({ width: 800, height: 800 });
 	await expect(page.getByRole('columnheader', { name: 'Marge directe' })).toHaveCount(0);
+});
+
+test('a negative margin uses the error colour, but zero below target only warns', async ({
+	page
+}) => {
+	const api = withLamp([['M', 'Café']]);
+	api.variantFigures.set(1, {
+		product_variant_id: 1,
+		price: '20',
+		reseller_price: '16',
+		complete: true,
+		unpriced_lines: 0,
+		manufacturing_cost: {
+			printing: '0',
+			materials: '0',
+			packaging: '0',
+			labour: '20',
+			total: '20'
+		},
+		direct_margin: { rate: '0', under_target: true },
+		reseller_margin: { rate: '-0.25', under_target: true }
+	});
+	await open(page, api, '/products/1/versions/2/variants/1');
+	const negative = page.getByText('-25 %', { exact: true });
+	await expect(negative).toHaveClass(/text-destructive/);
+	await expect(negative).not.toHaveClass(/text-warning/);
+	const zero = page.getByText('0 %', { exact: true });
+	await expect(zero).toHaveClass(/text-warning/);
+	await expect(zero).not.toHaveClass(/text-destructive/);
 });
 
 test('adds a variant and a copy, keeping their SKUs while their values change', async ({

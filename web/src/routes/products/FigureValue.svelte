@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Big from 'big.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros, exactly } from '#lib/format.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -31,7 +32,11 @@
 </script>
 
 {#snippet amount(v: Value, bound: string)}
-	<span class:text-warning={typeof v !== 'string' && v.under_target === true}>
+	{@const negative = typeof v !== 'string' && new Big(v.rate).lt(0)}
+	<span
+		class:text-destructive={negative}
+		class:text-warning={!negative && typeof v !== 'string' && v.under_target === true}
+	>
 		{bound}{typeof v === 'string' ? exactly(euro, v) : exactly(percent, v.rate)}
 	</span>
 {/snippet}

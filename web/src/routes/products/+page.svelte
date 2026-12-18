@@ -254,7 +254,10 @@
 						<Table.Cell>
 							<span class="inline-flex items-center gap-1.5">
 								<RowLink href={productPage(product)}>{nameOf(product)}</RowLink>
-								{#if product.figures?.complete === false}<Hint hint={m.figure_incomplete()} />{/if}
+								{#if product.figures?.complete === false}<Hint
+										problem
+										hint={m.figure_incomplete()}
+									/>{/if}
 							</span>
 						</Table.Cell>
 						<Table.Cell>

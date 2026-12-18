@@ -1090,7 +1090,10 @@
 								<Table.Cell class="font-mono text-xs">
 									<span class="inline-flex items-center gap-1.5">
 										<RowLink href={variantPage(id, variant)}>{variant.sku}</RowLink>
-										{#if figures?.complete === false}<Hint hint={m.figure_incomplete()} />{/if}
+										{#if figures?.complete === false}<Hint
+												problem
+												hint={m.figure_incomplete()}
+											/>{/if}
 									</span>
 								</Table.Cell>
 								<Table.Cell>{optionsOf(variant)}</Table.Cell>
