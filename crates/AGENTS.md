@@ -61,4 +61,5 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   and serialization both ways.
 - A module names its error variants after what happened in its own domain, and groups causes that are the same
   event.
-- Once no build or test is running, run `cargo clean` in your own worktree only.
+- Keep build outputs through review and fixes. Run `cargo clean` only when retiring your own worktree, once all
+  builds and tests have stopped and you know the target directory belongs exclusively to that worktree.
