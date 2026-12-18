@@ -2,11 +2,12 @@ import createClient from 'openapi-fetch';
 
 import type { paths } from '../src/lib/api/schema.js';
 
-type Client = ReturnType<typeof createClient<paths>>;
+export type Client = ReturnType<typeof createClient<paths>>;
 
 /** The data of a request that succeeded; throws the API's error otherwise. */
-function created<T>(result: { data?: T; error?: unknown }): T {
-	if (result.data === undefined) throw new Error(`Seeding failed: ${JSON.stringify(result.error)}`);
+export function created<T>(result: { data?: T; error?: unknown }): T {
+	if (result.data === undefined)
+		throw new Error(`The request failed: ${JSON.stringify(result.error)}`);
 
 	return result.data;
 }

@@ -50,6 +50,9 @@ Vite serves the web app and forwards `/api` to the API.
 
 The API's description is served at `/api/openapi.json`.
 
+With Docker running, `pnpm --dir web test:e2e` builds the API and runs the browser tests. Suppliers tests use
+their own PostgreSQL databases and file storage; they do not need a development stack or `config.toml`.
+
 ## Documentation
 
 - [Specification](docs/SPECIFICATION.md): what the application does and the rules already decided.
