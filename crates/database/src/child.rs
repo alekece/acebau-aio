@@ -8,7 +8,7 @@ use crate::{
 /// A record addressed through [`Child`] when its identity must include its parent chain.
 pub trait ChildOf: Identity<Id: Copy + Eq + Hash + Send + Sync> + Send + Sync {
     /// Identifiers from the outermost parent to the immediate parent.
-    type Parent: Copy + Eq + Send + Sync + 'static;
+    type Parent: Copy + Eq + Ord + Send + Sync + 'static;
     /// The flat repository's filter.
     type Filter: Default + Send;
     /// What creates this child apart from its parent.
@@ -30,6 +30,24 @@ pub trait ChildOf: Identity<Id: Copy + Eq + Hash + Send + Sync> + Send + Sync {
         ids: &[Self::Id],
         transaction: &mut Transaction<'_>,
     ) -> impl Future<Output = Result<HashMap<Self::Id, Self::Parent>, Error>> + Send;
+    /// Finds and locks the parent chain of every existing child in a common order.
+    fn lock_parents(
+        ids: &[Self::Id],
+        transaction: &mut Transaction<'_>,
+    ) -> impl Future<Output = Result<HashMap<Self::Id, Self::Parent>, Error>> + Send {
+        async move {
+            let parents = Self::parents(ids, transaction).await?;
+            let mut chains: Vec<_> = parents.values().copied().collect();
+            chains.sort_unstable();
+            chains.dedup();
+
+            for parent in chains {
+                Self::lock_parent(parent, transaction).await?;
+            }
+
+            Ok(parents)
+        }
+    }
 }
 
 impl<E: ChildOf + Expandable> ChildOf for Expanded<E>
@@ -106,7 +124,7 @@ impl<E: ChildOf> Child<E> {
         E::Id: Copy,
     {
         let ids: Vec<_> = rows.iter().map(|record| record.id).collect();
-        let parents = E::parents(&ids, transaction).await?;
+        let parents = E::lock_parents(&ids, transaction).await?;
         rows.into_iter()
             .map(|row| {
                 let parent = parents.get(&row.id).copied().ok_or(Error::NotFound)?;

@@ -35,7 +35,7 @@ pub enum OfferError {
 }
 
 /// The item an offer sells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OfferItem {
     Material(MaterialId),
     Filament(FilamentId),
@@ -361,44 +361,6 @@ impl ChildOf for Offer {
         ids: &[Self::Id],
         tx: &mut Transaction<'_>,
     ) -> Result<std::collections::HashMap<Self::Id, Self::Parent>, Error> {
-        let rows = sqlx::query(
-            "SELECT id, material_id, filament_id \
-             FROM offers \
-             WHERE id = ANY($1)",
-        )
-        .bind(ids)
-        .fetch_all(tx.executor())
-        .await?;
-        let parents: Vec<(OfferId, OfferItem)> = rows
-            .into_iter()
-            .map(|row: PgRow| Ok((row.try_get("id")?, OfferItem::from_row(&row)?)))
-            .collect::<Result<_, sqlx::Error>>()?;
-        let mut materials: Vec<_> = parents
-            .iter()
-            .filter_map(|(_, parent)| match parent {
-                OfferItem::Material(id) => Some(*id),
-                OfferItem::Filament(_) => None,
-            })
-            .collect();
-        let mut filaments: Vec<_> = parents
-            .iter()
-            .filter_map(|(_, parent)| match parent {
-                OfferItem::Material(_) => None,
-                OfferItem::Filament(id) => Some(*id),
-            })
-            .collect();
-        materials.sort_unstable();
-        materials.dedup();
-        filaments.sort_unstable();
-        filaments.dedup();
-
-        for id in materials {
-            Self::lock_parent(OfferItem::Material(id), tx).await?;
-        }
-        for id in filaments {
-            Self::lock_parent(OfferItem::Filament(id), tx).await?;
-        }
-
         Ok(sqlx::query(
             "SELECT id, material_id, filament_id \
              FROM offers \
@@ -655,6 +617,38 @@ mod tests {
             .execute(&pool)
             .await;
         assert!(matches!(locked, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03")));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_wrong_parent_offer_update_does_not_lock_the_actual_parent(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let id = store_offers(&mut database, &[offer(dec!(12.90), dec!(10))])
+            .await
+            .into_iter()
+            .next()
+            .unwrap();
+        sqlx::query("INSERT INTO materials (name, unit) VALUES ('Cordon', 'metre')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut actual_parent = database.begin().await.unwrap();
+        sqlx::query("SELECT id FROM materials WHERE id = 1 FOR UPDATE")
+            .execute(actual_parent.executor())
+            .await
+            .unwrap();
+        let mut other = Database::from(pool);
+        let mut request = other.begin().await.unwrap();
+        sqlx::query("SET LOCAL lock_timeout = '100ms'")
+            .execute(request.executor())
+            .await
+            .unwrap();
+
+        let result = request
+            .repository::<crate::Child<Offer>>()
+            .update((OfferItem::Material(MaterialId(2)), id), OfferPatch::default())
+            .await;
+
+        assert!(matches!(result, Err(Error::NotFound)));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

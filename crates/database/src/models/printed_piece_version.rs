@@ -138,8 +138,8 @@ impl ChildOf for PrintedPieceVersion {
     ) -> Result<std::collections::HashMap<Self::Id, Self::Parent>, Error> {
         Ok(sqlx::query_as(
             "SELECT v.id, v.printed_piece_id \
-             FROM printed_piece_versions v JOIN printed_pieces p ON p.id = v.printed_piece_id \
-             WHERE v.id = ANY($1) FOR SHARE",
+             FROM printed_piece_versions v \
+             WHERE v.id = ANY($1) FOR SHARE OF v",
         )
         .bind(ids)
         .fetch_all(tx.executor())

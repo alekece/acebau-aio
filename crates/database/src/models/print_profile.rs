@@ -224,9 +224,17 @@ impl ChildOf for PrintProfile {
         ids: &[Self::Id],
         tx: &mut Transaction<'_>,
     ) -> Result<std::collections::HashMap<Self::Id, Self::Parent>, Error> {
-        Ok(sqlx::query_as("SELECT p.id, v.printed_piece_id, v.id \
-             FROM print_profiles p JOIN printed_piece_versions v ON v.id = p.printed_piece_version_id JOIN printed_pieces piece ON piece.id = v.printed_piece_id \
-             WHERE p.id = ANY($1) FOR SHARE").bind(ids).fetch_all(tx.executor()).await?.into_iter().map(|(id,piece,version)|(id,(piece,version))).collect())
+        Ok(sqlx::query_as(
+            "SELECT p.id, v.printed_piece_id, v.id \
+             FROM print_profiles p JOIN printed_piece_versions v ON v.id = p.printed_piece_version_id \
+             WHERE p.id = ANY($1) FOR SHARE OF p",
+        )
+        .bind(ids)
+        .fetch_all(tx.executor())
+        .await?
+        .into_iter()
+        .map(|(id, piece, version)| (id, (piece, version)))
+        .collect())
     }
 }
 

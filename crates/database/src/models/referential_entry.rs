@@ -567,8 +567,8 @@ impl ChildOf for ReferentialEntry {
     ) -> Result<std::collections::HashMap<Self::Id, Self::Parent>, Error> {
         Ok(sqlx::query_as(
             "SELECT e.id, e.referential_id \
-             FROM referential_entries e JOIN referentials r ON r.id = e.referential_id \
-             WHERE e.id = ANY($1) FOR SHARE",
+             FROM referential_entries e \
+             WHERE e.id = ANY($1) FOR SHARE OF e",
         )
         .bind(ids)
         .fetch_all(tx.executor())
