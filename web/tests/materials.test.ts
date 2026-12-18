@@ -170,9 +170,8 @@ test('adds a material, saves its fields when left, duplicates and deletes it', a
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText(
-		'Le matériau est supprimé définitivement, avec ses offres.'
-	);
+	await expect(confirmation).toContainText('La suppression est définitive.');
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(copy).toHaveCount(0);
@@ -406,4 +405,136 @@ test('keeps a new offer whose supplier no longer exists and says why', async ({ 
 	await expect(page.getByText("Un élément choisi n'existe plus")).toBeVisible();
 	await expect(page.locator('#offer-new-price')).toHaveValue('12.90');
 	expect(api.offers).toHaveLength(0);
+});
+
+/**
+ * A fake API with three cables counted by the metre and a socket by the piece, the first cable with an offer, and one
+ * variant whose recipe uses the first two cables.
+ */
+function recipeApi() {
+	const api = new FakeApi(
+		[
+			{
+				name: 'Atelier',
+				electricity_price: '0.2',
+				usage: '0.3',
+				fixed_costs: '0',
+				labour_rate: '20'
+			}
+		],
+		[],
+		[],
+		[{ name: 'Filéo' }],
+		{},
+		[],
+		[],
+		[
+			{ name: 'Câble textile', unit: 'metre' },
+			{ name: 'Câble tressé', unit: 'metre' },
+			{ name: 'Câble lin', unit: 'metre' },
+			{ name: 'Douille E14', unit: 'piece' }
+		],
+		[{ category: 'Lampe', collection: 'Nuvo', name: 'Mira', prices: ['120'], variants: [[]] }]
+	);
+
+	api.addOffer(1, { supplier_id: 1, lot_price: '12.90', quantity_per_lot: '10' });
+	api.addRecipeLine(1, { kind: 'material', material_id: 1, quantity: '1.5' });
+	api.addRecipeLine(1, { kind: 'material', material_id: 2, quantity: '0.5' });
+
+	return api;
+}
+
+test('a refused replacement shows its reason once and its rows in red, then another one takes the line', async ({
+	page
+}) => {
+	const api = recipeApi();
+	const sku = api.variants[0].sku;
+
+	await open(page, api);
+	await rows(page)
+		.filter({ hasText: 'Câble textile' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+	const listed = confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') });
+	const line = listed.filter({ hasText: 'Ligne de recette' });
+	const replacement = confirmation.getByLabel('Remplacer par');
+
+	await expect(listed).toHaveText([
+		'Offre Câble textile · Filéo',
+		`Ligne de recette Lampe Nuvo Mira v1 · ${sku} · Câble textile`
+	]);
+
+	// Every other material is offered, whatever its unit.
+	await replacement.click();
+	await expect(page.getByRole('option')).toHaveText([
+		/Aucun remplacement$/,
+		/Câble lin$/,
+		/Câble tressé$/,
+		/Douille E14$/
+	]);
+
+	// The variant already has a line of the replacement: nothing changes, the line turns red.
+	await page.getByRole('option', { name: 'Câble tressé' }).click();
+	await expect(line).toContainText('→ Câble tressé');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	const alert = confirmation.getByRole('alert');
+
+	await expect(alert).toHaveText(
+		"Les éléments en rouge existent déjà chez le remplaçant : supprimez-les d'un côté ou choisissez un autre remplaçant."
+	);
+	await expect(line).not.toContainText('→');
+	await expect(line.getByRole('link')).not.toHaveCSS('text-decoration-line', 'line-through');
+	await expect(line.getByRole('link')).toHaveClass(/text-destructive/);
+	await expect(replacement).toHaveText('Câble tressé');
+	expect(api.materials).toHaveLength(4);
+	expect(api.recipeLines.map((item) => item.kind === 'material' && item.material_id)).toEqual([
+		1, 2
+	]);
+
+	// Another replacement drops the refusal, then takes the line.
+	await replacement.click();
+	await page.getByRole('option', { name: 'Câble lin' }).click();
+	await expect(alert).toHaveCount(0);
+	await expect(line.getByRole('link')).not.toHaveClass(/text-destructive/);
+	await expect(line).toContainText('→ Câble lin');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(confirmation).toBeHidden();
+	await expect(rows(page).filter({ hasText: 'Câble textile' })).toHaveCount(0);
+	expect(api.recipeLines).toMatchObject([
+		{ material_id: 3, quantity: '1.5' },
+		{ material_id: 2, quantity: '0.5' }
+	]);
+	expect(api.offers).toHaveLength(0);
+});
+
+test('a replacement of another unit is refused with its reason, and the line stays', async ({
+	page
+}) => {
+	const api = recipeApi();
+
+	await open(page, api);
+	await rows(page)
+		.filter({ hasText: 'Câble textile' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+	const line = confirmation.getByRole('row').filter({ hasText: 'Ligne de recette' });
+
+	await confirmation.getByLabel('Remplacer par').click();
+	await page.getByRole('option', { name: 'Douille E14' }).click();
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(confirmation.getByRole('alert')).toHaveText(
+		'Les éléments en rouge sont comptés dans une autre unité que le remplaçant : choisissez un matériau de la même unité.'
+	);
+	await expect(line.getByRole('link')).toHaveClass(/text-destructive/);
+	expect(api.materials).toHaveLength(4);
+	expect(api.recipeLines.map((item) => item.kind === 'material' && item.material_id)).toEqual([
+		1, 2
+	]);
 });

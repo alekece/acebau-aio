@@ -183,9 +183,7 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText('Marque Gamma PLA Silk Sable (copie)');
-	await expect(confirmation).toContainText(
-		'Le filament est supprimé définitivement, avec ses offres.'
-	);
+	await expect(confirmation).toContainText('La suppression est définitive.');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(copy).toHaveCount(0);

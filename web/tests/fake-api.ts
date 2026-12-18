@@ -58,6 +58,8 @@ type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
 type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
 type EntryRef = components['schemas']['ReferentialEntryRef'];
 type ErrorCode = components['schemas']['ErrorCode'];
+type DeletionImpact = components['schemas']['DeletionImpact'];
+type Item = components['schemas']['Item'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
 type ReferentialShape = components['schemas']['ReferentialShape'];
 type NewReferential = components['schemas']['NewReferential'];
@@ -148,6 +150,17 @@ export type StoredVariant = ProductVariant & { productId: number };
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
+
+/** The kinds whose deletion the API tells the impact of here, as their routes name them. */
+type ImpactKind = 'machine-models' | 'materials' | 'filaments' | 'suppliers';
+
+/** The field of an offer naming an item of each kind; a machine model has no offers. */
+const OFFER_FIELDS = {
+	'machine-models': undefined,
+	materials: 'material_id',
+	filaments: 'filament_id',
+	suppliers: 'supplier_id'
+} as const;
 
 /** The items offers sell, as their routes name them. */
 type OfferedKind = 'materials' | 'filaments';
@@ -482,7 +495,15 @@ export class FakeApi {
 	#answer(route: Route) {
 		const path = new URL(route.request().url()).pathname;
 
+		const impact =
+			/^\/api\/(machine-models|materials|filaments|suppliers)\/(\d+)\/deletion-impact$/.exec(path);
+
+		if (impact) return this.#answerForImpact(route, impact[1] as ImpactKind, Number(impact[2]));
+
 		if (route.request().method() === 'DELETE') {
+			const refusal = this.#replace(route, path);
+
+			if (refusal) return refusal;
 			this.#deleteMachinesOf(path);
 			this.#deleteOffersOf(path);
 			this.#deleteRecipeLinesOf(path);
@@ -623,31 +644,42 @@ export class FakeApi {
 			return FakeApi.#error(route, 404, 'not_found');
 		}
 
-		const kinds = this.entries('filament_kind');
-		const itemName = (offer: Offer) => {
-			if (offer.material_id)
-				return this.materials.find((item) => item.id === offer.material_id)!.name;
-
-			const filament = this.filaments.find((item) => item.id === offer.filament_id)!;
-			const kind = kinds.find((entry) => entry.id === filament.kind_id)?.name;
-
-			return [filament.brand, kind, filament.colour].filter(Boolean).join(' ');
-		};
 		const json = this.offers
 			.filter((offer) => offer.supplier_id === supplierId)
-			.map((offer) => ({ ...offer, item_name: itemName(offer) }))
+			.map((offer) => ({ ...offer, item_name: this.#offeredName(offer) }))
 			.toSorted((a, b) => a.item_name.localeCompare(b.item_name) || a.id - b.id);
 
 		return route.fulfill({ json });
 	}
 
-	/** Deletes the offers of a supplier deleted at `path`, then calculates their items' figures again. */
+	/** The name of the material or filament an offer sells. */
+	#offeredName(offer: Offer) {
+		if (offer.material_id)
+			return this.materials.find((item) => item.id === offer.material_id)!.name;
+
+		return this.#filamentName(this.filaments.find((item) => item.id === offer.filament_id)!);
+	}
+
+	/** A filament's name, from its brand, its kind's name and its colour. */
+	#filamentName(filament: Filament) {
+		const kind = this.entries('filament_kind').find((entry) => entry.id === filament.kind_id)?.name;
+
+		return [filament.brand, kind, filament.colour].filter(Boolean).join(' ');
+	}
+
+	/**
+	 * Deletes the offers of a supplier, material or filament deleted at `path`, then calculates their items' figures
+	 * again.
+	 */
 	#deleteOffersOf(path: string) {
-		const [, id] = /^\/api\/suppliers\/(\d+)$/.exec(path) ?? [];
+		const [, kind, id] = /^\/api\/(suppliers|materials|filaments)\/(\d+)$/.exec(path) ?? [];
 
 		if (id === undefined) return;
 
-		const kept = this.offers.filter((offer) => offer.supplier_id !== Number(id));
+		const field = (
+			{ suppliers: 'supplier_id', materials: 'material_id', filaments: 'filament_id' } as const
+		)[kind as 'suppliers' | 'materials' | 'filaments'];
+		const kept = this.offers.filter((offer) => offer[field] !== Number(id));
 
 		this.offers.splice(0, this.offers.length, ...kept);
 		for (const material of this.materials) this.#price('materials', material);
@@ -2554,6 +2586,205 @@ export class FakeApi {
 		return `${code}${number}`;
 	}
 
+	/**
+	 * What deleting the model, material, filament or supplier `id` touches, by kind then label: its offers, which are
+	 * part of it, and the machines, print profiles and recipe lines naming it.
+	 */
+	#answerForImpact(route: Route, kind: ImpactKind, id: number) {
+		const resource = {
+			'machine-models': this.#models,
+			materials: this.#materials,
+			filaments: this.#filaments,
+			suppliers: this.#suppliers
+		}[kind];
+
+		if (!resource.items.some((item) => item.id === id))
+			return FakeApi.#error(route, 404, 'not_found');
+
+		const deleted = (item: Item, field?: DeletionImpact['field']): DeletionImpact => ({
+			...item,
+			effect: 'deleted',
+			field,
+			takes: []
+		});
+		const offerField = OFFER_FIELDS[kind];
+		const offers = this.offers
+			.filter((offer) => offerField !== undefined && offer[offerField] === id)
+			.map((offer) => deleted(this.#offerAsItem(offer)));
+		const touched =
+			kind === 'machine-models'
+				? [
+						...this.#machines.items
+							.filter((machine) => machine.machine_model_id === id)
+							.map((machine) =>
+								deleted(
+									{ kind: 'machine', id: machine.id, label: machine.nickname, parents: [] },
+									'machine_model_id'
+								)
+							),
+						...this.printProfiles
+							.filter((profile) => profile.machine_model_id === id)
+							.map((profile) => deleted(this.#profileAsItem(profile), 'machine_model_id'))
+					]
+				: this.#linesUsing(kind, id).map((line) =>
+						deleted(this.#lineAsItem(line), kind === 'materials' ? 'material_id' : 'filament_id')
+					);
+		const json = [...offers, ...touched].toSorted(
+			(a, b) => a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label) || a.id - b.id
+		);
+
+		return route.fulfill({ json });
+	}
+
+	/** The recipe lines using the material or filament `id`; a supplier has none. */
+	#linesUsing(kind: ImpactKind, id: number) {
+		return this.recipeLines.filter((line) =>
+			kind === 'materials'
+				? line.kind === 'material' && line.material_id === id
+				: kind === 'filaments' && line.kind === 'printed_piece' && line.filament_id === id
+		);
+	}
+
+	#offerAsItem(offer: Offer): Item {
+		const supplier = this.suppliers.find((item) => item.id === offer.supplier_id)!;
+
+		return {
+			kind: 'offer',
+			id: offer.id,
+			label: `${this.#offeredName(offer)} · ${supplier.name}`,
+			parents: [
+				offer.material_id
+					? { kind: 'material', id: offer.material_id }
+					: { kind: 'filament', id: offer.filament_id! }
+			]
+		};
+	}
+
+	#lineAsItem(line: RecipeLine): Item {
+		const variant = this.variants.find((item) => item.id === line.product_variant_id)!;
+		const product = this.products.find((item) => item.id === variant.productId)!;
+		const version = product.versions.find((item) => item.id === variant.product_version_id)!;
+		const element =
+			line.kind === 'material'
+				? this.materials.find((item) => item.id === line.material_id)!.name
+				: this.pieces.find((item) => item.id === line.printed_piece_id)!.reference;
+
+		return {
+			kind: 'recipe_line',
+			id: line.id,
+			label: `${this.#productNameOf(product)} v${version.number} · ${variant.sku} · ${element}`,
+			parents: [
+				{ kind: 'product', id: product.id },
+				{ kind: 'product_version', id: version.id },
+				{ kind: 'product_variant', id: variant.id }
+			]
+		};
+	}
+
+	#profileAsItem(profile: PrintProfile): Item {
+		const piece = this.pieces.find((item) =>
+			item.versions.some((version) => version.id === profile.printed_piece_version_id)
+		)!;
+		const version = piece.versions.find((item) => item.id === profile.printed_piece_version_id)!;
+		const model = this.models.find((item) => item.id === profile.machine_model_id)!;
+		const nozzle = new Big(profile.nozzle_diameter).div(1000).toString();
+
+		return {
+			kind: 'print_profile',
+			id: profile.id,
+			label: `${piece.reference} v${version.number} · ${model.brand} ${model.name} · ${nozzle} mm`,
+			parents: [
+				{ kind: 'printed_piece', id: piece.id },
+				{ kind: 'printed_piece_version', id: version.id }
+			]
+		};
+	}
+
+	/**
+	 * Moves what refers to the model, material or filament deleted at `path` to the one `replacement_id` names, before
+	 * the deletion; answers why the API refuses the replacement instead, changing nothing: not another item of the kind
+	 * (`unknown_reference`), a material of another unit (`replacement_unit_mismatch`), or lines or profiles the
+	 * replacement already has (`replacement_duplicates`).
+	 */
+	#replace(route: Route, path: string) {
+		const [, kind, id] = /^\/api\/(machine-models|materials|filaments)\/(\d+)$/.exec(path) ?? [];
+		const replacementId = Number(new URL(route.request().url()).searchParams.get('replacement_id'));
+
+		if (id === undefined || !replacementId) return undefined;
+
+		const resource = {
+			'machine-models': this.#models,
+			materials: this.#materials,
+			filaments: this.#filaments
+		}[kind as 'machine-models' | 'materials' | 'filaments'];
+
+		if (replacementId === Number(id) || !resource.items.some((item) => item.id === replacementId)) {
+			return FakeApi.#error(route, 422, 'unknown_reference');
+		}
+
+		if (kind === 'machine-models') {
+			const moved = this.printProfiles.filter((profile) => profile.machine_model_id === Number(id));
+			const duplicates = moved.filter((profile) =>
+				this.printProfiles.some(
+					(other) =>
+						other.machine_model_id === replacementId &&
+						other.printed_piece_version_id === profile.printed_piece_version_id &&
+						other.nozzle_diameter === profile.nozzle_diameter
+				)
+			);
+
+			if (duplicates.length > 0) {
+				const items = duplicates.map((profile) => this.#profileAsItem(profile));
+
+				return FakeApi.#error(route, 409, 'replacement_duplicates', items);
+			}
+
+			for (const profile of moved) profile.machine_model_id = replacementId;
+			for (const machine of this.#machines.items.filter(
+				(item) => item.machine_model_id === Number(id)
+			))
+				machine.machine_model_id = replacementId;
+
+			return undefined;
+		}
+
+		const lines = this.#linesUsing(kind as ImpactKind, Number(id));
+		const material = (materialId: number) => this.materials.find((item) => item.id === materialId)!;
+
+		if (kind === 'materials' && material(Number(id)).unit !== material(replacementId).unit) {
+			const items = lines.map((line) => this.#lineAsItem(line));
+
+			return FakeApi.#error(route, 422, 'replacement_unit_mismatch', items);
+		}
+
+		const moved = (line: RecipeLine): RecipeLine =>
+			line.kind === 'material'
+				? { ...line, material_id: replacementId }
+				: { ...line, filament_id: replacementId };
+		// What a line uses, which a variant has once at most.
+		const element = (line: RecipeLine) =>
+			line.kind === 'material'
+				? `material ${line.material_id}`
+				: `piece ${line.printed_piece_version_id} ${line.filament_id}`;
+		const duplicates = lines.filter((line) =>
+			this.recipeLines.some(
+				(other) =>
+					other.product_variant_id === line.product_variant_id &&
+					element(other) === element(moved(line))
+			)
+		);
+
+		if (duplicates.length > 0) {
+			const items = duplicates.map((line) => this.#lineAsItem(line));
+
+			return FakeApi.#error(route, 409, 'replacement_duplicates', items);
+		}
+
+		for (const line of lines) Object.assign(line, moved(line));
+
+		return undefined;
+	}
+
 	/** Deletes the machines and print profiles of the model deleted at `path`, as the database cascades. */
 	#deleteMachinesOf(path: string) {
 		const [, id] = /^\/api\/machine-models\/(\d+)$/.exec(path) ?? [];
@@ -2810,7 +3041,7 @@ export class FakeApi {
 		return { ...stored, kind_id: this.#entryId('filament_kind', kind) };
 	}
 
-	static #error(route: Route, status: number, code: ErrorCode) {
-		return route.fulfill({ status, json: { code } });
+	static #error(route: Route, status: number, code: ErrorCode, items?: Item[]) {
+		return route.fulfill({ status, json: { code, items } });
 	}
 }

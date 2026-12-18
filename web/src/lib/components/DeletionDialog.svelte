@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
@@ -6,6 +7,7 @@
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
@@ -24,15 +26,15 @@
 		open = $bindable(false),
 		title,
 		impact,
-		replacements,
+		replacements = () => Promise.resolve([]),
 		action
 	}: {
 		open?: boolean;
 		title: string;
 		/** Reads what the deletion touches. */
 		impact: () => Promise<DeletionImpact[]>;
-		/** Reads the items that can replace the deleted one. */
-		replacements: () => Promise<Replacement[]>;
+		/** Reads the items that can replace the deleted one; without it, the deletion offers no replacement. */
+		replacements?: () => Promise<Replacement[]>;
 		/** Deletes the item, the items referring to it moved to the replacement when one is given. */
 		action: (replacementId: number | undefined) => Promise<unknown>;
 	} = $props();
@@ -44,6 +46,8 @@
 	// Why the last read failed, and why the deletion was refused.
 	let readError = $state<string>();
 	let refusal = $state<string>();
+	// The items the refused replacement conflicts with, as `kind-id`.
+	const conflicts = new SvelteSet<string>();
 	const expanded = new SvelteSet<string>();
 
 	const replacement = $derived(options.find((option) => String(option.id) === chosen));
@@ -68,6 +72,7 @@
 			chosen = '';
 			readError = undefined;
 			refusal = undefined;
+			conflicts.clear();
 			expanded.clear();
 			void read();
 		});
@@ -91,14 +96,34 @@
 		}
 	}
 
+	function keyOf(item: Item) {
+		return `${item.kind}-${item.id}`;
+	}
+
 	function moves(row: DeletionImpact) {
-		return replacement !== undefined && row.field !== undefined;
+		return replacement !== undefined && row.field !== undefined && !conflicts.has(keyOf(row));
+	}
+
+	/** Why the deletion was refused; a refused replacement's reason leaves out the items, which turn red in the list. */
+	function refusalOf(error: unknown) {
+		if (error instanceof ApiError && error.code === 'replacement_duplicates')
+			return m.deletion_replacement_duplicates();
+		if (error instanceof ApiError && error.code === 'replacement_unit_mismatch')
+			return m.deletion_replacement_unit_mismatch();
+
+		return ApiError.message(error);
+	}
+
+	/** Forgets the last refusal and the items it conflicted with. */
+	function dropRefusal() {
+		refusal = undefined;
+		conflicts.clear();
 	}
 
 	async function confirm() {
 		const started = session;
 
-		refusal = undefined;
+		dropRefusal();
 
 		try {
 			await action(replacement?.id);
@@ -109,7 +134,8 @@
 				refusal = m.deletion_replacement_gone();
 				void read();
 			} else {
-				refusal = ApiError.message(error);
+				refusal = refusalOf(error);
+				if (error instanceof ApiError) for (const item of error.items) conflicts.add(keyOf(item));
 			}
 
 			throw error;
@@ -132,6 +158,13 @@
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 
+		{#if refusal ?? readError}
+			<Alert.Root variant="destructive">
+				<CircleAlertIcon />
+				<Alert.Description>{refusal ?? readError}</Alert.Description>
+			</Alert.Root>
+		{/if}
+
 		{#if rows?.length}
 			<ScrollArea
 				class="min-w-0 rounded-md border [&_[data-slot=table-container]]:overflow-visible [&>[data-slot=scroll-area-viewport]]:max-h-96"
@@ -146,10 +179,11 @@
 					</Table.Header>
 					<Table.Body>
 						{#each rows as row (row.kind + row.id)}
+							{@const key = keyOf(row)}
+							{@const conflicting = conflicts.has(key)}
 							{@const kept = moves(row)}
-							{@const deleted = row.effect === 'deleted' && !kept}
+							{@const deleted = row.effect === 'deleted' && !kept && !conflicting}
 							{@const taken = deleted ? row.takes : []}
-							{@const key = `${row.kind}-${row.id}`}
 							<Table.Row>
 								<Table.Cell>
 									{#if taken.length > 0}
@@ -162,20 +196,22 @@
 										/>
 									{/if}
 								</Table.Cell>
-								<Table.Cell class="truncate text-muted-foreground">
+								<Table.Cell
+									class="truncate {conflicting ? 'text-destructive' : 'text-muted-foreground'}"
+								>
 									{kindLabel(row.kind)}
 								</Table.Cell>
 								<Table.Cell>
 									<span class="flex items-center gap-1">
 										{@render link(
 											row,
-											`font-medium ${deleted ? 'text-muted-foreground line-through' : ''}`
+											`font-medium ${deleted ? 'text-muted-foreground line-through' : ''} ${conflicting ? 'text-destructive' : ''}`
 										)}
 										{#if kept}
 											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
 												→ {replacement?.label}
 											</span>
-										{:else if row.effect === 'cleared'}
+										{:else if row.effect === 'cleared' && !conflicting}
 											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
 												{m.deletion_cleared()}
 											</span>
@@ -211,7 +247,7 @@
 		{#if replaceable}
 			<div class="flex items-center gap-3">
 				<Label for="deletion-replacement">{m.deletion_replacement()}</Label>
-				<Select.Root type="single" bind:value={chosen} onValueChange={() => (refusal = undefined)}>
+				<Select.Root type="single" bind:value={chosen} onValueChange={dropRefusal}>
 					<Select.Trigger
 						id="deletion-replacement"
 						class="w-56"
@@ -227,9 +263,6 @@
 					</Select.Content>
 				</Select.Root>
 			</div>
-		{/if}
-		{#if refusal ?? readError}
-			<p class="text-sm text-destructive">{refusal ?? readError}</p>
 		{/if}
 
 		<AlertDialog.Footer>

@@ -119,7 +119,7 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Le fournisseur est supprimé définitivement.');
+	await expect(confirmation).toContainText('La suppression est définitive.');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(row).toHaveCount(0);
@@ -305,7 +305,7 @@ test('shows the supplier again when going back from one of its items', async ({ 
 	await expect(page.locator('#material-name')).toHaveCount(0);
 });
 
-test('lists the items of its offers when deleting a supplier, then deletes them', async ({
+test('lists its offers when deleting a supplier, offers no replacement, then deletes them', async ({
 	page
 }) => {
 	const api = sellingApi();
@@ -318,11 +318,16 @@ test('lists the items of its offers when deleting a supplier, then deletes them'
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('avec ses offres sur');
-	await expect(confirmation.getByRole('listitem')).toHaveText([
-		'Câble textile',
-		'Marque Alpha PLA Matte Café'
+	await expect(
+		confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') })
+	).toHaveText([
+		'Offre Câble textile · Atelier Nord',
+		'Offre Marque Alpha PLA Matte Café · Atelier Nord'
 	]);
+	await expect(
+		confirmation.getByRole('link', { name: 'Câble textile · Atelier Nord' })
+	).toHaveAttribute('href', '/components/materials/1');
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'Atelier Nord' })).toHaveCount(0);
