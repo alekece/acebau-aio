@@ -1,7 +1,7 @@
 use std::{net::IpAddr, path::PathBuf};
 
 use acebau_database::{
-    Apply, DatabaseOptions,
+    DatabaseOptions,
     models::{Settings, SettingsPatch},
     types::{NonNegative, Percentage, Positive},
 };

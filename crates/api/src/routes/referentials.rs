@@ -168,7 +168,7 @@ pub async fn update_referential(
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
     let record = database
         .repository::<Referential>()
-        .update_then_expand(referential_id, patch)
+        .patch_then_expand(referential_id, patch)
         .await?;
 
     Ok(Json(record.into()))
@@ -366,7 +366,7 @@ pub async fn update_entry(
         let entry = transaction
             .repository::<ReferentialEntry>()
             .child(referential_id)
-            .update(referential_entry_id, patch)
+            .patch(referential_entry_id, patch)
             .await?;
         let record = transaction
             .repository::<Expanded<ReferentialEntry>>()

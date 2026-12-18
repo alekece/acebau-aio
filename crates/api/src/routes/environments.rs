@@ -90,7 +90,7 @@ pub async fn update_environment(
     environment_id: Path<EnvironmentId>,
     patch: Json<EnvironmentPatch>,
 ) -> Result<Json<EnvironmentRecord>, ErrorResponse> {
-    crud::update::<Environment>(database, environment_id, patch).await
+    crud::patch::<Environment>(database, environment_id, patch).await
 }
 
 /// Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming

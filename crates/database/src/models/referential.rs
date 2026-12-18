@@ -11,8 +11,8 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    Previous, ReadOnlyRepository, Record, Repository, SqlCompat, Stored, Transaction, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    NewEntity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
@@ -184,11 +184,12 @@ impl Expandable for Referential {
 }
 
 impl Entity for Referential {
+    type Context = ();
     type New = NewReferential;
-    type Patch = ReferentialPatch;
+    type Effect = ();
 
     /// Rejects a plain referential the user created.
-    fn validate(self) -> Result<Validated<Self>, Error> {
+    fn validate(self, _: &Self::Context) -> Result<Validated<Self>, Error> {
         if matches!(self.kind, ReferentialKind::Custom(_)) && self.shape == ReferentialShape::Plain {
             return Err(ReferentialError::Plain.into());
         }
@@ -310,71 +311,93 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Referential>> for C {
     }
 }
 
-impl Stored for Referential {
-    type Effect = ();
-
-    async fn create(new: &Self::New, _: &mut Transaction<'_>) -> Result<Self, Error> {
+impl NewEntity<Referential> for NewReferential {
+    async fn insert_into<C: Repository<Referential>>(&self, connection: &mut C) -> Result<Record<Referential>, Error> {
+        let mut transaction = connection.begin().await?;
         let referential = Referential {
-            kind: ReferentialKind::Custom(new.name.clone()),
-            shape: new.shape,
+            kind: ReferentialKind::Custom(self.name.clone()),
+            shape: self.shape,
         };
-        Ok(referential)
-    }
+        let record = Repository::<Referential>::insert(&mut transaction, referential.validate(&())?).await?;
 
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        transaction.repository::<Referential>().lock(id).await
+        transaction.commit().await?;
+        Ok(record)
     }
+}
 
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let ReferentialKind::Custom(name) = stored.kind.clone() else {
+impl Apply for Referential {
+    type Patch = ReferentialPatch;
+
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        let ReferentialKind::Custom(name) = self.kind.clone() else {
             return Err(ReferentialError::Builtin.into());
         };
 
         let name = patch.name.unwrap_or(name);
 
-        let referential = Referential {
+        Ok(Referential {
             kind: ReferentialKind::Custom(name.clone()),
-            shape: stored.shape,
-        };
-
-        Ok(referential)
-    }
-
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        let id = match previous {
-            Previous::New(new) => {
-                sqlx::query_scalar("INSERT INTO referentials (name, shape) VALUES ($1, $2) RETURNING id")
-                    .bind(&new.name)
-                    .bind(new.shape)
-                    .fetch_one(transaction.executor())
-                    .await?
-            }
-            Previous::Stored(previous) => {
-                let id = previous.id;
-                let ReferentialKind::Custom(name) = &row.kind else {
-                    return Err(ReferentialError::Builtin.into());
-                };
-                sqlx::query("UPDATE referentials SET name = $2 WHERE id = $1")
-                    .bind(id)
-                    .bind(name)
-                    .execute(transaction.executor())
-                    .await?;
-                id
-            }
-        };
-        let record = Record {
-            id,
-            data: row.into_inner(),
-        };
-        Ok((record, ()))
+            shape: self.shape,
+        })
     }
 }
 
 impl<C: Connection> Repository<Referential> for C {
+    async fn lock(&mut self, id: ReferentialId) -> Result<Referential, Error> {
+        self.repository::<Referential>().lock(id).await
+    }
+
+    async fn insert(&mut self, row: Validated<Referential>) -> Result<Record<Referential>, Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<Referential>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let ReferentialKind::Custom(name) = &row.kind else {
+            return Err(ReferentialError::Builtin.into());
+        };
+        let id = sqlx::query_scalar("INSERT INTO referentials (name, shape) VALUES ($1, $2) RETURNING id")
+            .bind(name)
+            .bind(row.shape)
+            .fetch_one(transaction.executor())
+            .await?;
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
+    }
+
+    async fn update(
+        &mut self,
+        id: ReferentialId,
+        row: Validated<Referential>,
+    ) -> Result<(Record<Referential>, ()), Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<Referential>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let ReferentialKind::Custom(name) = &row.kind else {
+            return Err(ReferentialError::Builtin.into());
+        };
+        let updated = sqlx::query("UPDATE referentials SET name = $2 WHERE id = $1 AND builtin IS NULL AND shape = $3")
+            .bind(id)
+            .bind(name)
+            .bind(row.shape)
+            .execute(transaction.executor())
+            .await?;
+
+        if updated.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        transaction.commit().await?;
+
+        Ok((
+            Record {
+                id,
+                data: row.into_inner(),
+            },
+            (),
+        ))
+    }
+
     /// Deletes a referential the user created for good, with its entries, the options using it as their attribute
     /// and the variants taking one of its values, with their photos unless something else holds them. Fails with
     /// [`Error::NotFound`] when it does not exist, and [`Error::InvalidValue`] when it is built in.
@@ -440,10 +463,10 @@ mod tests {
             shape,
         };
 
-        assert!(couleur(ReferentialShape::Colour).validate().is_ok());
-        assert!(couleur(ReferentialShape::Code).validate().is_ok());
+        assert!(couleur(ReferentialShape::Colour).validate(&()).is_ok());
+        assert!(couleur(ReferentialShape::Code).validate(&()).is_ok());
         assert!(matches!(
-            couleur(ReferentialShape::Plain).validate(),
+            couleur(ReferentialShape::Plain).validate(&()),
             Err(Error::InvalidValue(_))
         ));
         assert!(
@@ -451,7 +474,7 @@ mod tests {
                 kind: ReferentialKind::Builtin(BuiltinReferential::MaterialCategory),
                 shape: ReferentialShape::Plain,
             }
-            .validate()
+            .validate(&())
             .is_ok()
         );
     }

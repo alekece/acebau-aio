@@ -9,8 +9,8 @@ use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Previous,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Stored, Transaction, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, NewEntity,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{
@@ -111,8 +111,9 @@ impl Identity for Product {
 }
 
 impl Entity for Product {
+    type Context = ();
     type New = NewProduct;
-    type Patch = ProductPatch;
+    type Effect = ();
 }
 
 impl Product {
@@ -195,20 +196,19 @@ impl<C: Connection> ReadOnlyRepository<Product> for C {
     }
 }
 
-impl Stored for Product {
-    type Effect = ();
-
-    async fn create(new: &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl NewEntity<Product> for NewProduct {
+    async fn insert_into<C: Repository<Product>>(&self, connection: &mut C) -> Result<Record<Product>, Error> {
+        let mut transaction = connection.begin().await?;
         let category_id = transaction
             .repository::<ReferentialEntry>()
-            .resolve(&new.category)
+            .resolve(&self.category)
             .await?;
         let collection_id = transaction
             .repository::<ReferentialEntry>()
-            .resolve(&new.collection)
+            .resolve(&self.collection)
             .await?;
 
-        let code = match &new.name {
+        let code = match &self.name {
             Some(name) => Some(transaction.repository::<Product>().code_of(name).await?),
             None => None,
         };
@@ -216,100 +216,117 @@ impl Stored for Product {
         let product = Product {
             category_id,
             collection_id,
-            name: new.name.clone(),
+            name: self.name.clone(),
             code,
             current_version_id: None,
             last_version_number: None,
         };
-        Ok(product)
+        let record = Repository::<Product>::insert(&mut transaction, product.validate(&())?).await?;
+
+        transaction.commit().await?;
+        Ok(record)
     }
+}
 
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        sqlx::query("SET CONSTRAINTS products_current_version_fkey IMMEDIATE")
-            .execute(transaction.executor())
-            .await?;
+impl Apply for Product {
+    type Patch = ProductPatch;
 
-        transaction.repository::<Product>().lock(id).await
-    }
-
-    async fn apply(
-        _: Self::Id,
-        stored: &Self,
-        patch: Self::Patch,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<Self, Error> {
-        let stored = stored.clone();
+    async fn apply(self, patch: Self::Patch, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
         let category_id = match &patch.category {
             Some(category) => transaction.repository::<ReferentialEntry>().resolve(category).await?,
-            None => stored.category_id,
+            None => self.category_id,
         };
         let collection_id = match &patch.collection {
             Some(collection) => transaction.repository::<ReferentialEntry>().resolve(collection).await?,
-            None => stored.collection_id,
+            None => self.collection_id,
         };
 
-        let name = patch.name.unwrap_or(stored.name);
-        let code = match (&name, stored.code) {
+        let name = patch.name.unwrap_or(self.name);
+        let code = match (&name, self.code) {
             (None, _) => None,
             (Some(_), Some(code)) => Some(code),
             (Some(name), None) => Some(transaction.repository::<Product>().code_of(name).await?),
         };
 
-        let product = Product {
+        Ok(Product {
             category_id,
             collection_id,
             name,
             code,
-            current_version_id: patch.current_version_id.or(stored.current_version_id),
-            last_version_number: stored.last_version_number,
-        };
-        Ok(product)
-    }
-
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        let id = match previous {
-            Previous::New(_) => sqlx::query_scalar(
-                "INSERT INTO products (category_id, collection_id, name, code) VALUES ($1, $2, $3, $4) RETURNING id",
-            )
-            .bind(row.category_id)
-            .bind(row.collection_id)
-            .bind(&row.name)
-            .bind(&row.code)
-            .fetch_one(transaction.executor())
-            .await?,
-            Previous::Stored(previous) => {
-                let id = previous.id;
-                sqlx::query(
-                    "UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5, current_version_id = $6 \
-                     WHERE id = $1",
-                )
-                .bind(id)
-                .bind(row.category_id)
-                .bind(row.collection_id)
-                .bind(&row.name)
-                .bind(&row.code)
-                .bind(row.current_version_id)
-                .execute(transaction.executor())
-                .await?;
-                sqlx::query("SET CONSTRAINTS products_current_version_fkey DEFERRED")
-                    .execute(transaction.executor())
-                    .await?;
-                id
-            }
-        };
-        let record = Record {
-            id,
-            data: row.into_inner(),
-        };
-        Ok((record, ()))
+            current_version_id: patch.current_version_id.or(self.current_version_id),
+            last_version_number: self.last_version_number,
+        })
     }
 }
 
 impl<C: Connection> Repository<Product> for C {
+    async fn lock(&mut self, id: ProductId) -> Result<Product, Error> {
+        self.repository::<Product>().lock(id).await
+    }
+
+    async fn insert(&mut self, row: Validated<Product>) -> Result<Record<Product>, Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<Product>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        if row.current_version_id.is_some() || row.last_version_number.is_some() {
+            return Err(Error::InvalidValue("a new product has no versions".into()));
+        }
+        let id = sqlx::query_scalar(
+            "INSERT INTO products (category_id, collection_id, name, code) VALUES ($1, $2, $3, $4) RETURNING id",
+        )
+        .bind(row.category_id)
+        .bind(row.collection_id)
+        .bind(&row.name)
+        .bind(&row.code)
+        .fetch_one(transaction.executor())
+        .await?;
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
+    }
+
+    async fn update(&mut self, id: ProductId, row: Validated<Product>) -> Result<(Record<Product>, ()), Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<Product>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let stored = transaction.repository::<Product>().lock(id).await?;
+        if stored.last_version_number != row.last_version_number {
+            return Err(Error::InvalidValue(
+                "the last version number in a product update cannot change".into(),
+            ));
+        }
+
+        sqlx::query("SET CONSTRAINTS products_current_version_fkey IMMEDIATE")
+            .execute(transaction.executor())
+            .await?;
+        sqlx::query(
+            "UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5, current_version_id = $6 \
+                     WHERE id = $1",
+        )
+        .bind(id)
+        .bind(row.category_id)
+        .bind(row.collection_id)
+        .bind(&row.name)
+        .bind(&row.code)
+        .bind(row.current_version_id)
+        .execute(transaction.executor())
+        .await?;
+        sqlx::query("SET CONSTRAINTS products_current_version_fkey DEFERRED")
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok((
+            Record {
+                id,
+                data: row.into_inner(),
+            },
+            (),
+        ))
+    }
+
     /// Deletes the product for good, with its versions and their variants, and their files, 3D models and photos
     /// unless something else holds them.
     async fn delete(&mut self, id: ProductId) -> Result<(), Error> {

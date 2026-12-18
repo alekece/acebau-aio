@@ -80,18 +80,61 @@ pub trait ReadOnlyRepository<T: Identity> {
 }
 
 /// The stored records of type `E`, read and written.
-pub trait Repository<E: Entity>: ReadOnlyRepository<E> + crate::Writes<E> {
-    /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would
-    /// duplicate a unique value, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
-    fn insert(&mut self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send {
-        self.persist(crate::Change::Insert(new))
+pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Connection {
+    /// Related rows that must agree with this insertion or replacement, read in its transaction.
+    fn context(
+        &mut self,
+        _row: &E,
+        _stored: Option<&Record<E>>,
+    ) -> impl Future<Output = Result<E::Context, Error>> + Send {
+        std::future::ready(Ok(E::Context::default()))
     }
 
-    /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates
-    /// of other fields are kept. Fails with [`Error::NotFound`] when it does not exist, [`Error::InvalidValue`] when
-    /// the changed record breaks one of its rules, and as [`Repository::insert`] does.
-    fn update(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send {
-        self.persist(crate::Change::Update(id, patch))
+    /// Validates the complete row against the data visible in this transaction.
+    fn validate_row(
+        &mut self,
+        row: E,
+        stored: Option<&Record<E>>,
+    ) -> impl Future<Output = Result<crate::Validated<E>, Error>> + Send {
+        async move {
+            let context = self.context(&row, stored).await?;
+            row.validate(&context)
+        }
+    }
+
+    /// The current row, locked until commit. Fails with [`Error::NotFound`] if it does not exist.
+    fn lock(&mut self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send;
+
+    /// Inserts the validated row after checking its references and uniqueness.
+    fn insert(&mut self, row: crate::Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
+
+    /// Replaces the row `id` and returns what the change releases for cleanup. Fails with [`Error::NotFound`]
+    /// for a missing row, or as [`Self::insert`] does when the replacement breaks a rule.
+    fn update(
+        &mut self,
+        id: E::Id,
+        row: crate::Validated<E>,
+    ) -> impl Future<Output = Result<(Record<E>, E::Effect), Error>> + Send;
+
+    /// Applies changes to the locked row and checks its rules before updating it. Fails as [`Self::update`] does.
+    fn patch(
+        &mut self,
+        id: E::Id,
+        patch: E::Patch,
+    ) -> impl Future<Output = Result<(Record<E>, E::Effect), Error>> + Send
+    where
+        for<'t> Transaction<'t>: Repository<E>,
+    {
+        async move {
+            let mut transaction = self.begin().await?;
+            let stored = Repository::<E>::lock(&mut transaction, id).await?;
+            let stored = Record { id, data: stored };
+            let candidate = stored.data.clone().apply(patch, &mut transaction).await?;
+            let row = Repository::<E>::validate_row(&mut transaction, candidate, Some(&stored)).await?;
+            let changed = Repository::<E>::update(&mut transaction, id, row).await?;
+            transaction.commit().await?;
+            Ok(changed)
+        }
     }
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
@@ -155,8 +198,8 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> + crate::Writes<E> {
     }
 
     /// Changes the record `id` and reads it back expanded; nothing changes when it cannot be read. Fails as
-    /// [`Repository::update`] does.
-    fn update_then_expand(
+    /// [`Repository::patch`] does.
+    fn patch_then_expand(
         &mut self,
         id: E::Id,
         patch: E::Patch,
@@ -172,7 +215,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> + crate::Writes<E> {
         async move {
             let mut transaction = self.begin().await?;
 
-            transaction.repository::<E>().update(id.clone(), patch).await?;
+            transaction.repository::<E>().patch(id, patch).await?;
 
             let expanded = transaction.repository::<Expanded<E>>().fetch_by_id(id).await?;
 

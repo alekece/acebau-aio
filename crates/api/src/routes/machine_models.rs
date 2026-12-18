@@ -91,7 +91,7 @@ pub async fn update_machine_model(
     machine_model_id: Path<MachineModelId>,
     patch: Json<MachineModelPatch>,
 ) -> Result<Json<ModelRecord>, ErrorResponse> {
-    crud::update::<MachineModel>(database, machine_model_id, patch).await
+    crud::patch::<MachineModel>(database, machine_model_id, patch).await
 }
 
 /// Lists what deleting a model deletes with it: its machines and the print profiles for it, each naming

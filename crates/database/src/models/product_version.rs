@@ -14,9 +14,8 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    Change, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
-    IsolationLevel, Previous, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Stored, Transaction,
-    Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Transaction, Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{
@@ -232,8 +231,15 @@ impl Identity for ProductVersion {
 }
 
 impl Entity for ProductVersion {
+    type Context = bool;
     type New = (ProductId, NewProductVersion);
-    type Patch = ProductVersionPatch;
+    type Effect = Vec<String>;
+    fn validate(self, invalid_model: &Self::Context) -> Result<Validated<Self>, Error> {
+        if *invalid_model {
+            return Err(ProductVersionError::InvalidModel.into());
+        }
+        Ok(Validated::new(self))
+    }
 }
 
 impl Expandable for ProductVersion {
@@ -305,6 +311,26 @@ impl FromRow<'_, PgRow> for ProductVersionMetadata {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
+    /// Locks the version `product_version_id` of the product `product_id`, or of any product without it, until the
+    /// transaction ends, so its options and variants change one at a time. Fails with [`Error::NotFound`] when there is no such
+    /// version.
+    pub(super) async fn lock_in(
+        mut self,
+        product_id: Option<ProductId>,
+        product_version_id: ProductVersionId,
+    ) -> Result<(), Error> {
+        let _locked: ProductVersionId = sqlx::query_scalar(
+            "SELECT id FROM product_versions WHERE id = $1 AND ($2::bigint IS NULL OR product_id = $2) FOR UPDATE",
+        )
+        .bind(product_version_id)
+        .bind(product_id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        Ok(())
+    }
+
     /// The version `id` of the product `product_id`. Fails with [`Error::NotFound`] when the product has no such
     /// version.
     pub async fn fetch_of(
@@ -416,10 +442,13 @@ impl<C: Connection> ReadOnlyRepository<Expanded<ProductVersion>> for C {
     }
 }
 
-impl Stored for ProductVersion {
-    type Effect = Vec<String>;
-
-    async fn create((product_id, new): &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl NewEntity<ProductVersion> for (ProductId, NewProductVersion) {
+    async fn insert_into<C: Repository<ProductVersion>>(
+        &self,
+        connection: &mut C,
+    ) -> Result<Record<ProductVersion>, Error> {
+        let (product_id, new) = self;
+        let mut transaction = connection.begin().await?;
         let product = transaction.repository::<Product>().lock(*product_id).await?;
         let number = Positive::new(product.last_version_number.map_or(0, |number| *number) + 1)?;
 
@@ -465,154 +494,169 @@ impl Stored for ProductVersion {
             model_file_id,
         };
 
-        Ok(version)
+        let row = version;
+        let source = source.map(|r| r.id);
+        let row = Repository::<ProductVersion>::validate_row(&mut transaction, row, None).await?;
+        let record = Repository::<ProductVersion>::insert(&mut transaction, row).await?;
+        if let Some(source_id) = source.filter(|_| new.copy_files) {
+            transaction
+                .repository::<ProductVersionFile>()
+                .copy_all(source_id, record.id)
+                .await?;
+        }
+
+        if let Some(source_id) = source.filter(|_| new.copy_options || new.copy_variants) {
+            let option_copies = transaction
+                .repository::<ProductVersionOption>()
+                .copy_all(source_id, record.id)
+                .await?;
+
+            if new.copy_variants {
+                transaction
+                    .repository::<ProductVariant>()
+                    .copy_all(source_id, record.id, &option_copies)
+                    .await?;
+            }
+        }
+
+        transaction.commit().await?;
+        Ok(record)
+    }
+}
+
+impl Apply for ProductVersion {
+    type Patch = ProductVersionPatch;
+
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        let model_file_id = patch.model_file_id.unwrap_or(self.model_file_id);
+
+        Ok(ProductVersion {
+            price: patch.price.unwrap_or(self.price),
+            reseller_divider: patch.reseller_divider.unwrap_or(self.reseller_divider),
+            labour_time: patch.labour_time.unwrap_or(self.labour_time),
+            environment_id: patch.environment_id.unwrap_or(self.environment_id),
+            description: patch.description.unwrap_or(self.description),
+            model_file_id,
+            ..self
+        })
+    }
+}
+
+impl<C: Connection> Repository<ProductVersion> for C {
+    async fn context(&mut self, row: &ProductVersion, stored: Option<&Record<ProductVersion>>) -> Result<bool, Error> {
+        let Some(id) = row
+            .model_file_id
+            .filter(|id| Some(*id) != stored.and_then(|r| r.model_file_id))
+        else {
+            return Ok(false);
+        };
+        let file: Option<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR SHARE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?;
+        Ok(file.is_some_and(|file| !file.is_3d_model()))
     }
 
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+    async fn lock(&mut self, id: ProductVersionId) -> Result<ProductVersion, Error> {
         sqlx::query_as("SELECT * FROM product_versions WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let model_file_id = patch.model_file_id.unwrap_or(stored.model_file_id);
-        let stored = stored.clone();
-        let version = ProductVersion {
-            price: patch.price.unwrap_or(stored.price),
-            reseller_divider: patch.reseller_divider.unwrap_or(stored.reseller_divider),
-            labour_time: patch.labour_time.unwrap_or(stored.labour_time),
-            environment_id: patch.environment_id.unwrap_or(stored.environment_id),
-            description: patch.description.unwrap_or(stored.description),
-            model_file_id,
-            ..stored
-        };
-
-        Ok(version)
-    }
-
-    async fn check(
-        row: &Validated<Self>,
-        previous: &Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(), Error> {
-        if let Previous::Stored(old) = previous {
-            let previous_model_file_id = old.model_file_id;
-            let model_file_id = row.model_file_id;
-            if let Some(model_file_id) =
-                model_file_id.filter(|&model_file_id| Some(model_file_id) != previous_model_file_id)
-            {
-                let model: Option<File> = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR SHARE")
-                    .bind(model_file_id)
-                    .fetch_optional(transaction.executor())
-                    .await?;
-
-                if model.is_some_and(|model| !model.is_3d_model()) {
-                    return Err(ProductVersionError::InvalidModel.into());
-                }
-            }
+    async fn insert(&mut self, row: Validated<ProductVersion>) -> Result<Record<ProductVersion>, Error> {
+        let mut transaction = self.begin().await?;
+        let parent = transaction.repository::<Product>().lock(row.product_id).await?;
+        if (parent.last_version_number.map_or(0, |number| *number)).checked_add(1) != Some(*row.number) {
+            return Err(Error::InvalidValue(
+                "the version number must follow the last assigned number".into(),
+            ));
         }
-        Ok(())
+
+        let row = Repository::<ProductVersion>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let id = sqlx::query_scalar(
+            "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
+                     description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+        )
+        .bind(row.product_id)
+        .bind(row.number)
+        .bind(row.price)
+        .bind(row.reseller_divider)
+        .bind(row.labour_time)
+        .bind(row.environment_id)
+        .bind(&row.description)
+        .bind(row.model_file_id)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        sqlx::query("UPDATE products SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
+            .bind(row.product_id)
+            .bind(id)
+            .bind(row.number)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        let (id, keys) = match previous {
-            Previous::New((product_id, new)) => {
-                let source = transaction
-                    .repository::<ProductVersion>()
-                    .current_of(*product_id)
-                    .await?
-                    .map(|v| v.id);
-                let id = sqlx::query_scalar(
-                    "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
-                     description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-                )
-                .bind(row.product_id)
-                .bind(row.number)
-                .bind(row.price)
-                .bind(row.reseller_divider)
-                .bind(row.labour_time)
-                .bind(row.environment_id)
-                .bind(&row.description)
-                .bind(row.model_file_id)
-                .fetch_one(transaction.executor())
-                .await?;
-
-                if let Some(source_id) = source.filter(|_| new.copy_files) {
-                    transaction
-                        .repository::<ProductVersionFile>()
-                        .copy_all(source_id, id)
-                        .await?;
-                }
-
-                if let Some(source_id) = source.filter(|_| new.copy_options || new.copy_variants) {
-                    let option_copies = transaction
-                        .repository::<ProductVersionOption>()
-                        .copy_all(source_id, id)
-                        .await?;
-
-                    if new.copy_variants {
-                        transaction
-                            .repository::<ProductVariant>()
-                            .copy_all(source_id, id, &option_copies)
-                            .await?;
-                    }
-                }
-
-                sqlx::query("UPDATE products SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
-                    .bind(product_id)
-                    .bind(id)
-                    .bind(row.number)
-                    .execute(transaction.executor())
-                    .await?;
-
-                (id, Vec::new())
-            }
-            Previous::Stored(old) => {
-                let id = old.id;
-                let previous_model_file_id = old.model_file_id;
-                sqlx::query(
-                    "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, environment_id = $5, \
-                     description = $6, model_file_id = $7 WHERE id = $1",
-                )
-                .bind(id)
-                .bind(row.price)
-                .bind(row.reseller_divider)
-                .bind(row.labour_time)
-                .bind(row.environment_id)
-                .bind(&row.description)
-                .bind(row.model_file_id)
-                .execute(transaction.executor())
-                .await?;
-
-                let removed_file_keys = if previous_model_file_id == row.model_file_id {
-                    Vec::new()
-                } else {
-                    transaction
-                        .repository::<File>()
-                        .delete_unheld(previous_model_file_id.as_slice())
-                        .await?
-                };
-
-                (id, removed_file_keys)
-            }
+    async fn update(
+        &mut self,
+        id: ProductVersionId,
+        row: Validated<ProductVersion>,
+    ) -> Result<(Record<ProductVersion>, Vec<String>), Error> {
+        let mut transaction = self.begin().await?;
+        let old = Record {
+            id,
+            data: Repository::<ProductVersion>::lock(&mut transaction, id).await?,
         };
+
+        if old.product_id != row.product_id || old.number != row.number {
+            return Err(Error::InvalidValue(
+                "the owner and number of a version cannot change".into(),
+            ));
+        }
+        let row = Repository::<ProductVersion>::validate_row(&mut transaction, row.into_inner(), Some(&old)).await?;
+        let previous_model_file_id = old.model_file_id;
+        sqlx::query(
+            "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, environment_id = $5, \
+                     description = $6, model_file_id = $7 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(row.price)
+        .bind(row.reseller_divider)
+        .bind(row.labour_time)
+        .bind(row.environment_id)
+        .bind(&row.description)
+        .bind(row.model_file_id)
+        .execute(transaction.executor())
+        .await?;
+
+        let removed_file_keys = if previous_model_file_id == row.model_file_id {
+            Vec::new()
+        } else {
+            transaction
+                .repository::<File>()
+                .delete_unheld(previous_model_file_id.as_slice())
+                .await?
+        };
+
+        transaction.commit().await?;
+
         Ok((
             Record {
                 id,
                 data: row.into_inner(),
             },
-            keys,
+            removed_file_keys,
         ))
     }
-}
 
-impl<C: Connection> Repository<ProductVersion> for C {
     /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
     /// something else holds them; deleting the product's last version deletes the product. Fails with
     /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
@@ -651,10 +695,10 @@ impl<C: Connection> Repository<ProductVersion> for C {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
-    /// Changes the version `id` of the product `product_id` as [`Repository::update`] does and returns the storage
+    /// Changes the version `id` of the product `product_id` as [`Repository::patch`] does and returns the storage
     /// keys of the files it removes. Fails with [`Error::NotFound`] when the product has no such version.
     /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn update_of(
+    pub async fn patch_of(
         mut self,
         product_id: ProductId,
         id: ProductVersionId,
@@ -668,7 +712,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .fetch_optional(transaction.executor())
                 .await?
                 .ok_or(Error::NotFound)?;
-        let result = Stored::persist_with(&mut transaction, Change::<ProductVersion>::Update(id, patch)).await?;
+        let result = Repository::<ProductVersion>::patch(&mut transaction, id, patch).await?;
         transaction.commit().await?;
         Ok(result)
     }
@@ -857,7 +901,7 @@ mod tests {
 
         database
             .repository::<ProductVersion>()
-            .update(v1.id, patch)
+            .patch(v1.id, patch)
             .await
             .unwrap();
         database
@@ -1147,7 +1191,7 @@ mod tests {
 
         database
             .repository::<Product>()
-            .update(
+            .patch(
                 desk,
                 ProductPatch {
                     current_version_id: Some(current.id),

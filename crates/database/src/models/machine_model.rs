@@ -9,8 +9,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Previous, ReadOnlyRepository,
-    Record, Repository, SqlCompat, Stored, Transaction, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Transaction, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
 };
@@ -64,8 +64,9 @@ impl Identity for MachineModel {
 }
 
 impl Entity for MachineModel {
+    type Context = ();
     type New = Validated<Self>;
-    type Patch = MachineModelPatch;
+    type Effect = ();
 }
 
 impl<C: Connection> ReadOnlyRepository<MachineModel> for C {
@@ -115,73 +116,86 @@ impl<C: Connection> ReadOnlyRepository<MachineModel> for C {
     }
 }
 
-impl Stored for MachineModel {
-    type Effect = ();
+impl Apply for MachineModel {
+    type Patch = MachineModelPatch;
 
-    async fn create(new: &Self::New, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok((**new).clone())
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        let mut row = self;
+        struct_patch::Patch::apply(&mut row, patch);
+        Ok(row)
     }
+}
 
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl<C: Connection> Repository<MachineModel> for C {
+    async fn lock(&mut self, id: MachineModelId) -> Result<MachineModel, Error> {
         sqlx::query_as("SELECT * FROM machine_models WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(patch.apply(stored.clone()))
+    async fn insert(&mut self, row: Validated<MachineModel>) -> Result<Record<MachineModel>, Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<MachineModel>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let id = sqlx::query_scalar(
+            "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime, maintenance_cost) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(&row.brand)
+        .bind(&row.name)
+        .bind(row.power_consumption)
+        .bind(row.average_lifetime)
+        .bind(row.maintenance_cost)
+        .fetch_one(transaction.executor())
+        .await?;
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        let id =
-            match previous {
-                Previous::New(_) => sqlx::query_scalar(
-                    "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime, maintenance_cost) \
-             VALUES ($1, $2, $3, $4, $5) RETURNING id",
-                )
-                .bind(&row.brand)
-                .bind(&row.name)
-                .bind(row.power_consumption)
-                .bind(row.average_lifetime)
-                .bind(row.maintenance_cost)
-                .fetch_one(transaction.executor())
-                .await?,
-                Previous::Stored(previous) => {
-                    let id = previous.id;
-                    let query = "UPDATE machine_models SET \
+    async fn update(
+        &mut self,
+        id: MachineModelId,
+        row: Validated<MachineModel>,
+    ) -> Result<(Record<MachineModel>, ()), Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<MachineModel>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let query = "UPDATE machine_models SET \
                      brand = $2, \
                      name = $3, \
                      power_consumption = $4, \
                      average_lifetime = $5, \
                      maintenance_cost = $6 \
                      WHERE id = $1";
-                    sqlx::query(query)
-                        .bind(id)
-                        .bind(&row.brand)
-                        .bind(&row.name)
-                        .bind(row.power_consumption)
-                        .bind(row.average_lifetime)
-                        .bind(row.maintenance_cost)
-                        .execute(transaction.executor())
-                        .await?;
-                    id
-                }
-            };
-        let record = Record {
-            id,
-            data: row.into_inner(),
-        };
-        Ok((record, ()))
-    }
-}
+        let updated = sqlx::query(query)
+            .bind(id)
+            .bind(&row.brand)
+            .bind(&row.name)
+            .bind(row.power_consumption)
+            .bind(row.average_lifetime)
+            .bind(row.maintenance_cost)
+            .execute(transaction.executor())
+            .await?;
 
-impl<C: Connection> Repository<MachineModel> for C {
+        if updated.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        transaction.commit().await?;
+
+        Ok((
+            Record {
+                id,
+                data: row.into_inner(),
+            },
+            (),
+        ))
+    }
+
     async fn delete(&mut self, id: MachineModelId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM machine_models WHERE id = $1")
             .bind(id)

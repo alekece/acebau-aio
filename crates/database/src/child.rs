@@ -80,18 +80,36 @@ where
 
 /// A record addressed by its parent chain and its own identifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Child<E>(pub E);
+pub struct Child<E: ChildOf>(pub E, E::Parent);
+
+impl<E: ChildOf> Child<E> {
+    /// A child addressed through `parent`.
+    pub fn new(parent: E::Parent, entity: E) -> Self {
+        Self(entity, parent)
+    }
+}
 
 impl<E: ChildOf> Identity for Child<E> {
     type Id = (E::Parent, E::Id);
 }
 
-impl<E: ChildOf<Base = E> + Entity> Entity for Child<E> {
-    type New = (E::Parent, E::Input);
+impl<E: ChildOf<Base = E> + Entity> crate::Apply for Child<E> {
     type Patch = E::Patch;
+    async fn apply(self, patch: E::Patch, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+        Ok(Self(self.0.apply(patch, transaction).await?, self.1))
+    }
+}
 
-    fn validate(self) -> Result<Validated<Self>, Error> {
-        <E as Entity>::validate(self.0).map(|entity| Validated::new(Self(entity.into_inner())))
+impl<E: ChildOf<Base = E> + Entity> Entity for Child<E>
+where
+    for<'t> Transaction<'t>: Repository<E>,
+{
+    type Context = E::Context;
+    type New = (E::Parent, E::Input);
+    type Effect = E::Effect;
+
+    fn validate(self, context: &Self::Context) -> Result<Validated<Self>, Error> {
+        <E as Entity>::validate(self.0, context).map(|entity| Validated::new(Self(entity.into_inner(), self.1)))
     }
 }
 
@@ -99,7 +117,7 @@ impl<E: ChildOf> Child<E> {
     fn under(parent: E::Parent, record: Record<E>) -> Record<Self> {
         Record {
             id: (parent, record.id),
-            data: Self(record.data),
+            data: Self(record.data, parent),
         }
     }
 
@@ -194,29 +212,19 @@ where
     }
 }
 
-impl<C: Connection, E: ChildOf<Base = E> + Entity> crate::Writes<Child<E>> for C
+impl<E: ChildOf<Base = E> + Entity> crate::NewEntity<Child<E>> for (E::Parent, E::Input)
 where
-    E::Id: Copy + Eq + Send + Sync,
-    E::Patch: Send,
-    E::New: Send + Sync,
-    for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<E, Filter = E::Filter>,
+    for<'t> Transaction<'t>: Repository<E>,
 {
-    async fn persist(&mut self, change: crate::Change<'_, Child<E>>) -> Result<Record<Child<E>>, Error> {
-        let mut transaction = self.begin().await?;
-        let (parent, row) = match change {
-            crate::Change::Insert((parent, input)) => {
-                E::lock_parent(*parent, &mut transaction).await?;
-                let new = E::new_in(*parent, input)?;
-                (*parent, transaction.repository::<E>().insert(&new).await?)
-            }
-            crate::Change::Update((parent, id), patch) => {
-                E::lock_parent(parent, &mut transaction).await?;
-                E::lock_child(parent, id, &mut transaction).await?;
-                (parent, transaction.repository::<E>().update(id, patch).await?)
-            }
-        };
+    async fn insert_into<C: Repository<Child<E>>>(&self, connection: &mut C) -> Result<Record<Child<E>>, Error> {
+        let (parent, input) = self;
+        let mut transaction = connection.begin().await?;
+        E::lock_parent(*parent, &mut transaction).await?;
+        let new = E::new_in(*parent, input)?;
+        let record = transaction.repository::<E>().insert(&new).await?;
+        Child::<E>::ensure_parent(*parent, record.id, &mut transaction).await?;
         transaction.commit().await?;
-        Ok(Child::under(parent, row))
+        Ok(Child::under(*parent, record))
     }
 }
 
@@ -227,6 +235,56 @@ where
     E::New: Send + Sync,
     for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<E, Filter = E::Filter>,
 {
+    async fn context(&mut self, row: &Child<E>, stored: Option<&Record<Child<E>>>) -> Result<E::Context, Error> {
+        let mut transaction = self.begin().await?;
+        let stored = stored.map(|record| Record {
+            id: record.id.1,
+            data: record.data.0.clone(),
+        });
+        let context = Repository::<E>::context(&mut transaction, &row.0, stored.as_ref()).await?;
+        transaction.commit().await?;
+        Ok(context)
+    }
+    async fn lock(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<Child<E>, Error> {
+        let mut transaction = self.begin().await?;
+        E::lock_parent(parent, &mut transaction).await?;
+        E::lock_child(parent, id, &mut transaction).await?;
+        let stored = Repository::<E>::lock(&mut transaction, id).await?;
+        transaction.commit().await?;
+        Ok(Child(stored, parent))
+    }
+
+    async fn insert(&mut self, row: Validated<Child<E>>) -> Result<Record<Child<E>>, Error> {
+        let Child(entity, parent) = row.into_inner();
+        let mut transaction = self.begin().await?;
+        E::lock_parent(parent, &mut transaction).await?;
+        let row = Repository::<E>::validate_row(&mut transaction, entity, None).await?;
+        let record = Repository::<E>::insert(&mut transaction, row).await?;
+        Child::<E>::ensure_parent(parent, record.id, &mut transaction).await?;
+        transaction.commit().await?;
+        Ok(Child::under(parent, record))
+    }
+
+    async fn update(
+        &mut self,
+        (parent, id): (E::Parent, E::Id),
+        row: Validated<Child<E>>,
+    ) -> Result<(Record<Child<E>>, E::Effect), Error> {
+        let Child(entity, owner) = row.into_inner();
+        if owner != parent {
+            return Err(Error::NotFound);
+        }
+        let mut transaction = self.begin().await?;
+        E::lock_parent(parent, &mut transaction).await?;
+        E::lock_child(parent, id, &mut transaction).await?;
+        let stored = transaction.repository::<E>().fetch_by_id(id).await?;
+        let row = Repository::<E>::validate_row(&mut transaction, entity, Some(&stored)).await?;
+        let (record, effect) = Repository::<E>::update(&mut transaction, id, row).await?;
+        Child::<E>::ensure_parent(parent, record.id, &mut transaction).await?;
+        transaction.commit().await?;
+        Ok((Child::under(parent, record), effect))
+    }
+
     async fn delete(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
         E::lock_parent(parent, &mut transaction).await?;
@@ -285,14 +343,34 @@ impl<C: ReadOnlyRepository<Child<E>, Filter = Option<E::Parent>>, E: ChildOf> Ch
 impl<C: Connection + Repository<Child<E>>, E: Entity + ChildOf<Base = E>> Children<'_, C, E>
 where
     E::Id: Copy + Eq + Send,
-    for<'t> Transaction<'t>: Repository<Child<E>>,
+    for<'t> Transaction<'t>: Repository<Child<E>> + Repository<E>,
 {
     pub async fn insert(&mut self, new: &E::Input) -> Result<Record<E>, Error> {
-        Ok(self.connection.insert(&(self.parent, new.clone())).await?.flat())
+        Ok(self
+            .connection
+            .repository::<Child<E>>()
+            .insert(&(self.parent, new.clone()))
+            .await?
+            .flat())
     }
 
-    pub async fn update(&mut self, id: E::Id, patch: E::Patch) -> Result<Record<E>, Error> {
-        Ok(self.connection.update((self.parent, id), patch).await?.flat())
+    pub async fn update(&mut self, id: E::Id, row: Validated<E>) -> Result<Record<E>, Error> {
+        let child = Validated::new(Child(row.into_inner(), self.parent));
+        Ok(self
+            .connection
+            .repository::<Child<E>>()
+            .update((self.parent, id), child)
+            .await?
+            .flat())
+    }
+
+    pub async fn patch(&mut self, id: E::Id, patch: E::Patch) -> Result<Record<E>, Error> {
+        Ok(self
+            .connection
+            .repository::<Child<E>>()
+            .patch((self.parent, id), patch)
+            .await?
+            .flat())
     }
 
     pub async fn delete(&mut self, id: E::Id) -> Result<(), Error> {
@@ -358,7 +436,7 @@ mod tests {
         assert!(matches!(
             transaction
                 .repository::<Child<ReferentialEntry>>()
-                .update((other, id), ReferentialEntryPatch::default())
+                .patch((other, id), ReferentialEntryPatch::default())
                 .await,
             Err(Error::NotFound)
         ));

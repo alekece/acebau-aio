@@ -69,7 +69,7 @@ where
 }
 
 /// Changes the fields the body holds and keeps the others.
-pub async fn update<E>(
+pub async fn patch<E>(
     State(mut database): State<Database>,
     Path(id): Path<E::Id>,
     Json(patch): Json<E::Patch>,
@@ -79,8 +79,9 @@ where
     E::Id: DeserializeOwned + Send,
     E::Patch: DeserializeOwned + Send,
     Database: Repository<E>,
+    for<'t> Transaction<'t>: Repository<E>,
 {
-    Ok(Json(database.repository::<E>().update(id, patch).await?))
+    Ok(Json(database.repository::<E>().patch(id, patch).await?))
 }
 
 /// Lists what deleting a record touches.

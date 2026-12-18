@@ -113,7 +113,7 @@ pub async fn update_product(
     product_id: Path<ProductId>,
     patch: Json<ProductPatch>,
 ) -> Result<Json<ProductRecord>, ErrorResponse> {
-    crud::update::<Product>(database, product_id, patch).await
+    crud::patch::<Product>(database, product_id, patch).await
 }
 
 /// Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants.
@@ -280,7 +280,7 @@ pub async fn update_product_version(
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVersion>()
-        .update_of(product_id, product_version_id, patch)
+        .patch_of(product_id, product_version_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -494,7 +494,7 @@ pub async fn update_product_version_file(
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let record = database
         .repository::<ProductVersionFile>()
-        .update_of(product_id, product_version_id, file_id, patch)
+        .patch_of(product_id, product_version_id, file_id, patch)
         .await?;
 
     Ok(Json(record))
@@ -639,7 +639,7 @@ pub async fn update_product_version_option(
 ) -> Result<Json<ProductVersionOptionRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVersionOption>()
-        .update_of(product_id, product_version_id, product_version_option_id, patch)
+        .patch_of(product_id, product_version_id, product_version_option_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -1016,7 +1016,7 @@ pub async fn update_product_variant(
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVariant>()
-        .update_of(product_id, product_version_id, product_variant_id, patch)
+        .patch_of(product_id, product_version_id, product_variant_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -1117,7 +1117,7 @@ pub async fn regenerate_product_variant_sku(
 
     let (record, _) = transaction
         .repository::<ProductVariant>()
-        .update_of(product_id, product_version_id, product_variant_id, patch)
+        .patch_of(product_id, product_version_id, product_variant_id, patch)
         .await?;
 
     transaction.commit().await?;
@@ -1329,7 +1329,7 @@ pub async fn update_recipe_line(
 ) -> Result<Json<RecipeLineRecord>, ErrorResponse> {
     let record = database
         .repository::<RecipeLine>()
-        .update_of(
+        .patch_of(
             product_id,
             product_version_id,
             product_variant_id,
@@ -3107,6 +3107,28 @@ mod tests {
             sku_preview(&app, &lampe, &variant_uri, None).await.1,
             json!({ "status": "none" }),
             "an option given after the variant leaves it without a value"
+        );
+
+        let price = json!({ "price": "175" });
+        let (status, kept) = app.json("PATCH", &variant_uri, &price).await;
+        assert_eq!(status, StatusCode::OK, "{kept}");
+        assert_eq!(kept["values"], variant["values"]);
+
+        let (status, resent) = app
+            .json(
+                "PATCH",
+                &variant_uri,
+                &json!({ "price": "175", "values": kept["values"] }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{resent}");
+        assert_eq!(resent, kept, "resending the stored values is not a change");
+
+        let (status, error) = app.json("PATCH", &variant_uri, &json!({"values": []})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(
+            error["code"], "invalid_input",
+            "different values must cover all options"
         );
 
         let (status, error) = app.json("PUT", &format!("{variant_uri}/sku"), &json!({})).await;

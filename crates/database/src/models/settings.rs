@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Error, Executor, Singleton,
+    Connection, Error, Executor, Singleton,
     types::{NonNegative, Percentage, Positive, SkuPattern},
 };
 
@@ -157,6 +157,13 @@ impl Default for Settings {
             power_unit: PreferredPowerUnit::default(),
             duration_unit: PreferredDurationUnit::default(),
         }
+    }
+}
+
+impl SettingsPatch {
+    pub fn apply(self, mut settings: Settings) -> Settings {
+        struct_patch::Patch::apply(&mut settings, self);
+        settings
     }
 }
 

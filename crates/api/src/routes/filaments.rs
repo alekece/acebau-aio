@@ -201,7 +201,7 @@ pub async fn update_filament(
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
     let filament = database
         .repository::<Filament>()
-        .update_then_expand(filament_id, patch)
+        .patch_then_expand(filament_id, patch)
         .await?;
 
     Ok(Json(filament.into()))
@@ -357,7 +357,7 @@ pub async fn update_filament_offer(
     let offer = transaction
         .repository::<Offer>()
         .child(OfferItem::Filament(filament_id))
-        .update(offer_id, patch)
+        .patch(offer_id, patch)
         .await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 

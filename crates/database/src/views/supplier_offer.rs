@@ -88,7 +88,7 @@ mod tests {
         let mut ids = Vec::new();
 
         for data in [&cable, &spool, &bulb] {
-            let validated = data.clone().validate().unwrap();
+            let validated = data.clone().validate(&()).unwrap();
 
             ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
         }

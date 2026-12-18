@@ -163,7 +163,7 @@ pub async fn update_printed_piece(
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
     let piece = database
         .repository::<PrintedPiece>()
-        .update_then_expand(printed_piece_id, patch)
+        .patch_then_expand(printed_piece_id, patch)
         .await?;
 
     Ok(Json(piece.into()))
@@ -309,7 +309,7 @@ pub async fn update_printed_piece_version(
     let (version, removed_file_keys) = database
         .repository::<PrintedPieceVersion>()
         .child(printed_piece_id)
-        .update_with_removed_file_keys(printed_piece_version_id, patch)
+        .patch_with_removed_file_keys(printed_piece_version_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -486,7 +486,7 @@ pub async fn update_print_profile(
     let profile = database
         .repository::<PrintProfile>()
         .child((printed_piece_id, printed_piece_version_id))
-        .update(print_profile_id, patch)
+        .patch(print_profile_id, patch)
         .await?;
 
     Ok(Json(profile))

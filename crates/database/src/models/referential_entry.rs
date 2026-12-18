@@ -16,8 +16,8 @@ use sqlx::{
 };
 
 use crate::{
-    ChildOf, Children, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
-    IsolationLevel, Item, Previous, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Stored,
+    Apply, ChildOf, Children, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle,
+    Identity, IsolationLevel, Item, NewEntity, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
     Transaction, Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
@@ -355,8 +355,9 @@ impl Expandable for ReferentialEntry {
 }
 
 impl Entity for ReferentialEntry {
+    type Context = ();
     type New = (ReferentialId, NewReferentialEntry);
-    type Patch = ReferentialEntryPatch;
+    type Effect = ();
 }
 
 impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
@@ -553,6 +554,7 @@ impl ChildOf for ReferentialEntry {
     fn filter(parent: Self::Parent) -> Self::Filter {
         ReferentialEntryFilter::from_referential(parent)
     }
+
     async fn lock_parent(parent: Self::Parent, tx: &mut Transaction<'_>) -> Result<(), Error> {
         sqlx::query("SELECT id FROM referentials WHERE id = $1 FOR UPDATE")
             .bind(parent)
@@ -561,6 +563,7 @@ impl ChildOf for ReferentialEntry {
             .ok_or(Error::NotFound)?;
         Ok(())
     }
+
     async fn lock_child(parent: Self::Parent, id: Self::Id, transaction: &mut Transaction<'_>) -> Result<(), Error> {
         sqlx::query("SELECT id FROM referential_entries WHERE id = $1 AND referential_id = $2 FOR UPDATE")
             .bind(id)
@@ -673,10 +676,13 @@ impl<C: Connection> ReadOnlyRepository<Expanded<ReferentialEntry>> for C {
     }
 }
 
-impl Stored for ReferentialEntry {
-    type Effect = ();
-
-    async fn create((parent, new): &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl NewEntity<ReferentialEntry> for (ReferentialId, NewReferentialEntry) {
+    async fn insert_into<C: Repository<ReferentialEntry>>(
+        &self,
+        connection: &mut C,
+    ) -> Result<Record<ReferentialEntry>, Error> {
+        let (parent, new) = self;
+        let mut transaction = connection.begin().await?;
         let referential_id = *parent;
 
         // Locking the referential lets one entry at a time take a code and a position among its entries.
@@ -703,73 +709,93 @@ impl Stored for ReferentialEntry {
             name: new.name.clone(),
             shape: ReferentialEntryShape::new(referential.shape, code, new.shade.clone())?,
         };
-        Ok(entry)
+        let record = Repository::<ReferentialEntry>::insert(&mut transaction, entry.validate(&())?).await?;
+
+        transaction.commit().await?;
+        Ok(record)
     }
+}
 
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        sqlx::query_as("SELECT * FROM referential_entries WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
+impl Apply for ReferentialEntry {
+    type Patch = ReferentialEntryPatch;
 
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        let entry = stored.clone();
-
-        let entry = ReferentialEntry {
-            referential_id: entry.referential_id,
-            name: patch.name.unwrap_or(entry.name),
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        Ok(ReferentialEntry {
+            referential_id: self.referential_id,
+            name: patch.name.unwrap_or(self.name),
             shape: ReferentialEntryShape::new(
-                entry.shape.shape(),
-                patch.code.or_else(|| entry.shape.code().cloned()),
-                patch.shade.unwrap_or_else(|| entry.shape.shade().cloned()),
+                self.shape.shape(),
+                patch.code.or_else(|| self.shape.code().cloned()),
+                patch.shade.unwrap_or_else(|| self.shape.shade().cloned()),
             )?,
-        };
-
-        Ok(entry)
-    }
-
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        let id = match previous {
-            Previous::New(_) => sqlx::query_scalar(
-                "INSERT INTO referential_entries (referential_id, shape, builtin, position, name, code, shade) \
-             SELECT id, shape, builtin, \
-             (SELECT coalesce(max(position), 0) + 1 FROM referential_entries WHERE referential_id = $1), $2, $3, $4 \
-             FROM referentials WHERE id = $1 RETURNING id",
-            )
-            .bind(row.referential_id)
-            .bind(&row.name)
-            .bind(row.shape.code())
-            .bind(row.shape.shade())
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?,
-            Previous::Stored(previous) => {
-                let id = previous.id;
-                sqlx::query("UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1")
-                    .bind(id)
-                    .bind(&row.name)
-                    .bind(row.shape.code())
-                    .bind(row.shape.shade())
-                    .execute(transaction.executor())
-                    .await?;
-                id
-            }
-        };
-        let record = Record {
-            id,
-            data: row.into_inner(),
-        };
-        Ok((record, ()))
+        })
     }
 }
 
 impl<C: Connection> Repository<ReferentialEntry> for C {
+    async fn lock(&mut self, id: ReferentialEntryId) -> Result<ReferentialEntry, Error> {
+        sqlx::query_as("SELECT * FROM referential_entries WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&mut self, row: Validated<ReferentialEntry>) -> Result<Record<ReferentialEntry>, Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<ReferentialEntry>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let id = sqlx::query_scalar(
+            "INSERT INTO referential_entries (referential_id, shape, builtin, position, name, code, shade) \
+             SELECT id, shape, builtin, \
+             (SELECT coalesce(max(position), 0) + 1 FROM referential_entries WHERE referential_id = $1), $2, $3, $4 \
+             FROM referentials WHERE id = $1 AND shape = $5 RETURNING id",
+        )
+        .bind(row.referential_id)
+        .bind(&row.name)
+        .bind(row.shape.code())
+        .bind(row.shape.shade())
+        .bind(row.shape.shape())
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
+    }
+
+    async fn update(
+        &mut self,
+        id: ReferentialEntryId,
+        row: Validated<ReferentialEntry>,
+    ) -> Result<(Record<ReferentialEntry>, ()), Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<ReferentialEntry>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let updated = sqlx::query("UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5 AND shape = $6")
+            .bind(id)
+            .bind(&row.name)
+            .bind(row.shape.code())
+            .bind(row.shape.shade()).bind(row.referential_id).bind(row.shape.shape())
+            .execute(transaction.executor())
+            .await?;
+
+        if updated.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        transaction.commit().await?;
+
+        Ok((
+            Record {
+                id,
+                data: row.into_inner(),
+            },
+            (),
+        ))
+    }
+
     /// Deletes the entry for good, with the variants taking it as a value and their photos unless something else
     /// holds them; the materials, filaments and version files using it lose their category, kind or file type, and
     /// the options picking it lose that value. Fails with [`ReplacementError::Required`]

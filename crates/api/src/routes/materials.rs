@@ -137,7 +137,7 @@ pub async fn update_material(
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
     let material = database
         .repository::<Material>()
-        .update_then_expand(material_id, patch)
+        .patch_then_expand(material_id, patch)
         .await?;
 
     Ok(Json(material.into()))
@@ -274,7 +274,7 @@ pub async fn update_material_offer(
     let offer = database
         .repository::<Offer>()
         .child(OfferItem::Material(material_id))
-        .update(offer_id, patch)
+        .patch(offer_id, patch)
         .await?;
 
     Ok(Json(offer.into()))

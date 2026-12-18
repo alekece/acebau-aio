@@ -105,14 +105,22 @@ impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, AsRepository> {
 }
 
 impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
-    /// See [`Repository::insert`].
-    pub fn insert(self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send {
-        self.connection.insert(new)
+    /// Inserts a validated entity or the records described by its creation input.
+    pub fn insert<N: crate::NewEntity<E>>(self, new: &N) -> impl Future<Output = Result<Record<E>, Error>> + Send {
+        new.insert_into(self.connection)
     }
 
     /// See [`Repository::update`].
-    pub fn update(self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send {
-        self.connection.update(id, patch)
+    pub async fn update(self, id: E::Id, row: crate::Validated<E>) -> Result<Record<E>, Error> {
+        Ok(self.connection.update(id, row).await?.0)
+    }
+
+    /// See [`Repository::patch`].
+    pub async fn patch(self, id: E::Id, patch: E::Patch) -> Result<Record<E>, Error>
+    where
+        for<'t> Transaction<'t>: Repository<E>,
+    {
+        Ok(self.connection.patch(id, patch).await?.0)
     }
 
     /// See [`Repository::delete`].
@@ -152,8 +160,8 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         self.connection.insert_then_expand(new)
     }
 
-    /// See [`Repository::update_then_expand`].
-    pub fn update_then_expand(
+    /// See [`Repository::patch_then_expand`].
+    pub fn patch_then_expand(
         self,
         id: E::Id,
         patch: E::Patch,
@@ -166,7 +174,7 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         E::Metadata: Send,
         for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
     {
-        self.connection.update_then_expand(id, patch)
+        self.connection.patch_then_expand(id, patch)
     }
 }
 

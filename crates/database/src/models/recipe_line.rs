@@ -14,8 +14,8 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, Previous, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Stored, Transaction, Validated,
+    Apply, Connection, Entity, Error, Executor, Handle, Identity, NewEntity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Transaction, Validated,
     handle::AsRepository,
     models::{
         FilamentId, MaterialId, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariant, ProductVariantId,
@@ -276,8 +276,9 @@ impl Identity for RecipeLine {
 }
 
 impl Entity for RecipeLine {
+    type Context = ();
     type New = (ProductVariantId, NewRecipeLine);
-    type Patch = RecipeLinePatch;
+    type Effect = ();
 }
 
 impl RecipeLine {
@@ -325,9 +326,9 @@ impl<C: Connection> Handle<'_, C, RecipeLine, AsRepository> {
     }
 
     /// Changes the line `id` of the variant `product_variant_id` of the version `product_version_id` of the product
-    /// `product_id` as [`Repository::update`] does. Fails with [`Error::NotFound`] when the product has no such
+    /// `product_id` as [`Repository::patch`] does. Fails with [`Error::NotFound`] when the product has no such
     /// version, the version no such variant or the variant no such line.
-    pub async fn update_of(
+    pub async fn patch_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
@@ -348,7 +349,7 @@ impl<C: Connection> Handle<'_, C, RecipeLine, AsRepository> {
             return Err(Error::NotFound);
         }
 
-        let record = transaction.repository::<RecipeLine>().update(id, patch).await?;
+        let record = transaction.repository::<RecipeLine>().patch(id, patch).await?;
 
         transaction.commit().await?;
 
@@ -425,10 +426,10 @@ impl<C: Connection> ReadOnlyRepository<RecipeLine> for C {
     }
 }
 
-impl Stored for RecipeLine {
-    type Effect = ();
-
-    async fn create((product_variant_id, new): &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl NewEntity<RecipeLine> for (ProductVariantId, NewRecipeLine) {
+    async fn insert_into<C: Repository<RecipeLine>>(&self, connection: &mut C) -> Result<Record<RecipeLine>, Error> {
+        let (product_variant_id, new) = self;
+        let mut transaction = connection.begin().await?;
         let (element, packaging) = match *new {
             NewRecipeLine::PrintedPiece {
                 printed_piece_id,
@@ -465,42 +466,46 @@ impl Stored for RecipeLine {
             }
         };
 
-        Ok(Self {
+        let row = RecipeLine {
             product_variant_id: *product_variant_id,
             element,
             packaging,
+        };
+        let record = Repository::<RecipeLine>::insert(&mut transaction, row.validate(&())?).await?;
+
+        transaction.commit().await?;
+        Ok(record)
+    }
+}
+
+impl Apply for RecipeLine {
+    type Patch = RecipeLinePatch;
+
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            element: patch.apply(self.element)?,
+            ..self
         })
     }
+}
 
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl<C: Connection> Repository<RecipeLine> for C {
+    async fn lock(&mut self, id: RecipeLineId) -> Result<RecipeLine, Error> {
         sqlx::query_scalar::<_, RecipeLineId>("SELECT id FROM recipe_lines WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)?;
 
-        let stored = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
+        let stored = self.repository::<RecipeLine>().fetch_by_id(id).await?;
         Ok(stored.data)
     }
 
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(Self {
-            element: patch.apply(stored.element)?,
-            ..*stored
-        })
-    }
-
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
+    async fn insert(&mut self, row: Validated<RecipeLine>) -> Result<Record<RecipeLine>, Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<RecipeLine>::validate_row(&mut transaction, row.into_inner(), None).await?;
         let columns = RecipeElementColumns::from(row.element);
-        let id = match previous {
-            Previous::New(_) => {
-
-
-                sqlx::query_scalar(
+        let id=sqlx::query_scalar(
                     "INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
                      count, material_id, material_unit, quantity) VALUES ($1, $2, $3, $4, $5, $6, (SELECT unit FROM materials WHERE id = $6), $7) RETURNING id",
                 )
@@ -512,30 +517,52 @@ impl Stored for RecipeLine {
                 .bind(columns.material_id)
                 .bind(columns.quantity)
                 .fetch_one(transaction.executor())
-                .await?
-            }
-            Previous::Stored(old) => {
-                let id = old.id;
-                sqlx::query(
-                    "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, quantity = $5 \
-                     WHERE id = $1",
-                )
-                .bind(id)
-                .bind(columns.printed_piece_version_id)
-                .bind(columns.filament_id)
-                .bind(columns.count)
-                .bind(columns.quantity)
-                .execute(transaction.executor())
                 .await?;
-
-                id
-            }
-        };
-        Ok((transaction.repository::<Self>().fetch_by_id(id).await?, ()))
+        let result = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
+        transaction.commit().await?;
+        Ok(result)
     }
-}
 
-impl<C: Connection> Repository<RecipeLine> for C {
+    async fn update(
+        &mut self,
+        id: RecipeLineId,
+        row: Validated<RecipeLine>,
+    ) -> Result<(Record<RecipeLine>, ()), Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<RecipeLine>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let stored = Repository::<RecipeLine>::lock(&mut transaction, id).await?;
+        let prior = RecipeElementColumns::from(stored.element);
+        let columns = RecipeElementColumns::from(row.element);
+
+        if stored.product_variant_id != row.product_variant_id
+            || prior.material_id != columns.material_id
+            || prior.printed_piece_id != columns.printed_piece_id
+        {
+            return Err(Error::InvalidValue(
+                "the recipe line owner and element cannot change".into(),
+            ));
+        }
+        let updated = sqlx::query(
+            "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, quantity = $5 \
+                     WHERE id = $1",
+        )
+        .bind(id)
+        .bind(columns.printed_piece_version_id)
+        .bind(columns.filament_id)
+        .bind(columns.count)
+        .bind(columns.quantity)
+        .execute(transaction.executor())
+        .await?;
+
+        if updated.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        let result = (transaction.repository::<RecipeLine>().fetch_by_id(id).await?, ());
+        transaction.commit().await?;
+        Ok(result)
+    }
+
     /// Deletes the line for good.
     async fn delete(&mut self, id: RecipeLineId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM recipe_lines WHERE id = $1")

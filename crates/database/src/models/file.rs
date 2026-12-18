@@ -9,9 +9,8 @@ use struct_patch::Patch;
 use time::OffsetDateTime;
 
 use crate::{
-    Apply, Change, Connection, Database, Entity, Error, Executor, Handle, Identity, Previous, ReadOnlyRepository,
-    Record, Repository, SqlCompat, Stored, Transaction, Validated, handle::AsRepository, models::ProductVersionError,
-    types::FileName,
+    Apply, Connection, Database, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Transaction, Validated, handle::AsRepository, models::ProductVersionError, types::FileName,
 };
 
 /// The identifier of a file.
@@ -56,8 +55,15 @@ impl Identity for File {
 }
 
 impl Entity for File {
+    type Context = bool;
     type New = Validated<Self>;
-    type Patch = FilePatch;
+    type Effect = Option<String>;
+    fn validate(self, used_as_model: &Self::Context) -> Result<Validated<Self>, Error> {
+        if *used_as_model && !self.is_3d_model() {
+            return Err(ProductVersionError::InvalidModel.into());
+        }
+        Ok(Validated::new(self))
+    }
 }
 
 impl<C: Connection> ReadOnlyRepository<File> for C {
@@ -107,87 +113,78 @@ impl<C: Connection> ReadOnlyRepository<File> for C {
     }
 }
 
-impl Stored for File {
-    type Effect = Option<String>;
+impl Apply for File {
+    type Patch = FilePatch;
 
-    async fn create(new: &Self::New, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok((**new).clone())
-    }
-
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(patch.apply(stored.clone()))
-    }
-
-    async fn check(
-        row: &Validated<Self>,
-        previous: &Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(), Error> {
-        if let Previous::Stored(old) = previous {
-            let id = old.id;
-            if !row.is_3d_model() {
-                let is_model: bool =
-                    sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE model_file_id = $1)")
-                        .bind(id)
-                        .fetch_one(transaction.executor())
-                        .await?;
-
-                if is_model {
-                    return Err(ProductVersionError::InvalidModel.into());
-                }
-            }
-        }
-        Ok(())
-    }
-
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        match previous {
-            Previous::New(_) => {
-                let record = sqlx::query_as(
-                    "INSERT INTO files (name, size, added_at, storage_key) VALUES ($1, $2, $3, $4) RETURNING *",
-                )
-                .bind(&row.name)
-                .bind(row.size)
-                .bind(row.added_at)
-                .bind(&row.storage_key)
-                .fetch_one(transaction.executor())
-                .await?;
-
-                Ok((record, None))
-            }
-            Previous::Stored(old) => {
-                let id = old.id;
-                let previous_key = (row.storage_key != old.storage_key).then_some(old.data.storage_key);
-                let updated = sqlx::query_as(
-                    "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
-                )
-                .bind(id)
-                .bind(&row.name)
-                .bind(row.size)
-                .bind(row.added_at)
-                .bind(&row.storage_key)
-                .fetch_one(transaction.executor())
-                .await?;
-
-                Ok((updated, previous_key))
-            }
-        }
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        let mut row = self;
+        struct_patch::Patch::apply(&mut row, patch);
+        Ok(row)
     }
 }
 
 impl<C: Connection> Repository<File> for C {
+    async fn context(&mut self, row: &File, stored: Option<&Record<File>>) -> Result<bool, Error> {
+        let Some(stored) = stored.filter(|_| !row.is_3d_model()) else {
+            return Ok(false);
+        };
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE model_file_id = $1)")
+                .bind(stored.id)
+                .fetch_one(self.executor())
+                .await?,
+        )
+    }
+
+    async fn lock(&mut self, id: FileId) -> Result<File, Error> {
+        sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&mut self, row: Validated<File>) -> Result<Record<File>, Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<File>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let record =
+            sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key) VALUES ($1, $2, $3, $4) RETURNING *")
+                .bind(&row.name)
+                .bind(row.size)
+                .bind(row.added_at)
+                .bind(&row.storage_key)
+                .fetch_one(transaction.executor())
+                .await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    async fn update(&mut self, id: FileId, row: Validated<File>) -> Result<(Record<File>, Option<String>), Error> {
+        let mut transaction = self.begin().await?;
+        let old = Record {
+            id,
+            data: Repository::<File>::lock(&mut transaction, id).await?,
+        };
+        let row = Repository::<File>::validate_row(&mut transaction, row.into_inner(), Some(&old)).await?;
+        let previous_key = (row.storage_key != old.storage_key).then_some(old.data.storage_key);
+        let updated = sqlx::query_as(
+            "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(&row.name)
+        .bind(row.size)
+        .bind(row.added_at)
+        .bind(&row.storage_key)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok((updated, previous_key))
+    }
+
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM files WHERE id = $1")
             .bind(id)
@@ -216,18 +213,18 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         .ok_or(Error::NotFound)
     }
 
-    /// Changes the file as [`Repository::update`] does, failing with [`ProductVersionError::InvalidModel`] when it
+    /// Changes the file as [`Repository::patch`] does, failing with [`ProductVersionError::InvalidModel`] when it
     /// would no longer be a 3D model while a product version holds it as its model, and returns its previous storage
     /// key when the key changes.
     /// After the outermost transaction commits, check whether any file still keeps that key before discarding it.
-    pub async fn update_with_previous_key(
+    pub async fn patch_with_previous_key(
         mut self,
         id: FileId,
         patch: FilePatch,
     ) -> Result<(Record<File>, Option<String>), Error> {
         let mut transaction = self.begin().await?;
 
-        let result = Stored::persist_with(&mut transaction, Change::<File>::Update(id, patch)).await?;
+        let result = Repository::<File>::patch(&mut transaction, id, patch).await?;
         transaction.commit().await?;
         Ok(result)
     }

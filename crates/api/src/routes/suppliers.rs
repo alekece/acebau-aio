@@ -117,7 +117,7 @@ pub async fn update_supplier(
     supplier_id: Path<SupplierId>,
     patch: Json<SupplierPatch>,
 ) -> Result<Json<SupplierRecord>, ErrorResponse> {
-    crud::update::<Supplier>(database, supplier_id, patch).await
+    crud::patch::<Supplier>(database, supplier_id, patch).await
 }
 
 /// Lists what deleting a supplier deletes with it: its offers, which are part of it.

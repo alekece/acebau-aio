@@ -8,8 +8,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Previous, ReadOnlyRepository,
-    Record, Repository, SqlCompat, Stored, Transaction, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Transaction, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
@@ -62,8 +62,9 @@ impl Identity for Supplier {
 }
 
 impl Entity for Supplier {
+    type Context = ();
     type New = Validated<Self>;
-    type Patch = SupplierPatch;
+    type Effect = ();
 }
 
 impl<C: Connection> ReadOnlyRepository<Supplier> for C {
@@ -113,66 +114,75 @@ impl<C: Connection> ReadOnlyRepository<Supplier> for C {
     }
 }
 
-impl Stored for Supplier {
-    type Effect = ();
+impl Apply for Supplier {
+    type Patch = SupplierPatch;
 
-    async fn create(new: &Self::New, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok((**new).clone())
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        let mut row = self;
+        struct_patch::Patch::apply(&mut row, patch);
+        Ok(row)
     }
+}
 
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl<C: Connection> Repository<Supplier> for C {
+    async fn lock(&mut self, id: SupplierId) -> Result<Supplier, Error> {
         sqlx::query_as("SELECT * FROM suppliers WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(patch.apply(stored.clone()))
+    async fn insert(&mut self, row: Validated<Supplier>) -> Result<Record<Supplier>, Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<Supplier>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let id = sqlx::query_scalar(
+            "INSERT INTO suppliers (name, website, email, phone, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(&row.name)
+        .bind(&row.website)
+        .bind(&row.email)
+        .bind(&row.phone)
+        .bind(&row.note)
+        .fetch_one(transaction.executor())
+        .await?;
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        let id = match previous {
-            Previous::New(_) => sqlx::query_scalar(
-                "INSERT INTO suppliers (name, website, email, phone, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-            )
+    async fn update(&mut self, id: SupplierId, row: Validated<Supplier>) -> Result<(Record<Supplier>, ()), Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<Supplier>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let query = "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1";
+        let updated = sqlx::query(query)
+            .bind(id)
             .bind(&row.name)
             .bind(&row.website)
             .bind(&row.email)
             .bind(&row.phone)
             .bind(&row.note)
-            .fetch_one(transaction.executor())
-            .await?,
-            Previous::Stored(previous) => {
-                let id = previous.id;
-                let query =
-                    "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1";
-                sqlx::query(query)
-                    .bind(id)
-                    .bind(&row.name)
-                    .bind(&row.website)
-                    .bind(&row.email)
-                    .bind(&row.phone)
-                    .bind(&row.note)
-                    .execute(transaction.executor())
-                    .await?;
-                id
-            }
-        };
-        let record = Record {
-            id,
-            data: row.into_inner(),
-        };
-        Ok((record, ()))
-    }
-}
+            .execute(transaction.executor())
+            .await?;
 
-impl<C: Connection> Repository<Supplier> for C {
+        if updated.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        transaction.commit().await?;
+
+        Ok((
+            Record {
+                id,
+                data: row.into_inner(),
+            },
+            (),
+        ))
+    }
+
     async fn delete(&mut self, id: SupplierId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM suppliers WHERE id = $1")
             .bind(id)

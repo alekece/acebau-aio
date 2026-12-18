@@ -81,14 +81,14 @@ where
 }
 
 async fn check_insert<E: Entity + Debug + Eq, D: Debug + Eq>(
-    connection: &mut (impl Connection + Repository<E>),
+    connection: &mut impl Repository<E>,
     (new, expected): &(E::New, D),
     inserted_data: fn(&E) -> D,
 ) -> Record<E>
 where
     E::Id: Copy + Debug + Eq,
 {
-    let inserted = connection.insert(new).await.unwrap();
+    let inserted = connection.repository::<E>().insert(new).await.unwrap();
     let stored = connection.fetch_by_id(inserted.id).await.unwrap();
 
     assert_eq!(&inserted_data(&inserted.data), expected, "{}", type_name::<E>());
@@ -99,7 +99,7 @@ where
 }
 
 async fn writes<E: Entity + Debug + Eq, D: Debug + Eq>(
-    connection: &mut (impl Connection + Repository<E>),
+    connection: &mut impl Repository<E>,
     new: &(E::New, D),
     inserted_data: fn(&E) -> D,
     expected: &Record<E>,
@@ -108,9 +108,10 @@ async fn writes<E: Entity + Debug + Eq, D: Debug + Eq>(
 ) -> Record<E>
 where
     E::Id: Copy + Debug + Eq,
+    for<'t> Transaction<'t>: Repository<E>,
 {
     let added = check_insert::<E, D>(connection, new, inserted_data).await;
-    let updated = connection.update(expected.id, patch()).await.unwrap();
+    let updated = connection.repository::<E>().patch(expected.id, patch()).await.unwrap();
 
     assert_eq!(&updated, expected);
     assert_eq!(connection.fetch_by_id(updated.id).await.unwrap(), updated);
@@ -118,7 +119,7 @@ where
     connection.delete(remove).await.unwrap();
     assert!(matches!(connection.fetch_by_id(remove).await, Err(Error::NotFound)));
     assert!(matches!(connection.delete(remove).await, Err(Error::NotFound)));
-    assert!(matches!(connection.update(remove, patch()).await, Err(Error::NotFound)));
+    assert!(matches!(connection.patch(remove, patch()).await, Err(Error::NotFound)));
 
     added
 }
@@ -532,7 +533,7 @@ pub(crate) fn name(text: &str) -> NonBlank {
 }
 
 pub(crate) fn validated<E: Entity + Clone>(entity: E) -> (Validated<E>, E) {
-    (entity.clone().validate().unwrap(), entity)
+    (entity.clone().validate(&E::Context::default()).unwrap(), entity)
 }
 
 /// A file named `label`, whose content the storage keeps under `label`.
@@ -543,7 +544,7 @@ pub(crate) fn file(label: &str) -> Validated<File> {
         size: DataSize::from_bytes(12),
         added_at: OffsetDateTime::UNIX_EPOCH,
     }
-    .validate()
+    .validate(&false)
     .unwrap()
 }
 
@@ -575,7 +576,7 @@ pub(crate) async fn store_environment(database: &mut Database, label: &str) -> E
 
     database
         .repository::<Environment>()
-        .insert(&environment.validate().unwrap())
+        .insert(&environment.validate(&()).unwrap())
         .await
         .unwrap()
         .id
@@ -637,7 +638,7 @@ pub(crate) async fn store_offers(database: &mut Database, offers: &[Offer]) -> V
     let mut ids = Vec::new();
 
     for offer in offers {
-        let validated = offer.clone().validate().unwrap();
+        let validated = offer.clone().validate(&()).unwrap();
 
         ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
     }

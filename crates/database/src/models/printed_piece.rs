@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    Previous, ReadOnlyRepository, Record, Repository, SqlCompat, Stored, Transaction, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    NewEntity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
@@ -83,8 +83,9 @@ impl Identity for PrintedPiece {
 }
 
 impl Entity for PrintedPiece {
+    type Context = ();
     type New = NewPrintedPiece;
-    type Patch = PrintedPiecePatch;
+    type Effect = ();
 }
 
 impl Expandable for PrintedPiece {
@@ -209,94 +210,124 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
     }
 }
 
-impl Stored for PrintedPiece {
-    type Effect = ();
-
-    async fn create(new: &Self::New, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
+impl NewEntity<PrintedPiece> for NewPrintedPiece {
+    async fn insert_into<C: Repository<PrintedPiece>>(
+        &self,
+        connection: &mut C,
+    ) -> Result<Record<PrintedPiece>, Error> {
+        let mut transaction = connection.begin().await?;
         let current_version_id =
             sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('printed_piece_versions', 'id'))")
                 .fetch_one(transaction.executor())
                 .await?;
-        Ok(Self {
-            reference: new.reference.clone(),
+        let row = PrintedPiece {
+            reference: self.reference.clone(),
             current_version_id,
             last_version_number: Positive::new(1)?,
-        })
-    }
-
-    async fn lock(id: Self::Id, transaction: &mut Transaction<'_>) -> Result<Self, Error> {
-        sqlx::query_as("SELECT * FROM printed_pieces WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn apply(_: Self::Id, stored: &Self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
-        Ok(Self {
-            reference: patch.reference.unwrap_or_else(|| stored.reference.clone()),
-            current_version_id: patch.current_version_id.unwrap_or(stored.current_version_id),
-            ..stored.clone()
-        })
-    }
-
-    async fn write(
-        row: Validated<Self>,
-        previous: Previous<'_, Self>,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(Record<Self>, Self::Effect), Error> {
-        match previous {
-            Previous::New(new) => {
-                let record: Record<PrintedPiece> = sqlx::query_as(
-                    "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
-             VALUES ($1, $2, 1) RETURNING *",
+        };
+        let record = Repository::<PrintedPiece>::insert(&mut transaction, row.validate(&())?).await?;
+        if self.description.is_some() || self.file_id.is_some() {
+            transaction
+                .repository::<PrintedPieceVersion>()
+                .patch(
+                    record.current_version_id,
+                    crate::models::PrintedPieceVersionPatch {
+                        description: Some(self.description.clone()),
+                        file_id: Some(self.file_id),
+                    },
                 )
-                .bind(&row.reference)
-                .bind(row.current_version_id)
-                .fetch_one(transaction.executor())
                 .await?;
-
-                sqlx::query(
-                    "INSERT INTO printed_piece_versions (id, printed_piece_id, number, description, file_id) \
-             VALUES ($1, $2, 1, $3, $4)",
-                )
-                .bind(record.data.current_version_id)
-                .bind(record.id)
-                .bind(&new.description)
-                .bind(new.file_id)
-                .execute(transaction.executor())
-                .await?;
-
-                Ok((record, ()))
-            }
-            Previous::Stored(old) => {
-                let id = old.id;
-                sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
-                    .execute(transaction.executor())
-                    .await?;
-
-                let record = sqlx::query_as(
-                    "UPDATE printed_pieces SET reference = coalesce($2, reference), \
-             current_version_id = coalesce($3, current_version_id) WHERE id = $1 RETURNING *",
-                )
-                .bind(id)
-                .bind(&row.reference)
-                .bind(row.current_version_id)
-                .fetch_optional(transaction.executor())
-                .await?
-                .ok_or(Error::NotFound)?;
-
-                sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey DEFERRED")
-                    .execute(transaction.executor())
-                    .await?;
-
-                Ok((record, ()))
-            }
         }
+        transaction.commit().await?;
+        Ok(record)
+    }
+}
+
+impl Apply for PrintedPiece {
+    type Patch = PrintedPiecePatch;
+
+    async fn apply(self, patch: Self::Patch, _: &mut Transaction<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            reference: patch.reference.unwrap_or(self.reference),
+            current_version_id: patch.current_version_id.unwrap_or(self.current_version_id),
+            ..self
+        })
     }
 }
 
 impl<C: Connection> Repository<PrintedPiece> for C {
+    async fn lock(&mut self, id: PrintedPieceId) -> Result<PrintedPiece, Error> {
+        sqlx::query_as("SELECT * FROM printed_pieces WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&mut self, row: Validated<PrintedPiece>) -> Result<Record<PrintedPiece>, Error> {
+        if *row.last_version_number != 1 {
+            return Err(Error::InvalidValue("a new printed piece starts at version one".into()));
+        }
+        let mut transaction = self.begin().await?;
+        let row = Repository::<PrintedPiece>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        let record: Record<PrintedPiece> = sqlx::query_as(
+            "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
+             VALUES ($1, $2, $3) RETURNING *",
+        )
+        .bind(&row.reference)
+        .bind(row.current_version_id)
+        .bind(row.last_version_number)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        sqlx::query("INSERT INTO printed_piece_versions (id, printed_piece_id, number) VALUES ($1, $2, 1)")
+            .bind(record.data.current_version_id)
+            .bind(record.id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    async fn update(
+        &mut self,
+        id: PrintedPieceId,
+        row: Validated<PrintedPiece>,
+    ) -> Result<(Record<PrintedPiece>, ()), Error> {
+        let mut transaction = self.begin().await?;
+        let row = Repository::<PrintedPiece>::validate_row(&mut transaction, row.into_inner(), None).await?;
+        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
+            .execute(transaction.executor())
+            .await?;
+
+        let stored = transaction.repository::<PrintedPiece>().lock(id).await?;
+        if stored.last_version_number != row.last_version_number {
+            return Err(Error::InvalidValue(
+                "the last version number in a piece update cannot change".into(),
+            ));
+        }
+        let record = sqlx::query_as(
+            "UPDATE printed_pieces SET reference = $2, \
+             current_version_id = $3 WHERE id = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(&row.reference)
+        .bind(row.current_version_id)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey DEFERRED")
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok((record, ()))
+    }
+
     /// Deletes the piece for good, with its versions, their print profiles, the recipe lines using them and the files
     /// no other version holds.
     async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {

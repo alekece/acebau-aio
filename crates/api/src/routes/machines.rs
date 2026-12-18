@@ -141,7 +141,7 @@ pub async fn update_machine(
     let settings = database.singleton::<Settings>().fetch().await?;
     let machine = database
         .repository::<Machine>()
-        .update_then_expand(machine_id, patch)
+        .patch_then_expand(machine_id, patch)
         .await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))

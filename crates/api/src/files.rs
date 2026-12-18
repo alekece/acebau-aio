@@ -51,7 +51,7 @@ impl Files {
             added_at: OffsetDateTime::now_utc(),
             storage_key: key.to_string(),
         }
-        .validate()?;
+        .validate(&false)?;
 
         let mut transaction = self.database.begin().await?;
         let record = transaction.repository::<File>().insert(&new).await?;
@@ -76,7 +76,7 @@ impl Files {
         let mut transaction = self.database.begin().await?;
         let (record, previous_key) = transaction
             .repository::<File>()
-            .update_with_previous_key(id, patch)
+            .patch_with_previous_key(id, patch)
             .await?;
 
         self.storage.keep(file.content, &key).await?;
