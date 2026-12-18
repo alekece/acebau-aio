@@ -44,6 +44,8 @@ rules:
   - purpose: "Money: exact arithmetic and the cost and price figures always need a person."
     paths:
       - "crates/unit/src/**"
+      - "crates/database/src/models/machine.rs"
+      - "crates/database/src/models/offer.rs"
       - "crates/database/src/views/product_variant_cost.rs"
       - "crates/database/src/views/product_variant_figures.rs"
       - "crates/database/src/views/product_version_figures.rs"
