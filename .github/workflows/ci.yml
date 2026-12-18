@@ -127,6 +127,9 @@ jobs:
       DATABASE_URL: postgres://acebau:acebau-ci-only@localhost:5432/acebau
     steps:
       - uses: actions/checkout@v7
+        with:
+          # diff-cover compares with the base branch
+          fetch-depth: 0
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -141,13 +144,20 @@ jobs:
           path: lcov.info
           if-no-files-found: error
           retention-days: 7
+      # A failed upload never fails the tests.
       - uses: codecov/codecov-action@v7
         if: ${{ !inputs.coverage_only }}
         with:
           files: lcov.info
           flags: rust
           token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: true
+      - name: Require tests for the changed Rust lines
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: >-
+          pipx run --spec diff-cover==12.0.0 diff-cover lcov.info --compare-branch="origin/$BASE_REF"
+          --fail-under=80
 
   web:
     name: Web checks
@@ -159,6 +169,9 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+        with:
+          # diff-cover compares with the base branch
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
@@ -186,7 +199,14 @@ jobs:
           files: web/coverage/lcov.info
           flags: web
           token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: true
+      # The report names its files from `web/`, where this step runs.
+      - name: Require tests for the changed web lines
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: >-
+          pipx run --spec diff-cover==12.0.0 diff-cover coverage/lcov.info --compare-branch="origin/$BASE_REF"
+          --fail-under=80
 
   image:
     name: Docker images
@@ -214,7 +234,6 @@ jobs:
     if: always() && !inputs.coverage_only
     needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
       - name: Require the expected CI results
         if: github.event.action != 'edited' || github.event.changes.base
@@ -241,19 +260,3 @@ jobs:
           web=$(expected "$WEB")
           image=$(expected "$IMAGE")
           test "$RESULTS" = "$rust $rust $rust $rust $web $image"
-      # Codecov posts no commit status on this repository: the gate reads the areas whose tests ran from its API.
-      - uses: actions/checkout@v7
-        if: &coverage-gate >-
-          github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)
-          && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true')
-        with:
-          fetch-depth: 0
-      - name: Require the coverage policy
-        if: *coverage-gate
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          FLAGS: >-
-            ${{ needs.changes.outputs.rust == 'true' && 'rust' || '' }}
-            ${{ needs.changes.outputs.web == 'true' && 'web' || '' }}
-        run: python3 .github/scripts/coverage-gate.py "$BASE" "$HEAD" $FLAGS

@@ -53,7 +53,7 @@ export const coverageOptions: CoverageReportOptions = {
 export const test = base.extend<{ coverage: void }>({
 	coverage: [
 		async ({ page }, use) => {
-			// Coverage is informative: failing to record it never fails a test.
+			// Failing to record the coverage never fails a test.
 			const recording = await page.coverage.startJSCoverage({ resetOnNavigation: false }).then(
 				() => true,
 				(error) => (console.warn('Could not start recording the web coverage', error), false)
