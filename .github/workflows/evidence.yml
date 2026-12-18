@@ -59,4 +59,5 @@ jobs:
         env:
           SHA: ${{ github.event.pull_request.head.sha }}
           URL: ${{ steps.upload.outputs.artifact-url }}
-        run: echo "Evidence for $SHA: $URL" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Evidence for $SHA: $URL" | tee -a "$GITHUB_STEP_SUMMARY"
