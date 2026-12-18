@@ -355,10 +355,11 @@ Products, Machines and Display.
   included.
 - Any of them can be deleted, in the confirmation every deletion opens. A term or an attribute value lists the variants
   deleted with their value, and the materials, filaments, version files and options losing their category, kind, file
-  type or value. « Remplacer par… » offers the other entries of the same referential. A collection or product category
-  that products take lists them as requiring a replacement: « Remplacer par… » then offers no « Aucun remplacement »,
-  and the deletion waits until one is picked or a new term is typed, added when the deletion is confirmed. An attribute
-  lists its values and its options, each taking the variants taking one of its values, without a replacement.
+  type or value. « Remplacer par… » offers the other entries of the same referential, or a new one typed in it, added
+  when the deletion is confirmed. A collection or product category that products take lists them as requiring a
+  replacement: « Remplacer par… » then offers no « Aucun remplacement », and the deletion waits until one is picked.
+  An attribute lists its values and its options, each taking the variants taking one of its values, without a
+  replacement.
 
 ### Products
 

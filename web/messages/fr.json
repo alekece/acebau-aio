@@ -347,6 +347,7 @@
 	"settings_vocabularies": "Vocabulaires",
 	"settings_attributes": "Attributs",
 	"settings_attribute_add": "Nouvel attribut",
+	"settings_attribute_none": "Aucun attribut pour l'instant",
 	"settings_sku_template": "Modèle",
 	"settings_sku_reset": "Rétablir le modèle par défaut",
 	"settings_tab_machines": "Machines",

@@ -76,6 +76,42 @@ test('adds a collection, renames a material category and deletes an unused colle
 	expect(api.entries('collection').map((value) => value.name)).toEqual(['Lumen']);
 });
 
+test('moves the materials of a deleted category to a new one typed in its place', async ({
+	page
+}) => {
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{},
+		[],
+		[],
+		[{ name: 'Câble textile', unit: 'metre', category: { name: 'Électrique' } }]
+	);
+	const confirmation = page.getByRole('alertdialog');
+
+	await open(page, api);
+	await vocabularies(page)
+		.getByRole('button', { name: /Catégories de matériau/ })
+		.click();
+	await row(page, 0).getByRole('button', { name: 'Retirer' }).click();
+
+	// The replacement is optional, so the deletion can go ahead without one.
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveText('Aucun remplacement');
+	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeEnabled();
+	await confirmation.getByLabel('Remplacer par').click();
+	await page.getByPlaceholder('Rechercher').fill('Éclairage');
+	await page.getByRole('option', { name: 'Créer « Éclairage »' }).click();
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(confirmation).toBeHidden();
+
+	const [lighting] = api.entries('material_category');
+
+	expect(lighting.name).toBe('Éclairage');
+	expect(api.materials[0].category_id).toBe(lighting.id);
+});
+
 test('deletes a used product category, moving its products to the replacement chosen', async ({
 	page
 }) => {
@@ -246,7 +282,7 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(attributes(page)).not.toContainText('Couleur');
+	await expect(page.getByText("Aucun attribut pour l'instant")).toBeVisible();
 	expect(api.referentials).toEqual([]);
 });
 

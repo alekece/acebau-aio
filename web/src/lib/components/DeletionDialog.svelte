@@ -64,8 +64,8 @@
 	const replaceable = $derived(options.length > 0 && (rows ?? []).some((row) => row.field));
 	// Some items are kept only when a replacement takes the deleted item's place in them.
 	const required = $derived((rows ?? []).some((row) => row.effect === 'replacement_required'));
-	// A required replacement can then be a new one, typed in the field.
-	const creatable = $derived(required && create !== undefined);
+	// With `create`, the replacement can also be a new one, typed in the field.
+	const creatable = $derived(create !== undefined && (rows ?? []).some((row) => row.field));
 	const replacing = $derived(replacement !== undefined || newName !== undefined);
 
 	let reads = 0;
@@ -269,23 +269,26 @@
 			</Alert.Root>
 		{:else if creatable}
 			<div class="flex items-center gap-3">
-				<Field.Label for="deletion-replacement" required>{m.deletion_replacement()}</Field.Label>
+				<Field.Label for="deletion-replacement" {required}>{m.deletion_replacement()}</Field.Label>
 				<div class="w-56">
 					<CreatableCombobox
 						id="deletion-replacement"
-						required
+						{required}
 						bind:value={
 							() => replacement?.label ?? newName ?? '',
 							(name) => {
 								const existing = options.find((option) => option.label === name);
 
 								chosen = existing ? String(existing.id) : '';
-								newName = existing ? undefined : name;
+								newName = existing || name === m.deletion_no_replacement() ? undefined : name;
 								dropRefusal();
 							}
 						}
-						options={options.map((option) => option.label)}
-						placeholder={m.deletion_choose_replacement()}
+						options={[
+							...(required ? [] : [m.deletion_no_replacement()]),
+							...options.map((option) => option.label)
+						]}
+						placeholder={required ? m.deletion_choose_replacement() : m.deletion_no_replacement()}
 						oncreate={(name: string) => (newName = name)}
 					/>
 				</div>

@@ -2,6 +2,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
+	import TagsIcon from '@lucide/svelte/icons/tags';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack } from 'svelte';
@@ -16,6 +17,7 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import ColorInput from '#lib/components/ColorInput.svelte';
 	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
@@ -554,36 +556,40 @@
 							<PlusIcon />{m.settings_attribute_add()}
 						</Button>
 					{/snippet}
-					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
-						<div
-							role="group"
-							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
-							aria-label={m.settings_attributes()}
-						>
-							{#each attributes as attribute (attribute.id)}
-								<div class="flex items-center gap-1">
-									<div class="min-w-0 flex-1">
-										{@render navItem(
-											attribute.name,
-											`${attributeKinds[attribute.shape]()} · ${count(attribute.size, m.settings_value_one, m.settings_value_other)}`,
-											attribute === shownAttribute,
-											() => chooseAttribute(attribute.id)
-										)}
+					{#if attributes.length === 0}
+						<EmptyState icon={TagsIcon} label={m.settings_attribute_none()} />
+					{:else}
+						<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
+							<div
+								role="group"
+								class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
+								aria-label={m.settings_attributes()}
+							>
+								{#each attributes as attribute (attribute.id)}
+									<div class="flex items-center gap-1">
+										<div class="min-w-0 flex-1">
+											{@render navItem(
+												attribute.name,
+												`${attributeKinds[attribute.shape]()} · ${count(attribute.size, m.settings_value_one, m.settings_value_other)}`,
+												attribute === shownAttribute,
+												() => chooseAttribute(attribute.id)
+											)}
+										</div>
+										<IconButton
+											label={m.delete()}
+											tone="destructive"
+											onclick={() => askAttributeDeletion(attribute)}
+										>
+											<Trash2Icon />
+										</IconButton>
 									</div>
-									<IconButton
-										label={m.delete()}
-										tone="destructive"
-										onclick={() => askAttributeDeletion(attribute)}
-									>
-										<Trash2Icon />
-									</IconButton>
-								</div>
-							{/each}
+								{/each}
+							</div>
+							{#if shownAttribute}
+								{@render attributeDetail(shownAttribute)}
+							{/if}
 						</div>
-						{#if shownAttribute}
-							{@render attributeDetail(shownAttribute)}
-						{/if}
-					</div>
+					{/if}
 				</Section>
 			</Tabs.Content>
 

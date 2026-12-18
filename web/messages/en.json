@@ -347,6 +347,7 @@
 	"settings_vocabularies": "Vocabularies",
 	"settings_attributes": "Attributes",
 	"settings_attribute_add": "New attribute",
+	"settings_attribute_none": "No attribute yet",
 	"settings_sku_template": "Pattern",
 	"settings_sku_reset": "Restore the default pattern",
 	"settings_tab_machines": "Machines",
