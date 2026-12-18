@@ -788,7 +788,7 @@ mod tests {
     use super::*;
     use crate::{
         Database, ItemKind,
-        models::{NewProductVariant, NewProductVersionFile, ProductVariant, ReferentialEntryRef},
+        models::{NewProductVariant, NewProductVersionFile, ProductPatch, ProductVariant, ReferentialEntryRef},
         testing::{
             assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, file,
             first_version, name, product, store_catalogue, store_environment, touched,
@@ -1100,6 +1100,50 @@ mod tests {
                 .current_version_id,
             Some(first),
             "the replacement becomes current"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn replacing_a_version_that_is_not_current_keeps_the_current_one(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let desk = ProductId(catalogue.product);
+        let first = ProductVersionId(catalogue.product_version);
+
+        let current = database
+            .repository::<ProductVersion>()
+            .insert(&(desk, NewProductVersion::default()))
+            .await
+            .unwrap();
+        let second = database
+            .repository::<ProductVersion>()
+            .insert(&(desk, NewProductVersion::default()))
+            .await
+            .unwrap();
+
+        database
+            .repository::<Product>()
+            .update(
+                desk,
+                ProductPatch {
+                    current_version_id: Some(current.id),
+                    ..ProductPatch::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_replacement_contract::<ProductVersion>(&mut database, first, second.id, ProductVersionId(999)).await;
+        assert_eq!(
+            database
+                .repository::<Product>()
+                .fetch_by_id(desk)
+                .await
+                .unwrap()
+                .data
+                .current_version_id,
+            Some(current.id),
+            "replacing another version leaves the current one"
         );
     }
 }
