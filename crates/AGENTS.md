@@ -19,9 +19,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   well-named operations and shape the response. They may coordinate several of them, such as the database and the
   storage.
 - Read values with an identity through a repository, with its generic operations and filter, and values without one
-  through a view. A sub-resource is an entity of its own, keyed by its parent. An operation beyond these generic
-  ones, such as a read keyed by another entity or a write beyond create, update and delete, is a method on the
-  type's handle.
+  through a view. A sub-resource is an entity of its own, keyed by its parent. An operation every kind of record can
+  have is a method of `Repository`, with a default where most kinds share it; one only some types have, such as a
+  read keyed by another entity, is a method on the type's handle.
 - Make meaning explicit in types: a field value that breaks its rule cannot be built, rules spanning an entity are
   checked before it is persisted, and an unknown value is absent (`None`, `NULL`), never a sentinel such as 0.
   Stored data is read as it is, never silently normalized.
