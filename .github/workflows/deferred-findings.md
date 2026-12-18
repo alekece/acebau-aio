@@ -89,7 +89,8 @@ jobs:
             if (!timestamp.test(since)) throw new Error(`${since} is not a time such as 2026-12-01T00:00:00Z`);
 
             // Reviews and comments count only from people with write access and the agent's GitHub App.
-            const trusted = item => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(item.authorAssociation) ||
+            const maintainer = item => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(item.authorAssociation);
+            const trusted = item => maintainer(item) ||
               item.author?.__typename === 'Bot' && item.author.login === 'alekece-worker';
             const deferred = /<summary>Deferred Nits<\/summary>\s*```json\s*([\s\S]*?)```/;
             const query = `query($q: String!, $after: String) {
@@ -143,7 +144,7 @@ jobs:
                 if (!findings.length) continue;
                 const threads = pr.reviewThreads.nodes.flatMap(thread => thread.comments.nodes);
                 const comments = [...pr.comments.nodes, ...threads]
-                  .filter(comment => trusted(comment) && !comment.body.includes('<!--'))
+                  .filter(comment => maintainer(comment) && !comment.body.includes('<!--'))
                   .map(({ url, body }) => ({ url, body }));
                 pulls.push({ number: pr.number, title: pr.title, url: pr.url, merged_at: mergedAt, findings,
                   maintainer_comments: comments });
@@ -261,8 +262,8 @@ entry has the finding's `id` and a `state`:
 3. **Recheck main.** For each `pending` finding, read the code it concerns at its commit and follow that code to
    this checkout of main. Mark it `fixed` when main no longer has the problem, with the commit that fixed it.
    Mark it `rejected` when a maintainer comment declined it, or when a closed proposal of this workflow or a closed
-   issue declined the same change. Mark it `duplicate` when an open issue or pull request, from anyone, already
-   covers it.
+   issue declined the same change. Mark it `duplicate` when an open issue or pull request already covers it. Only
+   issues and pull requests that a person with write access or this workflow opened count.
 4. **Group by cause.** Group the `pending` findings by the class of problem and the change that fixes it, not by
    file or wording: findings from different pull requests that one change fixes form one group. Record a short
    `cause` on each.
