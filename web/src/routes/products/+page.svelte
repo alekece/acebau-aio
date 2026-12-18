@@ -10,12 +10,13 @@
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
-	import { euros } from '#lib/format.js';
+	import Big from 'big.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
+	import Hint from '#lib/components/Hint.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -27,7 +28,8 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { floor } from '#lib/cost.js';
+	import FigureValue from './FigureValue.svelte';
+	import MarginCells from './MarginCells.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
@@ -41,6 +43,7 @@
 		listAttributes,
 		listEnvironments,
 		listProducts,
+		marginTarget,
 		listVocabularies,
 		photoOf,
 		productForm,
@@ -50,11 +53,8 @@
 		type Attribute,
 		type ListedProduct,
 		type ProductForm,
-		type ProductVariant,
 		type Vocabularies
 	} from './products.js';
-
-	const euro = euros();
 
 	const products = new ApiList(listProducts);
 	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
@@ -74,24 +74,14 @@
 			name: product.name ?? ''
 		});
 
-	/** The variant's price, its version's when it has none of its own. */
-	const priceOf = (product: ListedProduct, variant: ProductVariant) =>
-		Number(variant.price ?? product.current_version?.price);
-	// A product shows the prices of its variants, or its version's without variants.
-	const pricesOf = (product: ListedProduct) =>
-		product.variants.length
-			? product.variants.map((variant) => priceOf(product, variant))
-			: product.current_version
-				? [Number(product.current_version.price)]
-				: [];
-
 	const view = new TableView(() => products.items, {
 		name: (product) => nameOf(product),
 		version: (product) => product.current_version?.number ?? 0,
 		collection: (product) => collectionOf(product),
 		category: (product) => categoryOf(product),
-		variants: (product) => product.variants.length,
-		price: (product) => Math.min(...pricesOf(product))
+		variants: (product) => product.figures?.active_variants ?? 0,
+		price: (product) =>
+			new Big(product.figures?.price?.lowest ?? product.current_version?.price ?? '0')
 	});
 
 	// Products whose variants show under them.
@@ -233,6 +223,12 @@
 					<SortableHead {view} column="category" label={m.product_category()} />
 					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
 					<SortableHead {view} column="price" label={m.product_price()} class="w-40" end />
+					<Table.Head class="hidden text-right xl:table-cell" hint={marginTarget('direct')}>
+						{m.variant_margin_direct()}
+					</Table.Head>
+					<Table.Head class="hidden text-right xl:table-cell" hint={marginTarget('reseller')}>
+						{m.variant_margin_reseller()}
+					</Table.Head>
 					<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 				</Table.Row>
 			</Table.Header>
@@ -256,7 +252,13 @@
 							{/if}
 						</Table.Cell>
 						<Table.Cell>
-							<RowLink href={productPage(product)}>{nameOf(product)}</RowLink>
+							<span class="inline-flex items-center gap-1.5">
+								<RowLink href={productPage(product)}>{nameOf(product)}</RowLink>
+								{#if product.figures?.complete === false}<Hint
+										problem
+										hint={m.figure_incomplete()}
+									/>{/if}
+							</span>
 						</Table.Cell>
 						<Table.Cell>
 							{#if product.current_version}
@@ -265,10 +267,16 @@
 						</Table.Cell>
 						<Table.Cell>{collectionOf(product)}</Table.Cell>
 						<Table.Cell>{categoryOf(product)}</Table.Cell>
-						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">
-							{floor(pricesOf(product), euro)}
+							{product.figures?.active_variants ?? 0}
 						</Table.Cell>
+						<Table.Cell class="text-right tabular-nums">
+							<FigureValue
+								value={product.figures?.price ?? product.current_version?.price}
+								lowestOnly
+							/>
+						</Table.Cell>
+						<MarginCells figures={product.figures} list />
 						<Table.Cell>
 							<RowMenu
 								onduplicate={() => startDuplicating(product)}
@@ -282,6 +290,9 @@
 					{#if open}
 						{#each variants as variant (variant.id)}
 							{@const page = variantPage(product.id, variant)}
+							{@const figures = product.figures?.variants.find(
+								(item) => item.product_variant_id === variant.id
+							)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && goto(page)}
@@ -300,14 +311,15 @@
 								</Table.Cell>
 								<Table.Cell></Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(priceOf(product, variant))}
+									<FigureValue value={figures?.price} />
 								</Table.Cell>
+								<MarginCells {figures} list />
 								<Table.Cell></Table.Cell>
 							</Table.Row>
 						{/each}
 					{/if}
 				{:else}
-					<EmptyRow columns={8} icon={PackageIcon} label={m.product_none()} />
+					<EmptyRow columns={10} icon={PackageIcon} label={m.product_none()} />
 				{/each}
 			</Table.Body>
 		</Table.Root>

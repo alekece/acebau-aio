@@ -11,7 +11,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	import { timeUnits, type Environment } from '../machines/machines.js';
-	import { resellerPrice } from './example.svelte.js';
 	import type { ProductForm } from './products.js';
 
 	let {
@@ -20,6 +19,7 @@
 		collections,
 		environments,
 		labourCost,
+		resellerPrice,
 		onchange,
 		fill = false,
 		part
@@ -33,6 +33,7 @@
 		environments: Environment[];
 		/** What the version's labour costs, as the API calculated it; left out, it does not show. */
 		labourCost?: string | null;
+		resellerPrice?: string;
 		/**
 		 * Called when a category, collection or environment is picked; typed fields report their changes through the
 		 * form.
@@ -97,14 +98,12 @@
 				units={[{ label: '÷', factor: 1 }]}
 			/>
 		</Field.Field>
-		<!-- What resellers pay, from the price and the divider; the API will calculate it. -->
-		<Field.Field>
-			<Field.Label for="product-reseller-price">{m.product_reseller_price()}</Field.Label>
-			<ShownValue
-				id="product-reseller-price"
-				value={euro.format(resellerPrice({ price: form.price, divider: form.divider }))}
-			/>
-		</Field.Field>
+		{#if resellerPrice !== undefined}
+			<Field.Field>
+				<Field.Label for="product-reseller-price">{m.product_reseller_price()}</Field.Label>
+				<ShownValue id="product-reseller-price" value={exactly(euro, resellerPrice)} />
+			</Field.Field>
+		{/if}
 	</div>
 	<!-- Where and how long a variant takes to make. -->
 	<div class="grid items-start gap-4 sm:grid-cols-3">
