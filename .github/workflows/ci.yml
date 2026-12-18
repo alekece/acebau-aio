@@ -242,27 +242,30 @@ jobs:
     needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
     permissions:
-      checks: read
+      actions: read
     steps:
-      # A description edit runs no check: it takes the verdict of the other runs on the same commit, since GitHub reads
-      # `Required checks` from the newest one.
+      # A description edit runs no check: it takes the verdict of this pull request's other runs on the same commit and
+      # base, since GitHub reads `Required checks` from the newest one.
       - name: Keep the verdict of the commit's checks
         if: github.event.action == 'edited' && !github.event.changes.base
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
           RUN: ${{ github.run_id }}
         run: |
           for attempt in $(seq 60); do
-            others=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=Required%20checks&filter=all" \
-              --jq "[.check_runs[] | select(.details_url | contains(\"/runs/$RUN/\") | not)]")
+            runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD&event=pull_request&per_page=100" |
+              jq --argjson run "$RUN" --argjson pr "$PR" --arg base "$BASE_REF" '[.workflow_runs[]
+                | select(.id != $run and any(.pull_requests[]; .number == $pr and .base.ref == $base))]')
 
-            if [[ $(jq 'any(.status != "completed")' <<< "$others") == false ]]; then
+            if [[ $(jq 'any(.status != "completed")' <<< "$runs") == false ]]; then
               verdict=$(jq -r '
                 map(select(.conclusion != "cancelled" and .conclusion != "skipped"))
-                | sort_by(.completed_at) | last | .conclusion // "none"
-              ' <<< "$others")
+                | sort_by(.created_at) | last | .conclusion // "none"
+              ' <<< "$runs")
               echo "Verdict of the commit's checks: $verdict"
               test "$verdict" = success
               exit
