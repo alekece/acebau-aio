@@ -221,6 +221,9 @@ pub struct SkuPreviewRequest {
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct ProductVariantFilter {
+    /// Only variants of current versions.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub current: bool,
     /// Only the variants of the version with this identifier.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub product_version: Option<ProductVersionId>,
@@ -307,6 +310,7 @@ impl ProductVariant {
                 array_agg(entry_id ORDER BY option_id) AS value_ids \
                 FROM product_variant_values WHERE variant_id = product_variants.id) AS variant_values ON true \
              WHERE ($1::bigint IS NULL OR product_version_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             AND (NOT $7 OR product_version_id IN (SELECT current_version_id FROM products)) \
              AND ($5::bigint IS NULL AND $6::bigint IS NULL OR EXISTS (SELECT FROM product_variant_values AS taken \
                 WHERE taken.variant_id = product_variants.id AND ($5::bigint IS NULL OR taken.option_id = $5) \
                 AND ($6::bigint IS NULL OR taken.entry_id = $6))) \
@@ -318,6 +322,7 @@ impl ProductVariant {
         .bind(offset.to_sql())
         .bind(filter.option)
         .bind(filter.value)
+        .bind(filter.current)
     }
 }
 

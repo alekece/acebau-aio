@@ -112,6 +112,43 @@ test('lists products with their current version and its price, and opens one', a
 	await expect(page.locator('#product-price')).toHaveValue('157.5');
 });
 
+test('a failed figures refresh does not lose a later edit back to the original price', async ({
+	page
+}) => {
+	const api = withLamp([['M', 'Café']]);
+	await open(page, api, '/products/1');
+	const product = page.locator('#product-price');
+	await expect(product).toHaveValue('157.5');
+	await page.route(
+		'**/versions/2/figures',
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	await product.fill('170');
+	await product.press('Tab');
+	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('170');
+	await product.fill('157.5');
+	await product.press('Tab');
+	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('157.5');
+
+	await page.getByRole('link', { name: 'NUV-LAM-M-CA' }).click();
+	const variant = page.locator('#variant-price');
+	await expect(variant).toHaveValue('');
+	await page.route(
+		'**/variants/1/figures',
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	await variant.fill('170');
+	await variant.press('Tab');
+	await expect.poll(() => api.variants[0].price).toBe('170');
+	await expect(page.getByText('Coût de fabrication', { exact: true })).toHaveCount(0);
+	await variant.fill('');
+	await variant.press('Tab');
+	await expect.poll(() => api.variants[0].price).toBeNull();
+	await expect(page.getByText('Coût de fabrication', { exact: true })).toBeVisible();
+});
+
 test('creates Lampe Ondra with its model and notice, adds a version keeping them, then makes v1 current again', async ({
 	page
 }) => {
@@ -729,6 +766,162 @@ function variantRow(page: Page, sku: string) {
 	return page.getByRole('row').filter({ has: page.getByRole('link', { name: sku, exact: true }) });
 }
 
+test('shows API figures, explains incomplete costs and warns only for flagged margins', async ({
+	page
+}) => {
+	const api = withLamp([
+		['M', 'Café'],
+		['L', 'Lin']
+	]);
+	api.addRecipeLine(1, { kind: 'material', material_id: 1, quantity: '1' });
+	api.addRecipeLine(1, { kind: 'material', material_id: 2, quantity: '1' });
+	api.variantCosts.set(1, {
+		product_variant_id: 1,
+		complete: false,
+		labour_cost: '4',
+		manufacturing_cost: { best_price: '12.4', best_quality: '12.4' },
+		recipe_lines: [
+			{ recipe_line_id: api.recipeLines[0].id, cost: null, missing: 'material_without_offer' },
+			{
+				recipe_line_id: api.recipeLines[1].id,
+				cost: { best_price: '0.3', best_quality: '0.4' },
+				missing: null
+			}
+		]
+	});
+	api.variantFigures.set(1, {
+		product_variant_id: 1,
+		price: '120',
+		reseller_price: '54',
+		complete: false,
+		unpriced_lines: 1,
+		manufacturing_cost: {
+			printing: '6',
+			materials: '2',
+			packaging: '0.4',
+			labour: '4',
+			total: '12.4'
+		},
+		direct_margin: { rate: '0.38', under_target: true },
+		reseller_margin: { rate: '0.49', under_target: null }
+	});
+	await open(page, api, '/products/1/versions/2/variants/1');
+	const block = (label: string) => page.getByText(label, { exact: true }).first().locator('../..');
+	const labelHint = (label: string) =>
+		page.getByText(label, { exact: true }).first().locator('..').getByRole('button');
+	const tooltip = page.locator('[data-slot="tooltip-content"]:visible').last();
+	async function incompleteHint(button: Locator) {
+		await expect(button.locator('svg.lucide-triangle-alert')).toBeVisible();
+		await expect(button).toHaveClass(/text-muted-foreground/);
+		await button.hover();
+		await expect(tooltip).toHaveText('Coût incomplet');
+	}
+	const cost = block('Coût de fabrication');
+	await expect(cost).toContainText('≥ 12,40 €');
+	await expect(cost.getByRole('button')).toHaveCount(1);
+	await labelHint('Coût de fabrication').hover();
+	await expect(tooltip).toContainText('Impression');
+	await expect(tooltip).toContainText('6,00 €');
+	await incompleteHint(
+		page
+			.getByRole('heading', { name: 'NUV-LAM-M-CA' })
+			.locator('..')
+			.getByRole('button', { name: "Plus d'informations" })
+	);
+	const direct = block('Marge directe');
+	await expect(direct).toContainText('≤ 38 %');
+	await expect(direct.locator('span.text-warning')).toHaveText('≤ 38 %');
+	await expect(direct.getByRole('button')).toHaveCount(1);
+	await expect(labelHint('Marge directe').locator('svg.lucide-info')).toBeVisible();
+	await labelHint('Marge directe').hover();
+	await expect(tooltip).toHaveText('Objectif : 70 %');
+	await expect(block('Marge revendeur').locator('.text-warning')).toHaveCount(0);
+	await labelHint('Marge revendeur').hover();
+	await expect(tooltip).toHaveText('Objectif : 45 %');
+	await block('Prix HT').getByRole('button').hover();
+	await expect(tooltip).toContainText('54,00 €');
+	await page.getByRole('cell').getByRole('button', { name: 'Coût', exact: true }).hover();
+	await expect(tooltip).toContainText('aucune offre');
+	await expect(page.getByRole('row').filter({ hasText: 'Boîte kraft' })).toContainText('0,40 €');
+	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
+	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
+	await expect(recipeElements(page)).toHaveText(['Boîte kraft', 'Câble textile']);
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
+	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
+	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
+	await expect(incomplete).toContainText('≥ 12,40 €');
+	await incompleteHint(
+		incomplete.getByRole('cell').filter({ hasText: 'NUV-LAM-M-CA' }).getByRole('button')
+	);
+	await expect(
+		incomplete.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+	).toHaveCount(0);
+	await expect(
+		variantRow(page, 'NUV-LAM-L-LI')
+			.getByRole('cell')
+			.filter({ hasText: 'NUV-LAM-L-LI' })
+			.getByRole('button')
+	).toHaveCount(0);
+	await page
+		.getByRole('columnheader', { name: /Marge directe/ })
+		.getByRole('button')
+		.hover();
+	await expect(tooltip).toHaveText('Objectif : 70 %');
+	await expect(page.locator('#product-reseller-price')).toHaveText('71,59 €');
+	await page.locator('#product-price').fill('220');
+	await page.locator('#product-price').press('Tab');
+	await expect(page.locator('#product-reseller-price')).toHaveText('100,00 €');
+
+	await breadcrumb(page).click();
+	const product = rows(page).first();
+	await expect(product).toContainText('≥ 120,00 €');
+	await expect(product).toContainText('≤ 38 %');
+	await expect(
+		product.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+	).toHaveCount(0);
+	await incompleteHint(
+		product.getByRole('cell').filter({ hasText: 'Lampe Nuvo' }).getByRole('button')
+	);
+	await page
+		.getByRole('columnheader', { name: /Marge revendeur/ })
+		.getByRole('button')
+		.hover();
+	await expect(tooltip).toHaveText('Objectif : 45 %');
+	await page.setViewportSize({ width: 800, height: 800 });
+	await expect(page.getByRole('columnheader', { name: 'Marge directe' })).toHaveCount(0);
+});
+
+test('a negative margin uses the error colour, but zero below target only warns', async ({
+	page
+}) => {
+	const api = withLamp([['M', 'Café']]);
+	api.variantFigures.set(1, {
+		product_variant_id: 1,
+		price: '20',
+		reseller_price: '16',
+		complete: true,
+		unpriced_lines: 0,
+		manufacturing_cost: {
+			printing: '0',
+			materials: '0',
+			packaging: '0',
+			labour: '20',
+			total: '20'
+		},
+		direct_margin: { rate: '0', under_target: true },
+		reseller_margin: { rate: '-0.25', under_target: true }
+	});
+	await open(page, api, '/products/1/versions/2/variants/1');
+	const negative = page.getByText('-25 %', { exact: true });
+	await expect(negative).toHaveClass(/text-destructive/);
+	await expect(negative).not.toHaveClass(/text-warning/);
+	const zero = page.getByText('0 %', { exact: true });
+	await expect(zero).toHaveClass(/text-warning/);
+	await expect(zero).not.toHaveClass(/text-destructive/);
+});
+
 test('adds a variant and a copy, keeping their SKUs while their values change', async ({
 	page
 }) => {
@@ -966,6 +1159,20 @@ async function addRecipeLine(page: Page, element: string, quantity: string, fila
 	await expect(page.locator('#line-new-element')).toHaveCount(0);
 }
 
+test('previews the cost of a complete recipe line without saving it', async ({ page }) => {
+	const api = withLamp([['M', 'Café']]);
+	api.recipeCostPreview = { cost: { best_price: '1.21', best_quality: '1.98' } };
+	await open(page, api, '/products/1/versions/2/variants/1');
+	await page.getByRole('button', { name: 'Nouvel élément' }).click();
+	await page.locator('#line-new-element').click();
+	await page.getByRole('option', { name: 'Câble textile', exact: true }).click();
+	await page.locator('#line-new-quantity').fill('150');
+	await expect(
+		page.getByRole('row').filter({ has: page.locator('#line-new-element') })
+	).toContainText('1,98 €');
+	expect(api.recipeLines).toHaveLength(0);
+});
+
 /** The elements of the recipe shown, in the order of its rows. */
 function recipeElements(page: Page) {
 	return page.locator('[id^="line-"][id$="-element"]');
@@ -1001,7 +1208,7 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Sable');
 	await expect(page.locator('[id^="line-"][id$="-filament"]')).toHaveText('Filix PLA Sable');
 	await addRecipeLine(page, 'Câble textile', '150');
-	await expect(page.getByRole('columnheader', { name: 'Coût' })).toHaveCount(0);
+	await expect(page.getByRole('columnheader', { name: 'Coût' })).toBeVisible();
 	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Câble textile', 'Boîte kraft']);
 	expect(recipeOf(api, 1)).toEqual([
 		{ kind: 'material', material_id: 2, quantity: '1' },

@@ -3869,6 +3869,40 @@
         }
       }
     },
+    "/api/products/current-version-figures": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists the figures of each product's current version. Products without a version are omitted.",
+        "operationId": "list_current_product_version_figures",
+        "responses": {
+          "200": {
+            "description": "The figures of current versions, in product order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVersionFigures"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}": {
       "get": {
         "tags": [
@@ -5137,6 +5171,87 @@
           },
           "422": {
             "description": "The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/versions/{product_version_id}/recipe-cost-preview": {
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Prices a proposed recipe element in the version's environment without saving it.",
+        "operationId": "preview_recipe_cost",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeElement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the element costs or why it has no cost",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeCostPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The version does not belong to this product or a referenced element does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The recipe element is malformed or its quantity is not positive",
             "content": {
               "application/json": {
                 "schema": {
@@ -10288,6 +10403,7 @@
           "reseller_price",
           "manufacturing_cost",
           "complete",
+          "unpriced_lines",
           "direct_margin",
           "reseller_margin"
         ],
@@ -10339,6 +10455,11 @@
           "reseller_price": {
             "$ref": "#/components/schemas/Price",
             "description": "Its price over its version's reseller divider."
+          },
+          "unpriced_lines": {
+            "type": "integer",
+            "description": "How many recipe lines have no cost.",
+            "minimum": 0
           }
         }
       },
@@ -10558,6 +10679,9 @@
         "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.",
         "required": [
           "product_version_id",
+          "version_reseller_price",
+          "unpriced_lines",
+          "active_variants",
           "labour_cost",
           "variants",
           "price",
@@ -10568,6 +10692,11 @@
           "complete"
         ],
         "properties": {
+          "active_variants": {
+            "type": "integer",
+            "description": "How many active variants contribute to the figures.",
+            "minimum": 0
+          },
           "complete": {
             "type": "boolean",
             "description": "Whether each active variant's recipe lines all have a cost; when not, the span of the manufacturing costs counts\nsome as minimums and the spans of the margins some as maximums."
@@ -10641,12 +10770,21 @@
               }
             ]
           },
+          "unpriced_lines": {
+            "type": "integer",
+            "description": "How many recipe lines of active variants have no cost.",
+            "minimum": 0
+          },
           "variants": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProductVariantFigures"
             },
             "description": "The figures of each variant, the active ones then the archived ones, each by SKU."
+          },
+          "version_reseller_price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "The reseller price before any variant price override."
           }
         }
       },
@@ -10904,6 +11042,33 @@
         "description": "A quality rating from 1 to 5 stars.",
         "maximum": 5,
         "minimum": 1
+      },
+      "RecipeCostPreview": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "cost"
+            ],
+            "properties": {
+              "cost": {
+                "$ref": "#/components/schemas/ManufacturingCost"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "missing"
+            ],
+            "properties": {
+              "missing": {
+                "$ref": "#/components/schemas/MissingCost"
+              }
+            }
+          }
+        ],
+        "description": "What a proposed recipe element would cost, without adding it to a recipe."
       },
       "RecipeElement": {
         "oneOf": [

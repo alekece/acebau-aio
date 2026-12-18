@@ -28,10 +28,6 @@ export function readSettings() {
 	return ApiError.unwrap(api.GET('/api/settings'));
 }
 
-export function changeSettings(patch: SettingsPatch) {
-	return ApiError.unwrap(api.PATCH('/api/settings', { body: patch }));
-}
-
 /** The first active variant of the first product on sale, none while the catalogue has no such variant. */
 export async function findSampleVariant(): Promise<SampleVariant | undefined> {
 	const { records } = await ApiError.unwrap(api.GET('/api/products'));

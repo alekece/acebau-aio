@@ -247,6 +247,14 @@ impl Expandable for ProductVersion {
 }
 
 impl ProductVersion {
+    /// What a reseller pays for a sale at `price` with this version's divider.
+    #[expect(clippy::expect_used, reason = "a reseller divider is at least one")]
+    pub fn reseller_price(&self, price: Price) -> Exact<Price> {
+        Exact::from(price)
+            .checked_divided_by(*self.reseller_divider)
+            .expect("a reseller divider is at least one")
+    }
+
     /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by product then number,
     /// from `offset`, at most `limit`.
     fn query<'q>(

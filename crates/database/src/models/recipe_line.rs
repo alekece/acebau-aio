@@ -40,7 +40,11 @@ pub struct RecipeLineId(pub i64);
 
 /// What a recipe line uses, and how much of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize), serde(tag = "kind", rename_all = "snake_case"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(tag = "kind", rename_all = "snake_case")
+)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum RecipeElement {
     /// A printed piece, used in one of its versions and printed in a filament.
@@ -151,6 +155,8 @@ pub enum RecipeLinePatch {
 /// Which recipe lines to find: every one, or only those of a variant or of the variants of a product version.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RecipeLineFilter {
+    /// Only lines of variants of current versions.
+    pub current: bool,
     /// Only the lines of the variant with this identifier.
     pub product_variant: Option<ProductVariantId>,
     /// Only the lines of the variants of the version with this identifier.
@@ -298,6 +304,7 @@ impl RecipeLine {
              AND ($2::bigint[] IS NULL OR recipe_lines.id = ANY($2)) \
              AND ($5::bigint IS NULL OR product_variant_id IN \
              (SELECT id FROM product_variants WHERE product_version_id = $5)) \
+             AND (NOT $6 OR product_variant_id IN (SELECT v.id FROM product_variants v JOIN products p ON p.current_version_id = v.product_version_id)) \
              ORDER BY product_variant_id, materials.kind NULLS FIRST, recipe_lines.id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_variant)
@@ -305,6 +312,7 @@ impl RecipeLine {
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
         .bind(filter.product_version)
+        .bind(filter.current)
     }
 }
 

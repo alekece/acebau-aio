@@ -34,7 +34,7 @@
 	import type { Deletion } from '#lib/deletion.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { changeDisplay, display, type DisplayPatch } from '#lib/display.svelte.js';
+	import { changeSettings, display } from '#lib/display.svelte.js';
 	import { changeLanguage, language } from '#lib/language.svelte.js';
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
@@ -61,7 +61,6 @@
 		type UserShape
 	} from './referentials.js';
 	import {
-		changeSettings,
 		DEFAULT_SKU_PATTERN,
 		findSampleVariant,
 		previewSku,
@@ -231,13 +230,8 @@
 		table_rows_per_page: String(display.table_rows_per_page)
 	});
 
-	/** Saves a display setting through the API, after any save of the settings still in flight. */
-	function saveDisplay(patch: DisplayPatch) {
-		void autosave.save(() => changeDisplay(patch), '/api/settings');
-	}
-
 	function savePageSize(key: keyof typeof pageSizes) {
-		saveDisplay({ [key]: Number(pageSizes[key]) });
+		saveSettings({ [key]: Number(pageSizes[key]) });
 	}
 
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
@@ -810,7 +804,7 @@
 								<Select.Root
 									type="single"
 									value={display[key]}
-									onValueChange={(value: string) => saveDisplay({ [key]: value })}
+									onValueChange={(value: string) => saveSettings({ [key]: value })}
 								>
 									<Select.Trigger id={`unit-${kind}`} class="w-full">
 										{display[key]}

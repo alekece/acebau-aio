@@ -20,7 +20,8 @@ pub use crate::views::{
     machine_model_print_profile::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
     offer_price::{OfferPrice, OfferPriceFilter},
     product_variant_cost::{
-        CostSplit, ManufacturingCost, MissingCost, ProductVariantCost, ProductVariantCostFilter, RecipeLineCost,
+        CostSplit, ManufacturingCost, MissingCost, ProductVariantCost, ProductVariantCostFilter, RecipeCostPreview,
+        RecipeLineCost,
     },
     product_variant_figures::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
     product_version_figures::{ProductVersionFigures, ProductVersionFiguresFilter, Span},
