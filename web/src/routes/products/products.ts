@@ -2,6 +2,10 @@ import { resolve } from '$app/paths';
 import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
+import { display } from '#lib/display.svelte.js';
+import { exactly } from '#lib/format.js';
+import { m } from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 
 import { fileContent, readFile, uploadFile, type StoredFile } from '../components/pieces.js';
 import type { Environment } from '../machines/machines.js';
@@ -20,6 +24,17 @@ export type RecipeLine = components['schemas']['RecipeLineRecord'];
 export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
 export type VersionFigures = components['schemas']['ProductVersionFigures'];
 export type VariantFigures = components['schemas']['ProductVariantFigures'];
+
+/** The sales channel's margin target as a label hint, once the settings have loaded. */
+export function marginTarget(channel: 'direct' | 'reseller') {
+	const target = display[`${channel}_target_margin`];
+	if (target === undefined) return undefined;
+	const format = new Intl.NumberFormat(getLocale(), {
+		style: 'percent',
+		maximumFractionDigits: 10
+	});
+	return m.figure_target({ target: exactly(format, target) });
+}
 type NewRecipeLine = components['schemas']['NewRecipeLine'];
 type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
 type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];

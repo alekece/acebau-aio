@@ -20,6 +20,7 @@
 	import FigureValue from '../FigureValue.svelte';
 	import ProductFigures from '../ProductFigures.svelte';
 	import MarginCells from '../MarginCells.svelte';
+	import Hint from '#lib/components/Hint.svelte';
 	import type { VersionFigures } from '../products.js';
 	import { modelFormat } from '#lib/model-format.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
@@ -89,6 +90,7 @@
 		productForm,
 		productName,
 		readVersionFigures,
+		marginTarget,
 		removeVersionFile,
 		valueNames,
 		variantOptions,
@@ -1066,8 +1068,12 @@
 								end
 							/>
 							<Table.Head class="text-right">{m.figure_cost()}</Table.Head>
-							<Table.Head class="text-right">{m.variant_margin_direct()}</Table.Head>
-							<Table.Head class="text-right">{m.variant_margin_reseller()}</Table.Head>
+							<Table.Head class="text-right" hint={marginTarget('direct')}>
+								{m.variant_margin_direct()}
+							</Table.Head>
+							<Table.Head class="text-right" hint={marginTarget('reseller')}>
+								{m.variant_margin_reseller()}
+							</Table.Head>
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -1082,7 +1088,10 @@
 									<Thumbnail src={photoOf(variant)} alt={variant.sku} />
 								</Table.Cell>
 								<Table.Cell class="font-mono text-xs">
-									<RowLink href={variantPage(id, variant)}>{variant.sku}</RowLink>
+									<span class="inline-flex items-center gap-1.5">
+										<RowLink href={variantPage(id, variant)}>{variant.sku}</RowLink>
+										{#if figures?.complete === false}<Hint hint={m.figure_incomplete()} />{/if}
+									</span>
 								</Table.Cell>
 								<Table.Cell>{optionsOf(variant)}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
@@ -1091,7 +1100,7 @@
 								<Table.Cell class="text-right">
 									<FigureValue
 										value={figures?.manufacturing_cost?.total}
-										unpriced={figures?.unpriced_lines}
+										incomplete={figures?.complete === false}
 									/>
 								</Table.Cell>
 								<MarginCells {figures} />

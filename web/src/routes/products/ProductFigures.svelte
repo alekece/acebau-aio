@@ -2,9 +2,8 @@
 	import Figure from '#lib/components/Figure.svelte';
 	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { VersionFigures, VariantFigures } from './products.js';
+	import { marginTarget, type VersionFigures, type VariantFigures } from './products.js';
 	import FigureValue from './FigureValue.svelte';
-	import { display } from '#lib/display.svelte.js';
 
 	let { figures }: { figures: VersionFigures | VariantFigures } = $props();
 	const euro = euros();
@@ -49,21 +48,13 @@
 	>
 		<FigureValue
 			value={cost && 'total' in cost ? cost.total : cost}
-			unpriced={figures.unpriced_lines}
+			incomplete={!figures.complete}
 		/>
 	</Figure>
-	<Figure label={m.variant_margin_direct()}>
-		<FigureValue
-			value={figures.direct_margin}
-			target={display.direct_target_margin}
-			unpriced={figures.unpriced_lines}
-		/>
+	<Figure label={m.variant_margin_direct()} hint={marginTarget('direct')}>
+		<FigureValue value={figures.direct_margin} incomplete={!figures.complete} />
 	</Figure>
-	<Figure label={m.variant_margin_reseller()}>
-		<FigureValue
-			value={figures.reseller_margin}
-			target={display.reseller_target_margin}
-			unpriced={figures.unpriced_lines}
-		/>
+	<Figure label={m.variant_margin_reseller()} hint={marginTarget('reseller')}>
+		<FigureValue value={figures.reseller_margin} incomplete={!figures.complete} />
 	</Figure>
 </div>

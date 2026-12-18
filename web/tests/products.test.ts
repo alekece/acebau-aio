@@ -807,20 +807,30 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	});
 	await open(page, api, '/products/1/versions/2/variants/1');
 	const block = (label: string) => page.getByText(label, { exact: true }).first().locator('../..');
+	const labelHint = (label: string) =>
+		page.getByText(label, { exact: true }).first().locator('..').getByRole('button');
 	const tooltip = page.locator('[data-slot="tooltip-content"]:visible').last();
 	const cost = block('Coût de fabrication');
 	await expect(cost).toContainText('≥ 12,40 €');
-	await cost.getByRole('button').first().hover();
+	await expect(cost.getByRole('button')).toHaveCount(1);
+	await labelHint('Coût de fabrication').hover();
 	await expect(tooltip).toContainText('Impression');
 	await expect(tooltip).toContainText('6,00 €');
-	await cost.getByRole('button').last().hover();
-	await expect(tooltip).toContainText('Lignes de recette sans coût : 1');
+	await page
+		.getByRole('heading', { name: 'NUV-LAM-M-CA' })
+		.locator('..')
+		.getByRole('button', { name: "Plus d'informations" })
+		.hover();
+	await expect(tooltip).toHaveText('Coût incomplet');
 	const direct = block('Marge directe');
 	await expect(direct).toContainText('≤ 38 %');
 	await expect(direct.locator('span.text-warning')).toHaveText('≤ 38 %');
-	await direct.getByRole('button').first().hover();
-	await expect(tooltip).toContainText('Objectif : 70 %');
+	await expect(direct.getByRole('button')).toHaveCount(1);
+	await labelHint('Marge directe').hover();
+	await expect(tooltip).toHaveText('Objectif : 70 %');
 	await expect(block('Marge revendeur').locator('.text-warning')).toHaveCount(0);
+	await labelHint('Marge revendeur').hover();
+	await expect(tooltip).toHaveText('Objectif : 45 %');
 	await block('Prix HT').getByRole('button').hover();
 	await expect(tooltip).toContainText('54,00 €');
 	await page.getByRole('cell').getByRole('button', { name: 'Coût', exact: true }).hover();
@@ -832,7 +842,29 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
-	await expect(variantRow(page, 'NUV-LAM-M-CA')).toContainText('≥ 12,40 €');
+	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
+	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
+	await expect(incomplete).toContainText('≥ 12,40 €');
+	await incomplete
+		.getByRole('cell')
+		.filter({ hasText: 'NUV-LAM-M-CA' })
+		.getByRole('button')
+		.hover();
+	await expect(tooltip).toHaveText('Coût incomplet');
+	await expect(
+		incomplete.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+	).toHaveCount(0);
+	await expect(
+		variantRow(page, 'NUV-LAM-L-LI')
+			.getByRole('cell')
+			.filter({ hasText: 'NUV-LAM-L-LI' })
+			.getByRole('button')
+	).toHaveCount(0);
+	await page
+		.getByRole('columnheader', { name: /Marge directe/ })
+		.getByRole('button')
+		.hover();
+	await expect(tooltip).toHaveText('Objectif : 70 %');
 	await expect(page.locator('#product-reseller-price')).toHaveText('71,59 €');
 	await page.locator('#product-price').fill('220');
 	await page.locator('#product-price').press('Tab');
@@ -842,8 +874,16 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	const product = rows(page).first();
 	await expect(product).toContainText('≥ 120,00 €');
 	await expect(product).toContainText('≤ 38 %');
-	await product.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button').last().hover();
-	await expect(tooltip).toContainText('sans coût : 1');
+	await expect(
+		product.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+	).toHaveCount(0);
+	await product.getByRole('cell').filter({ hasText: 'Lampe Nuvo' }).getByRole('button').hover();
+	await expect(tooltip).toHaveText('Coût incomplet');
+	await page
+		.getByRole('columnheader', { name: /Marge revendeur/ })
+		.getByRole('button')
+		.hover();
+	await expect(tooltip).toHaveText('Objectif : 45 %');
 	await page.setViewportSize({ width: 800, height: 800 });
 	await expect(page.getByRole('columnheader', { name: 'Marge directe' })).toHaveCount(0);
 });

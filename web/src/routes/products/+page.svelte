@@ -16,6 +16,7 @@
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
+	import Hint from '#lib/components/Hint.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -42,6 +43,7 @@
 		listAttributes,
 		listEnvironments,
 		listProducts,
+		marginTarget,
 		listVocabularies,
 		photoOf,
 		productForm,
@@ -221,10 +223,10 @@
 					<SortableHead {view} column="category" label={m.product_category()} />
 					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
 					<SortableHead {view} column="price" label={m.product_price()} class="w-40" end />
-					<Table.Head class="hidden text-right xl:table-cell">
+					<Table.Head class="hidden text-right xl:table-cell" hint={marginTarget('direct')}>
 						{m.variant_margin_direct()}
 					</Table.Head>
-					<Table.Head class="hidden text-right xl:table-cell">
+					<Table.Head class="hidden text-right xl:table-cell" hint={marginTarget('reseller')}>
 						{m.variant_margin_reseller()}
 					</Table.Head>
 					<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
@@ -250,7 +252,10 @@
 							{/if}
 						</Table.Cell>
 						<Table.Cell>
-							<RowLink href={productPage(product)}>{nameOf(product)}</RowLink>
+							<span class="inline-flex items-center gap-1.5">
+								<RowLink href={productPage(product)}>{nameOf(product)}</RowLink>
+								{#if product.figures?.complete === false}<Hint hint={m.figure_incomplete()} />{/if}
+							</span>
 						</Table.Cell>
 						<Table.Cell>
 							{#if product.current_version}
