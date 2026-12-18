@@ -3,7 +3,7 @@ name: Rule proposals
 description: Proposes rules from the maintainer's repeated review feedback, and removals of rules that catch nothing.
 on:
   schedule:
-    - cron: "0 8 * * 0"
+    - cron: "29 8 * * 0"
       timezone: Europe/Paris
   workflow_dispatch:
   skip-if-match: is:pr is:open label:rule-proposal

@@ -3,7 +3,7 @@ name: Architecture review
 description: Reviews the design of one area of main and improves it, or files an issue for a decision.
 on:
   schedule:
-    - cron: "0 9 * * 6"
+    - cron: "13 9 * * 6"
       timezone: Europe/Paris
   workflow_dispatch:
 if: github.ref == 'refs/heads/main' && needs.changes.outputs.needed == 'true'
