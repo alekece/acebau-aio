@@ -5,13 +5,14 @@ use std::num::NonZeroUsize;
 use acebau_unit::{PricePerEnergy, PricePerPeriod, PricePerTime, Scalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item,
     ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     handle::AsRepository,
-    impact::ItemRow,
+    impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
 };
@@ -212,8 +213,8 @@ impl<C: Connection> Repository<Environment> for C {
 
         transaction.repository::<Environment>().ensure_exists(id).await?;
 
-        let rows = sqlx::query_as(
-            "WITH versions AS (SELECT id, product_id FROM product_versions WHERE environment_id = $1) \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} , versions AS (SELECT id, product_id FROM product_versions WHERE environment_id = $1) \
              SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, \
              'environment_id' AS field \
              FROM impact_items AS items JOIN machines ON items.kind = 'machine' AND items.id = machines.id \
@@ -230,7 +231,7 @@ impl<C: Connection> Repository<Environment> for C {
                  WHERE others.product_id = versions.product_id AND others.environment_id IS DISTINCT FROM $1 \
              ) \
              ORDER BY kind, label, id",
-        )
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;
@@ -279,8 +280,8 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
             .await?
             .ok_or(Error::NotFound)?;
 
-        let rows: Vec<ItemRow> = sqlx::query_as(
-            "SELECT items.* FROM impact_items AS items \
+        let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
              JOIN products ON items.kind = 'product_version' AND items.id = products.current_version_id \
              JOIN product_versions AS versions ON versions.id = products.current_version_id \
              WHERE versions.environment_id = $1 AND EXISTS ( \
@@ -288,7 +289,7 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
                  WHERE others.product_id = products.id AND others.environment_id IS DISTINCT FROM $1 \
              ) \
              ORDER BY label, id",
-        )
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;

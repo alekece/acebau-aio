@@ -7,7 +7,7 @@ use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    FromRow, Postgres, Row,
+    AssertSqlSafe, FromRow, Postgres, Row,
     postgres::{PgArguments, PgRow},
     query::QueryAs,
 };
@@ -17,7 +17,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
     ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
-    impact::ItemRow,
+    impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{
         Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
         ProductVersionOption,
@@ -699,9 +699,9 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .await?;
 
                 if has_others {
-                    let version = sqlx::query_as::<_, ItemRow>(
-                        "SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
-                    )
+                    let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
+                        "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
+                    )))
                     .bind(id)
                     .fetch_one(transaction.executor())
                     .await?;
@@ -759,8 +759,8 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             .fetch_of(product_id, id)
             .await?;
 
-        let rows = sqlx::query_as(
-            "SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
              JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
              WHERE variants.product_version_id = $2 \
              UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
@@ -768,7 +768,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                  SELECT FROM product_versions WHERE product_id = $1 AND id <> $2 \
              ) \
              ORDER BY kind, label, id",
-        )
+        )))
         .bind(product_id)
         .bind(id)
         .fetch_all(transaction.executor())
@@ -894,7 +894,7 @@ mod tests {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let refusal = |result: Result<Record<ProductVersion>, Error>| match result {
-            Err(Error::InvalidValue(error)) => error.downcast_ref::<ProductVersionError>().copied(),
+            Err(Error::InvalidValue(error)) => Some(error.to_string()),
             _ => None,
         };
         let unplaced = NewProductVersion {
@@ -909,7 +909,7 @@ mod tests {
 
         assert_eq!(
             refusal(without_environment),
-            Some(ProductVersionError::MissingEnvironment)
+            Some(ProductVersionError::MissingEnvironment.to_string())
         );
 
         let workshop = store_environment(&mut database, "Workshop").await;
@@ -925,7 +925,7 @@ mod tests {
 
         assert_eq!(
             refusal(without_labour_time),
-            Some(ProductVersionError::MissingLabourTime)
+            Some(ProductVersionError::MissingLabourTime.to_string())
         );
 
         let v1 = database
@@ -948,7 +948,10 @@ mod tests {
             .insert(&(floor.id, unplaced))
             .await;
 
-        assert_eq!(refusal(among_two), Some(ProductVersionError::MissingEnvironment));
+        assert_eq!(
+            refusal(among_two),
+            Some(ProductVersionError::MissingEnvironment.to_string())
+        );
 
         let v2 = database
             .repository::<ProductVersion>()

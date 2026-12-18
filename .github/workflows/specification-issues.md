@@ -128,7 +128,7 @@ evidence.
 
 `/tmp/gh-aw/agent/last-processed-commit` holds the commit of the last complete run, or is empty on a first run.
 Take what the specification gained since then from `git diff <commit>..HEAD -- docs/SPECIFICATION.md`, or the
-whole specification on a first run. Skip removed text and the "Not planned yet" section; read the rest of the
+whole specification on a first run. Skip removed text and the "V2" and "Non-goals" sections; read the rest of the
 specification for context only.
 
 Split what it gained into requirements that one pull request could deliver, such as a rule, a calculation, an

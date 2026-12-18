@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use sqlx::{PgExecutor, Postgres};
+use sqlx::{PgExecutor, Postgres, SqlSafeStr};
 use thiserror::Error;
 
 use crate::{Entity, Error, Handle, Item, ReadOnlyRepository, handle::AsRepository, impact::ItemRow};
@@ -61,7 +61,7 @@ where
     pub(crate) async fn refuse_duplicates<'e>(
         self,
         executor: impl PgExecutor<'e>,
-        query: &'static str,
+        query: impl SqlSafeStr,
     ) -> Result<(), Error> {
         let rows: Vec<ItemRow> = sqlx::query_as(query)
             .bind(self.id)

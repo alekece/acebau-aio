@@ -19,8 +19,8 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 - After changing an API route or type, run `pnpm --dir web openapi` and commit the regenerated `openapi.json` and
   `schema.d.ts`; a test and CI reject stale ones.
 
-CI's `Required checks` runs the Rust and web checks on changes outside Markdown and `docs/`, and a whitespace check on
-docs. The Rust checks include `cargo deny check licenses bans sources`, configured in `deny.toml`.
+CI's `Required checks` runs the Rust, web and Docker image checks that the changed paths need, and a whitespace check
+on docs. The Rust checks include `cargo deny check licenses bans sources`, configured in `deny.toml`.
 
 ## Principles
 
@@ -51,7 +51,7 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
 - Title a PR as a conventional commit, such as `feat: add the machines screen`, with the type `feat`, `fix`,
   `docs`, `chore` or `refactor`. The squash merge makes the title the commit on `main`, from which the changelog
   is generated. Issue titles are plain sentences.
-- [The approval policy](.claude/approvals.yml) decides which pull requests merge without the maintainer; the
+- [The approval policy](.github/approvals.yml) decides which pull requests merge without the maintainer; the
   maintainer squash-merges the others. Merging `main` into a branch dismisses an approval, so do it only to resolve
   a conflict.
 - The Rust CI jobs take several minutes; wait for `Required checks` instead of pushing again.

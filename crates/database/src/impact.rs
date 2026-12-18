@@ -5,6 +5,14 @@ use std::collections::HashMap;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+/// The common table expression `impact_items`, to put in a query's `WITH` clause: the items a deletion can touch or
+/// take along, each with its kind, identifier and label, and its parents as two lists of the same length.
+pub(crate) const IMPACT_ITEMS_SQL: &str = concat!(
+    "impact_items AS NOT MATERIALIZED (",
+    include_str!("../sql/impact_items.sql"),
+    ")"
+);
+
 /// The kind of an item a deletion touches, or of an item one belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
