@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { createServer, type AddressInfo } from 'node:net';
 
 // Ports in the checkout range that Chrome refuses to open (`ERR_UNSAFE_PORT`).
 const BLOCKED_PORTS = [4190, 5060, 5061];
@@ -29,17 +28,4 @@ export function stackPorts(root: string): { web: number; api: number; database: 
 	const slot = slotOf(root);
 
 	return { web: 7001 + slot, api: 17001 + slot, database: 27001 + slot };
-}
-
-/** A port no process listens on now, which the system picked. */
-export function freePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const server = createServer();
-
-		server.on('error', reject);
-		server.listen(0, '127.0.0.1', () => {
-			const { port } = server.address() as AddressInfo;
-			server.close(() => resolve(port));
-		});
-	});
 }

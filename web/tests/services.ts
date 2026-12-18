@@ -4,10 +4,9 @@ import createClient from 'openapi-fetch';
 
 import type { paths } from '../src/lib/api/schema.js';
 import { test as base } from './coverage.js';
-import { freePort } from './port.js';
 import type { Client } from './seed.js';
 import { servicesStack as stack } from './services-setup.js';
-import { CHECKOUT, inDatabase, launch, launchApi, stop, waitFor } from './stack.js';
+import { CHECKOUT, inDatabase, launch, launchApi, listeningAddress, stop } from './stack.js';
 
 export { expect } from './coverage.js';
 
@@ -47,10 +46,7 @@ export const test = base.extend<{ api: Client }, { services: Services }>({
 			const name = `test-${workerInfo.workerIndex}`;
 			const database = `acebau_test_${workerInfo.workerIndex}`;
 			const storage = join(stack.directory, name, 'storage');
-			const [apiPort, webPort] = [await freePort(), await freePort()];
-			const apiUrl = `http://127.0.0.1:${apiPort}`;
-			const url = `http://127.0.0.1:${webPort}`;
-
+			rmSync(join(stack.directory, name), { recursive: true, force: true });
 			mkdirSync(storage, { recursive: true });
 			inDatabase(stack, 'psql', [
 				'--dbname=acebau',
@@ -59,42 +55,55 @@ export const test = base.extend<{ api: Client }, { services: Services }>({
 				`--command=CREATE DATABASE ${database}`
 			]);
 
-			const api = launchApi(CHECKOUT, stack, {
-				port: apiPort,
-				database,
-				storage,
-				log: join(name, 'api.log')
-			});
-			const web = launch(
+			const apiLog = join(name, 'api.log');
+			const webLog = join(name, 'web.log');
+			const api = launchApi(
 				CHECKOUT,
 				stack,
-				join(name, 'web.log'),
-				'pnpm',
-				[
-					'--dir',
-					join(CHECKOUT, 'web'),
-					'exec',
-					'vite',
-					'preview',
-					'--host',
-					'127.0.0.1',
-					'--port',
-					String(webPort),
-					'--strictPort',
-					// Every worker serves the same build, which Vite would otherwise refuse to serve twice.
-					'--bypass-lock'
-				],
-				{ ...process.env, API_URL: apiUrl }
+				{
+					port: 0,
+					database,
+					storage,
+					log: apiLog
+				},
+				{ ...process.env, RUST_LOG: 'info' }
 			);
-
+			const processes = [api];
 			try {
-				await waitFor(
-					`${apiUrl}/api/health`,
+				const address = await listeningAddress(
 					api,
-					join(stack.directory, name, 'api.log'),
+					join(stack.directory, apiLog),
+					/address=(127\.0\.0\.1:\d+)/,
 					START_TIMEOUT
 				);
-				await waitFor(url, web, join(stack.directory, name, 'web.log'), START_TIMEOUT);
+				const apiUrl = `http://${address}`;
+				const web = launch(
+					CHECKOUT,
+					stack,
+					webLog,
+					'pnpm',
+					[
+						'--dir',
+						join(CHECKOUT, 'web'),
+						'exec',
+						'vite',
+						'preview',
+						'--host',
+						'127.0.0.1',
+						'--port',
+						String(stack.ports.web + workerInfo.parallelIndex),
+						// Every worker serves the same build, which Vite would otherwise refuse to serve twice.
+						'--bypass-lock'
+					],
+					{ ...process.env, API_URL: apiUrl }
+				);
+				processes.push(web);
+				const url = await listeningAddress(
+					web,
+					join(stack.directory, webLog),
+					/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/,
+					START_TIMEOUT
+				);
 
 				const migrated = inDatabase(stack, 'pg_dump', [
 					`--dbname=${database}`,
@@ -117,7 +126,7 @@ export const test = base.extend<{ api: Client }, { services: Services }>({
 					}
 				});
 			} finally {
-				await stop([api, web]);
+				await stop(processes);
 			}
 		},
 		{ scope: 'worker', timeout: 2 * START_TIMEOUT }

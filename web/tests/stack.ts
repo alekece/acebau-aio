@@ -25,6 +25,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 import { stackPorts } from './port.ts';
 import { seed } from './seed.ts';
@@ -147,6 +148,22 @@ function sleep(milliseconds: number) {
 	return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+/** Returns the address the running server announced, or fails if it stopped or timed out. */
+export async function listeningAddress(
+	launched: Launched,
+	log: string,
+	address: RegExp,
+	timeout: number
+) {
+	const deadline = Date.now() + timeout;
+	while (Date.now() < deadline && isAlive(launched)) {
+		const match = address.exec(stripVTControlCharacters(readFileSync(log, 'utf8')));
+		if (match) return match[1];
+		await sleep(200);
+	}
+	throw new Error(`The server did not announce a listening address; see ${log}.`);
+}
+
 /** Waits until `url` answers, failing when `launched` exits first or the timeout passes. */
 export async function waitFor(url: string, launched: Launched, log: string, timeout: number) {
 	const deadline = Date.now() + timeout;
@@ -182,10 +199,16 @@ export function prepareStack(root: string, stack: Stack): void {
 export function launchApi(
 	root: string,
 	stack: Stack,
-	{ port, database, storage, log }: { port: number; database: string; storage: string; log: string }
+	{
+		port,
+		database,
+		storage,
+		log
+	}: { port: number; database: string; storage: string; log: string },
+	env = process.env
 ): Launched {
 	// Every setting the API would read from a file comes from here instead, so the development data stays out of reach.
-	const environment = { ...process.env };
+	const environment = { ...env };
 	delete environment.ACEBAU_CONFIG;
 
 	return launch(
