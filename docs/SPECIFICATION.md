@@ -20,15 +20,15 @@ agreed its design; until then, this document only records the product's directio
 
 ## Screens
 
-Planned in this order, each one building on the previous ones:
+The first release is made of these screens, planned in this order, each one building on the previous ones:
 
 1. **Machines and environments.** Printer models, the physical machines bought, and the environments they run in.
 2. **Components.** The printed pieces, materials and filaments a product is made of, and the suppliers selling them.
 3. **Products.** Products, their versions, options, variants and recipes, and the calculated cost, prices and margins.
 4. **Settings.** What every screen shares: the vocabularies and attributes with their codes, the SKU pattern, the cost
    shown and the target margins, the theme, language, page sizes and preferred units.
-
-Later: sales (carriers and channels), stock, production, orders, resellers and finance.
+5. **Stock.** What is in stock of each material and filament, and its movements.
+6. **Sales.** The receipts book, entered as it is at first, then linked to its invoices.
 
 ## Interface
 
@@ -78,7 +78,9 @@ Every screen follows the same rules, so what is learnt on one works on the other
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
   machine states (available, in maintenance, broken).
 - **Costs.** A manufacturing cost shows one value: at best quality by default, or at best price, as set in the
-  settings.
+  settings. Its split shows as a chart.
+- **Margins.** A margin is coloured against its target.
+- **Pictures.** A product shows the picture of its 3D model next to its name.
 - **Hints.** A hint is one plain sentence a user understands at a glance.
 
 ## Cost model
@@ -225,8 +227,9 @@ as the interface describes.
 ### Filaments
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
-  cost differently. Fields: brand, kind, colour, the shade, shown as a dot before the colour, and an optional
-  one-line note. The brand and the colour are picked from those already used or typed anew. Kinds form a vocabulary,
+  cost differently. Fields: brand, kind, colour and an optional one-line note. The colour is a value of a colour
+  attribute, picked or added there by typing, so its shade is that value's. The brand is picked from those already
+  used or typed anew. Kinds form a vocabulary,
   seeded with the common ones (PLA, PLA Matte, PLA Silk, PETG, ABS, ASA, TPU, …), that grows by typing a new term.
 - Columns: brand, kind, colour, best price per kilogram and number of offers.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
@@ -313,7 +316,7 @@ its own page under it.
   materials, packaging and labour) and both margins. Its photo shows next to its SKU and changes with a click.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
-  filament and is used in one of its versions, its current one by default, so a new product version can move to a
+  filament, offering first those of the variant's colours, and is used in one of its versions, its current one by default, so a new product version can move to a
   new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows
   its cost as soon as it is complete. The table sorts by any column and otherwise keeps the order of the groups.
 
@@ -372,16 +375,25 @@ Products, Machines and Display.
   belong to the browser.
 - Changing the SKU pattern or a code never changes an existing SKU.
 
-## Not planned yet
+## V2
+
+Kept for after the first release:
 
 - Authentication: added when the application is hosted outside the local network.
 - Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
   machine with its maintenance history and planning.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
-- Marketplace integrations.
+- Production, orders, resellers and finance, and the carriers and channels of sales.
+- Importing invoices from the invoicing tool, Indy, so that they make the entries of the receipts book.
 - Technical documents of materials and filaments (technical and safety data sheets, declarations of conformity),
   per brand for a material, gathered later into a product's technical file for EU compliance.
-- A quick view of an item in a side panel, opened from its row without leaving the list.
-- Linking a value of the colour attribute to its filaments, so a variant's recipe suggests its filament.
-- A visual pass: a manufacturing cost split shown as a stacked bar, margins coloured against their target, the
-  product's picture next to its name (the thumbnail of its 3MF model), and motion on interactions.
+- An item's activity, such as when a filament was bought again, how fast it is used and how much is in stock.
+- Motion on interactions.
+
+## Non-goals
+
+- Several users, roles or accounts: the brand's owner is the only user.
+- An online shop or marketplace integrations: the application is a back office, not a sales channel.
+- Accounting or legal invoicing, which stay in their own tools.
+- A mobile application.
+- Controlling the printers, such as sending them print jobs or reading their state.
