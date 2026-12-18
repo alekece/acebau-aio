@@ -14,7 +14,8 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Child, ChildRepository, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record,
+    Repository, Scoped, SqlCompat,
     handle::AsRepository,
     models::{
         FilamentId, MaterialId, MaterialUnit, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariant,
@@ -275,6 +276,10 @@ impl Identity for RecipeLine {
     type Id = RecipeLineId;
 }
 
+impl Child for RecipeLine {
+    type Parent = (ProductId, ProductVersionId, ProductVariantId);
+}
+
 impl Entity for RecipeLine {
     type New = (ProductVariantId, NewRecipeLine);
     type Patch = RecipeLinePatch;
@@ -286,17 +291,19 @@ impl RecipeLine {
     /// `limit`.
     fn query<'q>(
         filter: RecipeLineFilter,
+        product: Option<ProductId>,
         ids: Option<&'q [RecipeLineId]>,
         offset: usize,
         limit: Option<NonZeroUsize>,
     ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT recipe_lines.*, coalesce(materials.kind = 'packaging', false) AS packaging FROM recipe_lines \
+             JOIN product_variants a ON a.id = recipe_lines.product_variant_id \
+             JOIN product_versions v ON v.id = a.product_version_id \
              LEFT JOIN materials ON materials.id = recipe_lines.material_id \
              WHERE ($1::bigint IS NULL OR product_variant_id = $1) \
              AND ($2::bigint[] IS NULL OR recipe_lines.id = ANY($2)) \
-             AND ($5::bigint IS NULL OR product_variant_id IN \
-             (SELECT id FROM product_variants WHERE product_version_id = $5)) \
+             AND ($5::bigint IS NULL OR v.id = $5) AND ($6::bigint IS NULL OR v.product_id = $6) \
              ORDER BY product_variant_id, materials.kind NULLS FIRST, recipe_lines.id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_variant)
@@ -304,137 +311,78 @@ impl RecipeLine {
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
         .bind(filter.product_version)
+        .bind(product)
     }
 }
 
 impl<C: Connection> Handle<'_, C, RecipeLine, AsRepository> {
-    /// Gives the variant `to` a copy of each line of the variant `from`.
-    pub(super) async fn copy_all(mut self, from: ProductVariantId, to: ProductVariantId) -> Result<(), Error> {
-        sqlx::query(
-            "INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
-             count, material_id, material_unit, quantity) \
-             SELECT $2, printed_piece_id, printed_piece_version_id, filament_id, count, material_id, material_unit, \
-             quantity FROM recipe_lines WHERE product_variant_id = $1 ORDER BY id",
-        )
-        .bind(from)
-        .bind(to)
-        .execute(self.executor())
-        .await?;
-
-        Ok(())
-    }
-
-    /// Changes the line `id` of the variant `product_variant_id` of the version `product_version_id` of the product
-    /// `product_id` as [`Repository::update`] does. Fails with [`Error::NotFound`] when the product has no such
-    /// version, the version no such variant or the variant no such line.
-    pub async fn update_of(
+    async fn apply_patch(
         mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
-        product_variant_id: ProductVariantId,
+        parent: Option<(ProductId, ProductVersionId, ProductVariantId)>,
         id: RecipeLineId,
         patch: RecipeLinePatch,
     ) -> Result<Record<RecipeLine>, Error> {
         let mut transaction = self.begin().await?;
 
-        transaction
-            .repository::<ProductVariant>()
-            .fetch_of(product_id, product_version_id, product_variant_id)
-            .await?;
+        let stored: RecipeLine = sqlx::query_as(
+            "SELECT l.*, coalesce(m.kind = 'packaging', false) AS packaging FROM recipe_lines l \
+             JOIN product_variants a ON a.id = l.product_variant_id \
+             JOIN product_versions v ON v.id = a.product_version_id LEFT JOIN materials m ON m.id = l.material_id \
+             WHERE l.id = $1 AND ($2::bigint IS NULL OR (v.product_id = $2 AND v.id = $3 AND a.id = $4)) \
+             FOR UPDATE OF l",
+        )
+        .bind(id)
+        .bind(parent.map(|p| p.0))
+        .bind(parent.map(|p| p.1))
+        .bind(parent.map(|p| p.2))
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
 
-        let line = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
+        let element = patch.apply(stored.element)?;
 
-        if line.product_variant_id != product_variant_id {
-            return Err(Error::NotFound);
-        }
+        let columns = RecipeElementColumns::from(element);
 
-        let record = transaction.repository::<RecipeLine>().update(id, patch).await?;
+        sqlx::query(
+            "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, quantity = $5 \
+             FROM product_variants a JOIN product_versions v ON v.id = a.product_version_id \
+             WHERE recipe_lines.id = $1 AND a.id = recipe_lines.product_variant_id \
+             AND ($6::bigint IS NULL OR (v.product_id = $6 AND v.id = $7 AND a.id = $8))",
+        )
+        .bind(id)
+        .bind(columns.printed_piece_version_id)
+        .bind(columns.filament_id)
+        .bind(columns.count)
+        .bind(columns.quantity)
+        .bind(parent.map(|p| p.0))
+        .bind(parent.map(|p| p.1))
+        .bind(parent.map(|p| p.2))
+        .execute(transaction.executor())
+        .await?;
 
         transaction.commit().await?;
 
-        Ok(record)
+        Ok(Record {
+            id,
+            data: RecipeLine { element, ..stored },
+        })
     }
 
-    /// Deletes the line `id` of the variant `product_variant_id` of the version `product_version_id` of the product
-    /// `product_id` for good. Fails with [`Error::NotFound`] when the product has no such version, the version no such
-    /// variant or the variant no such line.
-    pub async fn delete_of(
+    async fn insert_under(
         mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
+        parent: Option<(ProductId, ProductVersionId)>,
         product_variant_id: ProductVariantId,
-        id: RecipeLineId,
-    ) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction
-            .repository::<ProductVariant>()
-            .fetch_of(product_id, product_version_id, product_variant_id)
-            .await?;
-
-        let result = sqlx::query("DELETE FROM recipe_lines WHERE id = $1 AND product_variant_id = $2")
-            .bind(id)
-            .bind(product_variant_id)
-            .execute(transaction.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        transaction.commit().await?;
-
-        Ok(())
-    }
-}
-
-impl<C: Connection> ReadOnlyRepository<RecipeLine> for C {
-    type Filter = RecipeLineFilter;
-
-    async fn find(&mut self, filter: RecipeLineFilter) -> Result<Vec<Record<RecipeLine>>, Error> {
-        Ok(RecipeLine::query(filter, None, 0, None)
-            .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: RecipeLineId) -> Result<Record<RecipeLine>, Error> {
-        RecipeLine::query(RecipeLineFilter::default(), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[RecipeLineId]) -> Result<Vec<Record<RecipeLine>>, Error> {
-        Ok(RecipeLine::query(RecipeLineFilter::default(), Some(ids), 0, None)
-            .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM recipe_lines")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<RecipeLine>>, Error> {
-        Ok(RecipeLine::query(RecipeLineFilter::default(), None, offset, Some(size))
-            .fetch_all(self.executor())
-            .await?)
-    }
-}
-
-impl<C: Connection> Repository<RecipeLine> for C {
-    /// Adds a line to the variant's recipe, using its piece's current version when it names none. Fails with
-    /// [`Error::ForeignKeyViolation`] when the variant, the piece, the filament or the material does not exist, or the
-    /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
-    /// material, or its piece version and filament.
-    async fn insert(
-        &mut self,
-        (product_variant_id, new): &(ProductVariantId, NewRecipeLine),
+        new: &NewRecipeLine,
     ) -> Result<Record<RecipeLine>, Error> {
         let mut transaction = self.begin().await?;
+
+        if let Some((product_id, version_id)) = parent {
+            transaction
+                .repository::<ProductVariant>()
+                .of((product_id, version_id))
+                .lock(product_variant_id)
+                .await?;
+        }
 
         let (element, material_unit) = match *new {
             NewRecipeLine::PrintedPiece {
@@ -472,11 +420,14 @@ impl<C: Connection> Repository<RecipeLine> for C {
             }
         };
 
+        let (product_id, version_id) = parent.unzip();
         let columns = RecipeElementColumns::from(element);
 
         let id = sqlx::query_scalar(
             "INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
-             count, material_id, material_unit, quantity) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+             count, material_id, material_unit, quantity) SELECT a.id, $2, $3, $4, $5, $6, $7, $8 FROM product_variants \
+             a JOIN product_versions v ON v.id = a.product_version_id WHERE a.id = $1 AND ($9::bigint IS NULL OR \
+             (v.product_id = $9 AND v.id = $10)) RETURNING id",
         )
         .bind(product_variant_id)
         .bind(columns.printed_piece_id)
@@ -486,8 +437,9 @@ impl<C: Connection> Repository<RecipeLine> for C {
         .bind(columns.material_id)
         .bind(material_unit)
         .bind(columns.quantity)
-        .fetch_one(transaction.executor())
-        .await?;
+        .bind(product_id).bind(version_id)
+        .fetch_optional(transaction.executor())
+        .await?.ok_or(Error::ForeignKeyViolation)?;
 
         let record = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
 
@@ -496,42 +448,82 @@ impl<C: Connection> Repository<RecipeLine> for C {
         Ok(record)
     }
 
+    /// Gives the variant `to` a copy of each line of the variant `from`.
+    pub(super) async fn copy_all(mut self, from: ProductVariantId, to: ProductVariantId) -> Result<(), Error> {
+        sqlx::query(
+            "INSERT INTO recipe_lines (product_variant_id, printed_piece_id, printed_piece_version_id, filament_id, \
+             count, material_id, material_unit, quantity) \
+             SELECT $2, printed_piece_id, printed_piece_version_id, filament_id, count, material_id, material_unit, \
+             quantity FROM recipe_lines WHERE product_variant_id = $1 ORDER BY id",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(self.executor())
+        .await?;
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> ReadOnlyRepository<RecipeLine> for C {
+    type Filter = RecipeLineFilter;
+
+    async fn find(&mut self, filter: RecipeLineFilter) -> Result<Vec<Record<RecipeLine>>, Error> {
+        Ok(RecipeLine::query(filter, None, None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
+    }
+
+    async fn fetch_by_id(&mut self, id: RecipeLineId) -> Result<Record<RecipeLine>, Error> {
+        RecipeLine::query(RecipeLineFilter::default(), None, Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[RecipeLineId]) -> Result<Vec<Record<RecipeLine>>, Error> {
+        Ok(RecipeLine::query(RecipeLineFilter::default(), None, Some(ids), 0, None)
+            .fetch_all(self.executor())
+            .await?)
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM recipe_lines")
+            .fetch_one(self.executor())
+            .await?;
+
+        usize::from_sql(count)
+    }
+
+    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<RecipeLine>>, Error> {
+        Ok(
+            RecipeLine::query(RecipeLineFilter::default(), None, None, offset, Some(size))
+                .fetch_all(self.executor())
+                .await?,
+        )
+    }
+}
+
+impl<C: Connection> Repository<RecipeLine> for C {
+    /// Adds a line to the variant's recipe, using its piece's current version when it names none. Fails with
+    /// [`Error::ForeignKeyViolation`] when the variant, the piece, the filament or the material does not exist, or the
+    /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
+    /// material, or its piece version and filament.
+    async fn insert(
+        &mut self,
+        (product_variant_id, new): &(ProductVariantId, NewRecipeLine),
+    ) -> Result<Record<RecipeLine>, Error> {
+        self.repository::<RecipeLine>()
+            .insert_under(None, *product_variant_id, new)
+            .await
+    }
+
     /// Changes the line as [`Repository::update`] does. Fails with [`Error::RecipeLine`] when the change is of the other
     /// kind of element than the line's, with [`Error::ForeignKeyViolation`] when the filament does not exist or the
     /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
     /// piece version and filament.
     async fn update(&mut self, id: RecipeLineId, patch: RecipeLinePatch) -> Result<Record<RecipeLine>, Error> {
-        let mut transaction = self.begin().await?;
-
-        sqlx::query_scalar::<_, RecipeLineId>("SELECT id FROM recipe_lines WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
-
-        let stored = transaction.repository::<RecipeLine>().fetch_by_id(id).await?;
-        let element = patch.apply(stored.element)?;
-
-        let columns = RecipeElementColumns::from(element);
-
-        sqlx::query(
-            "UPDATE recipe_lines SET printed_piece_version_id = $2, filament_id = $3, count = $4, quantity = $5 \
-             WHERE id = $1",
-        )
-        .bind(id)
-        .bind(columns.printed_piece_version_id)
-        .bind(columns.filament_id)
-        .bind(columns.count)
-        .bind(columns.quantity)
-        .execute(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: RecipeLine { element, ..stored.data },
-        })
+        self.repository::<RecipeLine>().apply_patch(None, id, patch).await
     }
 
     /// Deletes the line for good.
@@ -549,6 +541,80 @@ impl<C: Connection> Repository<RecipeLine> for C {
     }
 }
 
+impl<C: Connection> ChildRepository<RecipeLine> for Scoped<'_, C, RecipeLine> {
+    type New = NewRecipeLine;
+
+    async fn find(&mut self) -> Result<Vec<Record<RecipeLine>>, Error> {
+        Ok(RecipeLine::query(
+            RecipeLineFilter {
+                product_variant: Some(self.parent.2),
+                product_version: Some(self.parent.1),
+            },
+            Some(self.parent.0),
+            None,
+            0,
+            None,
+        )
+        .fetch_all(self.connection.executor())
+        .await?)
+    }
+
+    async fn fetch_by_id(&mut self, id: RecipeLineId) -> Result<Record<RecipeLine>, Error> {
+        RecipeLine::query(
+            RecipeLineFilter {
+                product_variant: Some(self.parent.2),
+                product_version: Some(self.parent.1),
+            },
+            Some(self.parent.0),
+            Some(&[id]),
+            0,
+            None,
+        )
+        .fetch_optional(self.connection.executor())
+        .await?
+        .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&mut self, new: &NewRecipeLine) -> Result<Record<RecipeLine>, Error> {
+        self.connection
+            .repository::<RecipeLine>()
+            .insert_under(Some((self.parent.0, self.parent.1)), self.parent.2, new)
+            .await
+    }
+
+    async fn replace(&mut self, id: RecipeLineId, replacement_id: RecipeLineId) -> Result<(), Error> {
+        let pair = sqlx::query_scalar(
+            "SELECT c.id FROM recipe_lines c JOIN product_variants a ON a.id = c.product_variant_id JOIN \
+             product_versions v ON v.id = a.product_version_id WHERE c.id IN ($1, $2) AND v.product_id = $3 AND v.id = \
+             $4 AND a.id = $5 ORDER BY c.id FOR UPDATE OF c",
+        )
+        .bind(id)
+        .bind(replacement_id)
+        .bind(self.parent.0)
+        .bind(self.parent.1)
+        .bind(self.parent.2);
+        self.replace_unreferenced(id, replacement_id, pair).await
+    }
+
+    async fn update(&mut self, id: RecipeLineId, patch: RecipeLinePatch) -> Result<Record<RecipeLine>, Error> {
+        self.connection
+            .repository::<RecipeLine>()
+            .apply_patch(Some(self.parent), id, patch)
+            .await
+    }
+
+    async fn delete(&mut self, id: RecipeLineId) -> Result<(), Error> {
+        let deleted = sqlx::query(
+            "DELETE FROM recipe_lines WHERE id = $1 AND product_variant_id IN (SELECT a.id FROM product_variants a JOIN \
+             product_versions v ON v.id = a.product_version_id WHERE v.product_id = $2 AND v.id = $3 AND a.id = $4)",
+        ).bind(id).bind(self.parent.0).bind(self.parent.1).bind(self.parent.2).execute(self.connection.executor()).await?;
+        if deleted.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rust_decimal::dec;
@@ -557,7 +623,10 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        models::{Material, MaterialKind, NewMaterial, NewProductVariant, PrintedPiece, Product, ProductVersion},
+        models::{
+            Material, MaterialKind, NewMaterial, NewProductVariant, PrintedPiece, Product, ProductVariant,
+            ProductVersion,
+        },
         testing::{
             assert_repository_contract, first_version, name, piece, product, store_environment, store_filaments,
         },

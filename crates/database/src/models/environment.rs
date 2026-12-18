@@ -315,7 +315,8 @@ impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
         for (product_id, version_id) in versions {
             let version_file_keys = transaction
                 .repository::<ProductVersion>()
-                .delete_of(product_id, version_id, None)
+                .of(product_id)
+                .delete_with_removed_file_keys(version_id, None)
                 .await?;
 
             removed_file_keys.extend(version_file_keys);

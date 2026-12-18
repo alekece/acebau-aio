@@ -11,11 +11,12 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Child, ChildRepository, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record,
+    Repository, Scoped, SqlCompat, Validated,
     handle::AsRepository,
     models::{
-        ProductId, ProductVariant, ProductVariantError, ProductVariantValue, ProductVersionId, ReferentialEntryId,
-        ReferentialId,
+        ProductId, ProductVariant, ProductVariantError, ProductVariantValue, ProductVersion, ProductVersionId,
+        ReferentialEntryId, ReferentialId,
     },
     types::NonBlank,
 };
@@ -98,6 +99,8 @@ pub struct ProductVersionOptionPatch {
 /// Which options of product versions to find: every one, or only those of a version.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ProductVersionOptionFilter {
+    /// Only the children of this product.
+    pub product: Option<ProductId>,
     /// Only the options of the version with this identifier.
     pub product_version: Option<ProductVersionId>,
 }
@@ -110,6 +113,15 @@ pub trait ProductVersionOptionsExt {
         &self,
         values: &[ProductVariantValue],
     ) -> Result<Option<Vec<ProductVariantValue>>, ProductVariantError>;
+}
+
+impl From<(ProductId, ProductVersionId)> for ProductVersionOptionFilter {
+    fn from(parent: (ProductId, ProductVersionId)) -> Self {
+        Self {
+            product: Some(parent.0),
+            product_version: Some(parent.1),
+        }
+    }
 }
 
 impl ProductVersionOptionFilter {
@@ -127,6 +139,10 @@ impl ProductVersionOptionFilter {
 
 impl Identity for ProductVersionOption {
     type Id = ProductVersionOptionId;
+}
+
+impl Child for ProductVersionOption {
+    type Parent = (ProductId, ProductVersionId);
 }
 
 impl Entity for ProductVersionOption {
@@ -151,12 +167,14 @@ impl ProductVersionOption {
                 WHERE option_values.option_id = product_version_options.id), '{}') AS value_ids \
              FROM product_version_options \
              WHERE ($1::bigint IS NULL OR product_version_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             AND ($5::bigint IS NULL OR product_version_id IN (SELECT id FROM product_versions WHERE product_id = $5)) \
              ORDER BY product_version_id, id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_version)
         .bind(ids)
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
+        .bind(filter.product)
     }
 }
 
@@ -188,12 +206,114 @@ impl ProductVersionOptionsExt for [Record<ProductVersionOption>] {
     }
 }
 
-impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
+impl<'a, C: Connection> Handle<'a, C, ProductVersionOption, AsRepository> {
+    /// Access to the siblings of `id`, or [`Error::NotFound`] if it does not exist.
+    async fn scope(mut self, id: ProductVersionOptionId) -> Result<Scoped<'a, C, ProductVersionOption>, Error> {
+        let parent = sqlx::query_as(
+            "SELECT product_versions.product_id, product_versions.id FROM product_version_options \
+             JOIN product_versions ON product_versions.id = product_version_options.product_version_id \
+             WHERE product_version_options.id = $1",
+        )
+        .bind(id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        Ok(self.of(parent))
+    }
+
+    async fn insert_under(
+        mut self,
+        parent: Option<ProductId>,
+        product_version_id: ProductVersionId,
+        new: &NewProductVersionOption,
+    ) -> Result<Record<ProductVersionOption>, Error> {
+        let mut transaction = self.begin().await?;
+
+        if let Some(product_id) = parent {
+            transaction
+                .repository::<ProductVersion>()
+                .lock(Some(product_id), product_version_id)
+                .await?;
+        }
+
+        let option = ProductVersionOption {
+            product_version_id,
+            referential_id: new.referential_id,
+            name: new.name.clone(),
+            value_ids: new.value_ids.clone(),
+        };
+
+        let option = transaction
+            .repository::<ProductVersionOption>()
+            .validate(option)
+            .await?;
+
+        let id = transaction
+            .repository::<ProductVersionOption>()
+            .store(parent, &option)
+            .await?;
+
+        transaction
+            .repository::<ProductVersionOption>()
+            .add_values(id, &option)
+            .await?;
+
+        let record = transaction.repository::<ProductVersionOption>().fetch_by_id(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    async fn write(
+        mut self,
+        product_id: ProductId,
+        id: ProductVersionOptionId,
+        option: &Validated<ProductVersionOption>,
+    ) -> Result<(), Error> {
+        let result = sqlx::query(
+            "UPDATE product_version_options SET referential_id = $2, name = $3 FROM product_versions v WHERE \
+             product_version_options.id = $1 AND v.id = product_version_id AND v.product_id = $4 AND v.id = $5",
+        )
+        .bind(id)
+        .bind(option.referential_id)
+        .bind(&option.name)
+        .bind(product_id)
+        .bind(option.product_version_id)
+        .execute(self.executor())
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+
+    async fn store(
+        mut self,
+        parent: Option<ProductId>,
+        option: &Validated<ProductVersionOption>,
+    ) -> Result<ProductVersionOptionId, Error> {
+        sqlx::query_scalar(
+            "INSERT INTO product_version_options (product_version_id, referential_id, name) SELECT id, $2, $3 FROM \
+             product_versions WHERE id = $1 AND ($4::bigint IS NULL OR product_id = $4) \
+             RETURNING id",
+        )
+        .bind(option.product_version_id)
+        .bind(option.referential_id)
+        .bind(&option.name)
+        .bind(parent)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::ForeignKeyViolation)
+    }
+
     /// Checks the rules of `option` against the stored attributes, keeping its attribute until the transaction ends.
     /// Fails with [`ProductVersionOptionError::InvalidValues`] when it repeats a value or has a value of another
     /// referential, with [`ProductVersionOptionError::BuiltinAttribute`] for a built-in referential, and with
     /// [`Error::ForeignKeyViolation`] for an attribute that does not exist.
-    async fn validate(mut self, option: &ProductVersionOption) -> Result<(), Error> {
+    async fn validate(mut self, option: ProductVersionOption) -> Result<Validated<ProductVersionOption>, Error> {
         let distinct: HashSet<_> = option.value_ids.iter().collect();
 
         if distinct.len() != option.value_ids.len() {
@@ -225,7 +345,7 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
             return Err(ProductVersionOptionError::InvalidValues.into());
         }
 
-        Ok(())
+        option.validate()
     }
 
     /// Gives the option `id` the values of `option` it does not use yet.
@@ -279,151 +399,6 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
         transaction.commit().await?;
 
         Ok(copies)
-    }
-
-    /// The product and the version the option `id` belongs to. Fails with [`Error::NotFound`] when it does not exist.
-    async fn parents_of(mut self, id: ProductVersionOptionId) -> Result<(ProductId, ProductVersionId), Error> {
-        sqlx::query_as(
-            "SELECT product_versions.product_id, product_versions.id FROM product_version_options \
-             JOIN product_versions ON product_versions.id = product_version_options.product_version_id \
-             WHERE product_version_options.id = $1",
-        )
-        .bind(id)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)
-    }
-
-    /// Locks the option `id` of the version `product_version_id` of the product `product_id` until the transaction
-    /// ends. Fails with [`Error::NotFound`] when the product has no such version or the version no such option.
-    async fn lock_of(
-        mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
-        id: ProductVersionOptionId,
-    ) -> Result<(), Error> {
-        let _locked: ProductVersionOptionId = sqlx::query_scalar(
-            "SELECT product_version_options.id FROM product_version_options \
-             JOIN product_versions ON product_versions.id = product_version_options.product_version_id \
-             WHERE product_version_options.id = $1 AND product_version_id = $2 AND product_versions.product_id = $3 \
-             FOR UPDATE OF product_version_options",
-        )
-        .bind(id)
-        .bind(product_version_id)
-        .bind(product_id)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
-
-        Ok(())
-    }
-
-    /// Changes the option `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::update`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such option.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn update_of(
-        mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
-        id: ProductVersionOptionId,
-        patch: ProductVersionOptionPatch,
-    ) -> Result<(Record<ProductVersionOption>, Vec<String>), Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction
-            .repository::<ProductVersionOption>()
-            .lock_of(product_id, product_version_id, id)
-            .await?;
-
-        let stored = transaction
-            .repository::<ProductVersionOption>()
-            .fetch_by_id(id)
-            .await?
-            .data;
-
-        let attribute_changed = patch
-            .referential_id
-            .is_some_and(|referential_id| referential_id != stored.referential_id);
-
-        let value_ids = match patch.value_ids {
-            Some(value_ids) => value_ids,
-            None if attribute_changed => Vec::new(),
-            None => stored.value_ids,
-        };
-
-        let option = ProductVersionOption {
-            product_version_id: stored.product_version_id,
-            referential_id: patch.referential_id.unwrap_or(stored.referential_id),
-            name: patch.name.unwrap_or(stored.name),
-            value_ids,
-        };
-
-        transaction
-            .repository::<ProductVersionOption>()
-            .validate(&option)
-            .await?;
-
-        sqlx::query("UPDATE product_version_options SET referential_id = $2, name = $3 WHERE id = $1")
-            .bind(id)
-            .bind(option.referential_id)
-            .bind(&option.name)
-            .execute(transaction.executor())
-            .await?;
-
-        let removed_file_keys = transaction
-            .repository::<ProductVariant>()
-            .delete_unpicked(id, &option.value_ids)
-            .await?;
-
-        sqlx::query("DELETE FROM product_version_option_values WHERE option_id = $1 AND NOT entry_id = ANY($2)")
-            .bind(id)
-            .bind(&option.value_ids)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction
-            .repository::<ProductVersionOption>()
-            .add_values(id, &option)
-            .await?;
-
-        let record = transaction.repository::<ProductVersionOption>().fetch_by_id(id).await?;
-
-        transaction.commit().await?;
-
-        Ok((record, removed_file_keys))
-    }
-
-    /// Deletes the option `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::delete`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such option.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_of(
-        mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
-        id: ProductVersionOptionId,
-    ) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction
-            .repository::<ProductVersionOption>()
-            .lock_of(product_id, product_version_id, id)
-            .await?;
-
-        let removed_file_keys = transaction
-            .repository::<ProductVariant>()
-            .delete_unpicked(id, &[])
-            .await?;
-
-        sqlx::query("DELETE FROM product_version_options WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
     }
 }
 
@@ -480,29 +455,155 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVersionOption),
     ) -> Result<Record<ProductVersionOption>, Error> {
-        let mut transaction = self.begin().await?;
+        self.repository::<ProductVersionOption>()
+            .insert_under(None, *product_version_id, new)
+            .await
+    }
 
-        let option = ProductVersionOption {
-            product_version_id: *product_version_id,
-            referential_id: new.referential_id,
-            name: new.name.clone(),
-            value_ids: new.value_ids.clone(),
-        };
+    /// Changes the option as [`Repository::update`] does, deleting the variants taking a value it stops using, with
+    /// their photos unless something else holds them. Fails as [`Repository::insert`] does.
+    async fn update(
+        &mut self,
+        id: ProductVersionOptionId,
+        patch: ProductVersionOptionPatch,
+    ) -> Result<Record<ProductVersionOption>, Error> {
+        self.repository::<ProductVersionOption>()
+            .scope(id)
+            .await?
+            .update(id, patch)
+            .await
+    }
+
+    /// Deletes the option for good, with the variants taking one of its values and their photos unless something else
+    /// holds them.
+    async fn delete(&mut self, id: ProductVersionOptionId) -> Result<(), Error> {
+        self.repository::<ProductVersionOption>()
+            .scope(id)
+            .await?
+            .delete(id)
+            .await
+    }
+}
+
+impl<C: Connection> ChildRepository<ProductVersionOption> for Scoped<'_, C, ProductVersionOption> {
+    type New = NewProductVersionOption;
+
+    async fn find(&mut self) -> Result<Vec<Record<ProductVersionOption>>, Error> {
+        Ok(
+            ProductVersionOption::query(ProductVersionOptionFilter::from(self.parent), None, 0, None)
+                .fetch_all(self.connection.executor())
+                .await?,
+        )
+    }
+
+    async fn fetch_by_id(&mut self, id: ProductVersionOptionId) -> Result<Record<ProductVersionOption>, Error> {
+        ProductVersionOption::query(ProductVersionOptionFilter::from(self.parent), Some(&[id]), 0, None)
+            .fetch_optional(self.connection.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&mut self, new: &NewProductVersionOption) -> Result<Record<ProductVersionOption>, Error> {
+        self.connection
+            .repository::<ProductVersionOption>()
+            .insert_under(Some(self.parent.0), self.parent.1, new)
+            .await
+    }
+
+    async fn update(
+        &mut self,
+        id: ProductVersionOptionId,
+        patch: ProductVersionOptionPatch,
+    ) -> Result<Record<ProductVersionOption>, Error> {
+        Ok(self.update_with_removed_file_keys(id, patch).await?.0)
+    }
+
+    async fn delete(&mut self, id: ProductVersionOptionId) -> Result<(), Error> {
+        self.delete_with_removed_file_keys(id).await?;
+        Ok(())
+    }
+
+    async fn replace(
+        &mut self,
+        id: ProductVersionOptionId,
+        replacement_id: ProductVersionOptionId,
+    ) -> Result<(), Error> {
+        let pair = sqlx::query_scalar(
+            "WITH version AS (SELECT id FROM product_versions WHERE product_id = $3 AND id = $4 FOR UPDATE) \
+             SELECT c.id FROM product_version_options c JOIN version ON version.id = c.product_version_id \
+             WHERE c.id IN ($1, $2) ORDER BY c.id FOR UPDATE OF c",
+        )
+        .bind(id)
+        .bind(replacement_id)
+        .bind(self.parent.0)
+        .bind(self.parent.1);
+
+        self.replace_unreferenced(id, replacement_id, pair).await
+    }
+}
+
+impl<C: Connection> Scoped<'_, C, ProductVersionOption> {
+    /// Changes the option `id` of the version `product_version_id` of the product `product_id` as
+    /// [`Repository::update`] does and returns the storage keys of the files it removes. Fails with
+    /// [`Error::NotFound`] when the product has no such version or the version no such option.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn update_with_removed_file_keys(
+        &mut self,
+        id: ProductVersionOptionId,
+        patch: ProductVersionOptionPatch,
+    ) -> Result<(Record<ProductVersionOption>, Vec<String>), Error> {
+        let (product_id, product_version_id) = self.parent;
+        let mut transaction = self.connection.begin().await?;
 
         transaction
             .repository::<ProductVersionOption>()
-            .validate(&option)
+            .of((product_id, product_version_id))
+            .lock(id)
             .await?;
 
-        let id = sqlx::query_scalar(
-            "INSERT INTO product_version_options (product_version_id, referential_id, name) VALUES ($1, $2, $3) \
-             RETURNING id",
-        )
-        .bind(option.product_version_id)
-        .bind(option.referential_id)
-        .bind(&option.name)
-        .fetch_one(transaction.executor())
-        .await?;
+        let stored = transaction
+            .repository::<ProductVersionOption>()
+            .fetch_by_id(id)
+            .await?
+            .data;
+
+        let attribute_changed = patch
+            .referential_id
+            .is_some_and(|referential_id| referential_id != stored.referential_id);
+
+        let value_ids = match patch.value_ids {
+            Some(value_ids) => value_ids,
+            None if attribute_changed => Vec::new(),
+            None => stored.value_ids,
+        };
+
+        let option = ProductVersionOption {
+            product_version_id: stored.product_version_id,
+            referential_id: patch.referential_id.unwrap_or(stored.referential_id),
+            name: patch.name.unwrap_or(stored.name),
+            value_ids,
+        };
+
+        let option = transaction
+            .repository::<ProductVersionOption>()
+            .validate(option)
+            .await?;
+
+        transaction
+            .repository::<ProductVersionOption>()
+            .write(product_id, id, &option)
+            .await?;
+
+        let removed_file_keys = transaction
+            .repository::<ProductVariant>()
+            .delete_unpicked(id, &option.value_ids)
+            .await?;
+
+        sqlx::query("DELETE FROM product_version_option_values WHERE option_id = $1 AND NOT entry_id = ANY($2)")
+            .bind(id)
+            .bind(&option.value_ids)
+            .execute(transaction.executor())
+            .await?;
 
         transaction
             .repository::<ProductVersionOption>()
@@ -513,34 +614,65 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
 
         transaction.commit().await?;
 
-        Ok(record)
+        Ok((record, removed_file_keys))
     }
 
-    /// Changes the option as [`Repository::update`] does, deleting the variants taking a value it stops using, with
-    /// their photos unless something else holds them. Fails as [`Repository::insert`] does.
-    async fn update(
-        &mut self,
-        id: ProductVersionOptionId,
-        patch: ProductVersionOptionPatch,
-    ) -> Result<Record<ProductVersionOption>, Error> {
-        let (product_id, product_version_id) = self.repository::<ProductVersionOption>().parents_of(id).await?;
+    /// Deletes the option `id` of the version `product_version_id` of the product `product_id` as
+    /// [`Repository::delete`] does and returns the storage keys of the files it removes. Fails with
+    /// [`Error::NotFound`] when the product has no such version or the version no such option.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(&mut self, id: ProductVersionOptionId) -> Result<Vec<String>, Error> {
+        let (product_id, product_version_id) = self.parent;
+        let mut transaction = self.connection.begin().await?;
 
-        let (option, _) = self
+        transaction
             .repository::<ProductVersionOption>()
-            .update_of(product_id, product_version_id, id, patch)
+            .of((product_id, product_version_id))
+            .lock(id)
             .await?;
 
-        Ok(option)
+        let removed_file_keys = transaction
+            .repository::<ProductVariant>()
+            .delete_unpicked(id, &[])
+            .await?;
+
+        sqlx::query(
+            "DELETE FROM product_version_options USING product_versions v WHERE product_version_options.id = $1 AND \
+             v.id = product_version_id AND v.product_id = $2 AND v.id = $3",
+        )
+        .bind(id)
+        .bind(product_id)
+        .bind(product_version_id)
+        .execute(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
     }
 
-    /// Deletes the option for good, with the variants taking one of its values and their photos unless something else
-    /// holds them.
-    async fn delete(&mut self, id: ProductVersionOptionId) -> Result<(), Error> {
-        let (product_id, product_version_id) = self.repository::<ProductVersionOption>().parents_of(id).await?;
+    /// Locks the option `id` of the version `product_version_id` of the product `product_id` until the transaction
+    /// ends. Fails with [`Error::NotFound`] when the product has no such version or the version no such option.
+    async fn lock(&mut self, id: ProductVersionOptionId) -> Result<(), Error> {
+        let (product_id, product_version_id) = self.parent;
 
-        self.repository::<ProductVersionOption>()
-            .delete_of(product_id, product_version_id, id)
+        self.connection
+            .repository::<ProductVersion>()
+            .lock(Some(product_id), product_version_id)
             .await?;
+
+        let _locked: ProductVersionOptionId = sqlx::query_scalar(
+            "SELECT product_version_options.id FROM product_version_options \
+             JOIN product_versions ON product_versions.id = product_version_options.product_version_id \
+             WHERE product_version_options.id = $1 AND product_version_id = $2 AND product_versions.product_id = $3 \
+             FOR UPDATE OF product_version_options",
+        )
+        .bind(id)
+        .bind(product_version_id)
+        .bind(product_id)
+        .fetch_optional(self.connection.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
 
         Ok(())
     }

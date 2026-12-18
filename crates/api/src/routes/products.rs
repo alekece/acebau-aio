@@ -2,15 +2,14 @@
 //! recipes, what they cost to make and the margins they leave.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
+    ChildRepository, Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileId, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile, NewProductVersionOption,
         NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
-        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
-        ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionOptionsExt, ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
-        SkuPreview, SkuPreviewRequest,
+        ProductVersionFilePatch, ProductVersionId, ProductVersionOption, ProductVersionOptionId,
+        ProductVersionOptionPatch, ProductVersionOptionsExt, ProductVersionPatch, RecipeLine, RecipeLineId,
+        RecipeLinePatch, SkuPreview, SkuPreviewRequest,
     },
     types::SkuBuilder,
     views::{
@@ -182,10 +181,7 @@ pub async fn list_product_versions(
 
     transaction.repository::<Product>().ensure_exists(product_id).await?;
 
-    let versions = transaction
-        .repository::<ProductVersion>()
-        .find(ProductVersionFilter::from_product(product_id))
-        .await?;
+    let versions = transaction.repository::<ProductVersion>().of(product_id).find().await?;
 
     transaction.commit().await?;
 
@@ -220,7 +216,8 @@ pub async fn create_product_version(
 ) -> Result<(StatusCode, Json<ProductVersionRecord>), ErrorResponse> {
     let record = database
         .repository::<ProductVersion>()
-        .insert(&(product_id, new))
+        .of(product_id)
+        .insert(&new)
         .await?;
 
     Ok((StatusCode::CREATED, Json(record)))
@@ -247,7 +244,8 @@ pub async fn get_product_version(
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let record = database
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .of(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     Ok(Json(record))
@@ -280,7 +278,8 @@ pub async fn update_product_version(
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVersion>()
-        .update_of(product_id, product_version_id, patch)
+        .of(product_id)
+        .update_with_removed_file_keys(product_version_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -310,7 +309,8 @@ pub async fn get_product_version_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<ProductVersion>()
-        .deletion_impact_of(product_id, product_version_id)
+        .of(product_id)
+        .deletion_impact(product_version_id)
         .await?;
 
     Ok(Json(impacts))
@@ -343,7 +343,8 @@ pub async fn delete_product_version(
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVersion>()
-        .delete_of(product_id, product_version_id, query.replacement_id)
+        .of(product_id)
+        .delete_with_removed_file_keys(product_version_id, query.replacement_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -377,7 +378,8 @@ pub async fn get_product_version_figures(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .of(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let version_figures = transaction
@@ -415,12 +417,14 @@ pub async fn list_product_version_files(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .of(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let files = transaction
         .repository::<ProductVersionFile>()
-        .find(ProductVersionFileFilter::from_product_version(product_version_id))
+        .of((product_id, product_version_id))
+        .find()
         .await?;
 
     transaction.commit().await?;
@@ -452,19 +456,11 @@ pub async fn add_product_version_file(
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVersionFile>,
 ) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
-        .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
-        .await?;
-
-    let record = transaction
+    let record = database
         .repository::<ProductVersionFile>()
-        .insert(&(product_version_id, new))
+        .of((product_id, product_version_id))
+        .insert(&new)
         .await?;
-
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -494,7 +490,8 @@ pub async fn update_product_version_file(
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let record = database
         .repository::<ProductVersionFile>()
-        .update_of(product_id, product_version_id, file_id, patch)
+        .of((product_id, product_version_id))
+        .update(file_id, patch)
         .await?;
 
     Ok(Json(record))
@@ -523,7 +520,8 @@ pub async fn delete_product_version_file(
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVersionFile>()
-        .delete_of(product_id, product_version_id, file_id)
+        .of((product_id, product_version_id))
+        .delete_with_removed_file_keys(file_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -554,12 +552,14 @@ pub async fn list_product_version_options(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .of(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let options = transaction
         .repository::<ProductVersionOption>()
-        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .of((product_id, product_version_id))
+        .find()
         .await?;
 
     transaction.commit().await?;
@@ -589,19 +589,11 @@ pub async fn add_product_version_option(
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVersionOption>,
 ) -> Result<(StatusCode, Json<ProductVersionOptionRecord>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
-        .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
-        .await?;
-
-    let record = transaction
+    let record = database
         .repository::<ProductVersionOption>()
-        .insert(&(product_version_id, new))
+        .of((product_id, product_version_id))
+        .insert(&new)
         .await?;
-
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -639,7 +631,8 @@ pub async fn update_product_version_option(
 ) -> Result<Json<ProductVersionOptionRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVersionOption>()
-        .update_of(product_id, product_version_id, product_version_option_id, patch)
+        .of((product_id, product_version_id))
+        .update_with_removed_file_keys(product_version_option_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -675,7 +668,8 @@ pub async fn delete_product_version_option(
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVersionOption>()
-        .delete_of(product_id, product_version_id, product_version_option_id)
+        .of((product_id, product_version_id))
+        .delete_with_removed_file_keys(product_version_option_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -711,12 +705,14 @@ pub async fn list_product_variants(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .of(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let variants = transaction
         .repository::<ProductVariant>()
-        .find(filter.with_product_version(product_version_id))
+        .of((product_id, product_version_id))
+        .find_filtered(filter)
         .await?;
 
     transaction.commit().await?;
@@ -752,53 +748,11 @@ pub async fn add_product_variant(
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVariant>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
-        .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
-        .await?;
-
-    let options = transaction
-        .repository::<ProductVersionOption>()
-        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
-        .await?;
-
-    let values = options
-        .sort_values(&new.values)
-        .map_err(Error::from)?
-        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
-
-    let spec = transaction
-        .view::<SkuSpec>()
-        .find(
-            SkuSpecFilter::from_product_version(product_version_id)
-                .for_values(&values)
-                .embed_others(),
-        )
-        .await?
-        .pop()
-        .ok_or(Error::NotFound)?;
-
-    let others = spec.others.unwrap_or_default();
-
-    let sku = SkuBuilder::new(&spec.pattern)
-        .collection(spec.collection)
-        .category(spec.category)
-        .name(spec.name)
-        .values(spec.values)
-        .numbered(&others.skus)
-        .build()
-        .ok_or(Error::from(ProductVariantError::NoSku))?;
-
-    let new = NewProductVariant { sku: Some(sku), ..new };
-
-    let record = transaction
+    let record = database
         .repository::<ProductVariant>()
-        .insert(&(product_version_id, new))
+        .of((product_id, product_version_id))
+        .insert(&new)
         .await?;
-
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -833,12 +787,14 @@ pub async fn preview_product_variant_sku(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .of(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let options = transaction
         .repository::<ProductVersionOption>()
-        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .of((product_id, product_version_id))
+        .find()
         .await?;
 
     let Some(values) = options.sort_values(&request.values).map_err(Error::from)? else {
@@ -903,53 +859,11 @@ pub async fn copy_product_variant(
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
+    let record = database
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .of((product_id, product_version_id))
+        .copy(product_variant_id, copy)
         .await?;
-
-    let options = transaction
-        .repository::<ProductVersionOption>()
-        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
-        .await?;
-
-    let values = options
-        .sort_values(&copy.values)
-        .map_err(Error::from)?
-        .ok_or(Error::from(ProductVariantError::InvalidValues))?;
-
-    let spec = transaction
-        .view::<SkuSpec>()
-        .find(
-            SkuSpecFilter::from_product_version(product_version_id)
-                .for_values(&values)
-                .embed_others(),
-        )
-        .await?
-        .pop()
-        .ok_or(Error::NotFound)?;
-
-    let others = spec.others.unwrap_or_default();
-
-    let sku = SkuBuilder::new(&spec.pattern)
-        .collection(spec.collection)
-        .category(spec.category)
-        .name(spec.name)
-        .values(spec.values)
-        .numbered(&others.skus)
-        .build()
-        .ok_or(Error::from(ProductVariantError::NoSku))?;
-
-    let copy = ProductVariantCopy { sku: Some(sku), ..copy };
-
-    let record = transaction
-        .repository::<ProductVariant>()
-        .copy_of(product_id, product_version_id, product_variant_id, copy)
-        .await?;
-
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -978,7 +892,8 @@ pub async fn get_product_variant(
 
     let record = transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .of((product_id, product_version_id))
+        .fetch_by_id(product_variant_id)
         .await?;
 
     transaction.commit().await?;
@@ -1016,7 +931,8 @@ pub async fn update_product_variant(
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let (record, removed_file_keys) = database
         .repository::<ProductVariant>()
-        .update_of(product_id, product_version_id, product_variant_id, patch)
+        .of((product_id, product_version_id))
+        .update_with_removed_file_keys(product_variant_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -1047,7 +963,8 @@ pub async fn delete_product_variant(
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<ProductVariant>()
-        .delete_of(product_id, product_version_id, product_variant_id)
+        .of((product_id, product_version_id))
+        .delete_with_removed_file_keys(product_variant_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -1082,12 +999,14 @@ pub async fn regenerate_product_variant_sku(
 
     let variant = transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .of((product_id, product_version_id))
+        .fetch_by_id(product_variant_id)
         .await?;
 
     let options = transaction
         .repository::<ProductVersionOption>()
-        .find(ProductVersionOptionFilter::from_product_version(product_version_id))
+        .of((product_id, product_version_id))
+        .find()
         .await?;
 
     let values = options
@@ -1117,7 +1036,8 @@ pub async fn regenerate_product_variant_sku(
 
     let (record, _) = transaction
         .repository::<ProductVariant>()
-        .update_of(product_id, product_version_id, product_variant_id, patch)
+        .of((product_id, product_version_id))
+        .update_with_removed_file_keys(product_variant_id, patch)
         .await?;
 
     transaction.commit().await?;
@@ -1156,7 +1076,8 @@ pub async fn get_product_variant_cost(
 
     transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .of((product_id, product_version_id))
+        .fetch_by_id(product_variant_id)
         .await?;
 
     let variant_cost = transaction
@@ -1199,7 +1120,8 @@ pub async fn get_product_variant_figures(
 
     transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .of((product_id, product_version_id))
+        .fetch_by_id(product_variant_id)
         .await?;
 
     let variant_figures = transaction
@@ -1239,12 +1161,14 @@ pub async fn list_recipe_lines(
 
     transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .of((product_id, product_version_id))
+        .fetch_by_id(product_variant_id)
         .await?;
 
     let lines = transaction
         .repository::<RecipeLine>()
-        .find(RecipeLineFilter::from_product_variant(product_variant_id))
+        .of((product_id, product_version_id, product_variant_id))
+        .find()
         .await?;
 
     transaction.commit().await?;
@@ -1278,19 +1202,11 @@ pub async fn add_recipe_line(
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(new): Json<NewRecipeLine>,
 ) -> Result<(StatusCode, Json<RecipeLineRecord>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
-        .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
-        .await?;
-
-    let record = transaction
+    let record = database
         .repository::<RecipeLine>()
-        .insert(&(product_variant_id, new))
+        .of((product_id, product_version_id, product_variant_id))
+        .insert(&new)
         .await?;
-
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -1329,13 +1245,8 @@ pub async fn update_recipe_line(
 ) -> Result<Json<RecipeLineRecord>, ErrorResponse> {
     let record = database
         .repository::<RecipeLine>()
-        .update_of(
-            product_id,
-            product_version_id,
-            product_variant_id,
-            recipe_line_id,
-            patch,
-        )
+        .of((product_id, product_version_id, product_variant_id))
+        .update(recipe_line_id, patch)
         .await?;
 
     Ok(Json(record))
@@ -1369,7 +1280,8 @@ pub async fn delete_recipe_line(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<RecipeLine>()
-        .delete_of(product_id, product_version_id, product_variant_id, recipe_line_id)
+        .of((product_id, product_version_id, product_variant_id))
+        .delete(recipe_line_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)
@@ -1820,18 +1732,19 @@ mod tests {
             "the current version is one of the product's own"
         );
 
-        for uri in [
-            format!("{other_uri}/versions/{}", v1["id"]),
-            format!("{other_uri}/versions/{}", v1["id"]),
-        ] {
-            let (status, _) = app.get(&uri).await;
+        let elsewhere = format!("{other_uri}/versions/{}", v1["id"]);
+        let before = app.get(&v1_uri).await;
 
-            assert_eq!(
-                status,
-                StatusCode::NOT_FOUND,
-                "a version is found only under its product"
-            );
+        for (status, error) in [
+            app.get(&elsewhere).await,
+            app.json("PATCH", &elsewhere, &json!({ "price": "99" })).await,
+            app.delete(&elsewhere).await,
+            app.json("POST", "/api/products/0/versions", &first).await,
+        ] {
+            assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+            assert_eq!(error["code"], "not_found");
         }
+        assert_eq!(app.get(&v1_uri).await, before);
 
         let (status, _) = app.get("/api/products/0/versions").await;
 
@@ -2080,6 +1993,16 @@ mod tests {
             StatusCode::NOT_FOUND,
             "a file is reached only through its own product's version"
         );
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("/api/products/{}/versions/0/files", other["id"]),
+                &json!({ "file_id": notice["id"], "file_type": { "name": "Visuel" } }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+        assert_eq!(error["code"], "not_found");
 
         let (status, error) = app.delete(&elsewhere).await;
 
@@ -2563,6 +2486,17 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert_eq!(app.delete(&elsewhere).await.0, StatusCode::NOT_FOUND);
+
+        let (status, error) = app
+            .json(
+                "POST",
+                "/api/products/0/versions/0/options",
+                &json!({ "referential_id": taille }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+        assert_eq!(error["code"], "not_found");
+        assert_eq!(app.get(&format!("{lampe}/options")).await.1, json!([recoloured]));
 
         let (status, _) = app.delete(&option_uri).await;
         let (_, options) = app.get(&format!("{lampe}/options")).await;
@@ -3118,6 +3052,22 @@ mod tests {
 
         assert_eq!(app.get(&elsewhere_uri).await.0, StatusCode::NOT_FOUND);
         assert_eq!(app.delete(&elsewhere_uri).await.0, StatusCode::NOT_FOUND);
+
+        for (status, error) in [
+            app.json("POST", "/api/products/0/versions/0/variants", &json!({ "values": [] }))
+                .await,
+            app.json(
+                "POST",
+                &format!("{elsewhere_uri}/copies"),
+                &json!({ "values": variant["values"] }),
+            )
+            .await,
+            app.json("PATCH", &elsewhere_uri, &json!({ "archived": true })).await,
+        ] {
+            assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+            assert_eq!(error["code"], "not_found");
+        }
+        assert_eq!(app.get(&variant_uri).await.1, variant);
 
         let (status, _) = app.delete(&variant_uri).await;
 
@@ -4102,6 +4052,13 @@ mod tests {
 
         assert_eq!(recipe_before.len(), 4, "a piece can be printed in two filaments");
 
+        let (status, error) = app
+            .json("POST", &format!("{v1}/variants/0/recipe-lines"), &cable_line)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+        assert_eq!(error["code"], "not_found");
+        assert_eq!(recipe(&app, &variant_uri).await, recipe_before);
+
         for new in [cable_line, piece_line(&elements.filament)] {
             let (status, error) = app.json("POST", &lines_uri, &new).await;
 
@@ -4332,6 +4289,27 @@ mod tests {
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" }, "name": "Mini" }),
         )
         .await;
+        let elsewhere = moka_uri.replace(&v1, &other_uri);
+        let other_line = format!("{elsewhere}/recipe-lines/{}", base["id"]);
+
+        for (status, error) in [
+            app.json(
+                "POST",
+                &format!("{elsewhere}/recipe-lines"),
+                &json!({
+                    "kind": "material", "material_id": elements.cable["id"], "quantity": "3"
+                }),
+            )
+            .await,
+            app.json("PATCH", &other_line, &json!({ "kind": "printed_piece", "count": 9 }))
+                .await,
+            app.delete(&other_line).await,
+        ] {
+            assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+            assert_eq!(error["code"], "not_found");
+        }
+        assert_eq!(recipe(&app, &moka_uri).await, recipe_of_moka);
+
         let (status, error) = app
             .json(
                 "POST",

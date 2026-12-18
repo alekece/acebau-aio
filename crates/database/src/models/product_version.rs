@@ -14,8 +14,8 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
+    Child, ChildRepository, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle,
+    Identity, IsolationLevel, ReadOnlyRepository, Record, ReplacementError, Repository, Scoped, SqlCompat,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{
@@ -230,6 +230,10 @@ impl Identity for ProductVersion {
     type Id = ProductVersionId;
 }
 
+impl Child for ProductVersion {
+    type Parent = ProductId;
+}
+
 impl Entity for ProductVersion {
     type New = (ProductId, NewProductVersion);
     type Patch = ProductVersionPatch;
@@ -304,17 +308,24 @@ impl FromRow<'_, PgRow> for ProductVersionMetadata {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
-    /// The version `id` of the product `product_id`. Fails with [`Error::NotFound`] when the product has no such
+    /// Locks the version `product_version_id` of the product `product_id`, or of any product without it, until the
+    /// transaction ends, so its variants change one at a time. Fails with [`Error::NotFound`] when there is no such
     /// version.
-    pub async fn fetch_of(
+    pub(super) async fn lock(
         mut self,
-        product_id: ProductId,
-        id: ProductVersionId,
-    ) -> Result<Record<ProductVersion>, Error> {
-        ProductVersion::query(ProductVersionFilter::from_product(product_id), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+        product_id: Option<ProductId>,
+        product_version_id: ProductVersionId,
+    ) -> Result<(), Error> {
+        let _locked: ProductVersionId = sqlx::query_scalar(
+            "SELECT id FROM product_versions WHERE id = $1 AND ($2::bigint IS NULL OR product_id = $2) FOR UPDATE",
+        )
+        .bind(product_version_id)
+        .bind(product_id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        Ok(())
     }
 
     /// The current version of the product `product_id`, locked until the transaction ends so its variants stay as
@@ -425,14 +436,129 @@ impl<C: Connection> Repository<ProductVersion> for C {
         &mut self,
         (product_id, new): &(ProductId, NewProductVersion),
     ) -> Result<Record<ProductVersion>, Error> {
-        let mut transaction = self.begin().await?;
+        self.repository::<ProductVersion>().of(*product_id).insert(new).await
+    }
 
-        let product = transaction.repository::<Product>().lock(*product_id).await?;
+    /// Changes the version as [`Repository::update`] does, deleting the 3D model it gives up unless something else
+    /// holds it. Fails with [`Error::InvalidValue`] when the 3D model is not a 3MF, STEP or STL file, and with
+    /// [`Error::ForeignKeyViolation`] when it or the environment does not exist.
+    async fn update(
+        &mut self,
+        id: ProductVersionId,
+        patch: ProductVersionPatch,
+    ) -> Result<Record<ProductVersion>, Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        let (version, _) = self
+            .repository::<ProductVersion>()
+            .of(product_id)
+            .update_with_removed_file_keys(id, patch)
+            .await?;
+
+        Ok(version)
+    }
+
+    /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
+    /// something else holds them; deleting the product's last version deletes the product. Fails with
+    /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
+    /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
+    /// [`Repository::replace`] deletes it.
+    async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        self.repository::<ProductVersion>()
+            .of(product_id)
+            .delete_with_removed_file_keys(id, None)
+            .await?;
+
+        Ok(())
+    }
+
+    /// Its variants, which are part of it, and its product when it is the product's last version.
+    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let product_id = transaction
+            .repository::<ProductVersion>()
+            .fetch_by_id(id)
+            .await?
+            .product_id;
+
+        let impact = transaction
+            .repository::<ProductVersion>()
+            .of(product_id)
+            .deletion_impact(id)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(impact)
+    }
+
+    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
+    /// it with its variants.
+    async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        self.repository::<ProductVersion>()
+            .of(product_id)
+            .delete_with_removed_file_keys(id, Some(replacement_id))
+            .await?;
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> ChildRepository<ProductVersion> for Scoped<'_, C, ProductVersion> {
+    type New = NewProductVersion;
+
+    async fn find(&mut self) -> Result<Vec<Record<ProductVersion>>, Error> {
+        Ok(
+            ProductVersion::query(ProductVersionFilter::from_product(self.parent), None, 0, None)
+                .fetch_all(self.connection.executor())
+                .await?,
+        )
+    }
+
+    async fn fetch_by_id(&mut self, id: ProductVersionId) -> Result<Record<ProductVersion>, Error> {
+        ProductVersion::query(ProductVersionFilter::from_product(self.parent), Some(&[id]), 0, None)
+            .fetch_optional(self.connection.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    /// What deleting the version `id` of the product `product_id` deletes with it, as
+    /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] when the product has no such version.
+    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT impacts.* FROM product_versions AS version \
+             LEFT JOIN LATERAL ( SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             WHERE variants.product_version_id = version.id \
+             UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
+             WHERE items.kind = 'product' AND items.id = version.product_id AND NOT EXISTS ( \
+                 SELECT FROM product_versions WHERE product_id = version.product_id AND id <> version.id \
+             ) \
+             ) AS impacts ON true WHERE version.product_id = $1 AND version.id = $2 \
+             ORDER BY impacts.kind, impacts.label, impacts.id",
+        )))
+        .bind(self.parent)
+        .bind(id)
+        .fetch_all(self.connection.executor())
+        .await?;
+
+        DeletionImpact::from_child_rows(rows)
+    }
+
+    async fn insert(&mut self, new: &NewProductVersion) -> Result<Record<ProductVersion>, Error> {
+        let product_id = self.parent;
+        let mut transaction = self.connection.begin().await?;
+
+        let product = transaction.repository::<Product>().lock(product_id).await?;
         let number = Positive::new(product.last_version_number.map_or(0, |number| *number) + 1)?;
 
         let source = transaction
             .repository::<ProductVersion>()
-            .current_of(*product_id)
+            .current_of(product_id)
             .await?;
 
         let copied = source.as_ref().filter(|_| new.copy_files);
@@ -443,7 +569,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
         };
 
         let version = ProductVersion {
-            product_id: *product_id,
+            product_id,
             number,
             price: new
                 .price
@@ -474,7 +600,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
 
         let id = sqlx::query_scalar(
             "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
-             description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+             description, model_file_id) SELECT id, $2, $3, $4, $5, $6, $7, $8 FROM products WHERE id = $1 RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
@@ -520,72 +646,36 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(Record { id, data: version })
     }
 
-    /// Changes the version as [`Repository::update`] does, deleting the 3D model it gives up unless something else
-    /// holds it. Fails with [`Error::InvalidValue`] when the 3D model is not a 3MF, STEP or STL file, and with
-    /// [`Error::ForeignKeyViolation`] when it or the environment does not exist.
     async fn update(
         &mut self,
         id: ProductVersionId,
         patch: ProductVersionPatch,
     ) -> Result<Record<ProductVersion>, Error> {
-        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
-
-        let (version, _) = self
-            .repository::<ProductVersion>()
-            .update_of(product_id, id, patch)
-            .await?;
-
-        Ok(version)
+        Ok(self.update_with_removed_file_keys(id, patch).await?.0)
     }
 
-    /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
-    /// something else holds them; deleting the product's last version deletes the product. Fails with
-    /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
-    /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
-    /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
-        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
-
-        self.repository::<ProductVersion>()
-            .delete_of(product_id, id, None)
-            .await?;
-
+        self.delete_with_removed_file_keys(id, None).await?;
         Ok(())
     }
 
-    /// Its variants, which are part of it, and its product when it is the product's last version.
-    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
-        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
-
-        self.repository::<ProductVersion>()
-            .deletion_impact_of(product_id, id)
-            .await
-    }
-
-    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
-    /// it with its variants.
     async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
-        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
-
-        self.repository::<ProductVersion>()
-            .delete_of(product_id, id, Some(replacement_id))
-            .await?;
-
+        self.delete_with_removed_file_keys(id, Some(replacement_id)).await?;
         Ok(())
     }
 }
 
-impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
+impl<C: Connection> Scoped<'_, C, ProductVersion> {
     /// Changes the version `id` of the product `product_id` as [`Repository::update`] does and returns the storage
     /// keys of the files it removes. Fails with [`Error::NotFound`] when the product has no such version.
     /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn update_of(
-        mut self,
-        product_id: ProductId,
+    pub async fn update_with_removed_file_keys(
+        &mut self,
         id: ProductVersionId,
         patch: ProductVersionPatch,
     ) -> Result<(Record<ProductVersion>, Vec<String>), Error> {
-        let mut transaction = self.begin().await?;
+        let product_id = self.parent;
+        let mut transaction = self.connection.begin().await?;
 
         let stored: ProductVersion =
             sqlx::query_as("SELECT * FROM product_versions WHERE id = $1 AND product_id = $2 FOR UPDATE")
@@ -623,7 +713,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
 
         sqlx::query(
             "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, environment_id = $5, \
-             description = $6, model_file_id = $7 WHERE id = $1",
+             description = $6, model_file_id = $7 WHERE id = $1 AND product_id = $8",
         )
         .bind(id)
         .bind(version.price)
@@ -632,6 +722,7 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         .bind(version.environment_id)
         .bind(&version.description)
         .bind(version.model_file_id)
+        .bind(product_id)
         .execute(transaction.executor())
         .await?;
 
@@ -654,13 +745,13 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
     /// removes. Fails with [`Error::NotFound`] when the product has no such version, and with
     /// [`ReplacementError::Unknown`] when the replacement is no other version of the product. After the outermost
     /// transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_of(
-        mut self,
-        product_id: ProductId,
+    pub async fn delete_with_removed_file_keys(
+        &mut self,
         id: ProductVersionId,
         replacement_id: Option<ProductVersionId>,
     ) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
+        let product_id = self.parent;
+        let mut transaction = self.connection.begin().await?;
         let product = transaction.repository::<Product>().lock(product_id).await?;
 
         let model_file_id: Option<FileId> = sqlx::query_scalar(
@@ -676,10 +767,8 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
 
         match replacement_id {
             Some(replacement_id) => {
-                let found = transaction
-                    .repository::<ProductVersion>()
-                    .fetch_of(product_id, replacement_id);
-                Replacement::check(id, replacement_id, found).await?;
+                let mut versions = transaction.repository::<ProductVersion>().of(product_id);
+                Replacement::check(id, replacement_id, versions.fetch_by_id(replacement_id)).await?;
 
                 if is_current {
                     sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
@@ -730,8 +819,9 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .execute(transaction.executor())
                 .await?;
         } else {
-            sqlx::query("DELETE FROM product_versions WHERE id = $1")
+            sqlx::query("DELETE FROM product_versions WHERE id = $1 AND product_id = $2")
                 .bind(id)
+                .bind(product_id)
                 .execute(transaction.executor())
                 .await?;
         }
@@ -743,40 +833,6 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         transaction.commit().await?;
 
         Ok(removed_file_keys)
-    }
-
-    /// What deleting the version `id` of the product `product_id` deletes with it, as
-    /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] when the product has no such version.
-    pub async fn deletion_impact_of(
-        mut self,
-        product_id: ProductId,
-        id: ProductVersionId,
-    ) -> Result<Vec<DeletionImpact>, Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        transaction
-            .repository::<ProductVersion>()
-            .fetch_of(product_id, id)
-            .await?;
-
-        let rows = sqlx::query_as(AssertSqlSafe(format!(
-            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
-             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
-             WHERE variants.product_version_id = $2 \
-             UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
-             WHERE items.kind = 'product' AND items.id = $1 AND NOT EXISTS ( \
-                 SELECT FROM product_versions WHERE product_id = $1 AND id <> $2 \
-             ) \
-             ORDER BY kind, label, id",
-        )))
-        .bind(product_id)
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -874,7 +930,8 @@ mod tests {
 
         let removed_file_keys = database
             .repository::<ProductVersion>()
-            .delete_of(desk.id, v1.id, None)
+            .of(desk.id)
+            .delete_with_removed_file_keys(v1.id, None)
             .await
             .unwrap();
 
