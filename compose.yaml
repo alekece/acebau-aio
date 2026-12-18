@@ -1,6 +1,6 @@
 # `docker compose up -d --wait database` for development; `docker compose up --build` runs the whole app
 # at http://localhost:8080, where Caddy serves the web app and forwards `/api` to the API. Local-only synthetic
-# credentials.
+# credentials. `DATABASE_PORT` publishes the database on another port than 5432.
 services:
   database:
     image: postgres:19-alpine
@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: acebau-local-only
       POSTGRES_DB: acebau
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DATABASE_PORT:-5432}:5432"
     volumes:
       - database:/var/lib/postgresql
     healthcheck:
