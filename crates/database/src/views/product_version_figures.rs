@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use acebau_unit::Price;
+use acebau_unit::{Exact, Price};
 #[cfg(feature = "serde")]
 use serde::Serialize;
 
@@ -99,7 +99,10 @@ impl ProductVersionFigures {
 
         Self {
             product_version_id: version.id,
-            labour_cost: version.labour_cost(environment).carried().ok(),
+            labour_cost: Exact::from(*environment.labour_rate)
+                .times(Exact::from(*version.labour_time))
+                .carried()
+                .ok(),
             price: Span::new(active.iter().map(|figures| figures.price)),
             reseller_price: Span::new(active.iter().map(|figures| figures.reseller_price)),
             manufacturing_cost: Span::new(

@@ -539,7 +539,7 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
 
                 let production = Production {
                     environment_id: version.environment_id,
-                    labour_cost: version.labour_cost(environment),
+                    labour_cost: Exact::from(*environment.labour_rate).times(Exact::from(*version.labour_time)),
                 };
 
                 Some((version.id, production))
