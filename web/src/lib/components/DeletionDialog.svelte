@@ -177,10 +177,12 @@
 		class="data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-3xl"
 	>
 		<AlertDialog.Header>
-			<AlertDialog.Title>{title}</AlertDialog.Title>
-			<AlertDialog.Description class="flex items-center gap-1.5">
-				{rows?.length ? m.deletion_description_impact() : m.deletion_description()}
+			<AlertDialog.Title class="flex items-center gap-1.5">
+				{title}
 				{#if rows?.length}<Hint hint={m.deletion_hint()} />{/if}
+			</AlertDialog.Title>
+			<AlertDialog.Description>
+				{rows?.length ? m.deletion_description_impact() : m.deletion_description()}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 
