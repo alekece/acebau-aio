@@ -4,6 +4,8 @@
 //! The `serde` feature reads and writes the model types, and the `utoipa` feature describes them in OpenAPI
 //! documents.
 
+#![recursion_limit = "256"]
+
 mod child;
 mod database;
 mod entity;

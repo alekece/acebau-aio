@@ -417,7 +417,11 @@ impl<C: Connection> Children<'_, C, ReferentialEntry> {
         let referential_id = self.parent;
 
         sqlx::query_scalar::<_, ReferentialEntryId>(
-            "SELECT id FROM referential_entries WHERE id = $1 AND referential_id = $2 FOR UPDATE",
+            "WITH parent AS MATERIALIZED ( \
+                 SELECT id FROM referentials WHERE id = $2 FOR UPDATE \
+             ) \
+             SELECT entry.id FROM referential_entries entry JOIN parent ON parent.id = entry.referential_id \
+             WHERE entry.id = $1 FOR UPDATE OF entry",
         )
         .bind(id)
         .bind(referential_id)

@@ -2,7 +2,7 @@ use std::{collections::HashMap, future::Future, hash::Hash, num::NonZeroUsize};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, ReadOnlyRepository,
-    Record, ReplacementError, Repository, Transaction, replacement::Replacement,
+    Record, ReplacementError, Repository, Transaction, Validated, replacement::Replacement,
 };
 
 /// A record addressed through [`Child`] when its identity must include its parent chain.
@@ -75,6 +75,10 @@ impl<E: ChildOf> Identity for Child<E> {
 impl<E: ChildOf<Base = E> + Entity> Entity for Child<E> {
     type New = (E::Parent, E::Input);
     type Patch = E::Patch;
+
+    fn validate(self) -> Result<Validated<Self>, Error> {
+        <E as Entity>::validate(self.0).map(|entity| Validated::new(Self(entity.into_inner())))
+    }
 }
 
 impl<E: ChildOf> Child<E> {
@@ -129,7 +133,10 @@ where
     type Filter = Option<E::Parent>;
 
     async fn find(&mut self, parent: Self::Filter) -> Result<Vec<Record<Child<E>>>, Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let mut transaction = match parent {
+            Some(_) => self.begin().await?,
+            None => self.begin_with(IsolationLevel::RepeatableRead).await?,
+        };
         let children = if let Some(parent) = parent {
             E::lock_parent(parent, &mut transaction).await?;
             transaction
@@ -370,6 +377,38 @@ mod tests {
             db.repository::<ReferentialEntry>().fetch_by_id(id).await,
             Err(Error::NotFound)
         ));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_scoped_list_joins_a_read_committed_transaction(pool: PgPool) {
+        let mut db = Database::from(pool);
+        let parent = db
+            .repository::<Referential>()
+            .insert(&referential("Finish"))
+            .await
+            .unwrap()
+            .id;
+        let mut transaction = db.begin().await.unwrap();
+        let child = transaction
+            .repository::<ReferentialEntry>()
+            .child(parent)
+            .insert(&NewReferentialEntry {
+                name: name("Matte"),
+                code: None,
+                shade: None,
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            transaction
+                .repository::<ReferentialEntry>()
+                .child(parent)
+                .find()
+                .await
+                .unwrap(),
+            [child]
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

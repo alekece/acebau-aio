@@ -361,6 +361,44 @@ impl ChildOf for Offer {
         ids: &[Self::Id],
         tx: &mut Transaction<'_>,
     ) -> Result<std::collections::HashMap<Self::Id, Self::Parent>, Error> {
+        let rows = sqlx::query(
+            "SELECT id, material_id, filament_id \
+             FROM offers \
+             WHERE id = ANY($1)",
+        )
+        .bind(ids)
+        .fetch_all(tx.executor())
+        .await?;
+        let parents: Vec<(OfferId, OfferItem)> = rows
+            .into_iter()
+            .map(|row: PgRow| Ok((row.try_get("id")?, OfferItem::from_row(&row)?)))
+            .collect::<Result<_, sqlx::Error>>()?;
+        let mut materials: Vec<_> = parents
+            .iter()
+            .filter_map(|(_, parent)| match parent {
+                OfferItem::Material(id) => Some(*id),
+                OfferItem::Filament(_) => None,
+            })
+            .collect();
+        let mut filaments: Vec<_> = parents
+            .iter()
+            .filter_map(|(_, parent)| match parent {
+                OfferItem::Material(_) => None,
+                OfferItem::Filament(id) => Some(*id),
+            })
+            .collect();
+        materials.sort_unstable();
+        materials.dedup();
+        filaments.sort_unstable();
+        filaments.dedup();
+
+        for id in materials {
+            Self::lock_parent(OfferItem::Material(id), tx).await?;
+        }
+        for id in filaments {
+            Self::lock_parent(OfferItem::Filament(id), tx).await?;
+        }
+
         Ok(sqlx::query(
             "SELECT id, material_id, filament_id \
              FROM offers \
@@ -529,7 +567,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
+        Database, IsolationLevel,
         models::{MaterialUnit, Supplier},
         testing::{assert_repository_contract, name, offer, store_offer_dependencies, store_offers, validated},
         views::{OfferPrice, OfferPriceFilter},
@@ -584,6 +622,39 @@ mod tests {
         assert!(material.validate().is_ok());
         assert!(spool.validate().is_ok());
         assert!(matches!(short_spool.validate(), Err(Error::InvalidValue(_))));
+    }
+
+    #[test]
+    fn a_child_offer_uses_the_offers_validation() {
+        let offer = Offer {
+            item: OfferItem::Filament(FilamentId(1)),
+            brand: Some(NonBlank::new("Acme").unwrap()),
+            ..offer(dec!(19.99), dec!(1000))
+        };
+
+        assert!(matches!(crate::Child(offer).validate(), Err(Error::InvalidValue(_))));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn bulk_child_offer_reads_lock_the_parent(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let id = store_offers(&mut database, &[offer(dec!(12.90), dec!(10))])
+            .await
+            .into_iter()
+            .next()
+            .unwrap();
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+
+        transaction
+            .repository::<crate::Child<Offer>>()
+            .fetch_many(&[(OfferItem::Material(MaterialId(1)), id)])
+            .await
+            .unwrap();
+
+        let locked = sqlx::query("SELECT id FROM materials WHERE id = 1 FOR UPDATE NOWAIT")
+            .execute(&pool)
+            .await;
+        assert!(matches!(locked, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03")));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
