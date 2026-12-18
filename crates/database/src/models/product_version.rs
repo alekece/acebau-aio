@@ -796,7 +796,7 @@ mod tests {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let refusal = |result: Result<Record<ProductVersion>, Error>| match result {
-            Err(Error::InvalidValue(error)) => error.downcast_ref::<ProductVersionError>().copied(),
+            Err(Error::InvalidValue(error)) => Some(error.to_string()),
             _ => None,
         };
         let unplaced = NewProductVersion {
@@ -811,7 +811,7 @@ mod tests {
 
         assert_eq!(
             refusal(without_environment),
-            Some(ProductVersionError::MissingEnvironment)
+            Some(ProductVersionError::MissingEnvironment.to_string())
         );
 
         let workshop = store_environment(&mut database, "Workshop").await;
@@ -827,7 +827,7 @@ mod tests {
 
         assert_eq!(
             refusal(without_labour_time),
-            Some(ProductVersionError::MissingLabourTime)
+            Some(ProductVersionError::MissingLabourTime.to_string())
         );
 
         let v1 = database
@@ -850,7 +850,10 @@ mod tests {
             .insert(&(floor.id, unplaced))
             .await;
 
-        assert_eq!(refusal(among_two), Some(ProductVersionError::MissingEnvironment));
+        assert_eq!(
+            refusal(among_two),
+            Some(ProductVersionError::MissingEnvironment.to_string())
+        );
 
         let v2 = database
             .repository::<ProductVersion>()

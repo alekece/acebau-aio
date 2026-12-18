@@ -496,7 +496,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
         Ok(record)
     }
 
-    /// Changes the line as [`Repository::update`] does. Fails with [`Error::InvalidValue`] when the change is of the other
+    /// Changes the line as [`Repository::update`] does. Fails with [`Error::RecipeLine`] when the change is of the other
     /// kind of element than the line's, with [`Error::ForeignKeyViolation`] when the filament does not exist or the
     /// version is not one of the piece's, and with [`Error::UniqueViolation`] when another line of the variant has its
     /// piece version and filament.
