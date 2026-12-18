@@ -1399,11 +1399,7 @@ mod tests {
 
     /// Creates `product`, checking it is created, and returns it.
     async fn create(app: &TestApp, product: Value) -> Value {
-        let (status, created) = app.json("POST", "/api/products", &product).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-
-        created
+        app.create("/api/products", &product).await
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -1892,15 +1888,6 @@ mod tests {
     /// The start of a 3MF file, which is a ZIP archive.
     const MODEL: &[u8] = b"PK\x03\x04\x14\x00\x00\x00\x08\x003D/3dmodel.model";
 
-    /// Uploads a file named `name` holding `content`, checking it is received, and returns its identifier.
-    async fn upload(app: &TestApp, name: &str, content: &[u8]) -> Value {
-        let (status, file) = app.upload("POST", "/api/files", name, content).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{file}");
-
-        file["id"].clone()
-    }
-
     /// The content of the file `file_id`, checking it downloads.
     async fn content(app: &TestApp, file_id: &Value) -> Vec<u8> {
         let (status, _, content) = app.download(&format!("/api/files/{file_id}/content")).await;
@@ -1951,13 +1938,13 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "{v1}");
 
         let v1_uri = format!("{product_uri}/versions/{}", v1["id"]);
-        let model = upload(app, "Lampe Ondra.3mf", MODEL).await;
+        let model = app.upload_file("Lampe Ondra.3mf", MODEL).await;
         let (status, v1) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
 
         assert_eq!(status, StatusCode::OK, "{v1}");
         assert_eq!(v1["model_file_id"], model);
 
-        let notice = upload(app, "Notice Ondra.pdf", b"%PDF notice").await;
+        let notice = app.upload_file("Notice Ondra.pdf", b"%PDF notice").await;
         let (status, file) = app
             .json(
                 "POST",
@@ -2201,7 +2188,7 @@ mod tests {
             "a removed model is deleted"
         );
 
-        let model = upload(&app, "Lampe Ondra.step", b"ISO-10303-21;").await;
+        let model = app.upload_file("Lampe Ondra.step", b"ISO-10303-21;").await;
         let (status, _) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
 
         assert_eq!(status, StatusCode::OK, "a STEP file is a 3D model");
@@ -2263,12 +2250,12 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "{v1}");
 
         let v1_uri = format!("{versions_uri}/{}", v1["id"]);
-        let model = upload(&app, "Lamp Alpha.3mf", MODEL).await;
+        let model = app.upload_file("Lamp Alpha.3mf", MODEL).await;
         let (status, _) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
 
         assert_eq!(status, StatusCode::OK);
 
-        let manual = upload(&app, "Guide Alpha.pdf", b"%PDF guide").await;
+        let manual = app.upload_file("Guide Alpha.pdf", b"%PDF guide").await;
 
         let (status, _) = app
             .json(
@@ -2280,7 +2267,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED);
 
-        let photo = upload(&app, "Lamp Alpha.png", b"PNG photo").await;
+        let photo = app.upload_file("Lamp Alpha.png", b"PNG photo").await;
         let _ = add_variant(&app, &v1_uri, json!({ "values": [], "photo_file_id": photo })).await;
 
         let (status, v2) = app
@@ -3051,7 +3038,7 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{values}: {error}");
         }
 
-        let photo = upload(&app, "Lampe Ondra L Café.jpg", b"JPEG").await;
+        let photo = app.upload_file("Lampe Ondra L Café.jpg", b"JPEG").await;
         let (variant, variant_uri) = add_variant(
             &app,
             &lampe,
@@ -3194,7 +3181,7 @@ mod tests {
         );
 
         let (_, l_cafe) = app.get(&format!("{v2}/variants/{}", l_cafe["id"])).await;
-        let photo = upload(&app, "L Blé.png", b"PNG").await;
+        let photo = app.upload_file("L Blé.png", b"PNG").await;
         let l_ble_uri = format!("{v2}/variants/{}", l_ble["id"]);
         let (status, _) = app.json("PATCH", &l_ble_uri, &json!({ "photo_file_id": photo })).await;
 
@@ -3261,7 +3248,7 @@ mod tests {
         let app = TestApp::new(pool);
         let (v2, _, [size, colour], [l, cafe, _], [l_cafe, l_ble]) = lampe_ondra_l_cafe_and_l_ble(&app).await;
         let l_uri = format!("/api/referentials/{}/entries/{}", size["referential_id"], l["id"]);
-        let photo = upload(&app, "L Café.png", b"PNG").await;
+        let photo = app.upload_file("L Café.png", b"PNG").await;
         let (status, _) = app
             .json(
                 "PATCH",
@@ -3418,7 +3405,7 @@ mod tests {
         let (_, v2_options) = app.get(&format!("{v2}/options")).await;
         let [size, colour] = [&v2_options[0], &v2_options[1]];
         let [cafe, ble, lin] = [&colours[0], &colours[1], &colours[2]];
-        let photo = upload(&app, "L Blé.png", b"PNG").await;
+        let photo = app.upload_file("L Blé.png", b"PNG").await;
 
         let (l_ble, l_ble_uri) = add_variant(
             &app,
@@ -3690,7 +3677,7 @@ mod tests {
             )
             .await;
         let version_uri = format!("{product_uri}/versions/{}", version["id"]);
-        let photo = upload(&app, "Lampe Ondra Mira.png", b"PNG").await;
+        let photo = app.upload_file("Lampe Ondra Mira.png", b"PNG").await;
 
         let (variant, _) = add_variant(&app, &version_uri, json!({ "values": [], "photo_file_id": photo })).await;
 
@@ -3910,9 +3897,9 @@ mod tests {
         let app = TestApp::new(pool);
         let (product_uri, versions) = velia_with_versions(&app, "Arden", &["100"]).await;
         let version_uri = format!("{product_uri}/versions/{}", versions[0]["id"]);
-        let model = upload(&app, "Velia Arden.3mf", MODEL).await;
-        let notice = upload(&app, "Velia Arden.pdf", b"%PDF notice").await;
-        let photo = upload(&app, "Velia Arden.png", b"PNG").await;
+        let model = app.upload_file("Velia Arden.3mf", MODEL).await;
+        let notice = app.upload_file("Velia Arden.pdf", b"%PDF notice").await;
+        let photo = app.upload_file("Velia Arden.png", b"PNG").await;
 
         let (status, _) = app
             .json("PATCH", &version_uri, &json!({ "model_file_id": model }))

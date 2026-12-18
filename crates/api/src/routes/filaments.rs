@@ -401,11 +401,7 @@ mod tests {
 
     /// Creates `filament`, checking it is created, and returns it.
     async fn create(app: &TestApp, filament: Value) -> Value {
-        let (status, created) = app.json("POST", "/api/filaments", &filament).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-
-        created
+        app.create("/api/filaments", &filament).await
     }
 
     /// The identifier of the filament kind `name`.

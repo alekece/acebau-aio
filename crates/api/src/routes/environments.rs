@@ -402,9 +402,9 @@ mod tests {
         assert_eq!(read, created, "a rejected changeset changes nothing");
     }
 
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn rejected_input_is_not_reflected_in_error_context(pool: PgPool) {
-        let app = TestApp::new(pool);
+    #[tokio::test]
+    async fn rejected_input_is_not_reflected_in_error_context() {
+        let app = TestApp::without_database();
         let mut invalid_body = environment("Local Lorient");
         let rejected_body = "do-not-echo-this-decimal";
         let rejected_path = "do-not-echo-this-identifier";
@@ -523,9 +523,9 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn invalid_page_parameters_are_rejected_as_invalid_input(pool: PgPool) {
-        let app = TestApp::new(pool);
+    #[tokio::test]
+    async fn invalid_page_parameters_are_rejected_as_invalid_input() {
+        let app = TestApp::without_database();
 
         for query in ["offset=15", "limit=0", "limit=ten", "limit=15&offset=-1"] {
             let (status, error) = app.get(&format!("/api/environments?{query}")).await;
@@ -535,24 +535,15 @@ mod tests {
         }
     }
 
-    /// Creates the record `body` at `uri`, checking it is created, and returns it.
-    async fn create(app: &TestApp, uri: &str, body: &Value) -> Value {
-        let (status, created) = app.json("POST", uri, body).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-
-        created
-    }
-
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_an_environment_lists_then_deletes_its_machines_and_the_product_versions_made_there(pool: PgPool) {
         let app = TestApp::new(pool);
-        let workshop = create(&app, "/api/environments", &environment("Atelier")).await;
-        let annex = create(&app, "/api/environments", &environment("Annexe")).await;
+        let workshop = app.create("/api/environments", &environment("Atelier")).await;
+        let annex = app.create("/api/environments", &environment("Annexe")).await;
         let uri = format!("/api/environments/{}", workshop["id"]);
         let model =
             json!({ "brand": "Bambu Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
-        let model = create(&app, "/api/machine-models", &model).await;
+        let model = app.create("/api/machine-models", &model).await;
         let mut machines = Vec::new();
 
         for nickname in ["Bambi", "Alpha"] {
@@ -565,20 +556,20 @@ mod tests {
                 "printed_time": "0",
             });
 
-            machines.push(create(&app, "/api/machines", &machine).await);
+            machines.push(app.create("/api/machines", &machine).await);
         }
 
         let mut versions = Vec::new();
 
         for (name, environments) in [("Desk", vec![&workshop]), ("Floor", vec![&annex, &workshop])] {
             let product = json!({ "category": { "name": "Lamp" }, "collection": { "name": "Ondra" }, "name": name });
-            let product = create(&app, "/api/products", &product).await;
+            let product = app.create("/api/products", &product).await;
             let versions_uri = format!("/api/products/{}/versions", product["id"]);
 
             for environment in environments {
                 let new = json!({ "price": "120", "labour_time": "1800", "environment_id": environment["id"] });
 
-                versions.push((product.clone(), create(&app, &versions_uri, &new).await));
+                versions.push((product.clone(), app.create(&versions_uri, &new).await));
             }
         }
 
@@ -587,12 +578,14 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{photo}");
 
-        let size = create(&app, "/api/referentials", &json!({ "name": "Taille", "shape": "code" })).await;
+        let size = app
+            .create("/api/referentials", &json!({ "name": "Taille", "shape": "code" }))
+            .await;
         let entries_uri = format!("/api/referentials/{}/entries", size["id"]);
-        let medium = create(&app, &entries_uri, &json!({ "name": "M" })).await;
-        let large = create(&app, &entries_uri, &json!({ "name": "L" })).await;
+        let medium = app.create(&entries_uri, &json!({ "name": "M" })).await;
+        let large = app.create(&entries_uri, &json!({ "name": "L" })).await;
         let option = json!({ "referential_id": size["id"], "value_ids": [medium["id"], large["id"]] });
-        let option = create(&app, &format!("{desk_version_uri}/options"), &option).await;
+        let option = app.create(&format!("{desk_version_uri}/options"), &option).await;
         let mut variants = Vec::new();
 
         for (entry, photo_file_id) in [(&medium, Value::Null), (&large, photo["id"].clone())] {
@@ -601,7 +594,7 @@ mod tests {
                 "photo_file_id": photo_file_id,
             });
 
-            variants.push(create(&app, &format!("{desk_version_uri}/variants"), &new).await);
+            variants.push(app.create(&format!("{desk_version_uri}/variants"), &new).await);
         }
 
         let (status, impact) = app.get(&format!("{uri}/deletion-impact")).await;
@@ -729,7 +722,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn an_environment_without_machines_or_versions_touches_nothing(pool: PgPool) {
         let app = TestApp::new(pool);
-        let created = create(&app, "/api/environments", &environment("Atelier")).await;
+        let created = app.create("/api/environments", &environment("Atelier")).await;
         let uri = format!("/api/environments/{}", created["id"]);
 
         assert_eq!(
@@ -745,10 +738,10 @@ mod tests {
         let (_, [product, version, _]) = app.create_variant("Desk").await;
         let environment_id = &version["environment_id"];
         let uri = format!("/api/environments/{environment_id}");
-        let annex = create(&app, "/api/environments", &environment("Annexe")).await;
+        let annex = app.create("/api/environments", &environment("Annexe")).await;
         let model =
             json!({ "brand": "Bambu Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
-        let model = create(&app, "/api/machine-models", &model).await;
+        let model = app.create("/api/machine-models", &model).await;
         let machine = json!({
             "nickname": "Bambi",
             "machine_model_id": model["id"],
@@ -757,7 +750,7 @@ mod tests {
             "nozzle_diameter": "400",
             "printed_time": "0",
         });
-        let machine = create(&app, "/api/machines", &machine).await;
+        let machine = app.create("/api/machines", &machine).await;
 
         for replacement_id in [environment_id.clone(), json!(999)] {
             let (status, error) = app.delete(&format!("{uri}?replacement_id={replacement_id}")).await;
