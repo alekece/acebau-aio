@@ -108,17 +108,20 @@ safe-outputs:
           if jq -e 'any(.items[]; .type == "create_pull_request")' /tmp/gh-aw/agent_output.json > /dev/null; then
             test ${#patches[@]} -gt 0
           fi
-          [ ${#patches[@]} -eq 0 ] || awk '
+          [ ${#patches[@]} -eq 0 ] && exit 0
+          diffs=$(mktemp -d)
+          for patch in "${patches[@]}"; do
+            mails=$(mktemp -d)
+            git mailsplit -o"$mails" "$patch" > /dev/null
+            for mail in "$mails"/*; do
+              git mailinfo /dev/null "$diffs/$((++count))" < "$mail" > /dev/null
+            done
+          done
+          awk '
             function blank(text) { return text ~ /^[[:space:]]*$/ }
             function closes(text, marker, at) {
               at = index(text, marker)
               return at == 0 || blank(substr(text, at + length(marker)))
-            }
-            function last(text, marker, pos, at, base) {
-              while ((at = index(text, marker)) > 0) {
-                pos = base + at; base = pos; text = substr(text, at + 1)
-              }
-              return pos
             }
             function comment(kind, text) {
               if (blank(text) || text ~ /^[[:space:]]*\/\//) return 1
@@ -130,33 +133,28 @@ safe-outputs:
               if (text ~ /^[[:space:]]*-->/) return closes(text, "-->")
               return 0
             }
-            /^@@ / && !old && !new {
-              open = 0
-              split($2, before, ","); split($3, after, ",")
-              old = before[2] == "" ? 1 : before[2]; new = after[2] == "" ? 1 : after[2]
-              next
+            function track(text) {
+              if (text ~ /^[[:space:]]*\/\*/) open = index(text, "*/") == 0
+              else if (open && index(text, "*/")) open = 0
             }
-            old || new {
-              mark = substr($0, 1, 1)
-              if (mark == "\\") next
-              body = substr($0, 2)
-              if (mark != "+") old--
-              if (mark != "-") new--
-              if (kind != "" && mark != " " && !comment(kind, body)) {
-                print "Not a comment: " $0; rejected = 1
-              }
-              opened = last(body, "/*"); closed = last(body, "*/")
-              if (opened > closed) open = 1
-              else if (closed > opened) open = 0
-              next
-            }
+            FNR == 1 { kind = ""; header = 0; open = 0 }
             /^diff --git / {
-              kind = ""
+              kind = ""; open = 0; header = 1
               if ($NF ~ /\.rs$/) kind = "rs"
               else if ($NF ~ /\.ts$/ || $NF ~ /\.svelte$/) kind = "web"
+              next
+            }
+            /^@@ / { header = 0; open = 0; next }
+            header || !/^[-+ ]/ || /^-- $/ { next }
+            {
+              text = substr($0, 2)
+              if (/^[-+]/ && kind != "" && !comment(kind, text)) {
+                print "Not a comment: " $0; rejected = 1
+              }
+              if (kind == "web") track(text)
             }
             END { exit rejected }
-          ' "${patches[@]}"
+          ' "$diffs"/*
   require-agent-success: true
   create-pull-request:
     branch-prefix: "docs/documentation-drift/"
