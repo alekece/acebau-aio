@@ -301,7 +301,6 @@ pub async fn create_entry(
         .await?;
     let record = transaction
         .repository::<Expanded<ReferentialEntry>>()
-        .child(referential_id)
         .fetch_by_id(entry.id)
         .await?;
     transaction.commit().await?;
@@ -364,15 +363,14 @@ pub async fn update_entry(
     let record = {
         let mut transaction = database.begin().await?;
 
-        transaction
+        let entry = transaction
             .repository::<ReferentialEntry>()
             .child(referential_id)
             .update(referential_entry_id, patch)
             .await?;
         let record = transaction
             .repository::<Expanded<ReferentialEntry>>()
-            .child(referential_id)
-            .fetch_by_id(referential_entry_id)
+            .fetch_by_id(entry.id)
             .await?;
 
         transaction.commit().await?;

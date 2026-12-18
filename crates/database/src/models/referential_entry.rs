@@ -479,7 +479,7 @@ impl Handle<'_, Transaction<'_>, ReferentialEntry, AsRepository> {
         id: ReferentialEntryId,
         replacement_id: ReferentialEntryId,
     ) -> Result<(), Error> {
-        let found = crate::Child::<ReferentialEntry>::ensure_parent(referential_id, replacement_id, &mut self);
+        let found = ReferentialEntry::lock_child(referential_id, replacement_id, &mut self);
         let replacement = Replacement::check(id, replacement_id, found).await?;
 
         // Products and filaments are told apart by their other fields, variants by the values they take.
@@ -561,6 +561,16 @@ impl ChildOf for ReferentialEntry {
             .ok_or(Error::NotFound)?;
         Ok(())
     }
+    async fn lock_child(parent: Self::Parent, id: Self::Id, transaction: &mut Transaction<'_>) -> Result<(), Error> {
+        sqlx::query("SELECT id FROM referential_entries WHERE id = $1 AND referential_id = $2 FOR UPDATE")
+            .bind(id)
+            .bind(parent)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+        Ok(())
+    }
+
     async fn parents(
         ids: &[Self::Id],
         tx: &mut Transaction<'_>,
@@ -568,7 +578,7 @@ impl ChildOf for ReferentialEntry {
         Ok(sqlx::query_as(
             "SELECT e.id, e.referential_id \
              FROM referential_entries e \
-             WHERE e.id = ANY($1) FOR SHARE OF e",
+             WHERE e.id = ANY($1)",
         )
         .bind(ids)
         .fetch_all(tx.executor())
@@ -1020,7 +1030,7 @@ mod tests {
         )
         .await;
 
-        assert_expanded_repository_contract(&mut database, rows).await;
+        assert_expanded_repository_contract::<ReferentialEntry>(&mut database, rows).await;
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

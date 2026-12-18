@@ -35,7 +35,7 @@ pub enum OfferError {
 }
 
 /// The item an offer sells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OfferItem {
     Material(MaterialId),
     Filament(FilamentId),
@@ -357,6 +357,17 @@ impl ChildOf for Offer {
         .ok_or(Error::NotFound)?;
         Ok(())
     }
+    async fn lock_child(parent: Self::Parent, id: Self::Id, transaction: &mut Transaction<'_>) -> Result<(), Error> {
+        sqlx::query("SELECT id FROM offers WHERE id = $1 AND (material_id = $2 OR filament_id = $3) FOR UPDATE")
+            .bind(id)
+            .bind(parent.material_id())
+            .bind(parent.filament_id())
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+        Ok(())
+    }
+
     async fn parents(
         ids: &[Self::Id],
         tx: &mut Transaction<'_>,
@@ -364,7 +375,7 @@ impl ChildOf for Offer {
         Ok(sqlx::query(
             "SELECT id, material_id, filament_id \
              FROM offers \
-             WHERE id = ANY($1) FOR SHARE",
+             WHERE id = ANY($1)",
         )
         .bind(ids)
         .try_map(|row: PgRow| Ok((row.try_get("id")?, OfferItem::from_row(&row)?)))
@@ -598,25 +609,71 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn bulk_child_offer_reads_lock_the_parent(pool: PgPool) {
+    async fn child_reads_see_the_same_snapshot_without_locking_parent_or_offer(pool: PgPool) {
         let mut database = Database::from(pool.clone());
         let id = store_offers(&mut database, &[offer(dec!(12.90), dec!(10))])
             .await
             .into_iter()
             .next()
             .unwrap();
-        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+        let parent = OfferItem::Material(MaterialId(1));
+        let wrong = OfferItem::Material(MaterialId(2));
+        let mut other = Database::from(pool);
+        let mut writer = other.begin().await.unwrap();
+        Offer::lock_parent(parent, &mut writer).await.unwrap();
+        writer.repository::<Offer>().delete(id).await.unwrap();
 
-        transaction
-            .repository::<crate::Child<Offer>>()
-            .fetch_many(&[(OfferItem::Material(MaterialId(1)), id)])
+        let mut reader = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+        sqlx::query("SET LOCAL lock_timeout = '100ms'")
+            .execute(reader.executor())
             .await
             .unwrap();
 
-        let locked = sqlx::query("SELECT id FROM materials WHERE id = 1 FOR UPDATE NOWAIT")
-            .execute(&pool)
-            .await;
-        assert!(matches!(locked, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03")));
+        let rows = reader
+            .repository::<crate::Child<Offer>>()
+            .find(Some(parent))
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, (parent, id));
+        assert_eq!(
+            reader
+                .repository::<crate::Child<Offer>>()
+                .fetch_many(&[(wrong, id), (parent, id)])
+                .await
+                .unwrap(),
+            rows
+        );
+        assert!(
+            reader
+                .repository::<crate::Child<Offer>>()
+                .deletion_impact((parent, id))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        writer.commit().await.unwrap();
+
+        assert_eq!(
+            reader
+                .repository::<crate::Child<Offer>>()
+                .fetch_by_id((parent, id))
+                .await
+                .unwrap(),
+            rows[0]
+        );
+        assert!(matches!(
+            reader
+                .repository::<crate::Child<Offer>>()
+                .fetch_by_id((wrong, id))
+                .await,
+            Err(Error::NotFound)
+        ));
+        reader.commit().await.unwrap();
+        assert!(matches!(
+            database.repository::<Offer>().fetch_by_id(id).await,
+            Err(Error::NotFound)
+        ));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

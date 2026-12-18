@@ -132,6 +132,16 @@ impl ChildOf for PrintedPieceVersion {
             .ok_or(Error::NotFound)?;
         Ok(())
     }
+    async fn lock_child(parent: Self::Parent, id: Self::Id, transaction: &mut Transaction<'_>) -> Result<(), Error> {
+        sqlx::query("SELECT id FROM printed_piece_versions WHERE id = $1 AND printed_piece_id = $2 FOR UPDATE")
+            .bind(id)
+            .bind(parent)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+        Ok(())
+    }
+
     async fn parents(
         ids: &[Self::Id],
         tx: &mut Transaction<'_>,
@@ -139,7 +149,7 @@ impl ChildOf for PrintedPieceVersion {
         Ok(sqlx::query_as(
             "SELECT v.id, v.printed_piece_id \
              FROM printed_piece_versions v \
-             WHERE v.id = ANY($1) FOR SHARE OF v",
+             WHERE v.id = ANY($1)",
         )
         .bind(ids)
         .fetch_all(tx.executor())
@@ -203,13 +213,10 @@ impl Stored for PrintedPieceVersion {
         let number = Positive::new(*piece.last_version_number + 1)?;
 
         let source = match new.copy_from {
-            Some(source_id) => Some(
-                transaction
-                    .repository::<PrintedPieceVersion>()
-                    .child(*printed_piece_id)
-                    .fetch_by_id(source_id)
-                    .await?,
-            ),
+            Some(source_id) => {
+                Self::lock_child(*printed_piece_id, source_id, transaction).await?;
+                Some(transaction.repository::<Self>().fetch_by_id(source_id).await?)
+            }
             None => None,
         };
 
@@ -380,7 +387,7 @@ impl<C: Connection> Children<'_, C, PrintedPieceVersion> {
     ) -> Result<(Record<PrintedPieceVersion>, Vec<String>), Error> {
         let mut transaction = self.connection.begin().await?;
         PrintedPieceVersion::lock_parent(self.parent, &mut transaction).await?;
-        crate::Child::<PrintedPieceVersion>::ensure_parent(self.parent, id, &mut transaction).await?;
+        PrintedPieceVersion::lock_child(self.parent, id, &mut transaction).await?;
         let result = Stored::persist_with(&mut transaction, Change::<PrintedPieceVersion>::Update(id, patch)).await?;
         transaction.commit().await?;
         Ok(result)
@@ -412,11 +419,7 @@ impl<C: Connection> Children<'_, C, PrintedPieceVersion> {
 
         match replacement_id {
             Some(replacement_id) => {
-                let found = crate::Child::<PrintedPieceVersion>::ensure_parent(
-                    printed_piece_id,
-                    replacement_id,
-                    &mut transaction,
-                );
+                let found = PrintedPieceVersion::lock_child(printed_piece_id, replacement_id, &mut transaction);
                 let replacement = Replacement::check(id, replacement_id, found).await?;
 
                 replacement

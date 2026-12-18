@@ -8,7 +8,7 @@ use crate::{
 /// A record addressed through [`Child`] when its identity must include its parent chain.
 pub trait ChildOf: Identity<Id: Copy + Eq + Hash + Send + Sync> + Send + Sync {
     /// Identifiers from the outermost parent to the immediate parent.
-    type Parent: Copy + Eq + Ord + Send + Sync + 'static;
+    type Parent: Copy + Eq + Send + Sync + 'static;
     /// The flat repository's filter.
     type Filter: Default + Send;
     /// What creates this child apart from its parent.
@@ -25,29 +25,17 @@ pub trait ChildOf: Identity<Id: Copy + Eq + Hash + Send + Sync> + Send + Sync {
         parent: Self::Parent,
         transaction: &mut Transaction<'_>,
     ) -> impl Future<Output = Result<(), Error>> + Send;
-    /// The chain owning each existing record in `ids`, locked until commit.
+    /// The parent chain of each existing record in `ids`, as seen by this transaction.
     fn parents(
         ids: &[Self::Id],
         transaction: &mut Transaction<'_>,
     ) -> impl Future<Output = Result<HashMap<Self::Id, Self::Parent>, Error>> + Send;
-    /// Finds and locks the parent chain of every existing child in a common order.
-    fn lock_parents(
-        ids: &[Self::Id],
+    /// Locks `id` for writing, or returns [`Error::NotFound`] if it does not belong to the already locked parent.
+    fn lock_child(
+        parent: Self::Parent,
+        id: Self::Id,
         transaction: &mut Transaction<'_>,
-    ) -> impl Future<Output = Result<HashMap<Self::Id, Self::Parent>, Error>> + Send {
-        async move {
-            let parents = Self::parents(ids, transaction).await?;
-            let mut chains: Vec<_> = parents.values().copied().collect();
-            chains.sort_unstable();
-            chains.dedup();
-
-            for parent in chains {
-                Self::lock_parent(parent, transaction).await?;
-            }
-
-            Ok(parents)
-        }
-    }
+    ) -> impl Future<Output = Result<(), Error>> + Send;
 }
 
 impl<E: ChildOf + Expandable> ChildOf for Expanded<E>
@@ -72,6 +60,14 @@ where
         transaction: &mut Transaction<'_>,
     ) -> impl Future<Output = Result<(), Error>> + Send {
         E::lock_parent(parent, transaction)
+    }
+
+    fn lock_child(
+        parent: Self::Parent,
+        id: Self::Id,
+        transaction: &mut Transaction<'_>,
+    ) -> impl Future<Output = Result<(), Error>> + Send {
+        E::lock_child(parent, id, transaction)
     }
 
     fn parents(
@@ -107,12 +103,8 @@ impl<E: ChildOf> Child<E> {
         }
     }
 
-    /// Confirms the child belongs to the locked parent chain.
-    pub(crate) async fn ensure_parent(
-        parent: E::Parent,
-        id: E::Id,
-        transaction: &mut Transaction<'_>,
-    ) -> Result<(), Error> {
+    /// Confirms the child belongs to the given parent chain.
+    async fn ensure_parent(parent: E::Parent, id: E::Id, transaction: &mut Transaction<'_>) -> Result<(), Error> {
         if E::parents(&[id], transaction).await?.get(&id) != Some(&parent) {
             return Err(Error::NotFound);
         }
@@ -124,7 +116,7 @@ impl<E: ChildOf> Child<E> {
         E::Id: Copy,
     {
         let ids: Vec<_> = rows.iter().map(|record| record.id).collect();
-        let parents = E::lock_parents(&ids, transaction).await?;
+        let parents = E::parents(&ids, transaction).await?;
         rows.into_iter()
             .map(|row| {
                 let parent = parents.get(&row.id).copied().ok_or(Error::NotFound)?;
@@ -151,12 +143,8 @@ where
     type Filter = Option<E::Parent>;
 
     async fn find(&mut self, parent: Self::Filter) -> Result<Vec<Record<Child<E>>>, Error> {
-        let mut transaction = match parent {
-            Some(_) => self.begin().await?,
-            None => self.begin_with(IsolationLevel::RepeatableRead).await?,
-        };
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
         let children = if let Some(parent) = parent {
-            E::lock_parent(parent, &mut transaction).await?;
             transaction
                 .repository::<E>()
                 .find(E::filter(parent))
@@ -173,8 +161,7 @@ where
     }
 
     async fn fetch_by_id(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<Record<Child<E>>, Error> {
-        let mut transaction = self.begin().await?;
-        E::lock_parent(parent, &mut transaction).await?;
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
         Child::<E>::ensure_parent(parent, id, &mut transaction).await?;
         let row = transaction.repository::<E>().fetch_by_id(id).await?;
         transaction.commit().await?;
@@ -224,7 +211,7 @@ where
             }
             crate::Change::Update((parent, id), patch) => {
                 E::lock_parent(parent, &mut transaction).await?;
-                Child::<E>::ensure_parent(parent, id, &mut transaction).await?;
+                E::lock_child(parent, id, &mut transaction).await?;
                 (parent, transaction.repository::<E>().update(id, patch).await?)
             }
         };
@@ -243,14 +230,13 @@ where
     async fn delete(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
         E::lock_parent(parent, &mut transaction).await?;
-        Child::<E>::ensure_parent(parent, id, &mut transaction).await?;
+        E::lock_child(parent, id, &mut transaction).await?;
         transaction.repository::<E>().delete(id).await?;
         transaction.commit().await
     }
 
     async fn deletion_impact(&mut self, (parent, id): (E::Parent, E::Id)) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-        E::lock_parent(parent, &mut transaction).await?;
         Child::<E>::ensure_parent(parent, id, &mut transaction).await?;
         let impact = transaction.repository::<E>().deletion_impact(id).await?;
         transaction.commit().await?;
@@ -264,16 +250,11 @@ where
     ) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
         E::lock_parent(parent, &mut transaction).await?;
-        Child::<E>::ensure_parent(parent, id, &mut transaction).await?;
+        E::lock_child(parent, id, &mut transaction).await?;
         if other != parent {
             return Err(ReplacementError::Unknown.into());
         }
-        Replacement::check(
-            id,
-            replacement,
-            Child::<E>::ensure_parent(parent, replacement, &mut transaction),
-        )
-        .await?;
+        Replacement::check(id, replacement, E::lock_child(parent, replacement, &mut transaction)).await?;
         transaction.repository::<E>().replace(id, replacement).await?;
         transaction.commit().await
     }
@@ -398,7 +379,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn a_scoped_list_joins_a_read_committed_transaction(pool: PgPool) {
+    async fn a_scoped_list_sees_uncommitted_children_in_its_snapshot(pool: PgPool) {
         let mut db = Database::from(pool);
         let parent = db
             .repository::<Referential>()
@@ -406,7 +387,7 @@ mod tests {
             .await
             .unwrap()
             .id;
-        let mut transaction = db.begin().await.unwrap();
+        let mut transaction = db.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
         let child = transaction
             .repository::<ReferentialEntry>()
             .child(parent)

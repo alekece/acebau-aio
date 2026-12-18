@@ -59,7 +59,8 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
 
 - PostgreSQL 19, accessed through SQLx.
 - A child addressed by its parent chain uses the same repository as a record addressed by its own identifier.
-  The parent chain is locked before the operation; a record under another parent is not found.
+  Reads check membership in a repeatable-read snapshot without locking rows. Writes lock the parent chain before
+  the child; a record under another parent is not found.
 - Creates and updates validate the complete record and check its rules against related rows in one transaction.
   Updates apply the patch to the locked row. Related writes, such as a copied recipe, commit or roll back with it.
 - Money and quantities are exact `NUMERIC` values.

@@ -220,6 +220,16 @@ impl ChildOf for PrintProfile {
         sqlx::query("SELECT v.id FROM printed_pieces p JOIN printed_piece_versions v ON v.printed_piece_id = p.id WHERE p.id = $1 AND v.id = $2 FOR UPDATE OF p, v").bind(parent.0).bind(parent.1).fetch_optional(tx.executor()).await?.ok_or(Error::NotFound)?;
         Ok(())
     }
+    async fn lock_child(parent: Self::Parent, id: Self::Id, transaction: &mut Transaction<'_>) -> Result<(), Error> {
+        sqlx::query("SELECT id FROM print_profiles WHERE id = $1 AND printed_piece_version_id = $2 FOR UPDATE")
+            .bind(id)
+            .bind(parent.1)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+        Ok(())
+    }
+
     async fn parents(
         ids: &[Self::Id],
         tx: &mut Transaction<'_>,
@@ -227,7 +237,7 @@ impl ChildOf for PrintProfile {
         Ok(sqlx::query_as(
             "SELECT p.id, v.printed_piece_id, v.id \
              FROM print_profiles p JOIN printed_piece_versions v ON v.id = p.printed_piece_version_id \
-             WHERE p.id = ANY($1) FOR SHARE OF p",
+             WHERE p.id = ANY($1)",
         )
         .bind(ids)
         .fetch_all(tx.executor())
