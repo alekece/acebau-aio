@@ -42,6 +42,8 @@ pub struct ProductVariantFigures {
     /// Whether each line of its recipe has a cost; when not, its manufacturing cost is a minimum and its margins are
     /// maximums.
     pub complete: bool,
+    /// How many recipe lines have no cost.
+    pub unpriced_lines: usize,
     /// The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub direct_margin: Option<Margin>,
@@ -84,14 +86,13 @@ impl ProductVariantFigures {
         variant: &Record<ProductVariant>,
         version: &ProductVersion,
         cost: Option<CostSplit<Exact<Price>>>,
-        complete: bool,
+        unpriced_lines: usize,
         settings: &Settings,
     ) -> Self {
         let price = *variant.price.unwrap_or(version.price);
 
-        let reseller_price = Exact::from(price)
-            .checked_divided_by(*version.reseller_divider)
-            .expect("a reseller divider is at least 1");
+        let reseller_price = version.reseller_price(price);
+        let complete = unpriced_lines == 0;
 
         let total = cost.as_ref().map(|cost| cost.total.clone());
         let margin = |price: Exact<Price>, target| Margin::new(price, total.clone()?, complete, target);
@@ -104,6 +105,7 @@ impl ProductVariantFigures {
             reseller_price: reseller_price.carried().expect("a reseller price is at most its price"),
             manufacturing_cost: cost.and_then(|cost| cost.carried().ok()),
             complete,
+            unpriced_lines,
         }
     }
 }
@@ -165,7 +167,7 @@ impl<C: Connection> View<ProductVariantFigures> for C {
                     variant,
                     version,
                     basis.cost_split(variant, settings.shown_cost),
-                    basis.complete(variant),
+                    basis.unpriced_lines(variant),
                     &settings,
                 ))
             })

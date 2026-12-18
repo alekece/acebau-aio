@@ -3869,6 +3869,40 @@
         }
       }
     },
+    "/api/products/current-version-figures": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Lists the figures of each product's current version. Products without a version are omitted.",
+        "operationId": "list_current_product_version_figures",
+        "responses": {
+          "200": {
+            "description": "The figures of current versions, in product order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVersionFigures"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}": {
       "get": {
         "tags": [
@@ -10288,6 +10322,7 @@
           "reseller_price",
           "manufacturing_cost",
           "complete",
+          "unpriced_lines",
           "direct_margin",
           "reseller_margin"
         ],
@@ -10339,6 +10374,11 @@
           "reseller_price": {
             "$ref": "#/components/schemas/Price",
             "description": "Its price over its version's reseller divider."
+          },
+          "unpriced_lines": {
+            "type": "integer",
+            "description": "How many recipe lines have no cost.",
+            "minimum": 0
           }
         }
       },
@@ -10558,6 +10598,9 @@
         "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.",
         "required": [
           "product_version_id",
+          "version_reseller_price",
+          "unpriced_lines",
+          "active_variants",
           "labour_cost",
           "variants",
           "price",
@@ -10568,6 +10611,11 @@
           "complete"
         ],
         "properties": {
+          "active_variants": {
+            "type": "integer",
+            "description": "How many active variants contribute to the figures.",
+            "minimum": 0
+          },
           "complete": {
             "type": "boolean",
             "description": "Whether each active variant's recipe lines all have a cost; when not, the span of the manufacturing costs counts\nsome as minimums and the spans of the margins some as maximums."
@@ -10641,12 +10689,21 @@
               }
             ]
           },
+          "unpriced_lines": {
+            "type": "integer",
+            "description": "How many recipe lines of active variants have no cost.",
+            "minimum": 0
+          },
           "variants": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProductVariantFigures"
             },
             "description": "The figures of each variant, the active ones then the archived ones, each by SKU."
+          },
+          "version_reseller_price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "The reseller price before any variant price override."
           }
         }
       },

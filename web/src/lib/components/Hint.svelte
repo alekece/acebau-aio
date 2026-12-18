@@ -7,7 +7,11 @@
 	/** How long the pointer rests on the icon before the hint appears. */
 	const HINT_DELAY = 300;
 
-	let { hint }: { hint: string } = $props();
+	let {
+		hint,
+		icon: Icon = InfoIcon,
+		warning = false
+	}: { hint: string; icon?: typeof InfoIcon; warning?: boolean } = $props();
 </script>
 
 <Tooltip.Provider delayDuration={HINT_DELAY}>
@@ -18,7 +22,7 @@
 			class="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
 			aria-label={m.more_info()}
 		>
-			<InfoIcon class="size-3.5" />
+			<Icon class={warning ? 'size-3.5 text-warning' : 'size-3.5'} />
 		</Tooltip.Trigger>
 		<Tooltip.Content class="max-w-64">{hint}</Tooltip.Content>
 	</Tooltip.Root>

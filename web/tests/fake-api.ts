@@ -40,6 +40,8 @@ type NewProduct = components['schemas']['NewProduct'];
 type ProductPatch = components['schemas']['ProductPatch'];
 type ProductVersion = components['schemas']['ProductVersionRecord'];
 type ProductVersionFigures = components['schemas']['ProductVersionFigures'];
+type VariantFigures = components['schemas']['ProductVariantFigures'];
+type VariantCost = components['schemas']['ProductVariantCost'];
 type NewProductVersion = components['schemas']['NewProductVersion'];
 type ProductVersionPatch = components['schemas']['ProductVersionPatch'];
 type ProductVariant = components['schemas']['ProductVariantRecord'];
@@ -304,6 +306,8 @@ export class FakeApi {
 	readonly variants: StoredVariant[] = [];
 	/** The lines of the variants' recipes, from the oldest; whether one is packaging is told again as it is sent. */
 	readonly recipeLines: RecipeLine[] = [];
+	readonly variantFigures = new Map<number, VariantFigures>();
+	readonly variantCosts = new Map<number, VariantCost>();
 	/** The print profiles of the piece versions, from the oldest. */
 	readonly printProfiles: PrintProfile[] = [];
 	/** Every request body sent to create or change a print profile, in order. */
@@ -1227,6 +1231,14 @@ export class FakeApi {
 			last_version_number: product.last_version_number
 		});
 
+		if (path === '/api/products/current-version-figures') {
+			return route.fulfill({
+				json: this.products.flatMap((product) => {
+					const version = this.currentVersionOf(product);
+					return version ? [this.#versionFigures(version)] : [];
+				})
+			});
+		}
 		if (path === '/api/products') {
 			if (method === 'GET') {
 				const records = this.products.map(shown);
@@ -1247,7 +1259,7 @@ export class FakeApi {
 		}
 
 		const [, id, versionId, part, partId, action, lineId] =
-			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants|figures)(?:\/(\d+|sku)(?:\/(sku|copies|recipe-lines)(?:\/(\d+))?)?)?)?)?)?$/.exec(
+			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants|figures)(?:\/(\d+|sku)(?:\/(sku|copies|recipe-lines|figures|cost)(?:\/(\d+))?)?)?)?)?)?$/.exec(
 				path
 			) ?? [];
 		const product = this.products.find((item) => item.id === Number(id));
@@ -1335,6 +1347,22 @@ export class FakeApi {
 			if (part === 'files') return this.#answerForProductFiles(route, product, version, partId);
 			if (part === 'options') return this.#answerForOptions(route, product, version, partId);
 			if (part === 'variants') {
+				if (action === 'figures')
+					return route.fulfill({
+						json: this.#versionFigures(version).variants.find(
+							(v) => v.product_variant_id === Number(partId)
+						)
+					});
+				if (action === 'cost')
+					return route.fulfill({
+						json: this.variantCosts.get(Number(partId)) ?? {
+							product_variant_id: Number(partId),
+							complete: true,
+							recipe_lines: [],
+							labour_cost: null,
+							manufacturing_cost: null
+						}
+					});
 				return this.#answerForVariants(route, product, version, partId, action, lineId);
 			}
 
@@ -1840,25 +1868,60 @@ export class FakeApi {
 		return variant;
 	}
 
-	/**
-	 * The figures of `version`: only its labour cost, its labour time at its environment's labour rate, so the page
-	 * shows it following both; its variants are left out.
-	 */
 	#versionFigures(version: ProductVersion): ProductVersionFigures {
 		const environment = this.#environments.items.find((item) => item.id === version.environment_id);
+		const records = this.variants.filter((v) => v.product_version_id === version.id);
+		const variants = records.map(
+			(v): VariantFigures =>
+				this.variantFigures.get(v.id) ?? {
+					product_variant_id: v.id,
+					price: v.price ?? version.price,
+					reseller_price: new Big(v.price ?? version.price)
+						.div(version.reseller_divider)
+						.toString(),
+					complete: true,
+					unpriced_lines: 0,
+					manufacturing_cost: null,
+					direct_margin: null,
+					reseller_margin: null
+				}
+		);
+		const active = variants.filter((_, i) => !records[i].archived);
+		function span<T>(values: T[], key: (value: T) => string) {
+			values.sort((a, b) => new Big(key(a)).cmp(key(b)));
+			return values.length ? { lowest: values[0], highest: values[values.length - 1] } : null;
+		}
 
 		return {
 			product_version_id: version.id,
 			labour_cost: environment
 				? new Big(environment.labour_rate).times(version.labour_time).div(3600).toString()
 				: null,
-			variants: [],
-			price: null,
-			reseller_price: null,
-			manufacturing_cost: null,
-			direct_margin: null,
-			reseller_margin: null,
-			complete: true
+			version_reseller_price: new Big(version.price).div(version.reseller_divider).toString(),
+			active_variants: active.length,
+			unpriced_lines: active.reduce((count, v) => count + v.unpriced_lines, 0),
+			variants,
+			price: span(
+				active.map((v) => v.price),
+				(v) => v
+			),
+			reseller_price: span(
+				active.map((v) => v.reseller_price),
+				(v) => v
+			),
+			manufacturing_cost: span(
+				active.flatMap((v) => v.manufacturing_cost?.total ?? []),
+				(v) => v
+			),
+			direct_margin: span(
+				active.flatMap((v) => v.direct_margin ?? []),
+				(v) => v.rate
+			),
+			reseller_margin: span(
+				active.flatMap((v) => v.reseller_margin ?? []),
+				(v) => v.rate
+			),
+			complete: active.every((v) => v.complete)
 		};
 	}
 

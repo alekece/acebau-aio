@@ -279,6 +279,7 @@ its own page under it.
 - Its page shows the current version's price, divider, reseller price, labour time, environment and labour cost in
   one card, **Prix et fabrication**: the environment shows without a choice when there is only one, and the labour
   cost is the labour time at the environment's labour rate.
+  The reseller price is the version's own price from the API, refreshed after a save.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
   the version with its assembled 3D model, the fields, the options, the variants and the files (a notice, a visual, a
@@ -323,11 +324,13 @@ its own page under it.
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
   new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows
-  its cost as soon as it is complete. The table sorts by any column and otherwise keeps the order of the groups.
+  « — » when it has no cost, with the reason on hover. The table sorts by any column and otherwise keeps the order of the groups.
 
 ### Acceptance
 
 - Every cost, price and margin comes from the API; the web app only shows them.
+- An incomplete cost shows « ≥ » and its margins « ≤ », including in a range. An icon gives the number of recipe
+  lines without a cost. A margin the API flags as below target uses the warning colour and a separate icon giving its target.
 - A variant created from a version's options gets the SKU of the pattern; changing its options never changes its
   SKU by itself.
 

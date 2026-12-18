@@ -31,6 +31,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { display } from '#lib/display.svelte.js';
+	import ProductFigures from '../../../../../ProductFigures.svelte';
+	import FigureValue from '../../../../../FigureValue.svelte';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { api } from '#lib/api/client.js';
 
 	import {
@@ -105,6 +108,7 @@
 	 * recipe can use and the versions of the printed pieces it uses, by piece.
 	 */
 	type ShownVariant = {
+		pricing: Awaited<ReturnType<typeof readPricing>>;
 		productName: string;
 		options: VariantOption[];
 		variant: ProductVariant;
@@ -166,19 +170,46 @@
 		return `/api/products/${id}/versions/${version}/variants/${variant}`;
 	}
 
-	/** The variant at `address`, with the name of its product, the options of its version and its recipe. */
-	async function readShown({ id, version, variant }: typeof address): Promise<ShownVariant> {
-		const [product, vocabularies, attributes, options, record, lines, choices] = await Promise.all([
+	async function readPricing({ id, version, variant }: typeof address) {
+		const params = {
+			params: { path: { product_id: id, product_version_id: version, product_variant_id: variant } }
+		};
+		const [figures, cost] = await Promise.all([
 			ApiError.unwrap(
-				api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
+				api.GET(
+					'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures',
+					params
+				)
 			),
-			listVocabularies(),
-			listAttributes(),
-			listOptions(id, version),
-			readVariant(id, version, variant),
-			listRecipeLines(id, version, variant),
-			readRecipeChoices()
+			ApiError.unwrap(
+				api.GET(
+					'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/cost',
+					params
+				)
+			)
 		]);
+		return { figures, cost };
+	}
+
+	async function refreshPricing(target: typeof address) {
+		const pricing = await readPricing(target);
+		if (shown && resource(target) === resource(address)) shown.pricing = pricing;
+	}
+
+	async function readShown({ id, version, variant }: typeof address): Promise<ShownVariant> {
+		const [product, vocabularies, attributes, options, record, lines, choices, pricing] =
+			await Promise.all([
+				ApiError.unwrap(
+					api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
+				),
+				listVocabularies(),
+				listAttributes(),
+				listOptions(id, version),
+				readVariant(id, version, variant),
+				listRecipeLines(id, version, variant),
+				readRecipeChoices(),
+				readPricing({ id, version, variant })
+			]);
 		const usedPieces = new Set(
 			lines.flatMap((line) => (line.kind === 'printed_piece' ? [line.printed_piece_id] : []))
 		);
@@ -196,6 +227,7 @@
 			}),
 			options: variantOptions(options, attributes),
 			variant: record,
+			pricing,
 			recipe: lines.map((line) => ({ ...recipeLineForm(line), id: line.id })),
 			choices,
 			pieceVersions
@@ -268,6 +300,7 @@
 
 		return autosave.save(async () => {
 			const updated = await changeVariant(target.id, target.version, target.variant, await body());
+			await refreshPricing(target);
 
 			if (shown && resource(target) === resource(address)) {
 				shown.variant = updated;
@@ -288,7 +321,11 @@
 		if (!recipe) return outcome;
 
 		return autosave
-			.save(() => (outcome = run(target, recipe)), resource(target))
+			.save(async () => {
+				outcome = run(target, recipe);
+				await outcome;
+				await refreshPricing(target);
+			}, resource(target))
 			.then(() => outcome);
 	}
 
@@ -647,6 +684,7 @@
 		</div>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked. -->
+		<ProductFigures figures={shown.pricing.figures} />
 		<form
 			class="flex flex-col gap-8"
 			onchange={fieldLeft}
@@ -693,6 +731,7 @@
 								label={m.recipe_quantity()}
 								class="w-40 min-w-40"
 							/>
+							<Table.Head class="text-right">{m.recipe_cost()}</Table.Head>
 							<Table.Head class="w-28 min-w-28">
 								<span class="sr-only">{m.row_actions()}</span>
 							</Table.Head>
@@ -703,13 +742,13 @@
 							{@render recipeRow(line, `line-${line.id}`, false)}
 						{:else}
 							{#if !newLine}
-								<EmptyRow columns={4} icon={ListIcon} label={m.recipe_none()} />
+								<EmptyRow columns={5} icon={ListIcon} label={m.recipe_none()} />
 							{/if}
 						{/each}
 						{#if newLine}
 							{@render recipeRow(newLine, 'line-new', true)}
 						{:else}
-							<AddRow columns={4} label={m.recipe_add()} onclick={addLine} />
+							<AddRow columns={5} label={m.recipe_add()} onclick={addLine} />
 						{/if}
 					</Table.Body>
 				</Table.Root>
@@ -720,6 +759,9 @@
 
 {#snippet recipeRow(line: RecipeLineForm, id: string, pending: boolean)}
 	{@const element = elementOf(line)}
+	{@const cost = shown?.pricing.cost.recipe_lines.find(
+		(item) => item.recipe_line_id === (line as SavedLine).id
+	)}
 	{@const versions = versionsOf(line)}
 	{@const filament = filamentOf(line)}
 	{@const error = pending ? newLineError : lineErrors[(line as SavedLine).id]}
@@ -809,6 +851,17 @@
 					preferred={preferredOf(line)}
 				/>
 			{/key}
+		</Table.Cell>
+		<Table.Cell class="text-right">
+			{#if cost?.missing}
+				<Tooltip.Provider delayDuration={300}>
+					<Tooltip.Root>
+						<Tooltip.Trigger type="button" aria-label={m.recipe_cost()}>
+							—
+						</Tooltip.Trigger><Tooltip.Content>{m[`figure_${cost.missing}`]()}</Tooltip.Content>
+					</Tooltip.Root>
+				</Tooltip.Provider>
+			{:else}<FigureValue value={display.shown_cost && cost?.cost?.[display.shown_cost]} />{/if}
 		</Table.Cell>
 		<Table.Cell>
 			<RowEditActions

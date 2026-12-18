@@ -106,6 +106,7 @@ impl Default for Routes {
                 ))
                 .routes(routes!(products::get_product_version_deletion_impact))
                 .routes(routes!(products::get_product_version_figures))
+                .routes(routes!(products::list_current_product_version_figures))
                 .routes(routes!(
                     products::list_product_version_files,
                     products::add_product_version_file

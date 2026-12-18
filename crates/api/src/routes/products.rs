@@ -351,6 +351,27 @@ pub async fn delete_product_version(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Lists the figures of each product's current version. Products without a version are omitted.
+#[utoipa::path(
+    get,
+    path = "/api/products/current-version-figures",
+    tag = "products",
+    responses(
+        (status = OK, description = "The figures of current versions, in product order", body = Vec<ProductVersionFigures>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_current_product_version_figures(
+    State(mut database): State<Database>,
+) -> Result<Json<Vec<ProductVersionFigures>>, ErrorResponse> {
+    Ok(Json(
+        database
+            .view::<ProductVersionFigures>()
+            .find(ProductVersionFiguresFilter::current())
+            .await?,
+    ))
+}
+
 /// Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
 /// figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
 /// that have it, saying when a variant's cost among them is a minimum. Also tells what their labour costs: the
@@ -4913,6 +4934,7 @@ mod tests {
                 "product_variant_id": variant["id"],
                 "price": "120",
                 "reseller_price": "54.5454545455",
+                "unpriced_lines": 0,
                 "manufacturing_cost": {
                     "total": total,
                     "printing": printing,
@@ -5028,6 +5050,9 @@ mod tests {
             empty,
             json!({
                 "product_version_id": version_id,
+                "version_reseller_price": "54.5454545455",
+                "active_variants": 0,
+                "unpriced_lines": 0,
                 "labour_cost": "10",
                 "variants": [],
                 "price": null,
@@ -5099,6 +5124,7 @@ mod tests {
 
         // 120 / 2.2; 1.935 + 0.3 + 10; (120 − 12.235) / 120 and (54.54… − 12.235) / 54.54…, under the 80 % target.
         let moka_figures = json!({
+            "unpriced_lines": 0,
             "product_variant_id": moka["id"],
             "price": "120",
             "reseller_price": "54.5454545455",
@@ -5114,6 +5140,7 @@ mod tests {
             "reseller_margin": margin("0.7756916667", json!(true)),
         });
         let wheat_figures = json!({
+            "unpriced_lines": 0,
             "product_variant_id": wheat["id"],
             "price": "150",
             "reseller_price": "68.1818181818",
@@ -5129,6 +5156,7 @@ mod tests {
             "reseller_margin": margin("0.8110933333", json!(false)),
         });
         let linen_figures = json!({
+            "unpriced_lines": 1,
             "product_variant_id": linen["id"],
             "price": "90",
             "reseller_price": "40.9090909091",
@@ -5153,6 +5181,10 @@ mod tests {
         let (status, figures) = app.get(&figures_uri).await;
 
         assert_eq!(status, StatusCode::OK, "{figures}");
+        assert_eq!(
+            app.get("/api/products/current-version-figures").await,
+            (StatusCode::OK, json!([figures]))
+        );
 
         let variants = figures["variants"].as_array().unwrap();
 
@@ -5329,6 +5361,7 @@ mod tests {
                 "product_variant_id": moka["id"],
                 "price": price,
                 "reseller_price": reseller_price,
+                "unpriced_lines": 0,
                 "manufacturing_cost": {
                     "total": total,
                     "printing": printing,

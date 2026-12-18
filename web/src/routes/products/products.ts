@@ -18,6 +18,8 @@ export type SkuPreview = components['schemas']['SkuPreview'];
 export type SkuPreviewRequest = components['schemas']['SkuPreviewRequest'];
 export type RecipeLine = components['schemas']['RecipeLineRecord'];
 export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
+export type VersionFigures = components['schemas']['ProductVersionFigures'];
+export type VariantFigures = components['schemas']['ProductVariantFigures'];
 type NewRecipeLine = components['schemas']['NewRecipeLine'];
 type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
 type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
@@ -25,6 +27,7 @@ type BuiltinReferential = components['schemas']['BuiltinReferential'];
 
 /** A product with its current version, none until it has a version, and that version's variants. */
 export type ListedProduct = ProductRecord & {
+	figures?: VersionFigures;
 	current_version: ProductVersion | null;
 	variants: ProductVariant[];
 };
@@ -65,7 +68,10 @@ export type VersionFile = StoredFile & { typeId: number | null };
 
 /** Every product, ordered by category, collection then name, each with its current version and its variants. */
 export async function listProducts(): Promise<ListedProduct[]> {
-	const { records } = await ApiError.unwrap(api.GET('/api/products'));
+	const [{ records }, figures] = await Promise.all([
+		ApiError.unwrap(api.GET('/api/products')),
+		ApiError.unwrap(api.GET('/api/products/current-version-figures'))
+	]);
 
 	return Promise.all(
 		records.map(async (product) => {
@@ -74,7 +80,12 @@ export async function listProducts(): Promise<ListedProduct[]> {
 				? await Promise.all([readVersion(product.id, version), listVariants(product.id, version)])
 				: [null, []];
 
-			return { ...product, current_version, variants };
+			return {
+				...product,
+				current_version,
+				variants,
+				figures: figures.find((item) => item.product_version_id === version)
+			};
 		})
 	);
 }
@@ -161,15 +172,13 @@ export function listEnvironments(): Promise<Environment[]> {
 	return ApiError.unwrap(api.GET('/api/environments')).then((page) => page.records);
 }
 
-/** What the labour of the version `version` of the product `product` costs; null when too large to be calculated. */
-export async function readLabourCost(product: number, version: number) {
-	const figures = await ApiError.unwrap(
+/** The version's figures and those of each of its variants. */
+export function readVersionFigures(product: number, version: number) {
+	return ApiError.unwrap(
 		api.GET('/api/products/{product_id}/versions/{product_version_id}/figures', {
 			params: { path: { product_id: product, product_version_id: version } }
 		})
 	);
-
-	return figures.labour_cost;
 }
 
 /**

@@ -729,6 +729,85 @@ function variantRow(page: Page, sku: string) {
 	return page.getByRole('row').filter({ has: page.getByRole('link', { name: sku, exact: true }) });
 }
 
+test('shows API figures, explains incomplete costs and warns only for flagged margins', async ({
+	page
+}) => {
+	const api = withLamp([
+		['M', 'Café'],
+		['L', 'Lin']
+	]);
+	api.addRecipeLine(1, { kind: 'material', material_id: 1, quantity: '1' });
+	api.addRecipeLine(1, { kind: 'material', material_id: 2, quantity: '1' });
+	api.variantCosts.set(1, {
+		product_variant_id: 1,
+		complete: false,
+		labour_cost: '4',
+		manufacturing_cost: { best_price: '12.4', best_quality: '12.4' },
+		recipe_lines: [
+			{ recipe_line_id: api.recipeLines[0].id, cost: null, missing: 'material_without_offer' },
+			{
+				recipe_line_id: api.recipeLines[1].id,
+				cost: { best_price: '0.3', best_quality: '0.4' },
+				missing: null
+			}
+		]
+	});
+	api.variantFigures.set(1, {
+		product_variant_id: 1,
+		price: '120',
+		reseller_price: '54',
+		complete: false,
+		unpriced_lines: 1,
+		manufacturing_cost: {
+			printing: '6',
+			materials: '2',
+			packaging: '0.4',
+			labour: '4',
+			total: '12.4'
+		},
+		direct_margin: { rate: '0.38', under_target: true },
+		reseller_margin: { rate: '0.49', under_target: null }
+	});
+	await open(page, api, '/products/1/versions/2/variants/1');
+	const block = (label: string) => page.getByText(label, { exact: true }).first().locator('../..');
+	const tooltip = page.locator('[data-slot="tooltip-content"]:visible').last();
+	const cost = block('Coût de fabrication');
+	await expect(cost).toContainText('≥ 12,40 €');
+	await cost.getByRole('button').first().hover();
+	await expect(tooltip).toContainText('Impression');
+	await expect(tooltip).toContainText('6,00 €');
+	await cost.getByRole('button').last().hover();
+	await expect(tooltip).toContainText('Lignes de recette sans coût : 1');
+	const direct = block('Marge directe');
+	await expect(direct).toContainText('≤ 38 %');
+	await expect(direct.locator('span.text-warning')).toHaveText('≤ 38 %');
+	await direct.getByRole('button').first().hover();
+	await expect(tooltip).toContainText('Objectif : 70 %');
+	await expect(block('Marge revendeur').locator('.text-warning')).toHaveCount(0);
+	await block('Prix HT').getByRole('button').hover();
+	await expect(tooltip).toContainText('54,00 €');
+	await page.getByRole('row').getByRole('button', { name: 'Coût', exact: true }).hover();
+	await expect(tooltip).toContainText('aucune offre');
+	await expect(page.getByRole('row').filter({ hasText: 'Boîte kraft' })).toContainText('0,40 €');
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
+	await expect(variantRow(page, 'NUV-LAM-M-CA')).toContainText('≥ 12,40 €');
+	await expect(page.locator('#product-reseller-price')).toHaveText('71,59 €');
+	await page.locator('#product-price').fill('220');
+	await page.locator('#product-price').press('Tab');
+	await expect(page.locator('#product-reseller-price')).toHaveText('100,00 €');
+
+	await breadcrumb(page).click();
+	const product = rows(page).first();
+	await expect(product).toContainText('≥ 120,00 €');
+	await expect(product).toContainText('≤ 38 %');
+	await product.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button').last().hover();
+	await expect(tooltip).toContainText('sans coût : 1');
+	await page.setViewportSize({ width: 800, height: 800 });
+	await expect(page.getByRole('columnheader', { name: 'Marge directe' })).toHaveCount(0);
+});
+
 test('adds a variant and a copy, keeping their SKUs while their values change', async ({
 	page
 }) => {
@@ -1001,7 +1080,7 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Sable');
 	await expect(page.locator('[id^="line-"][id$="-filament"]')).toHaveText('Filix PLA Sable');
 	await addRecipeLine(page, 'Câble textile', '150');
-	await expect(page.getByRole('columnheader', { name: 'Coût' })).toHaveCount(0);
+	await expect(page.getByRole('columnheader', { name: 'Coût' })).toBeVisible();
 	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Câble textile', 'Boîte kraft']);
 	expect(recipeOf(api, 1)).toEqual([
 		{ kind: 'material', material_id: 2, quantity: '1' },

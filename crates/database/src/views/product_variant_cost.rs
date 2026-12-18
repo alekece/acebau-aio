@@ -331,9 +331,9 @@ impl CostBasis {
         })
     }
 
-    /// Whether each line of `variant`'s recipe has a cost.
-    pub(crate) fn complete(&self, variant: &Record<ProductVariant>) -> bool {
-        self.line_costs(variant).all(|(_, cost)| cost.is_ok())
+    /// How many lines of `variant`'s recipe have no cost.
+    pub(crate) fn unpriced_lines(&self, variant: &Record<ProductVariant>) -> usize {
+        self.line_costs(variant).filter(|(_, cost)| cost.is_err()).count()
     }
 
     /// The cost `shown_cost` picks of `variant`'s recipe lines that have a cost and its labour, split between its
@@ -845,7 +845,7 @@ mod tests {
                     .map(|split| split.total),
                 manufacturing_cost.map(|cost| cost.best_quality)
             );
-            assert!(!basis.complete(&variant()));
+            assert_eq!(basis.unpriced_lines(&variant()), 1);
 
             for (index, line) in variant_cost.recipe_lines.iter().enumerate() {
                 let without_cost = index == missing_line;
