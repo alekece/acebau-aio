@@ -13,7 +13,8 @@ use sqlx::{
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Apply, Child, ChildRepository, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record,
+    Repository, Scoped, SqlCompat,
     handle::AsRepository,
     models::{MachineModelId, PrintedPieceId, PrintedPieceVersionId},
     types::{Positive, Rating},
@@ -85,6 +86,8 @@ pub struct NewPrintProfile {
 /// Which print profiles to find: every one, or only those of a version.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct PrintProfileFilter {
+    /// Only profiles of versions belonging to this piece.
+    pub printed_piece: Option<PrintedPieceId>,
     /// Only the profiles of the version with this identifier.
     pub printed_piece_version: Option<PrintedPieceVersionId>,
 }
@@ -118,12 +121,15 @@ impl PrintProfile {
         sqlx::query_as(
             "SELECT * FROM print_profiles \
              WHERE ($1::bigint IS NULL OR printed_piece_version_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
+             AND ($5::bigint IS NULL OR EXISTS (SELECT FROM printed_piece_versions \
+                 WHERE id = print_profiles.printed_piece_version_id AND printed_piece_id = $5)) \
              ORDER BY printed_piece_version_id, machine_model_id, nozzle_diameter LIMIT $3 OFFSET $4",
         )
         .bind(filter.printed_piece_version)
         .bind(ids)
         .bind(size.map(|size| size.get().to_sql()))
         .bind(offset.to_sql())
+        .bind(filter.printed_piece)
     }
 }
 
@@ -132,6 +138,16 @@ impl PrintProfileFilter {
     pub fn from_printed_piece_version(printed_piece_version_id: PrintedPieceVersionId) -> Self {
         Self {
             printed_piece_version: Some(printed_piece_version_id),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<(PrintedPieceId, PrintedPieceVersionId)> for PrintProfileFilter {
+    fn from((piece, version): (PrintedPieceId, PrintedPieceVersionId)) -> Self {
+        Self {
+            printed_piece: Some(piece),
+            printed_piece_version: Some(version),
         }
     }
 }
@@ -186,46 +202,60 @@ impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
 
         Ok(())
     }
+}
 
-    /// Changes the profile `id` of the version `printed_piece_version_id` of the piece `printed_piece_id` as
-    /// [`Repository::update`] does. Fails with [`Error::NotFound`] for another version's profile.
-    pub async fn update_of(
-        mut self,
-        printed_piece_id: PrintedPieceId,
-        printed_piece_version_id: PrintedPieceVersionId,
-        id: PrintProfileId,
-        patch: PrintProfilePatch,
-    ) -> Result<Record<PrintProfile>, Error> {
-        let mut transaction = self.begin().await?;
+impl Child for PrintProfile {
+    type Parent = (PrintedPieceId, PrintedPieceVersionId);
+}
 
-        sqlx::query_scalar::<_, PrintProfileId>(
-            "SELECT print_profiles.id FROM print_profiles \
-             JOIN printed_piece_versions ON printed_piece_versions.id = print_profiles.printed_piece_version_id \
-             WHERE print_profiles.id = $1 AND printed_piece_version_id = $2 AND printed_piece_id = $3 \
-             FOR UPDATE OF print_profiles",
+impl<C: Connection> ChildRepository<PrintProfile> for Scoped<'_, C, PrintProfile> {
+    type New = NewPrintProfile;
+
+    async fn find(&mut self) -> Result<Vec<Record<PrintProfile>>, Error> {
+        self.connection
+            .repository::<PrintProfile>()
+            .find(self.parent.into())
+            .await
+    }
+
+    async fn fetch_by_id(&mut self, id: PrintProfileId) -> Result<Record<PrintProfile>, Error> {
+        PrintProfile::query(self.parent.into(), Some(&[id]), 0, None)
+            .fetch_optional(self.connection.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&mut self, new: &NewPrintProfile) -> Result<Record<PrintProfile>, Error> {
+        self.connection
+            .repository::<PrintProfile>()
+            .insert_under(Some(self.parent.0), self.parent.1, new)
+            .await
+    }
+
+    async fn update(&mut self, id: PrintProfileId, patch: PrintProfilePatch) -> Result<Record<PrintProfile>, Error> {
+        self.connection
+            .repository::<PrintProfile>()
+            .apply_patch(Some(self.parent), id, patch)
+            .await
+    }
+
+    async fn replace(&mut self, id: PrintProfileId, replacement_id: PrintProfileId) -> Result<(), Error> {
+        let pair = sqlx::query_scalar(
+            "SELECT p.id FROM print_profiles p JOIN printed_piece_versions v ON v.id = p.printed_piece_version_id \
+            WHERE p.id IN ($1, $2) AND v.printed_piece_id = $3 AND v.id = $4 ORDER BY p.id FOR UPDATE OF p",
         )
         .bind(id)
-        .bind(printed_piece_version_id)
-        .bind(printed_piece_id)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
+        .bind(replacement_id)
+        .bind(self.parent.0)
+        .bind(self.parent.1);
 
-        let record = transaction.repository::<PrintProfile>().update(id, patch).await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
+        self.replace_unreferenced(id, replacement_id, pair).await
     }
 
     /// Deletes the profile `id` of the version `printed_piece_version_id` of the piece `printed_piece_id` as
     /// [`Repository::delete`] does. Fails with [`Error::NotFound`] for another version's profile.
-    pub async fn delete_of(
-        mut self,
-        printed_piece_id: PrintedPieceId,
-        printed_piece_version_id: PrintedPieceVersionId,
-        id: PrintProfileId,
-    ) -> Result<(), Error> {
+    async fn delete(&mut self, id: PrintProfileId) -> Result<(), Error> {
+        let (printed_piece_id, printed_piece_version_id) = self.parent;
         let result = sqlx::query(
             "DELETE FROM print_profiles USING printed_piece_versions \
              WHERE print_profiles.id = $1 AND printed_piece_version_id = $2 \
@@ -234,7 +264,7 @@ impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
         .bind(id)
         .bind(printed_piece_version_id)
         .bind(printed_piece_id)
-        .execute(self.executor())
+        .execute(self.connection.executor())
         .await?;
 
         if result.rows_affected() == 0 {
@@ -242,6 +272,103 @@ impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
         }
 
         Ok(())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
+    /// Stores a new profile of a version. Fails with [`Error::UniqueViolation`] when the version has a profile for its
+    /// machine model and nozzle diameter, and [`Error::ForeignKeyViolation`] when the version or the machine model does
+    /// not exist.
+    async fn insert_under(
+        mut self,
+        piece_id: Option<PrintedPieceId>,
+        printed_piece_version_id: PrintedPieceVersionId,
+        new: &NewPrintProfile,
+    ) -> Result<Record<PrintProfile>, Error> {
+        let profile = PrintProfile {
+            printed_piece_version_id,
+            machine_model_id: new.machine_model_id,
+            nozzle_diameter: new.nozzle_diameter,
+            printing_time: new.printing_time,
+            filament_mass: new.filament_mass,
+            pieces_per_plate: new.pieces_per_plate.map_or_else(|| Positive::new(1), Ok)?,
+            quality: new.quality,
+        }
+        .validate()?;
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO print_profiles \
+             (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, filament_mass, \
+             pieces_per_plate, quality) \
+             SELECT id, $2, $3, $4, $5, $6, $7 FROM printed_piece_versions \
+             WHERE id = $1 AND ($8::bigint IS NULL OR printed_piece_id = $8) RETURNING id",
+        )
+        .bind(profile.printed_piece_version_id)
+        .bind(profile.machine_model_id)
+        .bind(profile.nozzle_diameter)
+        .bind(profile.printing_time)
+        .bind(profile.filament_mass)
+        .bind(profile.pieces_per_plate)
+        .bind(profile.quality)
+        .bind(piece_id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        Ok(Record {
+            id,
+            data: profile.into_inner(),
+        })
+    }
+
+    /// Changes the profile as [`Repository::update`] does. Fails as [`Repository::insert`] does too.
+    async fn apply_patch(
+        mut self,
+        parent: Option<(PrintedPieceId, PrintedPieceVersionId)>,
+        id: PrintProfileId,
+        patch: PrintProfilePatch,
+    ) -> Result<Record<PrintProfile>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let (piece_id, version_id) = parent.unzip();
+
+        let stored: PrintProfile = sqlx::query_as(
+            "SELECT p.* FROM print_profiles p JOIN printed_piece_versions v ON v.id = p.printed_piece_version_id \
+             WHERE p.id = $1 AND ($2::bigint IS NULL OR (v.printed_piece_id = $2 AND v.id = $3)) FOR UPDATE OF p",
+        )
+        .bind(id)
+        .bind(piece_id)
+        .bind(version_id)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        let profile = patch.apply(stored).validate()?;
+
+        sqlx::query(
+            "UPDATE print_profiles SET machine_model_id = $2, nozzle_diameter = $3, printing_time = $4, \
+             filament_mass = $5, pieces_per_plate = $6, quality = $7 FROM printed_piece_versions v \
+             WHERE print_profiles.id = $1 AND v.id = print_profiles.printed_piece_version_id \
+             AND ($8::bigint IS NULL OR (v.printed_piece_id = $8 AND v.id = $9))",
+        )
+        .bind(id)
+        .bind(profile.machine_model_id)
+        .bind(profile.nozzle_diameter)
+        .bind(profile.printing_time)
+        .bind(profile.filament_mass)
+        .bind(profile.pieces_per_plate)
+        .bind(profile.quality)
+        .bind(piece_id)
+        .bind(version_id)
+        .execute(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(Record {
+            id,
+            data: profile.into_inner(),
+        })
     }
 }
 
@@ -285,78 +412,21 @@ impl<C: Connection> ReadOnlyRepository<PrintProfile> for C {
 }
 
 impl<C: Connection> Repository<PrintProfile> for C {
-    /// Stores a new profile of a version. Fails with [`Error::UniqueViolation`] when the version has a profile for its
-    /// machine model and nozzle diameter, and [`Error::ForeignKeyViolation`] when the version or the machine model does
-    /// not exist.
     async fn insert(
         &mut self,
-        (printed_piece_version_id, new): &(PrintedPieceVersionId, NewPrintProfile),
+        (version_id, new): &(PrintedPieceVersionId, NewPrintProfile),
     ) -> Result<Record<PrintProfile>, Error> {
-        let profile = PrintProfile {
-            printed_piece_version_id: *printed_piece_version_id,
-            machine_model_id: new.machine_model_id,
-            nozzle_diameter: new.nozzle_diameter,
-            printing_time: new.printing_time,
-            filament_mass: new.filament_mass,
-            pieces_per_plate: new.pieces_per_plate.map_or_else(|| Positive::new(1), Ok)?,
-            quality: new.quality,
-        }
-        .validate()?;
-
-        let id = sqlx::query_scalar(
-            "INSERT INTO print_profiles \
-             (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, filament_mass, \
-             pieces_per_plate, quality) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
-        )
-        .bind(profile.printed_piece_version_id)
-        .bind(profile.machine_model_id)
-        .bind(profile.nozzle_diameter)
-        .bind(profile.printing_time)
-        .bind(profile.filament_mass)
-        .bind(profile.pieces_per_plate)
-        .bind(profile.quality)
-        .fetch_one(self.executor())
-        .await?;
-
-        Ok(Record {
-            id,
-            data: profile.into_inner(),
-        })
+        self.repository::<PrintProfile>()
+            .insert_under(None, *version_id, new)
+            .await
+            .map_err(|error| match error {
+                Error::NotFound => Error::ForeignKeyViolation,
+                other => other,
+            })
     }
 
-    /// Changes the profile as [`Repository::update`] does. Fails as [`Repository::insert`] does too.
     async fn update(&mut self, id: PrintProfileId, patch: PrintProfilePatch) -> Result<Record<PrintProfile>, Error> {
-        let mut transaction = self.begin().await?;
-
-        let stored: PrintProfile = sqlx::query_as("SELECT * FROM print_profiles WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
-
-        let profile = patch.apply(stored).validate()?;
-
-        sqlx::query(
-            "UPDATE print_profiles SET machine_model_id = $2, nozzle_diameter = $3, printing_time = $4, \
-             filament_mass = $5, pieces_per_plate = $6, quality = $7 WHERE id = $1",
-        )
-        .bind(id)
-        .bind(profile.machine_model_id)
-        .bind(profile.nozzle_diameter)
-        .bind(profile.printing_time)
-        .bind(profile.filament_mass)
-        .bind(profile.pieces_per_plate)
-        .bind(profile.quality)
-        .execute(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: profile.into_inner(),
-        })
+        self.repository::<PrintProfile>().apply_patch(None, id, patch).await
     }
 
     async fn delete(&mut self, id: PrintProfileId) -> Result<(), Error> {

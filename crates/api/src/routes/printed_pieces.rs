@@ -1,11 +1,11 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    ChildRepository, Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
-        PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
-        PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
+        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileId, PrintProfilePatch,
+        PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion, PrintedPieceVersionId,
+        PrintedPieceVersionPatch,
     },
     types::{NonBlank, Positive},
 };
@@ -235,7 +235,8 @@ pub async fn list_printed_piece_versions(
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
     let versions = database
         .repository::<PrintedPieceVersion>()
-        .find(PrintedPieceVersionFilter::from_printed_piece(printed_piece_id))
+        .of(printed_piece_id)
+        .find()
         .await?;
 
     // A piece always has a version.
@@ -268,12 +269,15 @@ pub async fn add_printed_piece_version(
     Json(body): Json<NewPrintedPieceVersionBody>,
 ) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
     let new = NewPrintedPieceVersion {
-        printed_piece_id,
         copy_from: body.copy_from,
         copy_print_profiles: body.copy_print_profiles,
     };
 
-    let version = database.repository::<PrintedPieceVersion>().insert(&new).await?;
+    let version = database
+        .repository::<PrintedPieceVersion>()
+        .of(printed_piece_id)
+        .insert(&new)
+        .await?;
 
     Ok((StatusCode::CREATED, Json(version)))
 }
@@ -304,7 +308,8 @@ pub async fn update_printed_piece_version(
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let (version, removed_file_keys) = database
         .repository::<PrintedPieceVersion>()
-        .update_of(printed_piece_id, printed_piece_version_id, patch)
+        .of(printed_piece_id)
+        .update_with_removed_file_keys(printed_piece_version_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -335,7 +340,8 @@ pub async fn get_printed_piece_version_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<PrintedPieceVersion>()
-        .deletion_impact_of(printed_piece_id, printed_piece_version_id)
+        .of(printed_piece_id)
+        .deletion_impact(printed_piece_version_id)
         .await?;
 
     Ok(Json(impacts))
@@ -369,7 +375,8 @@ pub async fn delete_printed_piece_version(
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<PrintedPieceVersion>()
-        .delete_of(printed_piece_id, printed_piece_version_id, query.replacement_id)
+        .of(printed_piece_id)
+        .delete_with_removed_file_keys(printed_piece_version_id, query.replacement_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -400,12 +407,14 @@ pub async fn list_print_profiles(
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .fetch_of(printed_piece_id, printed_piece_version_id)
+        .of(printed_piece_id)
+        .fetch_by_id(printed_piece_version_id)
         .await?;
 
     let profiles = transaction
         .repository::<PrintProfile>()
-        .find(PrintProfileFilter::from_printed_piece_version(printed_piece_version_id))
+        .of((printed_piece_id, printed_piece_version_id))
+        .find()
         .await?;
 
     transaction.commit().await?;
@@ -436,19 +445,11 @@ pub async fn add_print_profile(
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(new): Json<NewPrintProfile>,
 ) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
-        .repository::<PrintedPieceVersion>()
-        .fetch_of(printed_piece_id, printed_piece_version_id)
-        .await?;
-
-    let profile = transaction
+    let profile = database
         .repository::<PrintProfile>()
-        .insert(&(printed_piece_version_id, new))
+        .of((printed_piece_id, printed_piece_version_id))
+        .insert(&new)
         .await?;
-
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(profile)))
 }
@@ -484,7 +485,8 @@ pub async fn update_print_profile(
 ) -> Result<Json<PrintProfileRecord>, ErrorResponse> {
     let profile = database
         .repository::<PrintProfile>()
-        .update_of(printed_piece_id, printed_piece_version_id, print_profile_id, patch)
+        .of((printed_piece_id, printed_piece_version_id))
+        .update(print_profile_id, patch)
         .await?;
 
     Ok(Json(profile))
@@ -516,7 +518,8 @@ pub async fn delete_print_profile(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<PrintProfile>()
-        .delete_of(printed_piece_id, printed_piece_version_id, print_profile_id)
+        .of((printed_piece_id, printed_piece_version_id))
+        .delete(print_profile_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)
@@ -1053,7 +1056,9 @@ mod tests {
             ("DELETE", format!("{uri}/versions/{other_version}")),
             ("PATCH", "/api/printed-pieces/0/versions/0".to_owned()),
         ] {
-            let (status, _) = app.json(method, &version_uri, &json!({})).await;
+            let (status, _) = app
+                .json(method, &version_uri, &json!({ "description": "changed" }))
+                .await;
 
             assert_eq!(status, StatusCode::NOT_FOUND, "{method} {version_uri}");
         }
@@ -1061,6 +1066,7 @@ mod tests {
         let (_, read) = app.get(&uri).await;
 
         assert_eq!(read, piece, "nothing refused is saved");
+        assert_eq!(app.get(&format!("/api/printed-pieces/{}", other["id"])).await.1, other);
 
         for missing in ["/api/printed-pieces/0", "/api/printed-pieces/0/versions"] {
             let (status, _) = app.get(missing).await;

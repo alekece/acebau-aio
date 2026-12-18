@@ -7,9 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Postgres, query::QueryAs};
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    ReplacementError, Repository, SqlCompat,
-    handle::AsRepository,
+    Child, ChildRepository, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel,
+    ReadOnlyRepository, Record, ReplacementError, Repository, Scoped, SqlCompat,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{File, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     replacement::Replacement,
@@ -43,8 +42,6 @@ pub struct PrintedPieceVersion {
 /// A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewPrintedPieceVersion {
-    /// The piece to add it to.
-    pub printed_piece_id: PrintedPieceId,
     /// The version of the same piece to copy: its description, and its file as a copy sharing its content. Without
     /// it, the version starts blank.
     pub copy_from: Option<PrintedPieceVersionId>,
@@ -90,7 +87,7 @@ impl Identity for PrintedPieceVersion {
 }
 
 impl Entity for PrintedPieceVersion {
-    type New = NewPrintedPieceVersion;
+    type New = (PrintedPieceId, NewPrintedPieceVersion);
     type Patch = PrintedPieceVersionPatch;
 }
 
@@ -115,23 +112,80 @@ impl PrintedPieceVersion {
     }
 }
 
-impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
-    /// The version `id` of the piece `printed_piece_id`. Fails with [`Error::NotFound`] when the piece has no such
-    /// version.
-    pub async fn fetch_of(
-        mut self,
-        printed_piece_id: PrintedPieceId,
-        id: PrintedPieceVersionId,
-    ) -> Result<Record<PrintedPieceVersion>, Error> {
+impl Child for PrintedPieceVersion {
+    type Parent = PrintedPieceId;
+}
+
+impl<C: Connection> ChildRepository<PrintedPieceVersion> for Scoped<'_, C, PrintedPieceVersion> {
+    type New = NewPrintedPieceVersion;
+
+    async fn find(&mut self) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
+        self.connection
+            .repository::<PrintedPieceVersion>()
+            .find(PrintedPieceVersionFilter::from_printed_piece(self.parent))
+            .await
+    }
+
+    async fn fetch_by_id(&mut self, id: PrintedPieceVersionId) -> Result<Record<PrintedPieceVersion>, Error> {
         PrintedPieceVersion::query(
-            PrintedPieceVersionFilter::from_printed_piece(printed_piece_id),
+            PrintedPieceVersionFilter::from_printed_piece(self.parent),
             Some(&[id]),
             0,
             None,
         )
-        .fetch_optional(self.executor())
+        .fetch_optional(self.connection.executor())
         .await?
         .ok_or(Error::NotFound)
+    }
+
+    async fn insert(&mut self, new: &NewPrintedPieceVersion) -> Result<Record<PrintedPieceVersion>, Error> {
+        self.connection
+            .repository::<PrintedPieceVersion>()
+            .insert(&(self.parent, *new))
+            .await
+    }
+
+    async fn update(
+        &mut self,
+        id: PrintedPieceVersionId,
+        patch: PrintedPieceVersionPatch,
+    ) -> Result<Record<PrintedPieceVersion>, Error> {
+        Ok(self.update_with_removed_file_keys(id, patch).await?.0)
+    }
+
+    async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
+        self.delete_with_removed_file_keys(id, None).await?;
+        Ok(())
+    }
+
+    async fn replace(&mut self, id: PrintedPieceVersionId, replacement_id: PrintedPieceVersionId) -> Result<(), Error> {
+        self.delete_with_removed_file_keys(id, Some(replacement_id)).await?;
+        Ok(())
+    }
+
+    /// What deleting the version `id` of the piece `printed_piece_id` deletes with it, as
+    /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] for another piece's version.
+    async fn deletion_impact(&mut self, id: PrintedPieceVersionId) -> Result<Vec<DeletionImpact>, Error> {
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT impacts.* FROM printed_piece_versions AS version \
+             LEFT JOIN LATERAL ( SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
+             JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
+             WHERE profiles.printed_piece_version_id = version.id \
+             UNION ALL SELECT items.*, 'deleted', 'printed_piece_version_id' FROM impact_items AS items \
+             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+             WHERE lines.printed_piece_version_id = version.id \
+             UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
+             WHERE items.kind = 'printed_piece' AND items.id = version.printed_piece_id AND NOT EXISTS ( \
+                 SELECT FROM printed_piece_versions WHERE printed_piece_id = version.printed_piece_id AND id <> version.id \
+             ) \
+             ) AS impacts ON true WHERE version.id = $2 AND version.printed_piece_id = $1 \
+             ORDER BY impacts.kind, impacts.label, impacts.id",
+        )))
+        .bind(self.parent)
+        .bind(id)
+        .fetch_all(self.connection.executor()).await?;
+
+        DeletionImpact::from_child_rows(rows)
     }
 }
 
@@ -183,13 +237,13 @@ impl<C: Connection> ReadOnlyRepository<PrintedPieceVersion> for C {
 impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// Adds to the piece a version numbered one more than the last number it gave, and makes it current. Fails with
     /// [`Error::NotFound`] when the piece does not exist or the version to copy is none of its own.
-    async fn insert(&mut self, new: &NewPrintedPieceVersion) -> Result<Record<PrintedPieceVersion>, Error> {
+    async fn insert(
+        &mut self,
+        (printed_piece_id, new): &(PrintedPieceId, NewPrintedPieceVersion),
+    ) -> Result<Record<PrintedPieceVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        let piece = transaction
-            .repository::<PrintedPiece>()
-            .lock(new.printed_piece_id)
-            .await?;
+        let piece = transaction.repository::<PrintedPiece>().lock(*printed_piece_id).await?;
 
         let number = Positive::new(*piece.last_version_number + 1)?;
 
@@ -197,7 +251,8 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             Some(source_id) => Some(
                 transaction
                     .repository::<PrintedPieceVersion>()
-                    .fetch_of(new.printed_piece_id, source_id)
+                    .of(*printed_piece_id)
+                    .fetch_by_id(source_id)
                     .await?,
             ),
             None => None,
@@ -210,14 +265,18 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
         let record: Record<PrintedPieceVersion> = sqlx::query_as(
             "INSERT INTO printed_piece_versions (printed_piece_id, number, description, file_id) \
-             VALUES ($1, $2, $3, $4) RETURNING *",
+             SELECT id, $2, $3, $4 FROM printed_pieces WHERE id = $1 \
+             AND ($5::bigint IS NULL OR EXISTS (SELECT FROM printed_piece_versions WHERE id = $5 AND printed_piece_id = $1)) \
+             RETURNING *",
         )
-        .bind(new.printed_piece_id)
+        .bind(*printed_piece_id)
         .bind(number)
         .bind(source.as_ref().and_then(|source| source.description.clone()))
         .bind(file_id)
-        .fetch_one(transaction.executor())
-        .await?;
+        .bind(new.copy_from)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
 
         if let Some(source) = source.filter(|_| new.copy_print_profiles) {
             transaction
@@ -227,7 +286,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         }
 
         sqlx::query("UPDATE printed_pieces SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
-            .bind(new.printed_piece_id)
+            .bind(*printed_piece_id)
             .bind(record.id)
             .bind(number)
             .execute(transaction.executor())
@@ -253,7 +312,8 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
         let (version, _) = self
             .repository::<PrintedPieceVersion>()
-            .update_of(piece_id, id, patch)
+            .of(piece_id)
+            .update_with_removed_file_keys(id, patch)
             .await?;
 
         Ok(version)
@@ -271,7 +331,8 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             .printed_piece_id;
 
         self.repository::<PrintedPieceVersion>()
-            .delete_of(piece_id, id, None)
+            .of(piece_id)
+            .delete_with_removed_file_keys(id, None)
             .await?;
 
         Ok(())
@@ -280,15 +341,22 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// Its print profiles, which are part of it, the recipe lines using it, which name `printed_piece_version_id`, and
     /// its piece when it is the piece's last version.
     async fn deletion_impact(&mut self, id: PrintedPieceVersionId) -> Result<Vec<DeletionImpact>, Error> {
-        let piece_id = self
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let piece_id = transaction
             .repository::<PrintedPieceVersion>()
             .fetch_by_id(id)
             .await?
             .printed_piece_id;
 
-        self.repository::<PrintedPieceVersion>()
-            .deletion_impact_of(piece_id, id)
-            .await
+        let impact = transaction
+            .repository::<PrintedPieceVersion>()
+            .of(piece_id)
+            .deletion_impact(id)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(impact)
     }
 
     /// Gives the recipe lines using it the replacement version, another version of its piece, which becomes current
@@ -302,24 +370,25 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             .printed_piece_id;
 
         self.repository::<PrintedPieceVersion>()
-            .delete_of(piece_id, id, Some(replacement_id))
+            .of(piece_id)
+            .delete_with_removed_file_keys(id, Some(replacement_id))
             .await?;
 
         Ok(())
     }
 }
 
-impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
+impl<C: Connection> Scoped<'_, C, PrintedPieceVersion> {
     /// Changes the version as [`Repository::update`] does and returns the storage keys of the files it removes.
     /// Fails with [`Error::NotFound`] for another piece's version.
     /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn update_of(
-        mut self,
-        printed_piece_id: PrintedPieceId,
+    pub async fn update_with_removed_file_keys(
+        &mut self,
         id: PrintedPieceVersionId,
         patch: PrintedPieceVersionPatch,
     ) -> Result<(Record<PrintedPieceVersion>, Vec<String>), Error> {
-        let mut transaction = self.begin().await?;
+        let printed_piece_id = self.parent;
+        let mut transaction = self.connection.begin().await?;
 
         let stored: PrintedPieceVersion =
             sqlx::query_as("SELECT * FROM printed_piece_versions WHERE id = $1 AND printed_piece_id = $2 FOR UPDATE")
@@ -330,11 +399,12 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
                 .ok_or(Error::NotFound)?;
 
         let record: Record<PrintedPieceVersion> = sqlx::query_as(
-            "UPDATE printed_piece_versions SET description = $2, file_id = $3 WHERE id = $1 RETURNING *",
+            "UPDATE printed_piece_versions SET description = $2, file_id = $3 WHERE id = $1 AND printed_piece_id = $4 RETURNING *",
         )
         .bind(id)
         .bind(patch.description.unwrap_or(stored.description))
         .bind(patch.file_id.unwrap_or(stored.file_id))
+        .bind(printed_piece_id)
         .fetch_one(transaction.executor())
         .await?;
 
@@ -356,13 +426,13 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
     /// `replacement_id` is set, and returns the storage keys of the files it removes. Fails with [`Error::NotFound`]
     /// for another piece's version, and with [`ReplacementError::Unknown`] when the replacement is no other version of
     /// the piece. After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_of(
-        mut self,
-        printed_piece_id: PrintedPieceId,
+    pub async fn delete_with_removed_file_keys(
+        &mut self,
         id: PrintedPieceVersionId,
         replacement_id: Option<PrintedPieceVersionId>,
     ) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
+        let printed_piece_id = self.parent;
+        let mut transaction = self.connection.begin().await?;
         let piece = transaction.repository::<PrintedPiece>().lock(printed_piece_id).await?;
 
         let file_id: Option<FileId> = sqlx::query_scalar(
@@ -378,10 +448,8 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
 
         match replacement_id {
             Some(replacement_id) => {
-                let found = transaction
-                    .repository::<PrintedPieceVersion>()
-                    .fetch_of(printed_piece_id, replacement_id);
-                let replacement = Replacement::check(id, replacement_id, found).await?;
+                let mut versions = transaction.repository::<PrintedPieceVersion>().of(printed_piece_id);
+                let replacement = Replacement::check(id, replacement_id, versions.fetch_by_id(replacement_id)).await?;
 
                 replacement
                     .refuse_duplicates(
@@ -444,8 +512,9 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
                 .execute(transaction.executor())
                 .await?;
         } else {
-            sqlx::query("DELETE FROM printed_piece_versions WHERE id = $1")
+            sqlx::query("DELETE FROM printed_piece_versions WHERE id = $1 AND printed_piece_id = $2")
                 .bind(id)
+                .bind(printed_piece_id)
                 .execute(transaction.executor())
                 .await?;
         }
@@ -458,43 +527,6 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
         transaction.commit().await?;
 
         Ok(removed_file_keys)
-    }
-
-    /// What deleting the version `id` of the piece `printed_piece_id` deletes with it, as
-    /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] for another piece's version.
-    pub async fn deletion_impact_of(
-        mut self,
-        printed_piece_id: PrintedPieceId,
-        id: PrintedPieceVersionId,
-    ) -> Result<Vec<DeletionImpact>, Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        transaction
-            .repository::<PrintedPieceVersion>()
-            .fetch_of(printed_piece_id, id)
-            .await?;
-
-        let rows = sqlx::query_as(AssertSqlSafe(format!(
-            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
-             JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
-             WHERE profiles.printed_piece_version_id = $2 \
-             UNION ALL SELECT items.*, 'deleted', 'printed_piece_version_id' FROM impact_items AS items \
-             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
-             WHERE lines.printed_piece_version_id = $2 \
-             UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
-             WHERE items.kind = 'printed_piece' AND items.id = $1 AND NOT EXISTS ( \
-                 SELECT FROM printed_piece_versions WHERE printed_piece_id = $1 AND id <> $2 \
-             ) \
-             ORDER BY kind, label, id",
-        )))
-        .bind(printed_piece_id)
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-
-        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -513,11 +545,13 @@ mod tests {
 
     /// Adds a blank version to the piece `printed_piece_id`, which becomes current, and returns it.
     async fn add_version(database: &mut Database, printed_piece_id: PrintedPieceId) -> PrintedPieceVersionId {
-        let new = NewPrintedPieceVersion {
+        let new = (
             printed_piece_id,
-            copy_from: None,
-            copy_print_profiles: false,
-        };
+            NewPrintedPieceVersion {
+                copy_from: None,
+                copy_print_profiles: false,
+            },
+        );
 
         database
             .repository::<PrintedPieceVersion>()
@@ -540,11 +574,13 @@ mod tests {
             &mut database,
             [2, 3, 4].map(|number| {
                 (
-                    NewPrintedPieceVersion {
-                        printed_piece_id: base.id,
-                        copy_from: None,
-                        copy_print_profiles: false,
-                    },
+                    (
+                        base.id,
+                        NewPrintedPieceVersion {
+                            copy_from: None,
+                            copy_print_profiles: false,
+                        },
+                    ),
                     PrintedPieceVersion {
                         printed_piece_id: base.id,
                         number: Positive::new(number).unwrap(),

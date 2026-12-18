@@ -208,12 +208,14 @@ mod tests {
     ) -> ReferentialEntryId {
         database
             .repository::<ReferentialEntry>()
-            .insert(&NewReferentialEntry {
+            .insert(&(
                 referential_id,
-                name: name(label),
-                code: entry_code.map(code),
-                shade: None,
-            })
+                NewReferentialEntry {
+                    name: name(label),
+                    code: entry_code.map(code),
+                    shade: None,
+                },
+            ))
             .await
             .unwrap()
             .id

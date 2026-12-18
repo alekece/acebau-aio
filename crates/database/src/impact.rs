@@ -4,6 +4,9 @@ use std::collections::HashMap;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, Row, postgres::PgRow};
+
+use crate::Error;
 
 /// The common table expression `impact_items`, to put in a query's `WITH` clause: the items a deletion can touch or
 /// take along, each with its kind, identifier and label, and its parents as two lists of the same length.
@@ -145,6 +148,19 @@ pub(crate) struct ImpactRow {
 }
 
 impl DeletionImpact {
+    /// The impacts joined to a child: no rows means the child was not found, and a null item means it touches nothing.
+    pub(crate) fn from_child_rows(rows: Vec<PgRow>) -> Result<Vec<Self>, Error> {
+        let first = rows.first().ok_or(Error::NotFound)?;
+
+        if first.try_get::<Option<ItemKind>, _>("kind")?.is_none() {
+            return Ok(Vec::new());
+        }
+
+        let impacts = rows.iter().map(ImpactRow::from_row).collect::<Result<_, _>>()?;
+
+        Ok(Self::from_rows(impacts))
+    }
+
     /// The impacts `rows` list, each with the items it takes along, in the order of the rows.
     pub(crate) fn from_rows(rows: Vec<ImpactRow>) -> Vec<Self> {
         let (touched, taken): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.taker_id.is_none());

@@ -38,6 +38,16 @@ impl<'a, C, T, K> Handle<'a, C, T, K> {
     }
 }
 
+impl<'a, C, T: crate::Child> Handle<'a, C, T, AsRepository> {
+    /// Narrows access to children of `parent`, including every identifier in its chain.
+    pub fn of(self, parent: T::Parent) -> crate::Scoped<'a, C, T> {
+        crate::Scoped {
+            connection: self.connection,
+            parent,
+        }
+    }
+}
+
 impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, AsRepository> {
     /// See [`ReadOnlyRepository::find`].
     pub fn find(self, filter: C::Filter) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send {

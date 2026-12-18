@@ -1,10 +1,9 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
+    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId, OfferItem,
-        OfferPatch,
+        Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferId, OfferItem, OfferPatch,
     },
     views::{FilamentBrand, FilamentColour, OfferPrice, OfferPriceFilter},
 };
@@ -273,16 +272,16 @@ pub async fn list_filament_offers(
 
     transaction.repository::<Filament>().ensure_exists(filament_id).await?;
 
-    let offers = OfferFilter {
-        filament_id: Some(filament_id),
-        ..OfferFilter::default()
-    };
     let prices = OfferPriceFilter {
         filament_id: Some(filament_id),
         ..OfferPriceFilter::default()
     };
 
-    let offers = transaction.repository::<Offer>().find(offers).await?;
+    let offers = transaction
+        .repository::<Offer>()
+        .of(OfferItem::Filament(filament_id))
+        .find()
+        .await?;
     let prices = transaction.view::<OfferPrice>().find(prices).await?;
 
     transaction.commit().await?;
@@ -316,10 +315,12 @@ pub async fn add_filament_offer(
 ) -> Result<(StatusCode, Json<FilamentOfferResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    transaction.repository::<Filament>().ensure_exists(filament_id).await?;
-
-    let offer = new.offer(filament_id)?.validate()?;
-    let offer = transaction.repository::<Offer>().insert(&offer).await?;
+    let new = new.into_new_offer()?;
+    let offer = transaction
+        .repository::<Offer>()
+        .of(OfferItem::Filament(filament_id))
+        .insert(&new)
+        .await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
     transaction.commit().await?;
@@ -355,7 +356,8 @@ pub async fn update_filament_offer(
 
     let offer = transaction
         .repository::<Offer>()
-        .update_of(OfferItem::Filament(filament_id), offer_id, patch)
+        .of(OfferItem::Filament(filament_id))
+        .update(offer_id, patch)
         .await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
@@ -385,7 +387,8 @@ pub async fn delete_filament_offer(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .delete_of(OfferItem::Filament(filament_id), offer_id)
+        .of(OfferItem::Filament(filament_id))
+        .delete(offer_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)
