@@ -4697,6 +4697,166 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn variant_figures_and_version_spans_follow_the_cost_and_loss_settings(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let elements = recipe_elements(&app).await;
+        let workshop = app
+            .create(
+                "/api/environments",
+                &json!({ "name": "Workshop", "electricity_price": "0", "usage": "0.5", "labour_rate": "20" }),
+            )
+            .await;
+
+        let models = [
+            app.create(
+                "/api/machine-models",
+                &json!({ "brand": "Printo", "name": "Swift", "power_consumption": "100", "average_lifetime": "3600000" }),
+            )
+            .await,
+            app.create(
+                "/api/machine-models",
+                &json!({ "brand": "Printo", "name": "Fine", "power_consumption": "100", "average_lifetime": "1800000" }),
+            )
+            .await,
+        ];
+
+        for (nickname, machine_model) in [("Ash", &models[0]), ("Elm", &models[1])] {
+            app.create(
+                "/api/machines",
+                &json!({
+                    "nickname": nickname,
+                    "machine_model_id": machine_model["id"],
+                    "environment_id": workshop["id"],
+                    "purchase_price": "1000",
+                    "nozzle_diameter": "400",
+                    "printed_time": "0",
+                }),
+            )
+            .await;
+        }
+
+        let profiles_uri = format!(
+            "/api/printed-pieces/{}/versions/{}/profiles",
+            elements.piece["id"], elements.versions[1]["id"]
+        );
+
+        for (machine_model, printing_time, filament_mass, quality) in
+            [(&models[0], "7200", "100", 3), (&models[1], "10800", "80", 5)]
+        {
+            app.create(
+                &profiles_uri,
+                &json!({
+                    "machine_model_id": machine_model["id"],
+                    "nozzle_diameter": "400",
+                    "printing_time": printing_time,
+                    "filament_mass": filament_mass,
+                    "quality": quality,
+                }),
+            )
+            .await;
+        }
+
+        let supplier = app.create("/api/suppliers", &json!({ "name": "Material store" })).await;
+
+        app.create(
+            &format!("/api/filaments/{}/offers", elements.filament["id"]),
+            &json!({ "supplier_id": supplier["id"], "lot_price": "20" }),
+        )
+        .await;
+
+        let (_, version_uri) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
+        )
+        .await;
+        let (variant, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
+        let line = add_line(
+            &app,
+            &variant_uri,
+            json!({
+                "kind": "printed_piece",
+                "printed_piece_id": elements.piece["id"],
+                "printed_piece_version_id": elements.versions[1]["id"],
+                "filament_id": elements.filament["id"],
+                "count": 1,
+            }),
+        )
+        .await;
+        let version_figures_uri = format!("{version_uri}/figures");
+        let variant_cost_uri = format!("{variant_uri}/cost");
+        let variant_figures_uri = format!("{variant_uri}/figures");
+        let margin = |rate: &str| json!({ "rate": rate, "under_target": false });
+        let figures = |printing: &str, total: &str, direct: &str, reseller: &str| {
+            json!({
+                "product_variant_id": variant["id"],
+                "price": "120",
+                "reseller_price": "54.5454545455",
+                "manufacturing_cost": {
+                    "total": total,
+                    "printing": printing,
+                    "materials": "0",
+                    "packaging": "0",
+                    "labour": "10",
+                },
+                "complete": true,
+                "direct_margin": margin(direct),
+                "reseller_margin": margin(reseller),
+            })
+        };
+        let span = |value: Value| json!({ "lowest": value, "highest": value });
+
+        let assert_figures = async |printing: &str, total: &str, direct: &str, reseller: &str| {
+            let expected = figures(printing, total, direct, reseller);
+
+            assert_eq!(app.get(&variant_figures_uri).await, (StatusCode::OK, expected.clone()));
+
+            let (status, version) = app.get(&version_figures_uri).await;
+
+            assert_eq!(status, StatusCode::OK, "{version}");
+            assert_eq!(version["variants"], json!([expected]));
+            assert_eq!(version["manufacturing_cost"], span(json!(total)));
+            assert_eq!(version["direct_margin"], span(margin(direct)));
+            assert_eq!(version["reseller_margin"], span(margin(reseller)));
+        };
+
+        let assert_cost = async |best_price: &str, best_quality: &str| {
+            let (status, cost) = app.get(&variant_cost_uri).await;
+
+            assert_eq!(status, StatusCode::OK, "{cost}");
+            assert_eq!(
+                cost["recipe_lines"],
+                json!([{
+                    "recipe_line_id": line["id"],
+                    "cost": { "best_price": best_price, "best_quality": best_quality },
+                    "missing": null,
+                }])
+            );
+        };
+
+        // Two hours of the cheaper profile's machine plus 100 g, or three hours of the best profile's plus 80 g.
+        assert_cost("4.7", "9.48").await;
+        assert_figures("9.48", "19.48", "0.8376666667", "0.6428666667").await;
+
+        app.json("PATCH", "/api/settings", &json!({ "shown_cost": "best_price" }))
+            .await;
+
+        assert_figures("4.7", "14.7", "0.8775", "0.7305").await;
+
+        let (status, settings) = app
+            .json("PATCH", "/api/settings", &json!({ "shown_cost": "best_quality" }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{settings}");
+        assert_figures("9.48", "19.48", "0.8376666667", "0.6428666667").await;
+
+        let (status, settings) = app.json("PATCH", "/api/settings", &json!({ "loss_rate": "0.1" })).await;
+
+        assert_eq!(status, StatusCode::OK, "{settings}");
+        assert_cost("4.8", "9.56").await;
+        assert_figures("9.56", "19.56", "0.837", "0.6414").await;
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn variants_give_their_reseller_price_split_cost_and_margins_and_versions_their_span(pool: PgPool) {
         let app = TestApp::new(pool);
         let elements = recipe_elements(&app).await;
