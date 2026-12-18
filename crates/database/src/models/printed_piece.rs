@@ -216,28 +216,10 @@ impl NewEntity<PrintedPiece> for NewPrintedPiece {
         connection: &mut C,
     ) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = connection.begin().await?;
-        let current_version_id =
-            sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('printed_piece_versions', 'id'))")
-                .fetch_one(transaction.executor())
-                .await?;
-        let row = PrintedPiece {
-            reference: self.reference.clone(),
-            current_version_id,
-            last_version_number: Positive::new(1)?,
-        };
-        let record = Repository::<PrintedPiece>::insert(&mut transaction, row.validate(&())?).await?;
-        if self.description.is_some() || self.file_id.is_some() {
-            transaction
-                .repository::<PrintedPieceVersion>()
-                .patch(
-                    record.current_version_id,
-                    crate::models::PrintedPieceVersionPatch {
-                        description: Some(self.description.clone()),
-                        file_id: Some(self.file_id),
-                    },
-                )
-                .await?;
-        }
+        let record = transaction
+            .repository::<PrintedPiece>()
+            .insert_first_version(self.reference.clone(), self.description.clone(), self.file_id)
+            .await?;
         transaction.commit().await?;
         Ok(record)
     }
@@ -270,20 +252,9 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         }
         let mut transaction = self.begin().await?;
         let row = Repository::<PrintedPiece>::validate_row(&mut transaction, row.into_inner(), None).await?;
-        let record: Record<PrintedPiece> = sqlx::query_as(
-            "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
-             VALUES ($1, $2, $3) RETURNING *",
-        )
-        .bind(&row.reference)
-        .bind(row.current_version_id)
-        .bind(row.last_version_number)
-        .fetch_one(transaction.executor())
-        .await?;
-
-        sqlx::query("INSERT INTO printed_piece_versions (id, printed_piece_id, number) VALUES ($1, $2, 1)")
-            .bind(record.data.current_version_id)
-            .bind(record.id)
-            .execute(transaction.executor())
+        let record = transaction
+            .repository::<PrintedPiece>()
+            .insert_first_version(row.reference.clone(), None, None)
             .await?;
 
         transaction.commit().await?;
@@ -371,6 +342,39 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 }
 
 impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
+    async fn insert_first_version(
+        mut self,
+        reference: NonBlank,
+        description: Option<NonBlank>,
+        file_id: Option<FileId>,
+    ) -> Result<Record<PrintedPiece>, Error> {
+        let current_version_id: PrintedPieceVersionId =
+            sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('printed_piece_versions', 'id'))")
+                .fetch_one(self.executor())
+                .await?;
+        let record: Record<PrintedPiece> = sqlx::query_as(
+            "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
+             VALUES ($1, $2, 1) RETURNING *",
+        )
+        .bind(reference)
+        .bind(current_version_id)
+        .fetch_one(self.executor())
+        .await?;
+
+        sqlx::query(
+            "INSERT INTO printed_piece_versions \
+             (id, printed_piece_id, number, description, file_id) VALUES ($1, $2, 1, $3, $4)",
+        )
+        .bind(current_version_id)
+        .bind(record.id)
+        .bind(description)
+        .bind(file_id)
+        .execute(self.executor())
+        .await?;
+
+        Ok(record)
+    }
+
     /// Deletes the piece as [`Repository::delete`] does and returns the storage keys of the files it removes.
     /// After the outermost transaction commits, check which keys are still kept before discarding contents.
     pub async fn delete_with_removed_file_keys(mut self, id: PrintedPieceId) -> Result<Vec<String>, Error> {
@@ -451,6 +455,31 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_whole_row_insert_reserves_the_following_first_version_id(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let first = database
+            .repository::<PrintedPiece>()
+            .insert(&piece("FIRST"))
+            .await
+            .unwrap();
+        let mut whole_row = first.data.clone();
+        whole_row.reference = name("WHOLE");
+        let whole = database
+            .repository::<PrintedPiece>()
+            .insert(&whole_row.validate(&()).unwrap())
+            .await
+            .unwrap();
+        let ordinary = database
+            .repository::<PrintedPiece>()
+            .insert(&piece("ORDINARY"))
+            .await
+            .unwrap();
+
+        assert_ne!(first.current_version_id, whole.current_version_id);
+        assert_ne!(whole.current_version_id, ordinary.current_version_id);
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

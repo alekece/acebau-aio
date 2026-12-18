@@ -2,7 +2,7 @@
 //! recipes, what they cost to make and the margins they leave.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FileId, Material, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
         NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductId, ProductPatch, ProductVariant,
@@ -64,7 +64,7 @@ pub async fn preview_recipe_cost(
         } => {
             transaction
                 .repository::<PrintedPieceVersion>()
-                .of(printed_piece_id)
+                .child(printed_piece_id)
                 .fetch_by_id(printed_piece_version_id)
                 .await?;
             transaction.repository::<Filament>().ensure_exists(filament_id).await?;

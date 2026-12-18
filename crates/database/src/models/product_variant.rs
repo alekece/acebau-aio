@@ -44,7 +44,7 @@ pub enum ProductVariantError {
 pub struct ProductVariantId(pub i64);
 
 /// The value a variant takes for an option of its version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVariantValue {
@@ -271,18 +271,36 @@ pub struct VariantContext {
     siblings: Vec<Record<ProductVariant>>,
 }
 
+fn same_values(first: &[ProductVariantValue], second: &[ProductVariantValue]) -> bool {
+    let mut first = first.to_vec();
+    let mut second = second.to_vec();
+    first.sort_unstable();
+    second.sort_unstable();
+    first == second
+}
+
 impl Entity for ProductVariant {
     type Context = VariantContext;
     type New = (ProductVersionId, NewProductVariant);
     type Effect = Vec<String>;
     fn validate(mut self, context: &Self::Context) -> Result<Validated<Self>, Error> {
-        if context.previous_values.as_ref() != Some(&self.values) {
+        if let Some(previous) = context
+            .previous_values
+            .as_ref()
+            .filter(|previous| same_values(previous, &self.values))
+        {
+            self.values = previous.clone();
+        } else {
             self.values = context
                 .options
                 .sort_values(&self.values)?
                 .ok_or(ProductVariantError::InvalidValues)?;
         }
-        if context.siblings.iter().any(|other| other.values == self.values) {
+        if context
+            .siblings
+            .iter()
+            .any(|other| same_values(&other.values, &self.values))
+        {
             return Err(Error::UniqueViolation(UniqueViolationKind::VariantValues));
         }
         if context.siblings.iter().any(|other| other.sku == self.sku) {
@@ -401,6 +419,14 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .repository::<ProductVariant>()
             .find(ProductVariantFilter::from_product_version(from))
             .await?;
+        let siblings = transaction
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_product_version(to))
+            .await?;
+        let mut context = VariantContext {
+            siblings,
+            ..Default::default()
+        };
 
         for Record {
             id: source_id,
@@ -428,16 +454,16 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
                 ..source
             };
 
-            let retained = Record {
-                id: source_id,
-                data: variant.clone(),
-            };
-            let variant =
-                Repository::<ProductVariant>::validate_row(&mut transaction, variant, Some(&retained)).await?;
+            context.previous_values = Some(variant.values.clone());
+            let variant = variant.validate(&context)?;
             let id = transaction
                 .repository::<ProductVariant>()
                 .insert_with_values(&variant)
                 .await?;
+            context.siblings.push(Record {
+                id,
+                data: variant.clone().into_inner(),
+            });
 
             transaction.repository::<RecipeLine>().copy_all(source_id, id).await?;
         }
@@ -804,7 +830,10 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .lock_in(None, row.product_version_id)
             .await?;
         let previous_values = stored.map(|record| record.values.clone());
-        let options = if previous_values.as_ref() == Some(&row.values) {
+        let options = if previous_values
+            .as_ref()
+            .is_some_and(|previous| same_values(previous, &row.values))
+        {
             Vec::new()
         } else {
             self.repository::<ProductVersionOption>()
@@ -927,7 +956,10 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        models::{NewProductVersionOption, NewReferentialEntry, Product, Referential, ReferentialEntry},
+        models::{
+            NewProductVersion, NewProductVersionOption, NewReferentialEntry, Product, Referential, ReferentialEntry,
+            ReferentialId,
+        },
         testing::{assert_repository_contract, first_version, name, product, referential, store_environment},
     };
 
@@ -971,6 +1003,119 @@ mod tests {
         assert_eq!(
             database.repository::<ProductVariant>().fetch_by_id(id).await.unwrap(),
             original
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn reordered_historic_selections_are_preserved_in_updates_and_copies(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = crate::testing::store_colours(&mut database).await;
+        let version = ProductVersionId(colours.product_version);
+        let second_option = database
+            .repository::<ProductVersionOption>()
+            .insert(&(
+                version,
+                NewProductVersionOption {
+                    referential_id: ReferentialId(colours.couleur),
+                    name: None,
+                    value_ids: vec![colours.values[3]],
+                },
+            ))
+            .await
+            .unwrap();
+        let id = ProductVariantId(colours.variants[0]);
+        let stored = database.repository::<ProductVariant>().fetch_by_id(id).await.unwrap();
+        let mut values = stored.values.clone();
+        values.push(ProductVariantValue {
+            option_id: second_option.id,
+            value_id: colours.values[3],
+        });
+        database
+            .repository::<ProductVariant>()
+            .patch(
+                id,
+                ProductVariantPatch {
+                    values: Some(values.clone()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        database
+            .repository::<ProductVersionOption>()
+            .insert(&(
+                version,
+                NewProductVersionOption {
+                    referential_id: ReferentialId(colours.couleur),
+                    name: None,
+                    value_ids: vec![colours.values[2]],
+                },
+            ))
+            .await
+            .unwrap();
+
+        values.reverse();
+        assert!(matches!(
+            database
+                .repository::<ProductVariant>()
+                .patch(
+                    id,
+                    ProductVariantPatch {
+                        values: Some(vec![values[0], values[0]]),
+                        ..Default::default()
+                    },
+                )
+                .await,
+            Err(Error::InvalidValue(_))
+        ));
+        assert!(matches!(
+            database
+                .repository::<ProductVariant>()
+                .patch(
+                    id,
+                    ProductVariantPatch {
+                        values: Some(values[..1].to_vec()),
+                        ..Default::default()
+                    },
+                )
+                .await,
+            Err(Error::InvalidValue(_))
+        ));
+        let updated = database
+            .repository::<ProductVariant>()
+            .patch(
+                id,
+                ProductVariantPatch {
+                    values: Some(values.clone()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        values.reverse();
+        assert_eq!(updated.values, values);
+
+        let copied = database
+            .repository::<ProductVersion>()
+            .insert(&(
+                ProductId(colours.product),
+                NewProductVersion {
+                    copy_variants: true,
+                    ..Default::default()
+                },
+            ))
+            .await
+            .unwrap();
+        let copied = database
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_product_version(copied.id))
+            .await
+            .unwrap();
+        let copied = copied.iter().find(|variant| variant.sku == updated.sku).unwrap();
+
+        assert_eq!(
+            copied.values.iter().map(|value| value.value_id).collect::<Vec<_>>(),
+            values.iter().map(|value| value.value_id).collect::<Vec<_>>()
         );
     }
 
