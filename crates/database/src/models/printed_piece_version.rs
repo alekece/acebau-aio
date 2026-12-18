@@ -329,15 +329,18 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         id: PrintedPieceVersionId,
         row: Validated<PrintedPieceVersion>,
     ) -> Result<Record<PrintedPieceVersion>, Error> {
-        sqlx::query_as("UPDATE printed_piece_versions SET description = $2, file_id = $3, printed_piece_id = $4, number = $5 WHERE id = $1 RETURNING *")
-            .bind(id)
-            .bind(&row.description)
-            .bind(row.file_id)
-            .bind(row.printed_piece_id)
-            .bind(row.number)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+        sqlx::query_as(
+            "UPDATE printed_piece_versions SET description = $2, file_id = $3 \
+                        WHERE id = $1 AND printed_piece_id = $4 AND number = $5 RETURNING *",
+        )
+        .bind(id)
+        .bind(&row.description)
+        .bind(row.file_id)
+        .bind(row.printed_piece_id)
+        .bind(row.number)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
     }
 
     /// Deletes the version for good, with its print profiles, the recipe lines using it; deleting the piece's last

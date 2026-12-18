@@ -780,7 +780,15 @@ impl<C: Connection> Repository<ProductVariant> for C {
         row: &ProductVariant,
     ) -> Result<<ProductVariant as Entity>::Context, Error> {
         let stored = match id {
-            Some(id) => Some(self.repository::<ProductVariant>().fetch_by_id(id).await?.data.values),
+            Some(id) => {
+                let stored = self.repository::<ProductVariant>().fetch_by_id(id).await?;
+
+                if stored.product_version_id != row.product_version_id {
+                    return Err(Error::ForeignKeyViolation);
+                }
+
+                Some(stored.data.values)
+            }
             None => None,
         };
         if stored.as_ref().is_some_and(|values| {
@@ -811,8 +819,8 @@ impl<C: Connection> Repository<ProductVariant> for C {
     ) -> Result<Record<ProductVariant>, Error> {
         let mut transaction = self.begin().await?;
         let result = sqlx::query(
-            "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, height \
-             = $7, weight = $8, archived = $9, product_version_id = $10 WHERE id = $1",
+            "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, \
+             height = $7, weight = $8, archived = $9 WHERE id = $1 AND product_version_id = $10",
         )
         .bind(id)
         .bind(&row.sku)
@@ -864,6 +872,35 @@ mod tests {
         models::{NewProductVersionOption, NewReferentialEntry, Product, Referential, ReferentialEntry},
         testing::{assert_repository_contract, first_version, name, product, referential, store_environment},
     };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_variant_cannot_move_to_another_version(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = crate::testing::store_catalogue(&mut database).await;
+        let mut transaction = database.begin().await.unwrap();
+        let id = ProductVariantId(catalogue.product_variant);
+        let mut variant = transaction.repository::<ProductVariant>().lock(id).await.unwrap();
+        let other = transaction
+            .repository::<ProductVersion>()
+            .insert(&(
+                ProductId(catalogue.product),
+                crate::models::NewProductVersion {
+                    copy_variants: false,
+                    ..Default::default()
+                },
+            ))
+            .await
+            .unwrap();
+        variant.product_version_id = other.id;
+
+        assert!(matches!(
+            transaction
+                .repository::<ProductVariant>()
+                .context(Some(id), &variant)
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {

@@ -258,6 +258,19 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(record)
     }
 
+    async fn context(&mut self, id: Option<PrintedPieceId>, row: &PrintedPiece) -> Result<(), Error> {
+        if let Some(piece_id) = id {
+            sqlx::query("SELECT FROM printed_piece_versions WHERE printed_piece_id = $1 AND id = $2 FOR KEY SHARE")
+                .bind(piece_id)
+                .bind(row.current_version_id)
+                .fetch_optional(self.executor())
+                .await?
+                .ok_or(Error::ForeignKeyViolation)?;
+        }
+
+        Ok(())
+    }
+
     /// Changes the piece as [`Repository::update`] does. Fails with [`Error::ForeignKeyViolation`] when the current
     /// version is none of its own, and [`Error::UniqueViolation`] when another piece has its reference.
     async fn update(

@@ -219,6 +219,66 @@ mod tests {
         future
     }
 
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn invalid_current_versions_do_not_abort_the_callers_transaction(pool: PgPool) {
+        use crate::{
+            models::{PrintedPiece, PrintedPiecePatch, PrintedPieceVersionId, Product, ProductPatch, ProductVersionId},
+            testing::{piece, product},
+        };
+
+        let mut database = Database::from(pool);
+        let other = crate::testing::store_catalogue(&mut database).await;
+        let mut transaction = database.begin().await.unwrap();
+        let product = transaction
+            .repository::<Product>()
+            .insert(&product("Shelf"))
+            .await
+            .unwrap();
+        let piece = transaction
+            .repository::<PrintedPiece>()
+            .insert(&piece("Foot"))
+            .await
+            .unwrap();
+
+        let product_patch = ProductPatch {
+            current_version_id: Some(ProductVersionId(other.product_version)),
+            ..Default::default()
+        };
+        assert!(matches!(
+            transaction
+                .repository::<Product>()
+                .patch(product.id, product_patch)
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+
+        let piece_patch = PrintedPiecePatch {
+            current_version_id: Some(PrintedPieceVersionId(other.printed_piece_version)),
+            ..Default::default()
+        };
+        assert!(matches!(
+            transaction
+                .repository::<PrintedPiece>()
+                .patch(piece.id, piece_patch)
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+
+        transaction.commit().await.unwrap();
+        assert_eq!(
+            database.repository::<Product>().fetch_by_id(product.id).await.unwrap(),
+            product
+        );
+        assert_eq!(
+            database
+                .repository::<PrintedPiece>()
+                .fetch_by_id(piece.id)
+                .await
+                .unwrap(),
+            piece
+        );
+    }
+
     /// A valid environment named `name`.
     fn environment(name: &str) -> Environment {
         Environment {

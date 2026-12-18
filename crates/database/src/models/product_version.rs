@@ -552,7 +552,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     ) -> Result<Record<ProductVersion>, Error> {
         sqlx::query_as(
             "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, environment_id = $5, \
-             description = $6, model_file_id = $7, product_id = $8, number = $9 WHERE id = $1 RETURNING *",
+             description = $6, model_file_id = $7 WHERE id = $1 AND product_id = $8 AND number = $9 RETURNING *",
         )
         .bind(id)
         .bind(row.price)

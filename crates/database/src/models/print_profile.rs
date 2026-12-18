@@ -393,18 +393,20 @@ impl<C: Connection> Repository<PrintProfile> for C {
     ) -> Result<Record<PrintProfile>, Error> {
         sqlx::query_as(
             "UPDATE print_profiles SET machine_model_id = $2, nozzle_diameter = $3, printing_time = $4, \
-             filament_mass = $5, pieces_per_plate = $6, quality = $7, printed_piece_version_id = $8 WHERE id = $1 RETURNING *",
+             filament_mass = $5, pieces_per_plate = $6, quality = $7 \
+             WHERE id = $1 AND printed_piece_version_id = $8 RETURNING *",
         )
-            .bind(id)
-            .bind(row.machine_model_id)
-            .bind(row.nozzle_diameter)
-            .bind(row.printing_time)
-            .bind(row.filament_mass)
-            .bind(row.pieces_per_plate)
-            .bind(row.quality)
-            .bind(row.printed_piece_version_id)
-            .fetch_optional(self.executor()).await?
-            .ok_or(Error::NotFound)
+        .bind(id)
+        .bind(row.machine_model_id)
+        .bind(row.nozzle_diameter)
+        .bind(row.printing_time)
+        .bind(row.filament_mass)
+        .bind(row.pieces_per_plate)
+        .bind(row.quality)
+        .bind(row.printed_piece_version_id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
     }
 
     async fn delete(&mut self, id: PrintProfileId) -> Result<(), Error> {

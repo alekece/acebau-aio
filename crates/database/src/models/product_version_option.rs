@@ -519,14 +519,16 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
     ) -> Result<Record<ProductVersionOption>, Error> {
         let mut transaction = self.begin().await?;
         sqlx::query(
-            "UPDATE product_version_options SET referential_id = $2, name = $3, product_version_id = $4 WHERE id = $1",
+            "UPDATE product_version_options SET referential_id = $2, name = $3 \
+             WHERE id = $1 AND product_version_id = $4 RETURNING id",
         )
         .bind(id)
         .bind(row.referential_id)
         .bind(&row.name)
         .bind(row.product_version_id)
-        .execute(transaction.executor())
-        .await?;
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
         transaction
             .repository::<ProductVariant>()
             .delete_unpicked(id, &row.value_ids)

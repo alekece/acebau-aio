@@ -311,7 +311,7 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
         row: Validated<ProductVersionFile>,
     ) -> Result<Record<ProductVersionFile>, Error> {
         sqlx::query_as(
-            "UPDATE product_version_files SET product_version_id = $2, file_type_id = $3 WHERE file_id = $1 \
+            "UPDATE product_version_files SET file_type_id = $3 WHERE file_id = $1 AND product_version_id = $2 \
              RETURNING file_id AS id, product_version_id, file_type_id",
         )
         .bind(id)

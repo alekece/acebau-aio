@@ -243,7 +243,16 @@ impl<C: Connection> Repository<Product> for C {
         })
     }
 
-    async fn context(&mut self, _: Option<ProductId>, row: &Product) -> Result<Option<Code>, Error> {
+    async fn context(&mut self, id: Option<ProductId>, row: &Product) -> Result<Option<Code>, Error> {
+        if let (Some(product_id), Some(version_id)) = (id, row.current_version_id) {
+            sqlx::query("SELECT FROM product_versions WHERE product_id = $1 AND id = $2 FOR KEY SHARE")
+                .bind(product_id)
+                .bind(version_id)
+                .fetch_optional(self.executor())
+                .await?
+                .ok_or(Error::ForeignKeyViolation)?;
+        }
+
         match (&row.name, &row.code) {
             (Some(name), None) => Ok(Some(self.repository::<Product>().code_of(name).await?)),
             _ => Ok(row.code.clone()),
