@@ -321,8 +321,8 @@ test('lists its offers when deleting a supplier, offers no replacement, then del
 	await expect(
 		confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') })
 	).toHaveText([
-		'Offre Câble textile · Atelier Nord Supprimé',
-		'Offre Marque Alpha PLA Matte Café · Atelier Nord Supprimé'
+		'Offre Câble textile · Atelier Nord',
+		'Offre Marque Alpha PLA Matte Café · Atelier Nord'
 	]);
 	await expect(
 		confirmation.getByRole('link', { name: 'Câble textile · Atelier Nord' })

@@ -462,8 +462,8 @@ test('a refused replacement shows its reason once and its rows in red, then anot
 	const replacement = confirmation.getByLabel('Remplacer par');
 
 	await expect(listed).toHaveText([
-		'Offre Câble textile · Filéo Supprimé',
-		`Ligne de recette Lampe Nuvo Mira v1 · ${sku} · Câble textile Supprimé`
+		'Offre Câble textile · Filéo',
+		`Ligne de recette Lampe Nuvo Mira v1 · ${sku} · Câble textile`
 	]);
 
 	// Every other material is offered, whatever its unit.
@@ -477,7 +477,7 @@ test('a refused replacement shows its reason once and its rows in red, then anot
 
 	// The variant already has a line of the replacement: nothing changes, the line turns red.
 	await page.getByRole('option', { name: 'Câble tressé' }).click();
-	await expect(line).toContainText('Remplacé');
+	await expect(line.getByRole('link')).not.toHaveCSS('text-decoration-line', 'line-through');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	const alert = confirmation.getByRole('alert');
@@ -485,7 +485,6 @@ test('a refused replacement shows its reason once and its rows in red, then anot
 	await expect(alert).toHaveText(
 		"Les éléments en rouge existent déjà chez le remplaçant : supprimez-les d'un côté ou choisissez un autre remplaçant."
 	);
-	await expect(line).toContainText('Supprimé');
 	await expect(line.getByRole('link')).not.toHaveCSS('text-decoration-line', 'line-through');
 	await expect(line.getByRole('link')).toHaveClass(/text-destructive/);
 	await expect(replacement).toHaveText('Câble tressé');
@@ -499,7 +498,7 @@ test('a refused replacement shows its reason once and its rows in red, then anot
 	await page.getByRole('option', { name: 'Câble lin' }).click();
 	await expect(alert).toHaveCount(0);
 	await expect(line.getByRole('link')).not.toHaveClass(/text-destructive/);
-	await expect(line).toContainText('Remplacé');
+	await expect(line.getByRole('link')).not.toHaveCSS('text-decoration-line', 'line-through');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(confirmation).toBeHidden();

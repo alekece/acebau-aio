@@ -111,7 +111,6 @@ test('deletes a used product category, moving its products to the replacement ch
 
 	await expect(confirmation.getByRole('row', { name: /Suspension Borea Iris/ })).toBeVisible();
 	await expect(sol.getByRole('link')).not.toHaveClass(/line-through/);
-	await expect(sol).toContainText('À remplacer');
 	await expect(confirmation.getByLabel('Remplacer par')).toHaveText('Choisir un remplaçant');
 	await expect(confirmation.getByLabel('Remplacer par')).toHaveAttribute('aria-required', 'true');
 	await expect(remove).toBeDisabled();
@@ -120,7 +119,7 @@ test('deletes a used product category, moving its products to the replacement ch
 	await confirmation.getByLabel('Remplacer par').click();
 	await expect(page.getByRole('option')).toHaveText(['Lampe', 'Applique']);
 	await page.getByRole('option', { name: 'Lampe' }).click();
-	await expect(sol).toContainText('Remplacé');
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveText('Lampe');
 	await remove.click();
 	await expect(confirmation.getByRole('alert')).toHaveText(
 		"Les éléments en rouge existent déjà chez le remplaçant : supprimez-les d'un côté ou choisissez un autre remplaçant."
@@ -294,14 +293,11 @@ test('deleting a value or an attribute lists the variants and options deleted wi
 		await expect(
 			confirmation.getByRole('row', { name: new RegExp(label) }).getByRole('link')
 		).toHaveClass(/line-through/);
-		await expect(confirmation.getByRole('row', { name: new RegExp(label) })).toContainText(
-			'Supprimé'
-		);
 	}
 	await expect(confirmation).not.toContainText('BOR-LAM-M-AR');
-	await expect(confirmation.getByRole('row', { name: /Lampe Borea v1 · Teinte/ })).toContainText(
-		'Sans valeur'
-	);
+	await expect(
+		confirmation.getByRole('row', { name: /Lampe Borea v1 · Teinte/ }).getByRole('link')
+	).not.toHaveClass(/line-through/);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(confirmation).toBeHidden();
 	expect(api.variants.map((variant) => variant.sku)).toEqual(['BOR-LAM-M-AR']);
@@ -393,7 +389,7 @@ test('refuses a value replacement making two variants alike, and a collection de
 	await confirmation.getByLabel('Remplacer par').click();
 	await page.getByPlaceholder('Rechercher').fill('Nova');
 	await page.getByRole('option', { name: 'Créer « Nova »' }).click();
-	await expect(confirmation.getByRole('row', { name: /Lampe Borea/ })).toContainText('Remplacé');
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveText('Nova');
 	await remove.click();
 	await expect(confirmation).toBeHidden();
 	const nova = api.entries('collection').find((entry) => entry.name === 'Nova')!;

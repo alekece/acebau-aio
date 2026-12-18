@@ -53,13 +53,12 @@ Every screen follows the same rules, so what is learnt on one works on the other
   only once a replacement takes it in those products. Records, such as sales, invoices or stock movements, keep their
   own copy of the name, SKU, price and quantities and lose only the link; an issued one is never deleted but cancelled
   by another, such as a credit note. The confirmation lists what is deleted and what loses a value, grouped by kind, a
-  deleted row unfolding what it takes, and says what becomes of each row: « Supprimé », struck through, « Remplacé »,
-  « Sans valeur », or « À remplacer » when a replacement is required; each row opens its item's page in a new tab, and
-  the list is read again when the window regains focus. When items refer to the deleted one, « Remplacer par… » names
-  another item of its kind: they move to it, then the item is deleted with its parts; where a replacement is required,
-  the deletion waits for one. A replacement its rules refuse, such as a material of another unit or one making two
-  products alike, changes nothing, and the confirmation shows the conflicting items in red with the reason. What links
-  to an item never prevents its deletion.
+  deleted row struck through and unfolding what it takes, a hint saying the other rows lose the value; each row opens
+  its item's page in a new tab, and the list is read again when the window regains focus. When items refer to the
+  deleted one, « Remplacer par… » names another item of its kind: they move to it, then the item is deleted with its
+  parts; where a replacement is required, the deletion waits for one. A replacement its rules refuse, such as a
+  material of another unit or one making two products alike, changes nothing, and the confirmation shows the
+  conflicting items in red with the reason. What links to an item never prevents its deletion.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
   as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
   hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a

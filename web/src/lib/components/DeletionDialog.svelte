@@ -6,6 +6,7 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import Hint from '#lib/components/Hint.svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -177,8 +178,9 @@
 	>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{title}</AlertDialog.Title>
-			<AlertDialog.Description>
+			<AlertDialog.Description class="flex items-center gap-1.5">
 				{rows?.length ? m.deletion_description_impact() : m.deletion_description()}
+				{#if rows?.length}<Hint hint={m.deletion_hint()} />{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 
@@ -199,7 +201,6 @@
 							<Table.Head class="w-10"></Table.Head>
 							<Table.Head class="w-40">{m.deletion_kind()}</Table.Head>
 							<Table.Head>{m.deletion_item()}</Table.Head>
-							<Table.Head class="w-36">{m.deletion_effect()}</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -241,22 +242,6 @@
 										{/if}
 									</span>
 								</Table.Cell>
-								<Table.Cell
-									class="truncate {conflicting ? 'text-destructive' : 'text-muted-foreground'}"
-								>
-									{#if kept}
-										{m.deletion_effect_replaced()}
-									{:else if row.effect === 'deleted'}
-										{m.deletion_effect_deleted()}
-									{:else if row.effect === 'cleared'}
-										{m.deletion_effect_cleared()}
-									{:else}
-										<span class="flex gap-0.5">
-											{m.deletion_effect_to_replace()}
-											<span class="text-destructive" aria-hidden="true">*</span>
-										</span>
-									{/if}
-								</Table.Cell>
 							</Table.Row>
 							{#if expanded.has(key)}
 								{#each taken as item (item.kind + item.id)}
@@ -267,9 +252,6 @@
 										</Table.Cell>
 										<Table.Cell class="py-1.5 pl-6">
 											{@render link(item, 'line-through')}
-										</Table.Cell>
-										<Table.Cell class="truncate py-1.5 text-xs">
-											{m.deletion_effect_deleted()}
 										</Table.Cell>
 									</Table.Row>
 								{/each}
