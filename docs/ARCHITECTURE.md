@@ -62,6 +62,8 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
 - As text, such as in the configuration, a quantity is a number followed by its unit's symbols (`5 s`, `450 €/mo`).
 - Migrations run at startup. Editing the migration of a table no deployed release has included means a
   development database may need to be recreated.
+- Migrations hold only what carries data: tables, constraints and indexes. A query that several operations share
+  lives in a SQL file of `acebau-database` rather than in a view.
 - Files, such as the 3MF models of printed pieces, are kept by `acebau-storage` on disk, in a directory set in the
   configuration (a Docker volume in production). The API serves them.
 

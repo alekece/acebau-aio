@@ -8,7 +8,7 @@ use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    Decode, Encode, FromRow, Postgres, Row, Type,
+    AssertSqlSafe, Decode, Encode, FromRow, Postgres, Row, Type,
     encode::IsNull,
     error::BoxDynError,
     postgres::{PgArgumentBuffer, PgArguments, PgHasArrayType, PgRow, PgTypeInfo, PgValueRef},
@@ -19,6 +19,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
+    impact::IMPACT_ITEMS_SQL,
     models::{
         Builtin, Product, ProductId, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape,
     },
@@ -501,34 +502,37 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         replacement
             .refuse_duplicates(
                 self.executor(),
-                "WITH variant_values AS ( \
-                     SELECT variants.id, variants.product_version_id, bool_or(entry_id = $1) AS takes_entry, \
-                     array_agg(option_id ORDER BY option_id) AS options, \
-                     array_agg(CASE entry_id WHEN $1 THEN $2 ELSE entry_id END ORDER BY option_id) AS entries \
-                     FROM product_variants AS variants \
-                     JOIN product_variant_values AS variant_values ON variant_values.variant_id = variants.id \
-                     GROUP BY variants.id \
-                 ) \
-                 SELECT items.* FROM impact_items AS items JOIN products AS moved \
-                 ON items.kind = 'product' AND items.id = moved.id \
-                 WHERE $1 IN (moved.category_id, moved.collection_id) AND EXISTS ( \
-                     SELECT FROM products AS kept WHERE kept.name IS NOT DISTINCT FROM moved.name \
-                     AND kept.category_id = CASE moved.category_id WHEN $1 THEN $2 ELSE moved.category_id END \
-                     AND kept.collection_id = CASE moved.collection_id WHEN $1 THEN $2 ELSE moved.collection_id END \
-                 ) \
-                 UNION ALL SELECT items.* FROM impact_items AS items JOIN filaments AS moved \
-                 ON items.kind = 'filament' AND items.id = moved.id \
-                 WHERE moved.kind_id = $1 AND EXISTS ( \
-                     SELECT FROM filaments AS kept \
-                     WHERE kept.kind_id = $2 AND kept.brand = moved.brand AND kept.colour = moved.colour \
-                 ) \
-                 UNION ALL SELECT items.* FROM impact_items AS items JOIN variant_values AS moved \
-                 ON items.kind = 'product_variant' AND items.id = moved.id \
-                 WHERE moved.takes_entry AND EXISTS ( \
-                     SELECT FROM variant_values AS kept WHERE kept.product_version_id = moved.product_version_id \
-                     AND kept.id <> moved.id AND kept.options = moved.options AND kept.entries = moved.entries \
-                 ) \
-                 ORDER BY kind, label, id",
+                AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} , variant_values AS ( \
+                         SELECT variants.id, variants.product_version_id, bool_or(entry_id = $1) AS takes_entry, \
+                         array_agg(option_id ORDER BY option_id) AS options, \
+                         array_agg(CASE entry_id WHEN $1 THEN $2 ELSE entry_id END ORDER BY option_id) AS entries \
+                         FROM product_variants AS variants \
+                         JOIN product_variant_values AS variant_values ON variant_values.variant_id = variants.id \
+                         GROUP BY variants.id \
+                     ) \
+                     SELECT items.* FROM impact_items AS items JOIN products AS moved \
+                     ON items.kind = 'product' AND items.id = moved.id \
+                     WHERE $1 IN (moved.category_id, moved.collection_id) AND EXISTS ( \
+                         SELECT FROM products AS kept WHERE kept.name IS NOT DISTINCT FROM moved.name \
+                         AND kept.category_id = CASE moved.category_id WHEN $1 THEN $2 ELSE moved.category_id END \
+                         AND kept.collection_id = \
+                         CASE moved.collection_id WHEN $1 THEN $2 ELSE moved.collection_id END \
+                     ) \
+                     UNION ALL SELECT items.* FROM impact_items AS items JOIN filaments AS moved \
+                     ON items.kind = 'filament' AND items.id = moved.id \
+                     WHERE moved.kind_id = $1 AND EXISTS ( \
+                         SELECT FROM filaments AS kept \
+                         WHERE kept.kind_id = $2 AND kept.brand = moved.brand AND kept.colour = moved.colour \
+                     ) \
+                     UNION ALL SELECT items.* FROM impact_items AS items JOIN variant_values AS moved \
+                     ON items.kind = 'product_variant' AND items.id = moved.id \
+                     WHERE moved.takes_entry AND EXISTS ( \
+                         SELECT FROM variant_values AS kept WHERE kept.product_version_id = moved.product_version_id \
+                         AND kept.id <> moved.id AND kept.options = moved.options AND kept.entries = moved.entries \
+                     ) \
+                     ORDER BY kind, label, id",
+                )),
             )
             .await?;
 
@@ -566,8 +570,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             .ensure_of(referential_id, id)
             .await?;
 
-        let rows = sqlx::query_as(
-            "WITH touched_products AS ( \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} , touched_products AS ( \
                  SELECT id, CASE category_id WHEN $1 THEN 'category_id' ELSE 'collection_id' END AS field \
                  FROM products WHERE $1 IN (category_id, collection_id) \
              ) \
@@ -598,7 +602,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                  SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = $1 \
              ) \
              ORDER BY kind, label, id",
-        )
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;

@@ -37,6 +37,7 @@ rules:
       - "!crates/*/src/**/*.rs"
       - "!crates/*/tests/**/*.rs"
       - "!crates/*/migrations/**/*.sql"
+      - "!crates/*/sql/**/*.sql"
       - "!crates/*/src/tests/**/*.html"
       - "!web/src/**/*.svelte"
       - "!web/src/**/*.ts"

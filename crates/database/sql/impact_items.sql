@@ -5,7 +5,6 @@
 -- piece by its reference, a piece version by its piece and number, a print profile by its piece version, machine model
 -- and nozzle diameter in millimetres, a version's option by its version and its own name or its attribute's, and other
 -- items by their name.
-CREATE VIEW impact_items AS
 WITH named_products AS NOT MATERIALIZED (
     SELECT products.id, concat_ws(' ', category.name, collection.name, products.name) AS label
     FROM products
@@ -89,4 +88,4 @@ SELECT 'print_profile', profiles.id,
     ARRAY['printed_piece', 'printed_piece_version'], ARRAY[piece_versions.printed_piece_id, piece_versions.id]
 FROM print_profiles AS profiles
 JOIN piece_versions ON piece_versions.id = profiles.printed_piece_version_id
-JOIN machine_models AS models ON models.id = profiles.machine_model_id;
+JOIN machine_models AS models ON models.id = profiles.machine_model_id

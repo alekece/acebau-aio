@@ -4,13 +4,13 @@ use std::num::NonZeroUsize;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, query::QueryAs};
+use sqlx::{AssertSqlSafe, Postgres, query::QueryAs};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
-    impact::ItemRow,
+    impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{File, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     replacement::Replacement,
     types::{NonBlank, Positive},
@@ -386,13 +386,16 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
                 replacement
                     .refuse_duplicates(
                         transaction.executor(),
-                        "SELECT items.* FROM impact_items AS items \
-                         JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
-                         WHERE lines.printed_piece_version_id = $1 AND EXISTS ( \
-                             SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
-                             AND kept.printed_piece_version_id = $2 AND kept.filament_id = lines.filament_id \
-                         ) \
-                         ORDER BY label, id",
+                        AssertSqlSafe(format!(
+                            "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
+                             JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+                             WHERE lines.printed_piece_version_id = $1 AND EXISTS ( \
+                                 SELECT FROM recipe_lines AS kept \
+                                 WHERE kept.product_variant_id = lines.product_variant_id \
+                                 AND kept.printed_piece_version_id = $2 AND kept.filament_id = lines.filament_id \
+                             ) \
+                             ORDER BY label, id",
+                        )),
                     )
                     .await?;
 
@@ -422,9 +425,9 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
                 .await?;
 
                 if has_others {
-                    let version = sqlx::query_as::<_, ItemRow>(
-                        "SELECT * FROM impact_items WHERE kind = 'printed_piece_version' AND id = $1",
-                    )
+                    let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
+                        "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = 'printed_piece_version' AND id = $1",
+                    )))
                     .bind(id)
                     .fetch_one(transaction.executor())
                     .await?;
@@ -471,8 +474,8 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
             .fetch_of(printed_piece_id, id)
             .await?;
 
-        let rows = sqlx::query_as(
-            "SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
              JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
              WHERE profiles.printed_piece_version_id = $2 \
              UNION ALL SELECT items.*, 'deleted', 'printed_piece_version_id' FROM impact_items AS items \
@@ -483,7 +486,7 @@ impl<C: Connection> Handle<'_, C, PrintedPieceVersion, AsRepository> {
                  SELECT FROM printed_piece_versions WHERE printed_piece_id = $1 AND id <> $2 \
              ) \
              ORDER BY kind, label, id",
-        )
+        )))
         .bind(printed_piece_id)
         .bind(id)
         .fetch_all(transaction.executor())
