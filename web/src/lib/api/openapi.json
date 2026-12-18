@@ -9221,13 +9221,21 @@
       },
       "NewPrintedPieceVersion": {
         "type": "object",
-        "description": "A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.",
+        "description": "A version to add to a printed piece: blank, or starting from parts of one of the piece's versions.",
         "properties": {
+          "copy_description": {
+            "type": "boolean",
+            "description": "Whether a copy starts with the description of the version it copies; `true` by default."
+          },
+          "copy_file": {
+            "type": "boolean",
+            "description": "Whether a copy starts with the file of the version it copies, as a copy sharing its content; `true` by\ndefault."
+          },
           "copy_from": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PrintedPieceVersionId",
-                "description": "The version of the same piece to copy: its description, and its file as a copy sharing its content. Without\nit, the version starts blank."
+                "description": "The version of the same piece to copy the parts asked for from. Without it, the version starts blank."
               },
               {
                 "type": "null"
@@ -9236,7 +9244,7 @@
           },
           "copy_print_profiles": {
             "type": "boolean",
-            "description": "Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default."
+            "description": "Whether a copy starts with copies of the print profiles of the version it copies; `true` by default."
           }
         }
       },

@@ -23,6 +23,7 @@
 	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
+	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
@@ -39,8 +40,8 @@
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
@@ -261,6 +262,9 @@
 	/** The new offer being saved, which a second confirmation must not send again. */
 	let savingOffer: ShownOffer | null = null;
 	let previewing = $state(false);
+	let addingVersion = $state(false);
+	let copyDetails = $state(true);
+	let copyProfiles = $state(true);
 	const previewTitle = $derived(piece ? `${title} · v${piece.current.number}` : '');
 
 	// A new page, even of another kind with the same index, starts from its saved name and shows only its item.
@@ -430,17 +434,32 @@
 		});
 	}
 
-	/** Adds the piece's next version, blank or copied from `source` with its profiles, and shows it as current. */
-	function addVersion(source: PrintedPieceVersion | null) {
-		changePiece(async (id) => {
+	/**
+	 * Adds the piece's next version, starting from the parts of the version shown that were asked for, and shows it
+	 * as current.
+	 */
+	async function addVersion() {
+		if (!piece) return;
+
+		const source = piece.current.id;
+		const details = copyDetails;
+		const profiles = copyProfiles;
+
+		await queuePieceChange(piece.id, async (id) => {
 			const request = api.POST('/api/printed-pieces/{printed_piece_id}/versions', {
 				params: { path: { printed_piece_id: id } },
-				body: { copy_from: source?.id ?? null }
+				body: {
+					copy_from: source,
+					copy_description: details,
+					copy_file: details,
+					copy_print_profiles: profiles
+				}
 			});
 
 			await ApiError.unwrap(request);
 			await refreshPiece(id);
 		});
+		setTimeout(() => (addingVersion = false), 500);
 	}
 
 	/** Asks to delete the version shown; the confirmation deletes that version even if another became current since. */
@@ -1116,25 +1135,16 @@
 				>
 					<Trash2Icon />
 				</IconButton>
-				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
-						{#snippet child({ props })}
-							<Button {...props} class="ml-auto"><PlusIcon />{m.piece_version_add()}</Button>
-						{/snippet}
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content align="end">
-						<DropdownMenu.Item onclick={() => addVersion(null)}>
-							{m.piece_version_blank()}
-						</DropdownMenu.Item>
-						<DropdownMenu.Separator />
-						<DropdownMenu.Label>{m.piece_version_copy_from()}</DropdownMenu.Label>
-						{#each piece.versions.toReversed() as version (version.id)}
-							<DropdownMenu.Item onclick={() => addVersion(version)}>
-								v{version.number}
-							</DropdownMenu.Item>
-						{/each}
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
+				<Button
+					class="ml-auto"
+					onclick={() => {
+						copyDetails = true;
+						copyProfiles = true;
+						addingVersion = true;
+					}}
+				>
+					<PlusIcon />{m.piece_version_add()}
+				</Button>
 			{/if}
 		</div>
 		{#if shownAutosave.status === 'failed'}
@@ -1517,6 +1527,33 @@
 		</Table.Cell>
 	</Table.Row>
 {/snippet}
+
+<Dialog.Root bind:open={addingVersion}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{m.piece_version_add()}</Dialog.Title>
+			<Dialog.Description>{m.piece_version_add_description()}</Dialog.Description>
+		</Dialog.Header>
+		<Field.Group>
+			<Field.Field orientation="horizontal">
+				<Checkbox id="version-copy-details" bind:checked={copyDetails} />
+				<Field.Label for="version-copy-details">{m.piece_version_copy_details()}</Field.Label>
+			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Checkbox id="version-copy-profiles" bind:checked={copyProfiles} />
+				<Field.Label for="version-copy-profiles">{m.piece_version_copy_profiles()}</Field.Label>
+			</Field.Field>
+		</Field.Group>
+		<Dialog.Footer>
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button variant="outline" {...props}>{m.cancel()}</Button>
+				{/snippet}
+			</Dialog.Close>
+			<ActionButton action={addVersion}>{m.create()}</ActionButton>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
 
 <Dialog.Root bind:open={previewing}>
 	<Dialog.Content class="sm:max-w-3xl">

@@ -454,8 +454,8 @@
 	}
 
 	/**
-	 * Adds the product's next version, which becomes current, starting from the price, description and files of the
-	 * current one when asked, and from its options and variants.
+	 * Adds the product's next version at the price entered, which becomes current, starting from the description and
+	 * files of the current one when asked, and from its options and variants.
 	 */
 	async function addVersion() {
 		const details = copyDetails;
@@ -467,7 +467,8 @@
 				api.POST('/api/products/{product_id}/versions', {
 					params: { path: { product_id: id } },
 					body: {
-						...(details ? { copy_files: true } : { price, description: null }),
+						price,
+						...(details ? { copy_files: true } : { description: null }),
 						copy_options: variants,
 						copy_variants: variants
 					}
@@ -1286,21 +1287,19 @@
 			<Dialog.Description>{m.product_version_add_description()}</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group>
+			<Field.Field>
+				<Field.Label for="version-price" required>{m.product_price()}</Field.Label>
+				<QuantityInput
+					id="version-price"
+					required
+					bind:value={newPrice}
+					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+				/>
+			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Checkbox id="version-copy-details" bind:checked={copyDetails} />
 				<Field.Label for="version-copy-details">{m.product_version_copy_details()}</Field.Label>
 			</Field.Field>
-			{#if !copyDetails}
-				<Field.Field>
-					<Field.Label for="version-price" required>{m.product_price()}</Field.Label>
-					<QuantityInput
-						id="version-price"
-						required
-						bind:value={newPrice}
-						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-					/>
-				</Field.Field>
-			{/if}
 			<Field.Field orientation="horizontal">
 				<Checkbox id="version-copy" bind:checked={copyVariants} />
 				<Field.Label for="version-copy">{m.product_version_copy()}</Field.Label>
@@ -1312,7 +1311,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addVersion} disabled={!copyDetails && !newPrice}>
+			<ActionButton action={addVersion} disabled={!newPrice}>
 				{m.create()}
 			</ActionButton>
 		</Dialog.Footer>

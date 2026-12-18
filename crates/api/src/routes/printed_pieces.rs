@@ -37,15 +37,21 @@ pub struct PrintedPieceResponse {
     pub best_profile: Option<PrintProfileRecord>,
 }
 
-/// A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.
+/// A version to add to a printed piece: blank, or starting from parts of one of the piece's versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[schema(as = NewPrintedPieceVersion)]
 pub struct NewPrintedPieceVersionBody {
-    /// The version of the same piece to copy: its description, and its file as a copy sharing its content. Without
-    /// it, the version starts blank.
+    /// The version of the same piece to copy the parts asked for from. Without it, the version starts blank.
     #[serde(default)]
     pub copy_from: Option<PrintedPieceVersionId>,
-    /// Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default.
+    /// Whether a copy starts with the description of the version it copies; `true` by default.
+    #[serde(default = "acebau_database::serde::boolean_true")]
+    pub copy_description: bool,
+    /// Whether a copy starts with the file of the version it copies, as a copy sharing its content; `true` by
+    /// default.
+    #[serde(default = "acebau_database::serde::boolean_true")]
+    pub copy_file: bool,
+    /// Whether a copy starts with copies of the print profiles of the version it copies; `true` by default.
     #[serde(default = "acebau_database::serde::boolean_true")]
     pub copy_print_profiles: bool,
 }
@@ -270,6 +276,8 @@ pub async fn add_printed_piece_version(
 ) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
     let new = NewPrintedPieceVersion {
         copy_from: body.copy_from,
+        copy_description: body.copy_description,
+        copy_file: body.copy_file,
         copy_print_profiles: body.copy_print_profiles,
     };
 
@@ -1389,6 +1397,62 @@ mod tests {
         .await;
 
         assert_eq!(app.get(&profiles_uri(&without["id"])).await.1, json!([]));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_copy_takes_only_the_parts_asked_for(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = create_machine_model(&app, "P1S").await;
+        let file = app.upload_file("ONDRA-SOCLE-M.3mf", MODEL).await;
+        let piece = create(
+            &app,
+            &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle", "file_id": file }),
+        )
+        .await;
+        let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let first = piece["current_version"]["id"].clone();
+        let profiles_uri = |version: &Value| format!("{piece_uri}/versions/{version}/profiles");
+        let profile = json!({
+            "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70",
+            "quality": 5,
+        });
+
+        assert_eq!(
+            app.json("POST", &profiles_uri(&first), &profile).await.0,
+            StatusCode::CREATED
+        );
+
+        let profiles_only = add_version(
+            &app,
+            &piece_uri,
+            &json!({ "copy_from": first, "copy_description": false, "copy_file": false }),
+        )
+        .await;
+
+        assert_eq!(
+            (&profiles_only["description"], &profiles_only["file_id"]),
+            (&Value::Null, &Value::Null)
+        );
+        assert_eq!(
+            app.get(&profiles_uri(&profiles_only["id"]))
+                .await
+                .1
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let file_only = add_version(
+            &app,
+            &piece_uri,
+            &json!({ "copy_from": first, "copy_description": false, "copy_print_profiles": false }),
+        )
+        .await;
+
+        assert_eq!(file_only["description"], Value::Null);
+        assert_ne!(file_only["file_id"], Value::Null);
+        assert_eq!(app.get(&profiles_uri(&file_only["id"])).await.1, json!([]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

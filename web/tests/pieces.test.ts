@@ -118,10 +118,17 @@ function rows(page: Page) {
 		.filter({ hasNot: page.getByRole('columnheader') });
 }
 
-/** Adds a version to the piece shown, blank or copied from the version `copied`, such as `v1`. */
-async function addVersion(page: Page, copied = 'Version vierge') {
+/** Adds a version to the piece shown, starting from the parts of the version shown in `copied`; blank without. */
+async function addVersion(page: Page, copied: { details?: boolean; profiles?: boolean } = {}) {
 	await page.getByRole('button', { name: 'Nouvelle version' }).click();
-	await page.getByRole('menuitem', { name: copied, exact: true }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Nouvelle version' });
+
+	if (!copied.details)
+		await dialog.getByLabel('Reprendre la description et le fichier 3MF').click();
+	if (!copied.profiles) await dialog.getByLabel('Copier les profils').click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(dialog).toBeHidden();
 }
 
 /** Deletes the current version, the version `replacement` becoming current in its place. */
@@ -373,7 +380,10 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 	await page.goto('/components/pieces/1');
 	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
 
-	await addVersion(page, 'v1');
+	await picker.click();
+	await page.getByRole('option', { name: 'v1', exact: true }).click();
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
+	await addVersion(page, { details: true, profiles: true });
 	await expect(picker).toHaveText('v3');
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 	await expect(page.locator('#piece-description')).toHaveValue("À imprimer à l'envers.");
@@ -570,7 +580,13 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	page,
 	api
 }) => {
-	await seedProfiled(api, [{ reference: 'TEST-SOCLE-M' }]);
+	await seedProfiled(api, [
+		{
+			reference: 'TEST-SOCLE-M',
+			description: 'Base lestée de la lampe Ondra.',
+			files: [{ name: 'socle-v1.3mf', content: 'v1' }]
+		}
+	]);
 	const saved = savedProfiles(page);
 
 	await page.goto('/components/pieces/1');
@@ -597,10 +613,12 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	await page.locator('#profile-1-grams').press('Tab');
 	await expect.poll(() => saved.at(-1)).toEqual({ filament_mass: '75' });
 
-	await addVersion(page, 'v1');
+	await addVersion(page, { details: true, profiles: true });
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
 	await expect(page.locator('#profile-0-time')).toHaveValue('84');
 	await expect(page.locator('#profile-1-grams')).toHaveValue('75');
+	await expect(page.locator('#piece-description')).toHaveValue('Base lestée de la lampe Ondra.');
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 
 	await profileRows(page).nth(1).getByRole('button', { name: 'Retirer' }).click();
 
@@ -612,8 +630,17 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	expect(await profiles(api, 1, 1)).toHaveLength(2);
 	expect(await profiles(api, 1, 2)).toHaveLength(1);
 
-	await addVersion(page);
+	await addVersion(page, { profiles: true });
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
+	await expect(page.locator('#profile-0-time')).toHaveValue('84');
+	await expect(page.locator('#piece-description')).toHaveValue('');
+	await expect(page.getByLabel(VERSION_FILE, { exact: true })).toBeVisible();
+	await expect(page.getByText('socle-v1.3mf')).toHaveCount(0);
+	expect(await current(api)).toMatchObject({ description: null, file_id: null });
+	expect(await profiles(api, 1, 3)).toHaveLength(1);
+
+	await addVersion(page);
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v4');
 	await expect(
 		page
 			.locator('#profiles')
