@@ -157,21 +157,21 @@ mod tests {
         }
     }
 
-    /// Every `(table, column)` in the current schema with a foreign key constraint targeting `target_table`.
-    async fn foreign_keys_to(database: &mut Database, target_table: &str) -> BTreeSet<(String, String)> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT DISTINCT src.relname::text, src_att.attname::text \
+    /// Every `(schema, table, column)` with a foreign key constraint targeting `target_table` in the current schema.
+    async fn foreign_keys_to(database: &mut Database, target_table: &str) -> BTreeSet<(String, String, String)> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT src_ns.nspname::text, src.relname::text, src_att.attname::text \
              FROM pg_constraint AS c \
              JOIN pg_class AS src ON src.oid = c.conrelid \
-             JOIN pg_namespace AS ns ON ns.oid = src.relnamespace \
+             JOIN pg_namespace AS src_ns ON src_ns.oid = src.relnamespace \
              JOIN pg_class AS dst ON dst.oid = c.confrelid \
+             JOIN pg_namespace AS dst_ns ON dst_ns.oid = dst.relnamespace \
              JOIN LATERAL unnest(c.conkey, c.confkey) AS cols(con_attnum, conf_attnum) ON true \
              JOIN pg_attribute AS src_att ON src_att.attrelid = c.conrelid AND src_att.attnum = cols.con_attnum \
              JOIN pg_attribute AS dst_att ON dst_att.attrelid = c.confrelid AND dst_att.attnum = cols.conf_attnum \
              WHERE c.contype = 'f' \
-               AND ns.nspname = current_schema() \
                AND dst.relname = $1 \
-               AND dst.relnamespace = ns.oid \
+               AND dst_ns.nspname = current_schema() \
                AND ( \
                    dst_att.attname = 'id' \
                    OR NOT EXISTS ( \
@@ -181,7 +181,7 @@ mod tests {
                          AND pk_att.attname = 'id' \
                    ) \
                ) \
-             ORDER BY 1, 2",
+             ORDER BY 1, 2, 3",
         )
         .bind(target_table)
         .fetch_all(database.executor())
@@ -208,9 +208,13 @@ mod tests {
     /// Asserts that `covered` matches every foreign key to `target_table` recorded in `pg_constraint`.
     async fn assert_all_foreign_keys_covered(database: &mut Database, target_table: &str, covered: &[ForeignKeyLink]) {
         let actual = foreign_keys_to(database, target_table).await;
+        let schema: String = sqlx::query_scalar("SELECT current_schema()")
+            .fetch_one(database.executor())
+            .await
+            .unwrap();
         let expected: BTreeSet<_> = covered
             .iter()
-            .map(|link| (link.table.to_owned(), link.column.to_owned()))
+            .map(|link| (schema.clone(), link.table.to_owned(), link.column.to_owned()))
             .collect();
         let uncovered: Vec<_> = actual.difference(&expected).collect();
         let stale: Vec<_> = expected.difference(&actual).collect();
@@ -219,6 +223,28 @@ mod tests {
             uncovered.is_empty() && stale.is_empty(),
             "foreign keys to {target_table} do not match coverage: uncovered={uncovered:?}, stale={stale:?}"
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn foreign_keys_to_includes_references_from_other_schemas(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        sqlx::query("CREATE SCHEMA scratch")
+            .execute(database.executor())
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE scratch.environment_links (environment_id BIGINT REFERENCES environments)")
+            .execute(database.executor())
+            .await
+            .unwrap();
+
+        let links = foreign_keys_to(&mut database, "environments").await;
+
+        assert!(links.contains(&(
+            "scratch".to_owned(),
+            "environment_links".to_owned(),
+            "environment_id".to_owned(),
+        )));
     }
 
     /// Checks that `deletion_impact` reports every link in `links` for `id`, and that `replace(id, replacement_id)`
