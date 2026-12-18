@@ -133,7 +133,6 @@ jobs:
           tool: cargo-llvm-cov,cargo-nextest
       - run: cargo llvm-cov nextest --workspace --locked --no-report
       - name: Generate Rust coverage report
-        continue-on-error: ${{ !inputs.coverage_only }}
         run: cargo llvm-cov report --lcov --output-path lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.coverage_only
@@ -142,13 +141,13 @@ jobs:
           path: lcov.info
           if-no-files-found: error
           retention-days: 7
-      # Coverage is informative: a failed upload never fails the tests.
       - uses: codecov/codecov-action@v7
         if: ${{ !inputs.coverage_only }}
         with:
           files: lcov.info
           flags: rust
           token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
 
   web:
     name: Web checks
@@ -187,6 +186,7 @@ jobs:
           files: web/coverage/lcov.info
           flags: web
           token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
 
   image:
     name: Docker images
@@ -214,6 +214,7 @@ jobs:
     if: always() && !inputs.coverage_only
     needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Require the expected CI results
         if: github.event.action != 'edited' || github.event.changes.base
@@ -240,3 +241,19 @@ jobs:
           web=$(expected "$WEB")
           image=$(expected "$IMAGE")
           test "$RESULTS" = "$rust $rust $rust $rust $web $image"
+      # Codecov posts no commit status on this repository: the gate reads the areas whose tests ran from its API.
+      - uses: actions/checkout@v7
+        if: &coverage-gate >-
+          github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)
+          && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true')
+        with:
+          fetch-depth: 0
+      - name: Require the coverage policy
+        if: *coverage-gate
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          FLAGS: >-
+            ${{ needs.changes.outputs.rust == 'true' && 'rust' || '' }}
+            ${{ needs.changes.outputs.web == 'true' && 'web' || '' }}
+        run: python3 .github/scripts/coverage-gate.py "$BASE" "$HEAD" $FLAGS

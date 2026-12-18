@@ -1,4 +1,4 @@
-# Coverage informs reviews: its statuses never fail a pull request.
+# Codecov's statuses only inform: `Required checks` enforces the coverage policy in `.github/scripts/coverage-gate.py`.
 coverage:
   status:
     project:
@@ -7,6 +7,11 @@ coverage:
     patch:
       default:
         informational: true
+
+# Generated from the API, so their coverage means nothing.
+ignore:
+  - web/src/lib/api/openapi.json
+  - web/src/lib/api/schema.d.ts
 
 # The web report names its files from `web/`.
 fixes:

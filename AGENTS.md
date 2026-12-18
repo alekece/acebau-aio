@@ -20,7 +20,9 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
   `schema.d.ts`; a test and CI reject stale ones.
 
 CI's `Required checks` runs the Rust, web and Docker image checks that the changed paths need, and a whitespace check
-on docs. The Rust checks include `cargo deny check licenses bans sources`, configured in `deny.toml`.
+on docs. The Rust checks include `cargo deny check licenses bans sources`, configured in `deny.toml`. On a pull
+request, it also fails when the tests miss more than 20% of the changed Rust or web lines, or when Rust or web
+coverage drops by more than one point.
 
 ## Principles
 
