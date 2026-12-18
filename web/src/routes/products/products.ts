@@ -161,6 +161,17 @@ export function listEnvironments(): Promise<Environment[]> {
 	return ApiError.unwrap(api.GET('/api/environments')).then((page) => page.records);
 }
 
+/** What the labour of the version `version` of the product `product` costs; null when too large to be calculated. */
+export async function readLabourCost(product: number, version: number) {
+	const figures = await ApiError.unwrap(
+		api.GET('/api/products/{product_id}/versions/{product_version_id}/figures', {
+			params: { path: { product_id: product, product_version_id: version } }
+		})
+	);
+
+	return figures.labour_cost;
+}
+
 /**
  * Creates the product of the form with its first version, then resolves to it; when the version is refused, the
  * product is deleted again, so nothing exists until both are.

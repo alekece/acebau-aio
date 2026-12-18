@@ -2,7 +2,7 @@
 
 use std::{num::NonZeroUsize, str::FromStr};
 
-use acebau_unit::{Decimal, Price, Time};
+use acebau_unit::{Decimal, Exact, Price, Time};
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -226,6 +226,11 @@ impl Entity for ProductVersion {
 }
 
 impl ProductVersion {
+    /// What its variants' labour costs: its labour time at the labour rate of `environment`, its environment.
+    pub fn labour_cost(&self, environment: &Environment) -> Exact<Price> {
+        Exact::from(*environment.labour_rate).times(Exact::from(*self.labour_time))
+    }
+
     /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by product then number,
     /// from `offset`, at most `limit`.
     fn query<'q>(

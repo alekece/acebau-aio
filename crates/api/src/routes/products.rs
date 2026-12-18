@@ -353,7 +353,8 @@ pub async fn delete_product_version(
 
 /// Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
 /// figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
-/// that have it, saying when a variant's cost among them is a minimum.
+/// that have it, saying when a variant's cost among them is a minimum. Also tells what their labour costs: the
+/// version's labour time at the labour rate of its environment.
 #[utoipa::path(
     get,
     path = "/api/products/{product_id}/versions/{product_version_id}/figures",
@@ -363,7 +364,7 @@ pub async fn delete_product_version(
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
     responses(
-        (status = OK, description = "What the version's variants sell for and the margins they leave", body = ProductVersionFigures),
+        (status = OK, description = "What the version's variants sell for, the margins they leave and what their labour costs", body = ProductVersionFigures),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -4730,6 +4731,7 @@ mod tests {
             empty,
             json!({
                 "product_version_id": version_id,
+                "labour_cost": "10",
                 "variants": [],
                 "price": null,
                 "reseller_price": null,
@@ -4915,5 +4917,31 @@ mod tests {
                 .0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_version_labour_cost_follows_its_labour_time_and_environment(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, version_uri) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
+        )
+        .await;
+        let figures_uri = format!("{version_uri}/figures");
+        let annex = json!({ "name": "Annex", "electricity_price": "0", "usage": "0.5", "labour_rate": "30" });
+        let annex = app.create("/api/environments", &annex).await;
+
+        assert_eq!(app.get(&figures_uri).await.1["labour_cost"], "10", "30 min at 20 €/h");
+
+        let (status, body) = app
+            .json(
+                "PATCH",
+                &version_uri,
+                &json!({ "labour_time": "2700", "environment_id": annex["id"] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(app.get(&figures_uri).await.1["labour_cost"], "22.5", "45 min at 30 €/h");
     }
 }

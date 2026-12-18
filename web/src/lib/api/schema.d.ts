@@ -820,7 +820,8 @@ export interface paths {
 		/**
 		 * Tells what the variants of a product version sell for and the margins they leave, excluding VAT: each variant's
 		 *     figures, as a variant's figures tell them, and the lowest and the highest of each figure among the active variants
-		 *     that have it, saying when a variant's cost among them is a minimum.
+		 *     that have it, saying when a variant's cost among them is a minimum. Also tells what their labour costs: the
+		 *     version's labour time at the labour rate of its environment.
 		 */
 		get: operations['get_product_version_figures'];
 		put?: never;
@@ -2389,7 +2390,7 @@ export interface components {
 		};
 		/**
 		 * @description What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-		 *     their span. A span leaves out the archived variants and the variants without the figure.
+		 *     their span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.
 		 */
 		ProductVersionFigures: {
 			/**
@@ -2398,6 +2399,7 @@ export interface components {
 			 */
 			complete: boolean;
 			direct_margin: components['schemas']['Span_Margin'] | null;
+			labour_cost: components['schemas']['Price'] | null;
 			manufacturing_cost: components['schemas']['Span_Price'] | null;
 			price: components['schemas']['Span_Price'] | null;
 			product_version_id: components['schemas']['ProductVersionId'];
@@ -6332,7 +6334,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description What the version's variants sell for and the margins they leave */
+			/** @description What the version's variants sell for, the margins they leave and what their labour costs */
 			200: {
 				headers: {
 					[name: string]: unknown;

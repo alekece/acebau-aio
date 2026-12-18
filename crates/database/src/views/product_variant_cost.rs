@@ -524,22 +524,22 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
 
         let environment_ids: Vec<_> = versions.iter().map(|version| version.environment_id).collect();
 
-        let labour_rates_by_environment: HashMap<_, _> = self
+        let environments_by_id: HashMap<_, _> = self
             .repository::<Environment>()
             .fetch_many(&environment_ids)
             .await?
             .into_iter()
-            .map(|environment| (environment.id, environment.labour_rate))
+            .map(|environment| (environment.id, environment.data))
             .collect();
 
         let productions = versions
             .iter()
             .filter_map(|version| {
-                let labour_rate = labour_rates_by_environment.get(&version.environment_id)?;
+                let environment = environments_by_id.get(&version.environment_id)?;
 
                 let production = Production {
                     environment_id: version.environment_id,
-                    labour_cost: Exact::from(**labour_rate).times(Exact::from(*version.labour_time)),
+                    labour_cost: version.labour_cost(environment),
                 };
 
                 Some((version.id, production))

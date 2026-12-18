@@ -220,7 +220,8 @@
 	"product_divider": "Diviseur revendeur",
 	"product_divider_hint": "Le prix revendeur est le prix HT divisé par ce nombre.",
 	"product_labour_time": "Temps de main d'œuvre",
-	"product_labour_time_hint": "Temps total pour fabriquer une variante, du lancement des machines à l'emballage.",
+	"product_labour_time_hint": "Temps total pour fabriquer le produit, du lancement des machines à l'emballage.",
+	"product_labour_cost": "Coût de main d'œuvre",
 	"product_environment": "Environnement",
 	"product_environment_hint": "Lieu de fabrication des variantes : ses machines impriment les pièces et son taux de main d'œuvre paie le travail.",
 	"product_options": "Options",
@@ -400,8 +401,5 @@
 	"item_kind_product_version_option": "Option de version",
 	"item_kind_referential": "Vocabulaire",
 	"item_kind_referential_entry": "Terme",
-	"version_current": "courante",
-	"product_version_is_current": "Version courante",
-	"product_version_make_current": "Rendre courante",
 	"section_price_and_making": "Prix et fabrication"
 }

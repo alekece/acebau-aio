@@ -6,7 +6,6 @@
 	let {
 		versions,
 		last = 0,
-		value,
 		current,
 		onchange,
 		id,
@@ -19,10 +18,7 @@
 		 * missing from `versions` were deleted.
 		 */
 		last?: number;
-		/** The number of the version shown. */
-		value: number;
-		/** The number of the item's current version, marked as such in the list; none marks no version. */
-		current?: number;
+		current: number;
 		onchange: (version: number) => void;
 		id?: string;
 		class?: string;
@@ -41,10 +37,10 @@
 
 <Select.Root
 	type="single"
-	value={String(value)}
+	value={String(current)}
 	onValueChange={(value: string) => onchange(Number(value))}
 >
-	<Select.Trigger {id} class={className} aria-label={m.piece_version()}>v{value}</Select.Trigger>
+	<Select.Trigger {id} class={className} aria-label={m.piece_version()}>v{current}</Select.Trigger>
 	<Select.Content>
 		{#each newestFirst as { number, deleted } (number)}
 			{#if deleted}
@@ -67,12 +63,7 @@
 					</Tooltip.Root>
 				</Tooltip.Provider>
 			{:else}
-				<Select.Item value={String(number)} label={`v${number}`}>
-					v{number}
-					{#if number === current}
-						<span class="text-muted-foreground">{m.version_current()}</span>
-					{/if}
-				</Select.Item>
+				<Select.Item value={String(number)} label={`v${number}`} />
 			{/if}
 		{/each}
 	</Select.Content>

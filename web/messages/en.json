@@ -220,7 +220,8 @@
 	"product_divider": "Reseller divider",
 	"product_divider_hint": "The reseller price is the price excluding VAT divided by this number.",
 	"product_labour_time": "Labour time",
-	"product_labour_time_hint": "All-in time to make a variant, from starting the machines to packing.",
+	"product_labour_time_hint": "All-in time to make the product, from starting the machines to packing.",
+	"product_labour_cost": "Labour cost",
 	"product_environment": "Environment",
 	"product_environment_hint": "Where the variants are made: its machines print the pieces and its labour rate pays the labour.",
 	"product_options": "Options",
@@ -400,8 +401,5 @@
 	"item_kind_product_version_option": "Version option",
 	"item_kind_referential": "Vocabulary",
 	"item_kind_referential_entry": "Term",
-	"version_current": "current",
-	"product_version_is_current": "Current version",
-	"product_version_make_current": "Make current",
 	"section_price_and_making": "Price and making"
 }

@@ -8,7 +8,9 @@ use serde::Serialize;
 
 use crate::{
     Connection, Error, IsolationLevel, Record, View,
-    models::{Product, ProductVariant, ProductVariantFilter, ProductVariantId, ProductVersion, ProductVersionId},
+    models::{
+        Environment, Product, ProductVariant, ProductVariantFilter, ProductVariantId, ProductVersion, ProductVersionId,
+    },
     views::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
 };
 
@@ -22,12 +24,15 @@ pub struct Span<T> {
 }
 
 /// What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-/// their span. A span leaves out the archived variants and the variants without the figure.
+/// their span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVersionFigures {
     pub product_version_id: ProductVersionId,
+    /// The version's labour time at the labour rate of its environment; none when too large to be calculated.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub labour_cost: Option<Price>,
     /// The figures of each variant, the active ones then the archived ones, each by SKU.
     pub variants: Vec<ProductVariantFigures>,
     /// None without an active variant.
@@ -79,9 +84,11 @@ impl<T: Copy + Ord> Span<T> {
 }
 
 impl ProductVersionFigures {
-    /// The figures of the version `product_version_id` whose variants are `variants`, each with its figures.
+    /// The figures of the version `version` made in `environment`, whose variants are `variants`, each with its
+    /// figures.
     fn new(
-        product_version_id: ProductVersionId,
+        version: &Record<ProductVersion>,
+        environment: &Environment,
         variants: Vec<(&Record<ProductVariant>, ProductVariantFigures)>,
     ) -> Self {
         let active: Vec<&ProductVariantFigures> = variants
@@ -91,7 +98,8 @@ impl ProductVersionFigures {
             .collect();
 
         Self {
-            product_version_id,
+            product_version_id: version.id,
+            labour_cost: version.labour_cost(environment).carried().ok(),
             price: Span::new(active.iter().map(|figures| figures.price)),
             reseller_price: Span::new(active.iter().map(|figures| figures.reseller_price)),
             manufacturing_cost: Span::new(
@@ -151,6 +159,16 @@ impl<C: Connection> View<ProductVersionFigures> for C {
             Vec::new()
         };
 
+        let environment_ids: Vec<_> = versions.iter().map(|version| version.environment_id).collect();
+
+        let environments_by_id: HashMap<_, _> = transaction
+            .repository::<Environment>()
+            .fetch_many(&environment_ids)
+            .await?
+            .into_iter()
+            .map(|environment| (environment.id, environment.data))
+            .collect();
+
         let variants = transaction
             .repository::<ProductVariant>()
             .find(ProductVariantFilter {
@@ -187,8 +205,14 @@ impl<C: Connection> View<ProductVersionFigures> for C {
         Ok(versions
             .iter()
             .filter(|version| !filter.current || current_version_ids.contains(&version.id))
-            .map(|version| {
-                ProductVersionFigures::new(version.id, variants_by_version.remove(&version.id).unwrap_or_default())
+            .filter_map(|version| {
+                let environment = environments_by_id.get(&version.environment_id)?;
+
+                Some(ProductVersionFigures::new(
+                    version,
+                    environment,
+                    variants_by_version.remove(&version.id).unwrap_or_default(),
+                ))
             })
             .collect())
     }

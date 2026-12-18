@@ -129,8 +129,8 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await choose(page, '#product-collection', 'Ondra');
 	await dialog.locator('#product-price').fill('157.5');
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
-	// The only environment needs no choice: the API takes it.
-	await expect(dialog.locator('#product-environment')).toHaveCount(0);
+	// The only environment shows without a choice: the API takes it.
+	await expect(dialog.locator('#product-environment')).toHaveText('Atelier');
 	await dialog.locator('#product-labour-time').fill('30');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
@@ -174,57 +174,12 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	expect(api.filesOf(product, v2)).toEqual([{ name: 'notice.pdf', type: 'Notice' }]);
 
 	await chooseVersion(page, 'v1');
-	await expect(page).toHaveURL(new RegExp(`/products/1\\?version=${product.versions[0].id}$`));
-	expect(api.currentVersionOf(product)?.number).toBe(2);
-	await page.getByRole('button', { name: 'Rendre courante' }).click();
-	await expect(page.getByText('Version courante')).toBeVisible();
-	expect(api.currentVersionOf(product)?.number).toBe(1);
+	await expect.poll(() => api.currentVersionOf(product)?.number).toBe(1);
 
 	await breadcrumb(page).click();
 	await expect(rows(page).first()).toContainText('Lampe Ondra');
 	await expect(rows(page).first()).toContainText('v1');
 	await expect(rows(page).first()).toContainText('157,50 €');
-});
-
-test('shows a version that is not current, which stays so while its labour time and environment change', async ({
-	page
-}) => {
-	const api = withProducts(
-		[{ category: 'Lampe', collection: 'Ondra', prices: ['120', '135'] }],
-		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
-	);
-	const product = api.products[0];
-	const [v1, v2] = product.versions;
-	const picker = page.getByRole('combobox', { name: 'Version' });
-
-	await open(page, api, '/products/1');
-	await expect(picker).toHaveText('v2');
-	await expect(page.getByText('Version courante')).toBeVisible();
-
-	await picker.click();
-	await expect(page.getByRole('option', { name: 'v2 courante' })).toBeVisible();
-	await page.getByRole('option', { name: 'v1', exact: true }).click();
-	await expect(page).toHaveURL(new RegExp(`/products/1\\?version=${v1.id}$`));
-	await expect(page.locator('#product-price')).toHaveValue('120');
-	await expect(page.getByRole('button', { name: 'Rendre courante' })).toBeVisible();
-
-	await page.locator('#product-labour-time').fill('45');
-	await page.locator('#product-price').click();
-	await page.locator('#product-environment').click();
-	await page.getByRole('option', { name: 'Annexe' }).click();
-	await expect.poll(() => v1.environment_id).toBe(2);
-	expect(v1.labour_time).toBe('2700');
-
-	await page.reload();
-	await expect(picker).toHaveText('v1');
-	await expect(page.locator('#product-labour-time')).toHaveValue('45');
-	await expect(page.locator('#product-environment')).toHaveText('Annexe');
-	expect(product.current_version_id).toBe(v2.id);
-	expect(v2).toMatchObject({ labour_time: '1800', environment_id: 1 });
-
-	await page.goBack();
-	await expect(picker).toHaveText('v2');
-	await expect(page.locator('#product-environment')).toHaveText('Atelier');
 });
 
 test('saves each field when it is left, to the product or its current version', async ({
@@ -252,6 +207,45 @@ test('saves each field when it is left, to the product or its current version', 
 		'Vela'
 	);
 	expect(api.currentVersionOf(product)?.price).toBe('135');
+	// The only environment shows without a choice.
+	await expect(page.locator('#product-environment')).toHaveText('Atelier');
+	await expect(page.getByRole('combobox', { name: 'Environnement' })).toHaveCount(0);
+});
+
+test('edits the labour time and environment of the current version, its labour cost following them', async ({
+	page
+}) => {
+	const api = withProducts(
+		[{ category: 'Lampe', collection: 'Ondra', prices: ['120', '135'] }],
+		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
+	);
+	const product = api.products[0];
+	const [v1, v2] = product.versions;
+	const labourCost = page.locator('#product-labour-cost');
+
+	await open(page, api, '/products/1');
+	await expect(page.getByRole('heading', { name: 'Prix et fabrication' })).toBeVisible();
+	await expect(labourCost).toHaveText(/^10,00\s€$/);
+
+	await page.locator('#product-labour-time').fill('45');
+	await page.locator('#product-price').click();
+	await expect(labourCost).toHaveText(/^15,00\s€$/);
+	await page.locator('#product-environment').click();
+	await page.getByRole('option', { name: 'Annexe' }).click();
+	await expect(labourCost).toHaveText(/^22,50\s€$/);
+	expect(v2).toMatchObject({ labour_time: '2700', environment_id: 2 });
+
+	await page.reload();
+	await expect(page.locator('#product-labour-time')).toHaveValue('45');
+	await expect(page.locator('#product-environment')).toHaveText('Annexe');
+	await expect(labourCost).toHaveText(/^22,50\s€$/);
+
+	// Choosing another version makes it current at once and shows its own fields.
+	await chooseVersion(page, 'v1');
+	await expect.poll(() => product.current_version_id).toBe(v1.id);
+	await expect(page.locator('#product-labour-time')).toHaveValue('30');
+	await expect(page.locator('#product-environment')).toHaveText('Atelier');
+	await expect(labourCost).toHaveText(/^10,00\s€$/);
 });
 
 test('a STEP model can be downloaded and replaced, but not previewed', async ({ page }) => {
@@ -368,15 +362,11 @@ test('deletes versions down to the product, a replacement becoming current, the 
 	await expect(picker).toHaveText('v2');
 	expect(api.products[0].versions.map((version) => version.number)).toEqual([1, 2]);
 
-	// A version that is not current goes without asking for a replacement, and the current one shows again.
 	await chooseVersion(page, 'v1');
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
-	await expect(
-		confirmation.getByRole('combobox', { name: 'Version qui devient courante' })
-	).toHaveCount(0);
+	await chooseReplacement(page, 'v2');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v2');
-	await expect(page).toHaveURL(/\/products\/1$/);
 
 	await picker.click();
 	await expect(page.getByRole('option', { name: 'v2' })).toBeEnabled();

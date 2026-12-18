@@ -7,7 +7,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { display } from '#lib/display.svelte.js';
-	import { euros } from '#lib/format.js';
+	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import { timeUnits, type Environment } from '../machines/machines.js';
@@ -19,6 +19,7 @@
 		categories,
 		collections,
 		environments,
+		labourCost,
 		onchange,
 		fill = false,
 		part
@@ -28,8 +29,10 @@
 		categories: string[];
 		/** The names of the collections; a new one joins them once the product is saved. */
 		collections: string[];
-		/** The environments a version can be made in; the choice shows only when there are several. */
+		/** The environments a version can be made in; with only one, it shows without a choice. */
 		environments: Environment[];
+		/** What the version's labour costs, as the API calculated it; left out, it does not show. */
+		labourCost?: string | null;
 		/**
 		 * Called when a category, collection or environment is picked; typed fields report their changes through the
 		 * form.
@@ -42,7 +45,11 @@
 	} = $props();
 
 	const euro = euros();
-	const environment = $derived(environments.find((item) => item.id === form.environment_id));
+	// With no environment yet, a new product is made in the only one.
+	const environment = $derived(
+		environments.find((item) => item.id === form.environment_id) ??
+			(environments.length === 1 ? environments[0] : undefined)
+	);
 </script>
 
 {#snippet vocabulary(
@@ -113,11 +120,11 @@
 				units={timeUnits()}
 			/>
 		</Field.Field>
-		{#if environments.length > 1}
-			<Field.Field class="sm:col-span-2">
-				<Field.Label for="product-environment" required hint={m.product_environment_hint()}>
-					{m.product_environment()}
-				</Field.Label>
+		<Field.Field>
+			<Field.Label for="product-environment" required hint={m.product_environment_hint()}>
+				{m.product_environment()}
+			</Field.Label>
+			{#if environments.length > 1}
 				<Select.Root
 					type="single"
 					value={form.environment_id === null ? '' : String(form.environment_id)}
@@ -135,6 +142,17 @@
 						{/each}
 					</Select.Content>
 				</Select.Root>
+			{:else}
+				<ShownValue id="product-environment" value={environment?.name ?? ''} />
+			{/if}
+		</Field.Field>
+		{#if labourCost !== undefined}
+			<Field.Field>
+				<Field.Label for="product-labour-cost">{m.product_labour_cost()}</Field.Label>
+				<ShownValue
+					id="product-labour-cost"
+					value={labourCost === null ? '—' : exactly(euro, labourCost)}
+				/>
 			</Field.Field>
 		{/if}
 	</div>

@@ -592,9 +592,7 @@
 			{#if shown}
 				<Breadcrumb.Separator />
 				<Breadcrumb.Item>
-					<Breadcrumb.Link
-						href={`${resolve('/products/[id]', { id: String(address.id) })}?version=${address.version}`}
-					>
+					<Breadcrumb.Link href={resolve('/products/[id]', { id: String(address.id) })}>
 						{shown.productName}
 					</Breadcrumb.Link>
 				</Breadcrumb.Item>
@@ -752,7 +750,7 @@
 						id={`${id}-version`}
 						versions={versions.map((version) => version.number)}
 						last={lastVersionOf(line)}
-						value={versions.find((version) => version.id === line.pieceVersionId)?.number ?? 0}
+						current={versions.find((version) => version.id === line.pieceVersionId)?.number ?? 0}
 						onchange={(number: number) => chooseVersion(line, pending, number)}
 					/>
 				{/if}

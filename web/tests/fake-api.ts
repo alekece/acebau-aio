@@ -39,6 +39,7 @@ type Product = components['schemas']['ProductRecord'];
 type NewProduct = components['schemas']['NewProduct'];
 type ProductPatch = components['schemas']['ProductPatch'];
 type ProductVersion = components['schemas']['ProductVersionRecord'];
+type ProductVersionFigures = components['schemas']['ProductVersionFigures'];
 type NewProductVersion = components['schemas']['NewProductVersion'];
 type ProductVersionPatch = components['schemas']['ProductVersionPatch'];
 type ProductVariant = components['schemas']['ProductVariantRecord'];
@@ -1215,7 +1216,7 @@ export class FakeApi {
 		}
 
 		const [, id, versionId, part, partId, action, lineId] =
-			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants)(?:\/(\d+|sku)(?:\/(sku|copies|recipe-lines)(?:\/(\d+))?)?)?)?)?)?$/.exec(
+			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants|figures)(?:\/(\d+|sku)(?:\/(sku|copies|recipe-lines)(?:\/(\d+))?)?)?)?)?)?$/.exec(
 				path
 			) ?? [];
 		const product = this.products.find((item) => item.id === Number(id));
@@ -1299,6 +1300,7 @@ export class FakeApi {
 
 			if (!version) return FakeApi.#error(route, 404, 'not_found');
 
+			if (part === 'figures') return route.fulfill({ json: this.#versionFigures(version) });
 			if (part === 'files') return this.#answerForProductFiles(route, product, version, partId);
 			if (part === 'options') return this.#answerForOptions(route, product, version, partId);
 			if (part === 'variants') {
@@ -1805,6 +1807,28 @@ export class FakeApi {
 		if (body.copy_recipe_from != null) this.#copyRecipe(body.copy_recipe_from, variant.id);
 
 		return variant;
+	}
+
+	/**
+	 * The figures of `version`: only its labour cost, its labour time at its environment's labour rate, so the page
+	 * shows it following both; its variants are left out.
+	 */
+	#versionFigures(version: ProductVersion): ProductVersionFigures {
+		const environment = this.#environments.items.find((item) => item.id === version.environment_id);
+
+		return {
+			product_version_id: version.id,
+			labour_cost: environment
+				? new Big(environment.labour_rate).times(version.labour_time).div(3600).toString()
+				: null,
+			variants: [],
+			price: null,
+			reseller_price: null,
+			manufacturing_cost: null,
+			direct_margin: null,
+			reseller_margin: null,
+			complete: true
+		};
 	}
 
 	/** Adds to the recipe of the variant `target` copies of the lines of the variant `source`. */
