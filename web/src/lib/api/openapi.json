@@ -6871,7 +6871,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Deletes an entry of a referential for good, with the products taking it as their category or collection and the\nvariants taking it as a value, and their files, 3D models and photos unless something else holds them; the\nmaterials, filaments and version files using it lose their category, kind or file type, and the options picking it\nlose that value. With a replacement, every item referring to it takes the replacement instead, all at once, and\nan option picking both keeps the replacement once.",
+        "summary": "Deletes an entry of a referential for good, with the variants taking it as a value and their photos unless\nsomething else holds them; the materials, filaments and version files using it lose their category, kind or file\ntype, and the options picking it lose that value. An entry products take as their category or collection is\ndeleted only with a replacement. With a replacement, every item referring to it takes the replacement instead, all at once, and\nan option picking both keeps the replacement once.",
         "operationId": "delete_entry",
         "parameters": [
           {
@@ -6927,7 +6927,7 @@
             }
           },
           "422": {
-            "description": "The query is malformed, or the replacement is not another entry of the referential (`unknown_reference`)",
+            "description": "The query is malformed, the replacement is not another entry of the referential (`unknown_reference`), or no replacement is given and the listed products take the entry as their category or collection (`replacement_required`); nothing changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -7043,7 +7043,7 @@
         "tags": [
           "referentials"
         ],
-        "summary": "Lists what deleting an entry of a referential touches: the products taking it as their category or collection,\nnaming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and\nversion files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,\ncleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion\ntakes its place in each named field.",
+        "summary": "Lists what deleting an entry of a referential touches: the products taking it as their category or collection,\nnaming `category_id` or `collection_id`, which require a replacement; the materials, filaments and\nversion files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,\ncleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion\ntakes its place in each named field.",
         "operationId": "get_entry_deletion_impact",
         "parameters": [
           {
@@ -7081,125 +7081,6 @@
           },
           "404": {
             "description": "The referential has no entry with this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/referentials/{referential_id}/entries/{referential_entry_id}/uses": {
-      "get": {
-        "tags": [
-          "referentials"
-        ],
-        "summary": "Lists the items using an entry of a referential, such as for a confirmation before deleting it.",
-        "operationId": "list_entry_uses",
-        "parameters": [
-          {
-            "name": "referential_id",
-            "in": "path",
-            "description": "The referential's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ReferentialId"
-            }
-          },
-          {
-            "name": "referential_entry_id",
-            "in": "path",
-            "description": "The entry's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ReferentialEntryId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The items using the entry",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ReferentialEntryUse"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The referential has no entry with this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/referentials/{referential_id}/uses": {
-      "get": {
-        "tags": [
-          "referentials"
-        ],
-        "summary": "Lists the items using a referential the user created as an attribute, the options of product versions and the\nvariants taking one of its values, such as for a confirmation before deleting it.",
-        "operationId": "list_referential_uses",
-        "parameters": [
-          {
-            "name": "referential_id",
-            "in": "path",
-            "description": "The referential's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ReferentialId"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The items using the referential, by kind then name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ReferentialEntryUse"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No referential has this identifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -7819,7 +7700,8 @@
         "description": "What a deletion does to an item it touches.",
         "enum": [
           "deleted",
-          "cleared"
+          "cleared",
+          "replacement_required"
         ]
       },
       "Email": {
@@ -11341,30 +11223,6 @@
             "format": "int64",
             "description": "How many items use it.",
             "minimum": 0
-          }
-        }
-      },
-      "ReferentialEntryUse": {
-        "type": "object",
-        "description": "An item using an entry, such as a material of a material category, or using a referential, such as a product\nversion's option of an attribute.",
-        "required": [
-          "item",
-          "item_id",
-          "name"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "description": "The kind of item, such as `material`."
-          },
-          "item_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The item's identifier among the items of its kind."
-          },
-          "name": {
-            "type": "string",
-            "description": "The item's name."
           }
         }
       },

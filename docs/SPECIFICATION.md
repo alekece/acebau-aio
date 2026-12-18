@@ -47,16 +47,19 @@ Every screen follows the same rules, so what is learnt on one works on the other
   then the new item's page opens to fill in the rest. Duplicating opens the same dialog filled with a copy, named
   with « (copie) »; nothing exists until it is confirmed.
 - **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and is permanent.
-  What is part of the item, such as a version's variants or a material's offers, is deleted with it. What needs
-  it, such as a machine its environment or a product its collection, is deleted too, and what only uses it, such
-  as a material its category, loses the value. Records, such as sales, invoices or stock movements, keep their own
-  copy of the name, SKU, price and quantities and lose only the link; an issued one is never deleted but cancelled
-  by another, such as a credit note. The confirmation lists what is deleted and what loses a value, grouped by kind,
-  a deleted row unfolding what it takes; each row opens its item's page in a new tab, and the list is read again
-  when the window regains focus. When items refer to the deleted one, « Remplacer par… » names another item of its
-  kind: they move to it, then the item is deleted with its parts. A replacement its rules refuse, such as a material
-  of another unit or one making two products alike, changes nothing, and the confirmation shows the conflicting
-  items in red with the reason. What links to an item never prevents its deletion.
+  What is part of the item, such as a version's variants or a material's offers, is deleted with it. What needs it, such
+  as a machine its environment, is deleted too, and what only uses it, such as a material its category, loses the value.
+  One exception: products are never deleted with the collection or category they are classified by, which is deleted
+  only once a replacement takes it in those products. Records, such as sales, invoices or stock movements, keep their
+  own copy of the name, SKU, price and quantities and lose only the link; an issued one is never deleted but cancelled
+  by another, such as a credit note. The confirmation lists what is deleted and what loses a value, grouped by kind, a
+  deleted row unfolding what it takes, and says what becomes of each row: « Supprimé », struck through, « Remplacé »,
+  « Sans valeur », or « À remplacer » when a replacement is required; each row opens its item's page in a new tab, and
+  the list is read again when the window regains focus. When items refer to the deleted one, « Remplacer par… » names
+  another item of its kind: they move to it, then the item is deleted with its parts; where a replacement is required,
+  the deletion waits for one. A replacement its rules refuse, such as a material of another unit or one making two
+  products alike, changes nothing, and the confirmation shows the conflicting items in red with the reason. What links
+  to an item never prevents its deletion.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
   as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
   hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a
@@ -350,7 +353,14 @@ Products, Machines and Display.
   also has its colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and
   type.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
-  included. Any of them can be deleted.
+  included.
+- Any of them can be deleted, in the confirmation every deletion opens. A term or an attribute value lists the variants
+  deleted with their value, and the materials, filaments, version files and options losing their category, kind, file
+  type or value. « Remplacer par… » offers the other entries of the same referential. A collection or product category
+  that products take lists them as requiring a replacement: « Remplacer par… » then offers no « Aucun remplacement »,
+  and the deletion waits until one is picked; with no other term in the vocabulary, the deletion is refused and the
+  confirmation says why. An attribute lists its values and its options, each taking the variants taking one of its
+  values, without a replacement.
 
 ### Products
 

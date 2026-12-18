@@ -67,7 +67,8 @@ test('adds a collection, renames a material category and deletes an unused colle
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText("L'élément est retiré de la liste.");
+	await expect(confirmation).toContainText('La suppression est définitive.');
+	await expect(confirmation.getByRole('table')).toHaveCount(0);
 	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
@@ -106,23 +107,30 @@ test('deletes a used product category, moving its products to the replacement ch
 
 	const confirmation = page.getByRole('alertdialog');
 	const remove = confirmation.getByRole('button', { name: 'Supprimer' });
+	const sol = confirmation.getByRole('row', { name: /Suspension Borea Sol/ });
 
-	await expect(confirmation).toContainText('Ces éléments prennent le terme choisi à sa place :');
-	await expect(confirmation).toContainText('Suspension Borea Iris');
-	await expect(confirmation).toContainText('Suspension Borea Sol');
+	await expect(confirmation.getByRole('row', { name: /Suspension Borea Iris/ })).toBeVisible();
+	await expect(sol.getByRole('link')).not.toHaveClass(/line-through/);
+	await expect(sol).toContainText('À remplacer');
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveText('Choisir un remplaçant');
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveAttribute('aria-required', 'true');
 	await expect(remove).toBeDisabled();
 
-	// Lampe Borea Sol exists already: the API refuses, and the dialog tells why.
+	// Lampe Borea Sol exists already: the API refuses, and the confirmation shows the product in red with why.
 	await confirmation.getByLabel('Remplacer par').click();
+	await expect(page.getByRole('option')).toHaveText(['Lampe', 'Applique']);
 	await page.getByRole('option', { name: 'Lampe' }).click();
+	await expect(sol).toContainText('Remplacé');
 	await remove.click();
-	await expect(confirmation).toContainText(
-		'Ce remplacement rendrait deux produits ou deux filaments identiques'
+	await expect(confirmation.getByRole('alert')).toHaveText(
+		"Les éléments en rouge existent déjà chez le remplaçant : supprimez-les d'un côté ou choisissez un autre remplaçant."
 	);
+	await expect(sol.getByRole('link')).toHaveClass(/text-destructive/);
 	expect(api.entries('product_category')).toHaveLength(3);
 
 	await confirmation.getByLabel('Remplacer par').click();
 	await page.getByRole('option', { name: 'Applique' }).click();
+	await expect(confirmation.getByRole('alert')).toHaveCount(0);
 	await remove.click();
 	await expect(confirmation).toBeHidden();
 	await expect(vocabularies(page)).toContainText('Catégories de produit 2 valeurs');
@@ -235,10 +243,8 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText(
-		"Ses valeurs, les options qui l'utilisent et leurs variantes sont supprimées avec lui :"
-	);
-	await expect(confirmation).toContainText('Café');
+	await expect(confirmation.getByRole('row', { name: /Café/ })).toBeVisible();
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(attributes(page)).not.toContainText('Couleur');
@@ -284,23 +290,32 @@ test('deleting a value or an attribute lists the variants and options deleted wi
 		.getByRole('button', { name: /^Teinte/ })
 		.click();
 	await attributeValue(page, 0).getByRole('button', { name: 'Retirer' }).click();
-	await expect(confirmation).toContainText(
-		'Ces variantes la prennent et sont supprimées avec elle :'
-	);
-	await expect(confirmation).toContainText('Lampe Borea v1 · BOR-LAM-M-SA');
-	await expect(confirmation).toContainText('Lampe Borea v1 · BOR-LAM-L-SA');
+	for (const label of ['BOR-LAM-M-SA', 'BOR-LAM-L-SA']) {
+		await expect(
+			confirmation.getByRole('row', { name: new RegExp(label) }).getByRole('link')
+		).toHaveClass(/line-through/);
+		await expect(confirmation.getByRole('row', { name: new RegExp(label) })).toContainText(
+			'Supprimé'
+		);
+	}
 	await expect(confirmation).not.toContainText('BOR-LAM-M-AR');
-	await expect(confirmation).toContainText('Elle est retirée de ces options, qui restent :');
-	await expect(confirmation).toContainText('Lampe Borea v1 · Teinte');
+	await expect(confirmation.getByRole('row', { name: /Lampe Borea v1 · Teinte/ })).toContainText(
+		'Sans valeur'
+	);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(confirmation).toBeHidden();
 	expect(api.variants.map((variant) => variant.sku)).toEqual(['BOR-LAM-M-AR']);
 
 	await attributes(page).getByRole('button', { name: 'Supprimer' }).first().click();
 	await expect(confirmation).toContainText('Supprimer Taille ?');
-	for (const name of ['M', 'L', 'Lampe Borea v1 · Taille', 'Lampe Borea v1 · BOR-LAM-M-AR']) {
-		await expect(confirmation.getByText(name, { exact: true })).toBeVisible();
+	for (const name of ['M', 'L', 'Lampe Borea v1 · Taille']) {
+		await expect(confirmation.getByRole('link', { name, exact: true })).toBeVisible();
 	}
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
+	await confirmation
+		.getByRole('button', { name: 'Voir ce que Lampe Borea v1 · Taille emporte' })
+		.click();
+	await expect(confirmation.getByRole('link', { name: 'BOR-LAM-M-AR' })).toBeVisible();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(confirmation).toBeHidden();
 
@@ -309,6 +324,77 @@ test('deleting a value or an attribute lists the variants and options deleted wi
 	await expect(page.locator('#option-0-values')).toHaveText('Ardoise');
 	await expect(page.locator('#option-1-name')).toHaveCount(0);
 	await expect(page.getByText('Aucune variante')).toBeVisible();
+});
+
+test('refuses a value replacement making two variants alike, and a collection deletion without a replacement', async ({
+	page
+}) => {
+	const api = new FakeApi(
+		[],
+		[],
+		[],
+		[],
+		{ collection: [{ name: 'Borea' }, { name: 'Vela' }] },
+		[{ name: 'Taille', shape: 'code', entries: [{ name: 'M' }, { name: 'L' }, { name: 'XL' }] }],
+		[],
+		[],
+		[
+			{
+				category: 'Lampe',
+				collection: 'Borea',
+				prices: ['120'],
+				options: [{ attribute: 'Taille', values: ['M', 'L', 'XL'] }],
+				variants: [['M'], ['L']]
+			}
+		]
+	);
+	const confirmation = page.getByRole('alertdialog');
+	const remove = confirmation.getByRole('button', { name: 'Supprimer' });
+
+	await open(page, api);
+	await attributeValue(page, 0).getByRole('button', { name: 'Retirer' }).click();
+	await confirmation.getByLabel('Remplacer par').click();
+	await expect(page.getByRole('option')).toHaveText(['Aucun remplacement', 'L', 'XL']);
+	await page.getByRole('option', { name: 'L', exact: true }).click();
+	await remove.click();
+	await expect(confirmation.getByRole('alert')).toHaveText(
+		"Les éléments en rouge existent déjà chez le remplaçant : supprimez-les d'un côté ou choisissez un autre remplaçant."
+	);
+	await expect(confirmation.getByRole('row', { name: /BOR-LAM-M/ }).getByRole('link')).toHaveClass(
+		/text-destructive/
+	);
+	expect(api.variants).toHaveLength(2);
+
+	await confirmation.getByLabel('Remplacer par').click();
+	await page.getByRole('option', { name: 'XL' }).click();
+	await remove.click();
+	await expect(confirmation).toBeHidden();
+	expect(api.variants.map((variant) => variant.values[0].value_id)).toEqual(
+		['XL', 'L'].map((name) => api.referentials[0].entries.find((entry) => entry.name === name)!.id)
+	);
+
+	await row(page, 0).getByRole('button', { name: 'Retirer' }).click();
+	await expect(
+		confirmation.getByRole('row', { name: /Lampe Borea/ }).getByRole('link')
+	).not.toHaveClass(/line-through/);
+	await expect(remove).toBeDisabled();
+	await confirmation.getByLabel('Remplacer par').click();
+	await expect(page.getByRole('option')).toHaveText(['Vela']);
+	await page.keyboard.press('Escape');
+	await confirmation.getByRole('button', { name: 'Annuler' }).click();
+	expect(api.products).toHaveLength(1);
+
+	// With Vela gone, nothing can take Borea's place in the product.
+	await row(page, 1).getByRole('button', { name: 'Retirer' }).click();
+	await remove.click();
+	await expect(confirmation).toBeHidden();
+	await row(page, 0).getByRole('button', { name: 'Retirer' }).click();
+	await expect(confirmation.getByRole('alert')).toHaveText(
+		"Suppression impossible : des produits utilisent ce terme et aucun autre terme ne peut le remplacer. Ajoutez-en un ou changez-les de terme d'abord."
+	);
+	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
+	await expect(remove).toBeDisabled();
+	expect(api.entries('collection').map((entry) => entry.name)).toEqual(['Borea']);
 });
 
 test('shows why an attribute change is refused', async ({ page }) => {

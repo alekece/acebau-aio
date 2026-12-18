@@ -1525,12 +1525,9 @@ mod tests {
         assert_eq!(renamed["uses"], 1, "a rename keeps the uses");
 
         for uri in [&collection_uri, &category_uri] {
-            let (status, uses) = app.get(&format!("{uri}/uses")).await;
-
-            assert_eq!(status, StatusCode::OK);
             assert_eq!(
-                uses,
-                json!([{ "item": "product", "item_id": mira["id"], "name": "Lampe Ondine Mira" }])
+                app.touched(uri).await,
+                [("product".to_owned(), mira["id"].as_i64().unwrap())]
             );
         }
 
@@ -2109,14 +2106,10 @@ mod tests {
         );
 
         let file_types = app.referential("file_type").await;
-        let (status, uses) = app
-            .get(&format!("{file_types}/entries/{}/uses", retyped["file_type_id"]))
-            .await;
-
-        assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            uses,
-            json!([{ "item": "product_version_file", "item_id": notice["id"], "name": "Notice Ondra.pdf" }])
+            app.touched(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
+                .await,
+            [("product_version_file".to_owned(), notice["id"].as_i64().unwrap())]
         );
 
         let (status, _) = app
@@ -2309,16 +2302,16 @@ mod tests {
 
         let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
         let (_, read_cafe) = app.get(&cafe_uri).await;
-        let (status, cafe_uses) = app.get(&format!("{cafe_uri}/uses")).await;
-
-        assert_eq!(status, StatusCode::OK, "{cafe_uses}");
         assert_eq!((&read_cafe["code"], &read_cafe["uses"]), (&json!("CA"), &json!(2)));
         assert_eq!(
-            cafe_uses,
-            json!([
-                { "item": "product_version_option", "item_id": applique_couleur["id"], "name": "Applique Ondra v1 · Couleur" },
-                { "item": "product_version_option", "item_id": socle["id"], "name": "Lampe Ondra v1 · Couleur du socle" },
-            ]),
+            app.touched(&cafe_uri).await,
+            [
+                (
+                    "product_version_option".to_owned(),
+                    applique_couleur["id"].as_i64().unwrap()
+                ),
+                ("product_version_option".to_owned(), socle["id"].as_i64().unwrap()),
+            ],
             "both products use Café"
         );
 
@@ -2329,16 +2322,23 @@ mod tests {
             json!({ "values": [value(&size, &sizes[0]), value(&socle, cafe), value(&abat_jour, ble)] }),
         )
         .await;
-        let (_, taille_uses) = app.get(&format!("{taille_uri}/uses")).await;
+        let (_, impact) = app.get(&format!("{taille_uri}/deletion-impact")).await;
+        let size_impact = impact
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["kind"] == "product_version_option")
+            .unwrap();
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            taille_uses,
-            json!([
-                { "item": "product_variant", "item_id": m_cafe_ble["id"], "name": "Lampe Ondra v1 · OND-LAM-M-CA-BL" },
-                { "item": "product_version_option", "item_id": size["id"], "name": "Lampe Ondra v1 · Dimension" },
-            ]),
-            "renaming an attribute renames it in products, and its uses list the variants taking its values"
+            (
+                &size_impact["id"],
+                &size_impact["label"],
+                &size_impact["takes"][0]["id"]
+            ),
+            (&size["id"], &json!("Lampe Ondra v1 · Dimension"), &m_cafe_ble["id"]),
+            "renaming an attribute renames it in products, and deleting it deletes its options with the variants taking its values"
         );
 
         let (status, _) = app.delete(&taille_uri).await;
@@ -3028,17 +3028,14 @@ mod tests {
             lampe_ondra_l_cafe_and_l_ble(&app).await;
         let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
         let (_, read_cafe) = app.get(&cafe_uri).await;
-        let (status, cafe_uses) = app.get(&format!("{cafe_uri}/uses")).await;
-
-        assert_eq!(status, StatusCode::OK, "{cafe_uses}");
         assert_eq!(read_cafe["uses"], 2, "the option and the variant count as uses");
         assert_eq!(
-            cafe_uses,
-            json!([
-                { "item": "product_variant", "item_id": l_cafe["id"], "name": "Lampe Ondra v2 · OND-LAM-L-CA" },
-                { "item": "product_version_option", "item_id": colour["id"], "name": "Lampe Ondra v2 · Couleur" },
-            ]),
-            "a value's uses list the variants taking it"
+            app.touched(&cafe_uri).await,
+            [
+                ("product_variant".to_owned(), l_cafe["id"].as_i64().unwrap()),
+                ("product_version_option".to_owned(), colour["id"].as_i64().unwrap()),
+            ],
+            "deleting a value deletes the variants taking it"
         );
 
         let (_, l_cafe) = app.get(&format!("{v2}/variants/{}", l_cafe["id"])).await;
@@ -3120,17 +3117,14 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
 
-        let (status, uses) = app.get(&format!("{l_uri}/uses")).await;
-
-        assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            uses,
-            json!([
-                { "item": "product_variant", "item_id": l_ble["id"], "name": "Lampe Ondra v2 · OND-LAM-L-BL" },
-                { "item": "product_variant", "item_id": l_cafe["id"], "name": "Lampe Ondra v2 · OND-LAM-L-CA" },
-                { "item": "product_version_option", "item_id": size["id"], "name": "Lampe Ondra v2 · Taille" },
-            ]),
-            "the uses list the variants deleting the value deletes"
+            app.touched(&l_uri).await,
+            [
+                ("product_variant".to_owned(), l_ble["id"].as_i64().unwrap()),
+                ("product_variant".to_owned(), l_cafe["id"].as_i64().unwrap()),
+                ("product_version_option".to_owned(), size["id"].as_i64().unwrap()),
+            ],
+            "the impact lists the variants deleting the value deletes"
         );
 
         let (status, error) = app.delete(&format!("{l_uri}?replacement_id={}", cafe["id"])).await;

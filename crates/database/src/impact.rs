@@ -78,6 +78,8 @@ pub enum Effect {
     Deleted,
     /// The item is kept, and its field referring to the item to delete is emptied, or loses it when it lists several.
     Cleared,
+    /// The item is kept and its field must take a replacement: the deletion is refused without one.
+    ReplacementRequired,
 }
 
 /// An item, named to a person and placed under the items it belongs to.

@@ -515,12 +515,9 @@ mod tests {
         .await;
         let kind_uri = format!("{}/entries/{petg}", app.referential("filament_kind").await);
         let filament_uri = format!("/api/filaments/{}", created["id"]);
-        let (status, uses) = app.get(&format!("{kind_uri}/uses")).await;
-
-        assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            uses,
-            json!([{ "item": "filament", "item_id": created["id"], "name": "Elegoo Café" }])
+            app.touched(&kind_uri).await,
+            [("filament".to_owned(), created["id"].as_i64().unwrap())]
         );
 
         let (status, error) = app.delete(&format!("{kind_uri}?replacement_id={pla}")).await;

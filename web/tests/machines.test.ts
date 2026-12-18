@@ -266,9 +266,9 @@ test('deleting an environment without a replacement deletes its machines and pro
 	const listed = confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') });
 
 	await expect(listed).toHaveText([
-		'Machine Bambi',
-		'Machine Krakken',
-		'Version de produit Lampe Ondra Mira v1 1 élément lié'
+		'Machine Bambi Supprimé',
+		'Machine Krakken Supprimé',
+		'Version de produit Lampe Ondra Mira v1 1 élément lié Supprimé'
 	]);
 	await expect(confirmation.getByRole('link', { name: 'Bambi' })).toHaveAttribute(
 		'href',
@@ -290,7 +290,7 @@ test('deleting an environment without a replacement deletes its machines and pro
 	await confirmation
 		.getByRole('button', { name: 'Voir ce que Lampe Ondra Mira v1 emporte' })
 		.click();
-	await expect(listed.nth(3)).toHaveText('Produit Lampe Ondra Mira');
+	await expect(listed.nth(3)).toHaveText('Produit Lampe Ondra Mira Supprimé');
 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
@@ -324,8 +324,8 @@ test('deleting an environment with a replacement moves its machines and product 
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 
 	await expect(listed).toHaveText([
-		'Machine Bambi → Atelier maison',
-		'Version de produit Lampe Ondra Mira v1 → Atelier maison'
+		'Machine Bambi Remplacé',
+		'Version de produit Lampe Ondra Mira v1 Remplacé'
 	]);
 	await expect(confirmation.getByRole('link', { name: 'Bambi' })).not.toHaveCSS(
 		'text-decoration-line',
@@ -359,14 +359,14 @@ test('a replacement deleted meanwhile changes nothing and the confirmation reads
 
 	await replacement.click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
-	await expect(confirmation).toContainText('→ Atelier maison');
+	await expect(confirmation).toContainText('Remplacé');
 	// Another tab deletes the replacement while the confirmation is open.
 	await page.evaluate(() => fetch('/api/environments/2', { method: 'DELETE' }));
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(confirmation).toContainText("Ce remplacement n'existe plus");
 	await expect(replacement).toHaveCount(0);
-	await expect(confirmation).not.toContainText('→ Atelier maison');
+	await expect(confirmation).not.toContainText('Remplacé');
 	expect(api.environments.map((item) => item.name)).toEqual(['Local Lorient']);
 	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
 
@@ -410,7 +410,10 @@ test('deleting a model lists the machines and print profiles deleted with it', a
 
 	await expect(
 		confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') })
-	).toHaveText(['Machine Bambi', "Profil d'impression ONDRA-SOCLE-M v2 · Bambu Lab P1S · 0.4 mm"]);
+	).toHaveText([
+		'Machine Bambi Supprimé',
+		"Profil d'impression ONDRA-SOCLE-M v2 · Bambu Lab P1S · 0.4 mm Supprimé"
+	]);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'P1S' })).toHaveCount(0);

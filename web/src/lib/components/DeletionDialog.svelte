@@ -9,7 +9,7 @@
 	import type { components } from '#lib/api/schema.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -52,6 +52,8 @@
 
 	const replacement = $derived(options.find((option) => String(option.id) === chosen));
 	const replaceable = $derived(options.length > 0 && (rows ?? []).some((row) => row.field));
+	// Some items are kept only when a replacement takes the deleted item's place in them.
+	const required = $derived((rows ?? []).some((row) => row.effect === 'replacement_required'));
 
 	let reads = 0;
 	let session = 0;
@@ -173,8 +175,9 @@
 					<Table.Header class="sticky top-0 z-10 bg-popover">
 						<Table.Row class="hover:bg-transparent">
 							<Table.Head class="w-10"></Table.Head>
-							<Table.Head class="w-44">{m.deletion_kind()}</Table.Head>
+							<Table.Head class="w-40">{m.deletion_kind()}</Table.Head>
 							<Table.Head>{m.deletion_item()}</Table.Head>
+							<Table.Head class="w-36">{m.deletion_effect()}</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -207,15 +210,7 @@
 											row,
 											`font-medium ${deleted ? 'text-muted-foreground line-through' : ''} ${conflicting ? 'text-destructive' : ''}`
 										)}
-										{#if kept}
-											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
-												→ {replacement?.label}
-											</span>
-										{:else if row.effect === 'cleared' && !conflicting}
-											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
-												{m.deletion_cleared()}
-											</span>
-										{:else if taken.length > 0}
+										{#if taken.length > 0}
 											<span class="ml-1 shrink-0 text-xs text-muted-foreground">
 												{taken.length === 1
 													? m.deletion_cascade_one()
@@ -223,6 +218,22 @@
 											</span>
 										{/if}
 									</span>
+								</Table.Cell>
+								<Table.Cell
+									class="truncate {conflicting ? 'text-destructive' : 'text-muted-foreground'}"
+								>
+									{#if kept}
+										{m.deletion_effect_replaced()}
+									{:else if row.effect === 'deleted'}
+										{m.deletion_effect_deleted()}
+									{:else if row.effect === 'cleared'}
+										{m.deletion_effect_cleared()}
+									{:else}
+										<span class="flex gap-0.5">
+											{m.deletion_effect_to_replace()}
+											<span class="text-destructive" aria-hidden="true">*</span>
+										</span>
+									{/if}
 								</Table.Cell>
 							</Table.Row>
 							{#if expanded.has(key)}
@@ -235,6 +246,9 @@
 										<Table.Cell class="py-1.5 pl-6">
 											{@render link(item, 'line-through')}
 										</Table.Cell>
+										<Table.Cell class="truncate py-1.5 text-xs">
+											{m.deletion_effect_deleted()}
+										</Table.Cell>
 									</Table.Row>
 								{/each}
 							{/if}
@@ -244,19 +258,28 @@
 			</ScrollArea>
 		{/if}
 
-		{#if replaceable}
+		{#if required && options.length === 0}
+			<Alert.Root variant="destructive">
+				<CircleAlertIcon />
+				<Alert.Description>{m.deletion_replacement_unavailable()}</Alert.Description>
+			</Alert.Root>
+		{:else if replaceable}
 			<div class="flex items-center gap-3">
-				<Label for="deletion-replacement">{m.deletion_replacement()}</Label>
+				<Field.Label for="deletion-replacement" {required}>{m.deletion_replacement()}</Field.Label>
 				<Select.Root type="single" bind:value={chosen} onValueChange={dropRefusal}>
 					<Select.Trigger
 						id="deletion-replacement"
 						class="w-56"
+						aria-required={required || undefined}
 						aria-invalid={refusal !== undefined || undefined}
 					>
-						{replacement?.label ?? m.deletion_no_replacement()}
+						{replacement?.label ??
+							(required ? m.deletion_choose_replacement() : m.deletion_no_replacement())}
 					</Select.Trigger>
 					<Select.Content>
-						<Select.Item value="" label={m.deletion_no_replacement()} />
+						{#if !required}
+							<Select.Item value="" label={m.deletion_no_replacement()} />
+						{/if}
 						{#each options as option (option.id)}
 							<Select.Item value={String(option.id)} label={option.label} />
 						{/each}
@@ -267,7 +290,11 @@
 
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
-			<ActionButton variant="destructive" action={confirm} disabled={rows === undefined}>
+			<ActionButton
+				variant="destructive"
+				action={confirm}
+				disabled={rows === undefined || (required && replacement === undefined)}
+			>
 				{m.delete()}
 			</ActionButton>
 		</AlertDialog.Footer>

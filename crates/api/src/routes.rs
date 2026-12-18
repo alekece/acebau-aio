@@ -179,8 +179,6 @@ impl Default for Routes {
                     referentials::delete_entry
                 ))
                 .routes(routes!(referentials::get_entry_deletion_impact))
-                .routes(routes!(referentials::list_entry_uses))
-                .routes(routes!(referentials::list_referential_uses))
                 .routes(routes!(settings::get_settings, settings::update_settings))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(

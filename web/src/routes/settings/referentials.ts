@@ -8,8 +8,6 @@ export type NewReferential = components['schemas']['NewReferential'];
 export type Entry = components['schemas']['ReferentialEntryResponse'];
 export type NewEntry = components['schemas']['NewReferentialEntryRequest'];
 export type EntryPatch = components['schemas']['ReferentialEntryPatch'];
-/** An item using an entry or an attribute, such as a product of a collection. */
-export type EntryUse = components['schemas']['ReferentialEntryUse'];
 
 /** A built-in referential, which the interface names. */
 export type Builtin = Extract<Referential, { builtin: unknown }>;
@@ -78,28 +76,26 @@ export function changeEntry(id: number, entryId: number, body: EntryPatch) {
 	return ApiError.unwrap(request);
 }
 
-/** The items using an entry, by kind then name. */
-export function entryUses(id: number, entryId: number) {
+/** What deleting an entry touches: what is deleted with it, what loses it, and what a replacement would take. */
+export function entryDeletionImpact(id: number, entryId: number) {
 	const request = api.GET(
-		'/api/referentials/{referential_id}/entries/{referential_entry_id}/uses',
-		{
-			params: { path: { referential_id: id, referential_entry_id: entryId } }
-		}
+		'/api/referentials/{referential_id}/entries/{referential_entry_id}/deletion-impact',
+		{ params: { path: { referential_id: id, referential_entry_id: entryId } } }
 	);
 
 	return ApiError.unwrap(request);
 }
 
-/** The names of the items using an attribute: the options of product versions and the variants taking its values. */
-export function referentialUses(id: number) {
-	const request = api.GET('/api/referentials/{referential_id}/uses', {
+/** What deleting an attribute deletes with it: its values, the options using it and the variants taking its values. */
+export function referentialDeletionImpact(id: number) {
+	const request = api.GET('/api/referentials/{referential_id}/deletion-impact', {
 		params: { path: { referential_id: id } }
 	});
 
-	return ApiError.unwrap(request).then((uses) => uses.map((use) => use.name));
+	return ApiError.unwrap(request);
 }
 
-/** Deletes an entry; the items using a term move to the term `replacementId`, required when some do. */
+/** Deletes an entry; the items referring to it move to the entry `replacementId` when one is given. */
 export function deleteEntry(id: number, entryId: number, replacementId?: number) {
 	const request = api.DELETE('/api/referentials/{referential_id}/entries/{referential_entry_id}', {
 		params: {
