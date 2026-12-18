@@ -10,7 +10,22 @@ export function portAt(offset: number): number {
 	return port;
 }
 
+/** The slot of a checkout among 1000, stable for its path. */
+function slotOf(path: string): number {
+	return createHash('sha256').update(path).digest().readUInt16BE() % 1000;
+}
+
 /** The port a checkout serves its build on, stable for its path and never one Chrome blocks. */
 export function checkoutPort(cwd: string): number {
-	return portAt(createHash('sha256').update(cwd).digest().readUInt16BE() % 1000);
+	return portAt(slotOf(cwd));
+}
+
+/**
+ * The ports the isolated stack of the checkout at `root` listens on, stable for its path: each in its own range, away
+ * from the build's, from the development ports and from those Chrome blocks.
+ */
+export function stackPorts(root: string): { web: number; api: number; database: number } {
+	const slot = slotOf(root);
+
+	return { web: 7001 + slot, api: 17001 + slot, database: 27001 + slot };
 }
