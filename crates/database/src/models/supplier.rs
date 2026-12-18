@@ -8,7 +8,7 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
@@ -62,6 +62,8 @@ impl Identity for Supplier {
 }
 
 impl Entity for Supplier {
+    const TABLE: &'static str = "suppliers";
+    type Context = ();
     type New = Validated<Self>;
     type Patch = SupplierPatch;
 }
@@ -134,35 +136,19 @@ impl<C: Connection> Repository<Supplier> for C {
         })
     }
 
-    async fn update(&mut self, id: SupplierId, patch: SupplierPatch) -> Result<Record<Supplier>, Error> {
-        let query = "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1";
-        let mut transaction = self.begin().await?;
-
-        let record: Record<Supplier> = sqlx::query_as("SELECT * FROM suppliers WHERE id = $1 FOR UPDATE")
+    async fn update(&mut self, id: SupplierId, row: Validated<Supplier>) -> Result<Record<Supplier>, Error> {
+        let query =
+            "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1 RETURNING *";
+        sqlx::query_as(query)
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .bind(&row.name)
+            .bind(&row.website)
+            .bind(&row.email)
+            .bind(&row.phone)
+            .bind(&row.note)
+            .fetch_optional(self.executor())
             .await?
-            .ok_or(Error::NotFound)?;
-
-        let validated = patch.apply(record.data).validate()?;
-        let supplier: &Supplier = &validated;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&supplier.name)
-            .bind(&supplier.website)
-            .bind(&supplier.email)
-            .bind(&supplier.phone)
-            .bind(&supplier.note)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: validated.into_inner(),
-        })
+            .ok_or(Error::NotFound)
     }
 
     async fn delete(&mut self, id: SupplierId) -> Result<(), Error> {

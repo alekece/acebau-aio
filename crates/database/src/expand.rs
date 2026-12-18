@@ -21,7 +21,7 @@ impl<E: Expandable> Identity for Expanded<E> {
 
 impl<'r, E> FromRow<'r, PgRow> for Expanded<E>
 where
-    E: Expandable + FromRow<'r, PgRow>,
+    E: Expandable,
     E::Metadata: FromRow<'r, PgRow>,
 {
     fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {

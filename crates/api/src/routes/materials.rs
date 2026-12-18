@@ -2,7 +2,10 @@
 
 use acebau_database::{
     ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
-    models::{Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferId, OfferItem, OfferPatch},
+    models::{
+        Material, MaterialId, MaterialPatch, MaterialPatchRequest, NewMaterial, NewOffer, Offer, OfferId, OfferItem,
+        OfferPatch, ReferentialEntry,
+    },
 };
 use acebau_unit::Price;
 use axum::{extract::State, http::StatusCode};
@@ -84,7 +87,10 @@ pub async fn create_material(
     State(mut database): State<Database>,
     Json(new): Json<NewMaterial>,
 ) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
-    let material = database.repository::<Material>().insert_then_expand(&new).await?;
+    let mut transaction = database.begin().await?;
+    let id = transaction.repository::<Material>().insert(&new).await?.id;
+    let material = transaction.repository::<Expanded<Material>>().fetch_by_id(id).await?;
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(material.into())))
 }
@@ -121,7 +127,7 @@ pub async fn get_material(
     path = "/api/materials/{material_id}",
     tag = "materials",
     params(("material_id" = MaterialId, Path, description = "The material's identifier")),
-    request_body = MaterialPatch,
+    request_body = MaterialPatchRequest,
     responses(
         (status = OK, description = "The material as saved", body = MaterialResponse),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
@@ -133,14 +139,30 @@ pub async fn get_material(
 pub async fn update_material(
     State(mut database): State<Database>,
     Path(material_id): Path<MaterialId>,
-    Json(patch): Json<MaterialPatch>,
+    Json(patch): Json<MaterialPatchRequest>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
-    let material = database
-        .repository::<Material>()
-        .update_then_expand(material_id, patch)
+    let mut transaction = database.begin().await?;
+    transaction.repository::<Material>().ensure_exists(material_id).await?;
+    let category_id = match patch.category {
+        Some(Some(term)) => Some(Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?)),
+        Some(None) => Some(None),
+        None => None,
+    };
+    let patch = MaterialPatch {
+        category_id,
+        name: patch.name,
+        unit: patch.unit,
+        kind: patch.kind,
+        note: patch.note,
+    };
+    let record = transaction.repository::<Material>().patch(material_id, patch).await?;
+    let record = transaction
+        .repository::<Expanded<Material>>()
+        .fetch_by_id(record.id)
         .await?;
+    transaction.commit().await?;
 
-    Ok(Json(material.into()))
+    Ok(Json(record.into()))
 }
 
 /// Lists what deleting a material deletes with it: its offers, which are part of it, and the recipe lines using it,
@@ -274,7 +296,7 @@ pub async fn update_material_offer(
     let offer = database
         .repository::<Offer>()
         .of(OfferItem::Material(material_id))
-        .update(offer_id, patch)
+        .patch(offer_id, patch)
         .await?;
 
     Ok(Json(offer.into()))

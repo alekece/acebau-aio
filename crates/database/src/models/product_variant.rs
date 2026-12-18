@@ -15,7 +15,7 @@ use thiserror::Error;
 
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    UniqueViolationKind,
+    UniqueViolationKind, Validated,
     handle::AsRepository,
     models::{
         File, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
@@ -57,28 +57,65 @@ pub struct ProductVariantValue {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(struct_patch::Patch)]
+#[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
+#[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
+#[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
+#[patch(attribute(
+    doc = "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the"
+))]
+#[patch(attribute(
+    doc = "variant its version's price or clears a packed dimension. Its SKU is kept unless the server regenerates it."
+))]
 pub struct ProductVariant {
     /// The version it is a variant of; it never changes.
+    #[patch(skip)]
     pub product_version_id: ProductVersionId,
     /// Its values, one per option of its version, in the order of the options. An option has none when it was given
     /// values after the variant; deleting a value deletes the variants taking it.
+    #[patch(attribute(cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
+    #[patch(attribute(doc = "All its values, as [`NewProductVariant::values`] gives them."))]
     pub values: Vec<ProductVariantValue>,
     /// Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its
     /// product and its values, and kept when they change.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(skip))))]
+    #[patch(attribute(doc = "Its new SKU, which only the server sets, when it regenerates it."))]
     pub sku: Sku,
     /// Its photo, when it has one.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub photo_file_id: Option<FileId>,
     /// Its price excluding VAT, when it differs from its version's.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub price: Option<NonNegative<Price>>,
     /// Its length once packed.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub length: Option<Positive<Length>>,
     /// Its width once packed.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub width: Option<Positive<Length>>,
     /// Its height once packed.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub height: Option<Positive<Length>>,
     /// Its weight once packed.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub weight: Option<Positive<Mass>>,
     /// Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored.
+    #[patch(attribute(cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
+    #[patch(attribute(doc = "`true` archives the variant, `false` restores it."))]
     pub archived: bool,
 }
 
@@ -129,49 +166,6 @@ pub struct ProductVariantCopy {
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_recipe: bool,
     /// Its SKU, which only the server sets.
-    #[cfg_attr(feature = "serde", serde(skip))]
-    pub sku: Option<Sku>,
-}
-
-/// The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
-/// variant its version's price or clears a packed dimension. Its SKU is kept unless the server regenerates it.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct ProductVariantPatch {
-    /// All its values, as [`NewProductVariant::values`] gives them.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub values: Option<Vec<ProductVariantValue>>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub photo_file_id: Option<Option<FileId>>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub price: Option<Option<NonNegative<Price>>>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub length: Option<Option<Positive<Length>>>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub width: Option<Option<Positive<Length>>>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub height: Option<Option<Positive<Length>>>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub weight: Option<Option<Positive<Mass>>>,
-    /// `true` archives the variant, `false` restores it.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub archived: Option<bool>,
-    /// Its new SKU, which only the server sets, when it regenerates it.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub sku: Option<Sku>,
 }
@@ -264,6 +258,25 @@ impl Identity for ProductVariant {
 }
 
 impl Entity for ProductVariant {
+    const TABLE: &'static str = "product_variants";
+    type Context = (
+        Option<Vec<ProductVariantValue>>,
+        Vec<Record<ProductVersionOption>>,
+        Vec<Vec<ProductVariantValue>>,
+    );
+    fn validate(mut self, context: &Self::Context) -> Result<Validated<Self>, Error> {
+        self.values.sort_by_key(|value| value.option_id);
+        let (stored, options, taken) = context;
+        if stored.as_ref() != Some(&self.values) {
+            self.values = options
+                .sort_values(&self.values)?
+                .ok_or(ProductVariantError::InvalidValues)?;
+            if taken.contains(&self.values) {
+                return Err(Error::UniqueViolation(UniqueViolationKind::VariantValues));
+            }
+        }
+        Ok(Validated::new(self))
+    }
     type New = (ProductVersionId, NewProductVariant);
     type Patch = ProductVariantPatch;
 }
@@ -345,38 +358,6 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .ok_or(Error::NotFound)?;
 
         Ok(())
-    }
-
-    /// `values` checked for a variant of the version `product_version_id` and in the order of its options. Fails with
-    /// [`ProductVariantError::InvalidValues`] unless they give one value of each option that uses values, among those
-    /// it uses, and nothing else, and with [`Error::UniqueViolation`] when another variant of the version than
-    /// `variant_id` takes them.
-    async fn check_values(
-        mut self,
-        product_version_id: ProductVersionId,
-        variant_id: Option<ProductVariantId>,
-        values: &[ProductVariantValue],
-    ) -> Result<Vec<ProductVariantValue>, Error> {
-        let options = self
-            .repository::<ProductVersionOption>()
-            .find(ProductVersionOptionFilter::from_product_version(product_version_id))
-            .await?;
-
-        let sorted = options.sort_values(values)?.ok_or(ProductVariantError::InvalidValues)?;
-
-        let variants = self
-            .repository::<ProductVariant>()
-            .find(ProductVariantFilter::from_product_version(product_version_id))
-            .await?;
-
-        if variants
-            .iter()
-            .any(|variant| Some(variant.id) != variant_id && variant.values == sorted)
-        {
-            return Err(Error::UniqueViolation(UniqueViolationKind::VariantValues));
-        }
-
-        Ok(sorted)
     }
 
     /// Stores `variant` with its values and returns its identifier. Fails with [`Error::UniqueViolation`] when another
@@ -590,106 +571,45 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     }
 
     /// Changes the variant `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::update`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such variant.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    /// [`Repository::update`] does. Fails with [`Error::NotFound`] when the product has no such version or the
+    /// version no such variant.
     pub async fn update_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: ProductVariantId,
         patch: ProductVariantPatch,
-    ) -> Result<(Record<ProductVariant>, Vec<String>), Error> {
+    ) -> Result<Record<ProductVariant>, Error> {
         let mut transaction = self.begin().await?;
-
         transaction
-            .repository::<ProductVariant>()
-            .lock_version(Some(product_id), product_version_id)
+            .repository::<ProductVersion>()
+            .fetch_of(product_id, product_version_id)
             .await?;
-
-        let stored = transaction
-            .repository::<ProductVariant>()
-            .fetch_of(product_id, product_version_id, id)
-            .await?
-            .data;
-
-        let values = match &patch.values {
-            Some(values) => {
-                transaction
-                    .repository::<ProductVariant>()
-                    .check_values(product_version_id, Some(id), values)
-                    .await?
-            }
-            None => stored.values,
-        };
-
-        let variant = ProductVariant {
-            product_version_id,
-            values,
-            sku: patch.sku.unwrap_or(stored.sku),
-            photo_file_id: patch.photo_file_id.unwrap_or(stored.photo_file_id),
-            price: patch.price.unwrap_or(stored.price),
-            length: patch.length.unwrap_or(stored.length),
-            width: patch.width.unwrap_or(stored.width),
-            height: patch.height.unwrap_or(stored.height),
-            weight: patch.weight.unwrap_or(stored.weight),
-            archived: patch.archived.unwrap_or(stored.archived),
-        };
-
-        sqlx::query(
-            "UPDATE product_variants SET photo_file_id = $2, price = $3, length = $4, width = $5, height = $6, \
-             weight = $7, archived = $8, sku = $9 WHERE id = $1",
-        )
-        .bind(id)
-        .bind(variant.photo_file_id)
-        .bind(variant.price)
-        .bind(variant.length)
-        .bind(variant.width)
-        .bind(variant.height)
-        .bind(variant.weight)
-        .bind(variant.archived)
-        .bind(&variant.sku)
-        .execute(transaction.executor())
-        .await?;
-
-        if patch.values.is_some() {
-            transaction
-                .repository::<ProductVariant>()
-                .set_values(id, &variant.values)
-                .await?;
+        let stored = transaction.repository::<ProductVariant>().fetch_by_id(id).await?;
+        if stored.product_version_id != product_version_id {
+            return Err(Error::NotFound);
         }
-
-        let removed_file_keys = if stored.photo_file_id == variant.photo_file_id {
-            Vec::new()
-        } else {
-            transaction
-                .repository::<File>()
-                .delete_unheld(stored.photo_file_id.as_slice())
-                .await?
-        };
-
+        let record = transaction.repository::<ProductVariant>().patch(id, patch).await?;
         transaction.commit().await?;
-
-        Ok((Record { id, data: variant }, removed_file_keys))
+        Ok(record)
     }
 
     /// Deletes the variant `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::delete`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such variant.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    /// [`Repository::delete`] does. Fails with [`Error::NotFound`] when the product has no such version or the
+    /// version no such variant.
     pub async fn delete_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: ProductVariantId,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
-        let photo_file_id: Option<FileId> = sqlx::query_scalar(
+        sqlx::query(
             "DELETE FROM product_variants USING product_versions \
              WHERE product_variants.id = $1 AND product_version_id = $2 \
              AND product_versions.id = product_variants.product_version_id AND product_versions.product_id = $3 \
-             RETURNING photo_file_id",
+             RETURNING product_variants.id",
         )
         .bind(id)
         .bind(product_version_id)
@@ -698,33 +618,18 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .await?
         .ok_or(Error::NotFound)?;
 
-        let removed_file_keys = transaction
-            .repository::<File>()
-            .delete_unheld(photo_file_id.as_slice())
-            .await?;
-
         transaction.commit().await?;
 
-        Ok(removed_file_keys)
+        Ok(())
     }
 
-    /// Deletes for good the variants `ids`, with their photos unless something else holds them, and returns the
-    /// storage keys of the files it removes.
-    async fn delete_many(mut self, ids: &[ProductVariantId]) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        let photo_file_ids: Vec<Option<FileId>> =
-            sqlx::query_scalar("DELETE FROM product_variants WHERE id = ANY($1) RETURNING photo_file_id")
-                .bind(ids)
-                .fetch_all(transaction.executor())
-                .await?;
-
-        let photo_file_ids: Vec<FileId> = photo_file_ids.into_iter().flatten().collect();
-        let removed_file_keys = transaction.repository::<File>().delete_unheld(&photo_file_ids).await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
+    /// Deletes for good the variants `ids`.
+    async fn delete_many(mut self, ids: &[ProductVariantId]) -> Result<(), Error> {
+        sqlx::query("DELETE FROM product_variants WHERE id = ANY($1)")
+            .bind(ids)
+            .execute(self.executor())
+            .await?;
+        Ok(())
     }
 
     /// Deletes for good the variants taking a value of the option `option_id` other than those of `kept`, as
@@ -733,7 +638,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         mut self,
         option_id: ProductVersionOptionId,
         kept: &[ReferentialEntryId],
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<(), Error> {
         let ids: Vec<ProductVariantId> = sqlx::query_scalar(
             "SELECT variant_id FROM product_variant_values WHERE option_id = $1 AND NOT entry_id = ANY($2)",
         )
@@ -747,7 +652,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
     /// Deletes for good the variants taking one of the values `value_ids`, as [`delete_many`](Self::delete_many)
     /// does.
-    pub(super) async fn delete_taking(mut self, value_ids: &[ReferentialEntryId]) -> Result<Vec<String>, Error> {
+    pub(super) async fn delete_taking(mut self, value_ids: &[ReferentialEntryId]) -> Result<(), Error> {
         let ids: Vec<ProductVariantId> =
             sqlx::query_scalar("SELECT DISTINCT variant_id FROM product_variant_values WHERE entry_id = ANY($1)")
                 .bind(value_ids)
@@ -816,16 +721,11 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .lock_version(None, *product_version_id)
             .await?;
 
-        let values = transaction
-            .repository::<ProductVariant>()
-            .check_values(*product_version_id, None, &new.values)
-            .await?;
-
         let sku = new.sku.clone().ok_or(ProductVariantError::NoSku)?;
 
         let variant = ProductVariant {
             product_version_id: *product_version_id,
-            values,
+            values: new.values.clone(),
             sku,
             photo_file_id: new.photo_file_id,
             price: new.price,
@@ -836,6 +736,11 @@ impl<C: Connection> Repository<ProductVariant> for C {
             archived: false,
         };
 
+        let context = transaction
+            .repository::<ProductVariant>()
+            .context(None, &variant)
+            .await?;
+        let variant = variant.validate(&context)?.into_inner();
         let id = transaction.repository::<ProductVariant>().store(&variant).await?;
 
         if let Some(source_id) = new.copy_recipe_from {
@@ -856,25 +761,88 @@ impl<C: Connection> Repository<ProductVariant> for C {
         Ok(Record { id, data: variant })
     }
 
-    /// Changes the variant as [`Repository::update`] does, keeping its SKU unless the patch gives one, and deleting the
-    /// photo it gives up unless something else holds it. Fails as [`Repository::insert`] does, and with
-    /// [`Error::UniqueViolation`] when another variant of the version has the SKU the patch gives.
+    async fn lock(&mut self, id: ProductVariantId) -> Result<ProductVariant, Error> {
+        let (_, version_id) = self.repository::<ProductVariant>().parents_of(id).await?;
+        self.repository::<ProductVariant>()
+            .lock_version(None, version_id)
+            .await?;
+        sqlx::query("SELECT FROM product_variants WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+        Ok(self.repository::<ProductVariant>().fetch_by_id(id).await?.data)
+    }
+
+    async fn context(
+        &mut self,
+        id: Option<ProductVariantId>,
+        row: &ProductVariant,
+    ) -> Result<<ProductVariant as Entity>::Context, Error> {
+        let stored = match id {
+            Some(id) => Some(self.repository::<ProductVariant>().fetch_by_id(id).await?.data.values),
+            None => None,
+        };
+        if stored.as_ref().is_some_and(|values| {
+            values.len() == row.values.len() && values.iter().all(|value| row.values.contains(value))
+        }) {
+            return Ok((stored, Vec::new(), Vec::new()));
+        }
+        let options = self
+            .repository::<ProductVersionOption>()
+            .find(ProductVersionOptionFilter::from_product_version(row.product_version_id))
+            .await?;
+        let variants = self
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_product_version(row.product_version_id))
+            .await?;
+        let taken = variants
+            .into_iter()
+            .filter(|variant| Some(variant.id) != id)
+            .map(|variant| variant.data.values)
+            .collect();
+        Ok((stored, options, taken))
+    }
+
     async fn update(
         &mut self,
         id: ProductVariantId,
-        patch: ProductVariantPatch,
+        row: Validated<ProductVariant>,
     ) -> Result<Record<ProductVariant>, Error> {
-        let (product_id, product_version_id) = self.repository::<ProductVariant>().parents_of(id).await?;
+        let mut transaction = self.begin().await?;
+        let result = sqlx::query(
+            "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, height \
+             = $7, weight = $8, archived = $9, product_version_id = $10 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(&row.sku)
+        .bind(row.photo_file_id)
+        .bind(row.price)
+        .bind(row.length)
+        .bind(row.width)
+        .bind(row.height)
+        .bind(row.weight)
+        .bind(row.archived)
+        .bind(row.product_version_id)
+        .execute(transaction.executor())
+        .await?;
 
-        let (variant, _) = self
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        transaction
             .repository::<ProductVariant>()
-            .update_of(product_id, product_version_id, id, patch)
+            .set_values(id, &row.values)
             .await?;
-
-        Ok(variant)
+        transaction.commit().await?;
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 
-    /// Deletes the variant for good, with its recipe, and its photo unless something else holds it.
+    /// Deletes the variant for good, with its recipe.
     async fn delete(&mut self, id: ProductVariantId) -> Result<(), Error> {
         let (product_id, product_version_id) = self.repository::<ProductVariant>().parents_of(id).await?;
 

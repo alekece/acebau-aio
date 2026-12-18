@@ -234,7 +234,7 @@ mod tests {
     async fn writes_in_a_callers_transaction_are_undone_with_it(pool: PgPool) {
         let mut database = Database::from(pool);
         let mut transaction = database.begin().await.unwrap();
-        let lorient = environment("Lorient").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
 
         let id = transaction
             .repository::<Environment>()
@@ -248,7 +248,7 @@ mod tests {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()
         };
-        let updated = transaction.repository::<Environment>().update(id, patch).await.unwrap();
+        let updated = transaction.repository::<Environment>().patch(id, patch).await.unwrap();
 
         assert_eq!(updated.data.name, NonBlank::new("Brest").unwrap());
 
@@ -262,8 +262,8 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_future_that_must_be_send_writes_through_a_transaction_and_its_savepoint(pool: PgPool) {
         let mut database = Database::from(pool);
-        let lorient = environment("Lorient").validate().unwrap();
-        let brest = environment("Brest").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
+        let brest = environment("Brest").validate(&()).unwrap();
 
         let task = send({
             let mut database = database.clone();
@@ -297,7 +297,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_handle_reads_and_writes_the_values_of_the_type_it_is_asked_for(pool: PgPool) {
         let mut database = Database::from(pool);
-        let lorient = environment("Lorient").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
         let patch = EnvironmentPatch {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()
@@ -310,7 +310,7 @@ mod tests {
                 let mut transaction = database.begin().await?;
                 let id = transaction.repository::<Environment>().insert(&lorient).await?.id;
 
-                transaction.repository::<Environment>().update(id, patch).await?;
+                transaction.repository::<Environment>().patch(id, patch).await?;
                 transaction.commit().await?;
 
                 Ok::<_, Error>(id)
@@ -339,7 +339,7 @@ mod tests {
         let mut ids = Vec::new();
 
         for name in ["Lorient", "Brest", "Vannes"] {
-            let entity = environment(name).validate().unwrap();
+            let entity = environment(name).validate(&()).unwrap();
 
             ids.push(database.repository::<Environment>().insert(&entity).await.unwrap().id);
         }
@@ -426,8 +426,8 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_repeatable_read_transaction_counts_and_scans_the_same_values(pool: PgPool) {
         let mut database = Database::from(pool.clone());
-        let lorient = environment("Lorient").validate().unwrap();
-        let brest = environment("Brest").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
+        let brest = environment("Brest").validate(&()).unwrap();
 
         database.repository::<Environment>().insert(&lorient).await.unwrap();
 

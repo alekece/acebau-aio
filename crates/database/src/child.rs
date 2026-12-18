@@ -42,7 +42,7 @@ pub trait ChildRepository<E: Entity + Child>: Send {
     fn insert(&mut self, new: &Self::New) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Applies `patch` to the child `id`, or returns [`Error::NotFound`] if it does not belong to this parent.
-    fn update(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send;
+    fn patch(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Deletes the child `id`, or returns [`Error::NotFound`] if it does not belong to this parent.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;

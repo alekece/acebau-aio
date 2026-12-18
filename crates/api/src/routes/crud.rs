@@ -78,9 +78,10 @@ where
     E: Entity + Send + Serialize,
     E::Id: DeserializeOwned + Send,
     E::Patch: DeserializeOwned + Send,
+    for<'t> Transaction<'t>: Repository<E>,
     Database: Repository<E>,
 {
-    Ok(Json(database.repository::<E>().update(id, patch).await?))
+    Ok(Json(database.repository::<E>().patch(id, patch).await?))
 }
 
 /// Lists what deleting a record touches.

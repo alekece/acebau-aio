@@ -5,8 +5,8 @@ use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 use derive_more::{Deref, DerefMut};
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository,
-    Record, Repository, Singleton, Transaction, View,
+    Connection, DeletionImpact, Entity, Error, Identity, Page, PageQuery, ReadOnlyRepository, Record, Repository,
+    Singleton, Transaction, Validated, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -111,8 +111,30 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
     }
 
     /// See [`Repository::update`].
-    pub fn update(self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send {
-        self.connection.update(id, patch)
+    pub fn update(self, id: E::Id, row: Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send {
+        self.connection.update(id, row)
+    }
+
+    /// See [`Repository::lock`].
+    pub fn lock(self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send
+    where
+        C: Connection,
+    {
+        self.connection.lock(id)
+    }
+
+    /// See [`Repository::context`].
+    pub fn context(self, id: Option<E::Id>, row: &E) -> impl Future<Output = Result<E::Context, Error>> + Send {
+        self.connection.context(id, row)
+    }
+
+    /// See [`Repository::patch`].
+    pub fn patch(self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send
+    where
+        C: Connection,
+        for<'t> Transaction<'t>: Repository<E>,
+    {
+        self.connection.patch(id, patch)
     }
 
     /// See [`Repository::delete`].
@@ -137,36 +159,6 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         for<'t> Transaction<'t>: Repository<E>,
     {
         self.connection.replace(id, replacement_id)
-    }
-
-    /// See [`Repository::insert_then_expand`].
-    pub fn insert_then_expand(self, new: &E::New) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
-    where
-        C: Connection,
-        E: Expandable + Send,
-        E::New: Sync,
-        E::Id: Send,
-        E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
-    {
-        self.connection.insert_then_expand(new)
-    }
-
-    /// See [`Repository::update_then_expand`].
-    pub fn update_then_expand(
-        self,
-        id: E::Id,
-        patch: E::Patch,
-    ) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
-    where
-        C: Connection,
-        E: Expandable + Send,
-        E::Id: Clone + Send,
-        E::Patch: Send,
-        E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
-    {
-        self.connection.update_then_expand(id, patch)
     }
 }
 
