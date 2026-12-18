@@ -1,8 +1,14 @@
 use std::future::Future;
 
+use sqlx::{
+    FromRow, Postgres,
+    postgres::{PgArguments, PgRow},
+    query::QueryScalar,
+};
+
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Record, Transaction,
-    replacement::Replacement,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, Record, ReplacementError,
+    Transaction,
 };
 
 /// A record addressed within the chain of its parents.
@@ -59,16 +65,28 @@ pub trait ChildRepository<E: Entity + Child>: Send {
 
 impl<C: Connection, E: Child + Entity> Scoped<'_, C, E>
 where
-    E::Id: Copy + PartialEq + Send,
+    E::Id: Copy + PartialEq + Send + Unpin,
+    for<'r> (E::Id,): FromRow<'r, PgRow>,
     for<'a, 'b> Scoped<'a, Transaction<'b>, E>: ChildRepository<E>,
 {
-    /// Replaces a child to which no references need to be moved.
-    pub(crate) async fn replace_unreferenced(&mut self, id: E::Id, replacement_id: E::Id) -> Result<(), Error> {
+    /// Replaces an unreferenced child. `lock_pair` locks the matching children in identifier order.
+    pub(crate) async fn replace_unreferenced(
+        &mut self,
+        id: E::Id,
+        replacement_id: E::Id,
+        lock_pair: QueryScalar<'_, Postgres, E::Id, PgArguments>,
+    ) -> Result<(), Error> {
         let mut transaction = self.connection.begin().await?;
-        let mut children = transaction.repository::<E>().of(self.parent);
-        children.fetch_by_id(id).await?;
-        Replacement::check(id, replacement_id, children.fetch_by_id(replacement_id)).await?;
-        children.delete(id).await?;
+        let pair = lock_pair.fetch_all(transaction.executor()).await?;
+
+        if !pair.contains(&id) {
+            return Err(Error::NotFound);
+        }
+        if id == replacement_id || !pair.contains(&replacement_id) {
+            return Err(ReplacementError::Unknown.into());
+        }
+
+        transaction.repository::<E>().of(self.parent).delete(id).await?;
         transaction.commit().await
     }
 }

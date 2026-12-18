@@ -166,36 +166,26 @@ impl<C: Connection> ChildRepository<PrintedPieceVersion> for Scoped<'_, C, Print
     /// What deleting the version `id` of the piece `printed_piece_id` deletes with it, as
     /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] for another piece's version.
     async fn deletion_impact(&mut self, id: PrintedPieceVersionId) -> Result<Vec<DeletionImpact>, Error> {
-        let printed_piece_id = self.parent;
-        let mut transaction = self.connection.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        transaction
-            .repository::<PrintedPieceVersion>()
-            .of(printed_piece_id)
-            .fetch_by_id(id)
-            .await?;
-
-        let rows = sqlx::query_as(AssertSqlSafe(format!(
-            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT impacts.* FROM printed_piece_versions AS version \
+             LEFT JOIN LATERAL ( SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
              JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
-             WHERE profiles.printed_piece_version_id = $2 \
+             WHERE profiles.printed_piece_version_id = version.id \
              UNION ALL SELECT items.*, 'deleted', 'printed_piece_version_id' FROM impact_items AS items \
              JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
-             WHERE lines.printed_piece_version_id = $2 \
+             WHERE lines.printed_piece_version_id = version.id \
              UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
-             WHERE items.kind = 'printed_piece' AND items.id = $1 AND NOT EXISTS ( \
-                 SELECT FROM printed_piece_versions WHERE printed_piece_id = $1 AND id <> $2 \
+             WHERE items.kind = 'printed_piece' AND items.id = version.printed_piece_id AND NOT EXISTS ( \
+                 SELECT FROM printed_piece_versions WHERE printed_piece_id = version.printed_piece_id AND id <> version.id \
              ) \
-             ORDER BY kind, label, id",
+             ) AS impacts ON true WHERE version.id = $2 AND version.printed_piece_id = $1 \
+             ORDER BY impacts.kind, impacts.label, impacts.id",
         )))
-        .bind(printed_piece_id)
+        .bind(self.parent)
         .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
+        .fetch_all(self.connection.executor()).await?;
 
-        transaction.commit().await?;
-
-        Ok(DeletionImpact::from_rows(rows))
+        DeletionImpact::from_child_rows(rows)
     }
 }
 
@@ -351,16 +341,22 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// Its print profiles, which are part of it, the recipe lines using it, which name `printed_piece_version_id`, and
     /// its piece when it is the piece's last version.
     async fn deletion_impact(&mut self, id: PrintedPieceVersionId) -> Result<Vec<DeletionImpact>, Error> {
-        let piece_id = self
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let piece_id = transaction
             .repository::<PrintedPieceVersion>()
             .fetch_by_id(id)
             .await?
             .printed_piece_id;
 
-        self.repository::<PrintedPieceVersion>()
+        let impact = transaction
+            .repository::<PrintedPieceVersion>()
             .of(piece_id)
             .deletion_impact(id)
-            .await
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(impact)
     }
 
     /// Gives the recipe lines using it the replacement version, another version of its piece, which becomes current

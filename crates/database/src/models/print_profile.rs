@@ -240,7 +240,16 @@ impl<C: Connection> ChildRepository<PrintProfile> for Scoped<'_, C, PrintProfile
     }
 
     async fn replace(&mut self, id: PrintProfileId, replacement_id: PrintProfileId) -> Result<(), Error> {
-        self.replace_unreferenced(id, replacement_id).await
+        let pair = sqlx::query_scalar(
+            "SELECT p.id FROM print_profiles p JOIN printed_piece_versions v ON v.id = p.printed_piece_version_id \
+            WHERE p.id IN ($1, $2) AND v.printed_piece_id = $3 AND v.id = $4 ORDER BY p.id FOR UPDATE OF p",
+        )
+        .bind(id)
+        .bind(replacement_id)
+        .bind(self.parent.0)
+        .bind(self.parent.1);
+
+        self.replace_unreferenced(id, replacement_id, pair).await
     }
 
     /// Deletes the profile `id` of the version `printed_piece_version_id` of the piece `printed_piece_id` as

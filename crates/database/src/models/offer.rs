@@ -373,7 +373,16 @@ impl<C: Connection> ChildRepository<Offer> for Scoped<'_, C, Offer> {
     }
 
     async fn replace(&mut self, id: OfferId, replacement_id: OfferId) -> Result<(), Error> {
-        self.replace_unreferenced(id, replacement_id).await
+        let pair = sqlx::query_scalar(
+            "SELECT id FROM offers WHERE id IN ($1, $2) \
+            AND (material_id = $3 OR filament_id = $4) ORDER BY id FOR UPDATE",
+        )
+        .bind(id)
+        .bind(replacement_id)
+        .bind(self.parent.material_id())
+        .bind(self.parent.filament_id());
+
+        self.replace_unreferenced(id, replacement_id, pair).await
     }
 
     /// Deletes the offer `id` of `item` as [`Repository::delete`] does. Fails with [`Error::NotFound`] for another
@@ -802,6 +811,41 @@ mod tests {
             "deleting a filament deletes its offers only"
         );
         assert!(history(&mut database, id).await.is_empty());
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_keeps_its_offer_until_commit(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let offers = store_offers(&mut database, &[offer(dec!(1), dec!(1)), offer(dec!(2), dec!(1))]).await;
+        let item = OfferItem::Material(MaterialId(1));
+        let mut other = database.clone();
+        let mut transaction = database.begin().await.unwrap();
+
+        transaction
+            .repository::<Offer>()
+            .of(item)
+            .replace(offers[0], offers[1])
+            .await
+            .unwrap();
+
+        let lock = sqlx::query("SELECT id FROM offers WHERE id = $1 FOR UPDATE NOWAIT")
+            .bind(offers[1])
+            .execute(other.executor())
+            .await;
+
+        assert_eq!(
+            lock.unwrap_err().as_database_error().unwrap().code().as_deref(),
+            Some("55P03")
+        );
+        transaction.commit().await.unwrap();
+
+        let mut children = database.repository::<Offer>().of(item);
+
+        assert!(matches!(
+            children.replace(offers[1], offers[0]).await,
+            Err(Error::Replacement(crate::ReplacementError::Unknown))
+        ));
+        assert_eq!(children.find().await.unwrap()[0].id, offers[1]);
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

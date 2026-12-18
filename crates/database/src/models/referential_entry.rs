@@ -675,45 +675,36 @@ impl<C: Connection> ChildRepository<ReferentialEntry> for Scoped<'_, C, Referent
     /// What deleting the entry `id` of the referential `referential_id` touches, as [`Repository::deletion_impact`]
     /// lists it. Fails with [`Error::NotFound`] when the referential has no such entry.
     async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<DeletionImpact>, Error> {
-        let referential_id = self.parent;
-        let mut transaction = self.connection.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        transaction
-            .repository::<ReferentialEntry>()
-            .of(referential_id)
-            .fetch_by_id(id)
-            .await?;
-
-        let rows = sqlx::query_as(AssertSqlSafe(format!(
-            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'replacement_required' AS effect, \
-             CASE products.category_id WHEN $1 THEN 'category_id' ELSE 'collection_id' END AS field \
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT impacts.* FROM referential_entries AS entry \
+             LEFT JOIN LATERAL ( SELECT items.*, 'replacement_required' AS effect, \
+             CASE products.category_id WHEN entry.id THEN 'category_id' ELSE 'collection_id' END AS field \
              FROM impact_items AS items JOIN products ON items.kind = 'product' AND items.id = products.id \
-             WHERE $1 IN (products.category_id, products.collection_id) \
+             WHERE entry.id IN (products.category_id, products.collection_id) \
              UNION ALL SELECT items.*, 'cleared', 'category_id' FROM impact_items AS items \
-             JOIN materials ON items.kind = 'material' AND items.id = materials.id WHERE materials.category_id = $1 \
+             JOIN materials ON items.kind = 'material' AND items.id = materials.id WHERE materials.category_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'kind_id' FROM impact_items AS items \
-             JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id WHERE filaments.kind_id = $1 \
+             JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id WHERE filaments.kind_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'file_type_id' FROM impact_items AS items \
              JOIN product_version_files AS version_files \
              ON items.kind = 'product_version_file' AND items.id = version_files.file_id \
-             WHERE version_files.file_type_id = $1 \
+             WHERE version_files.file_type_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'value_ids' FROM impact_items AS items \
              JOIN product_version_option_values AS option_values \
              ON items.kind = 'product_version_option' AND items.id = option_values.option_id \
-             WHERE option_values.entry_id = $1 \
+             WHERE option_values.entry_id = entry.id \
              UNION ALL SELECT items.*, 'deleted', 'value_id' FROM impact_items AS items \
              WHERE items.kind = 'product_variant' AND EXISTS ( \
-                 SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = $1 \
+                 SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = entry.id \
              ) \
-             ORDER BY kind, label, id",
+             ) AS impacts ON true WHERE entry.id = $1 AND entry.referential_id = $2 \
+             ORDER BY impacts.kind, impacts.label, impacts.id",
         )))
         .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
+        .bind(self.parent)
+        .fetch_all(self.connection.executor()).await?;
 
-        transaction.commit().await?;
-
-        Ok(DeletionImpact::from_rows(rows))
+        DeletionImpact::from_child_rows(rows)
     }
 }
 
@@ -870,16 +861,22 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     /// `category_id`, `kind_id` or `file_type_id`; the options picking it, cleared of it in `value_ids`; and the
     /// variants taking it, naming `value_id`.
     async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<DeletionImpact>, Error> {
-        let referential_id = self
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let referential_id = transaction
             .repository::<ReferentialEntry>()
             .fetch_by_id(id)
             .await?
             .referential_id;
 
-        self.repository::<ReferentialEntry>()
+        let impact = transaction
+            .repository::<ReferentialEntry>()
             .of(referential_id)
             .deletion_impact(id)
-            .await
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(impact)
     }
 
     /// Gives the items referring to it the replacement, another entry of its referential, then deletes it; an option
