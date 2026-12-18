@@ -4737,7 +4737,8 @@ mod tests {
         .await;
         let figures_uri = format!("{version_uri}/figures");
 
-        let version_id = app.get(&version_uri).await.1["id"].clone();
+        let version = app.get(&version_uri).await.1;
+        let version_id = version["id"].clone();
         let (status, empty) = app.get(&figures_uri).await;
 
         assert_eq!(status, StatusCode::OK, "{empty}");
@@ -4761,8 +4762,8 @@ mod tests {
         // At the version's price of 120 €: 1.5 m of cable, a box and 30 min of labour at 20 €/h.
         let (moka, moka_uri) =
             add_variant(&app, &version_uri, json!({ "values": [value(&option, &colours[0])] })).await;
+        let cable_line = add_line(&app, &moka_uri, material(&elements.cable, "1.5")).await;
 
-        add_line(&app, &moka_uri, material(&elements.cable, "1.5")).await;
         add_line(&app, &moka_uri, material(&elements.box_, "1")).await;
 
         // At 150 €: 2 m of cable, a box and the labour.
@@ -4881,7 +4882,7 @@ mod tests {
             [&linen["id"], &moka["id"], &wheat["id"], &sand["id"]],
             "active then archived, each by SKU"
         );
-        assert_eq!(variants[..3], [linen_figures, moka_figures, wheat_figures]);
+        assert_eq!(variants[..3], [linen_figures, moka_figures, wheat_figures.clone()]);
         assert_eq!(variants[3]["price"], "300", "an archived variant has its figures");
         assert_eq!(
             (
@@ -4920,6 +4921,262 @@ mod tests {
             (&figures["manufacturing_cost"], &figures["complete"]),
             (&span(json!("12.235"), json!("12.88")), &json!(true)),
             "an archived variant leaves the spans and their completeness alone"
+        );
+
+        // Give moka a printed piece with two offers on both its cable and its filament, from two suppliers.
+        let machine_model = created(
+            app.json(
+                "POST",
+                "/api/machine-models",
+                &json!({ "brand": "Printo", "name": "Swift", "power_consumption": "100", "average_lifetime": "3600000" }),
+            )
+            .await,
+        );
+
+        created(
+            app.json(
+                "POST",
+                "/api/machines",
+                &json!({
+                    "nickname": "Ash",
+                    "machine_model_id": machine_model["id"],
+                    "environment_id": version["environment_id"],
+                    "purchase_price": "1000",
+                    "nozzle_diameter": "400",
+                    "printed_time": "0",
+                    "state": "available",
+                }),
+            )
+            .await,
+        );
+
+        // 100 g in 2 h at 1.3 €/h: 2.6 € of machine cost plus 105 g of filament per piece.
+        created(
+            app.json(
+                "POST",
+                &format!(
+                    "/api/printed-pieces/{}/versions/{}/profiles",
+                    elements.piece["id"], elements.versions[1]["id"]
+                ),
+                &json!({
+                    "machine_model_id": machine_model["id"],
+                    "nozzle_diameter": "400",
+                    "printing_time": "7200",
+                    "filament_mass": "100",
+                    "quality": 3,
+                }),
+            )
+            .await,
+        );
+
+        let piece_line = add_line(
+            &app,
+            &moka_uri,
+            json!({
+                "kind": "printed_piece",
+                "printed_piece_id": elements.piece["id"],
+                "filament_id": elements.filament["id"],
+                "count": 2,
+            }),
+        )
+        .await;
+
+        let second_supplier = created(app.json("POST", "/api/suppliers", &json!({ "name": "Craftbox" })).await);
+
+        let cable_offers_uri = format!("/api/materials/{}/offers", elements.cable["id"]);
+
+        let second_cable_offer = created(
+            app.json(
+                "POST",
+                &cable_offers_uri,
+                &json!({ "supplier_id": second_supplier["id"], "lot_price": "15", "quantity_per_lot": "10" }),
+            )
+            .await,
+        );
+
+        let second_cable_offer_uri = format!("{cable_offers_uri}/{}", second_cable_offer["id"]);
+        let filament_offers_uri = format!("/api/filaments/{}/offers", elements.filament["id"]);
+
+        created(
+            app.json(
+                "POST",
+                &filament_offers_uri,
+                &json!({ "supplier_id": supplier["id"], "lot_price": "20" }),
+            )
+            .await,
+        );
+
+        let second_filament_offer = created(
+            app.json(
+                "POST",
+                &filament_offers_uri,
+                &json!({ "supplier_id": second_supplier["id"], "lot_price": "25" }),
+            )
+            .await,
+        );
+
+        let second_filament_offer_uri = format!("{filament_offers_uri}/{}", second_filament_offer["id"]);
+        let moka_cost_uri = format!("{moka_uri}/cost");
+        let moka_figures_uri = format!("{moka_uri}/figures");
+        let cost = |value: &str| json!({ "best_price": value, "best_quality": value });
+
+        let line_cost = |response: &Value, line_id: &Value| {
+            response["recipe_lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|line| line["recipe_line_id"] == *line_id)
+                .unwrap()["cost"]
+                .clone()
+        };
+
+        let set_lot_price = async |offer_uri: &str, lot_price: &str| {
+            let (status, body) = app.json("PATCH", offer_uri, &json!({ "lot_price": lot_price })).await;
+
+            assert_eq!(status, StatusCode::OK, "{body}");
+        };
+
+        let moka_figures_at = |price: &str,
+                               reseller_price: &str,
+                               total: &str,
+                               printing: &str,
+                               materials: &str,
+                               direct: &str,
+                               reseller: &str| {
+            json!({
+                "product_variant_id": moka["id"],
+                "price": price,
+                "reseller_price": reseller_price,
+                "manufacturing_cost": {
+                    "total": total,
+                    "printing": printing,
+                    "materials": materials,
+                    "packaging": "0.3",
+                    "labour": "10",
+                },
+                "complete": true,
+                "direct_margin": margin(direct, json!(false)),
+                "reseller_margin": margin(reseller, json!(true)),
+            })
+        };
+
+        // Baseline: cable at 1.29 €/m (1.935 €) and filament at 20 €/kg (2 × 4.7 = 9.4 €).
+        let baseline_figures = moka_figures_at(
+            "120",
+            "54.5454545455",
+            "21.635",
+            "9.4",
+            "1.935",
+            "0.8197083333",
+            "0.6033583333",
+        );
+
+        let moka_cost = app.get(&moka_cost_uri).await.1;
+
+        assert_eq!(line_cost(&moka_cost, &cable_line["id"]), cost("1.935"));
+        assert_eq!(line_cost(&moka_cost, &piece_line["id"]), cost("9.4"));
+        assert_eq!(moka_cost["manufacturing_cost"], cost("21.635"));
+        assert_eq!(
+            app.get(&moka_figures_uri).await,
+            (StatusCode::OK, baseline_figures.clone())
+        );
+
+        // Promotion on the second supplier's cable offer: 0.80 €/m lowers the cable line to 1.2 €.
+        set_lot_price(&second_cable_offer_uri, "8").await;
+
+        let moka_cost = app.get(&moka_cost_uri).await.1;
+
+        assert_eq!(
+            line_cost(&moka_cost, &cable_line["id"]),
+            cost("1.2"),
+            "the cable line follows the cheaper material offer"
+        );
+        assert_eq!(moka_cost["manufacturing_cost"], cost("20.9"));
+        assert_eq!(
+            app.get(&moka_figures_uri).await,
+            (
+                StatusCode::OK,
+                moka_figures_at(
+                    "120",
+                    "54.5454545455",
+                    "20.9",
+                    "9.4",
+                    "1.2",
+                    "0.8258333333",
+                    "0.6168333333",
+                ),
+            )
+        );
+
+        set_lot_price(&second_cable_offer_uri, "15").await;
+
+        let moka_cost = app.get(&moka_cost_uri).await.1;
+
+        assert_eq!(line_cost(&moka_cost, &cable_line["id"]), cost("1.935"));
+        assert_eq!(moka_cost["manufacturing_cost"], cost("21.635"));
+        assert_eq!(
+            app.get(&moka_figures_uri).await,
+            (StatusCode::OK, baseline_figures.clone())
+        );
+
+        // Promotion on the second supplier's filament offer: 10 €/kg lowers each piece to 3.65 € (7.3 € for 2).
+        set_lot_price(&second_filament_offer_uri, "10").await;
+
+        let moka_cost = app.get(&moka_cost_uri).await.1;
+
+        assert_eq!(
+            line_cost(&moka_cost, &piece_line["id"]),
+            cost("7.3"),
+            "the printed piece line follows the cheaper filament offer"
+        );
+        assert_eq!(moka_cost["manufacturing_cost"], cost("19.535"));
+        assert_eq!(
+            app.get(&moka_figures_uri).await,
+            (
+                StatusCode::OK,
+                moka_figures_at(
+                    "120",
+                    "54.5454545455",
+                    "19.535",
+                    "7.3",
+                    "1.935",
+                    "0.8372083333",
+                    "0.6418583333",
+                ),
+            )
+        );
+
+        set_lot_price(&second_filament_offer_uri, "25").await;
+
+        let moka_cost = app.get(&moka_cost_uri).await.1;
+
+        assert_eq!(line_cost(&moka_cost, &piece_line["id"]), cost("9.4"));
+        assert_eq!(moka_cost["manufacturing_cost"], cost("21.635"));
+        assert_eq!(app.get(&moka_figures_uri).await, (StatusCode::OK, baseline_figures));
+
+        // Changing the version's price updates moka (no own price) and leaves wheat (own price 150 €) alone.
+        let (status, body) = app.json("PATCH", &version_uri, &json!({ "price": "160" })).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            app.get(&moka_figures_uri).await,
+            (
+                StatusCode::OK,
+                moka_figures_at(
+                    "160",
+                    "72.7272727273",
+                    "21.635",
+                    "9.4",
+                    "1.935",
+                    "0.86478125",
+                    "0.70251875",
+                ),
+            )
+        );
+        assert_eq!(
+            app.get(&format!("{wheat_uri}/figures")).await,
+            (StatusCode::OK, wheat_figures),
+            "a variant with its own price is unaffected by a change to the version's price"
         );
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/figures")).await.0,
