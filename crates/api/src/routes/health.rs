@@ -37,11 +37,9 @@ mod tests {
         assert_eq!(body, Value::Null);
     }
 
-    #[sqlx::test]
-    async fn health_is_unavailable_when_the_database_does_not_answer(pool: PgPool) {
-        pool.close().await;
-
-        let app = TestApp::new(pool);
+    #[tokio::test]
+    async fn health_is_unavailable_when_the_database_does_not_answer() {
+        let app = TestApp::without_database();
 
         let (status, body) = app.get("/api/health").await;
 

@@ -3,7 +3,7 @@ name: RustSec ignore review
 description: Reviews the ignored and tracked RustSec advisories weekly and proposes the fix that now resolves one.
 on:
   schedule:
-    - cron: "0 8 * * 6"
+    - cron: "45 8 * * 6"
       timezone: Europe/Paris
   workflow_dispatch:
 permissions:

@@ -543,22 +543,9 @@ mod tests {
     /// The start of a 3MF file, which is a ZIP archive, with bytes that are not UTF-8.
     const MODEL: &[u8] = b"PK\x03\x04\x14\x00\x00\x00\x08\x00\xff\xfe3D/3dmodel.model";
 
-    /// Uploads a file named `name` holding `content`, checking it is received, and returns its identifier.
-    async fn upload(app: &TestApp, name: &str, content: &[u8]) -> Value {
-        let (status, file) = app.upload("POST", "/api/files", name, content).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{file}");
-
-        file["id"].clone()
-    }
-
     /// Creates the piece `new`, checking it is created, and returns it.
     async fn create(app: &TestApp, new: &Value) -> Value {
-        let (status, piece) = app.json("POST", "/api/printed-pieces", new).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{piece}");
-
-        piece
+        app.create("/api/printed-pieces", new).await
     }
 
     /// Adds to the piece at `uri` the version `new`, checking it is added, and returns it.
@@ -578,7 +565,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_copy_committed_after_the_delete_snapshot_keeps_its_content(pool: PgPool) {
         let app = TestApp::new(pool.clone());
-        let file = upload(&app, "socle.3mf", MODEL).await;
+        let file = app.upload_file("socle.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
         let file_id = FileId(file.as_i64().unwrap());
         let piece_id = PrintedPieceId(piece["id"].as_i64().unwrap());
@@ -621,7 +608,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_piece_keeps_every_version_and_a_copy_shares_its_file_until_replaced(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = upload(&app, "ONDRA-SOCLE-M.3mf", MODEL).await;
+        let file = app.upload_file("ONDRA-SOCLE-M.3mf", MODEL).await;
 
         let piece = create(
             &app,
@@ -734,7 +721,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_the_current_version_makes_its_replacement_current_and_never_gives_numbers_again(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = upload(&app, "VELIA-FOOT-L.3mf", MODEL).await;
+        let file = app.upload_file("VELIA-FOOT-L.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "VELIA-FOOT-L", "file_id": file })).await;
         let other = create(&app, &json!({ "reference": "VELIA-FOOT-M" })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
@@ -1099,7 +1086,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_file_a_version_gives_up_is_deleted_unless_another_version_holds_it(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = upload(&app, "socle.3mf", MODEL).await;
+        let file = app.upload_file("socle.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-S", "file_id": file })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = &piece["current_version"];
@@ -1129,7 +1116,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "the other version still holds the file");
 
-        let replacement = upload(&app, "socle v2.3mf", b"v2").await;
+        let replacement = app.upload_file("socle v2.3mf", b"v2").await;
 
         let (status, _) = app
             .json(
@@ -1150,7 +1137,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_failed_commit_keeps_the_file_downloadable(pool: PgPool) {
         let app = TestApp::new(pool.clone());
-        let file = upload(&app, "socle.3mf", MODEL).await;
+        let file = app.upload_file("socle.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
 
         // Refuse the deletion only at commit, after the file row has been removed.
@@ -1174,14 +1161,14 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_delete_waiting_for_a_replacement_releases_the_replacement(pool: PgPool) {
         let app = TestApp::new(pool.clone());
-        let file = upload(&app, "socle.3mf", MODEL).await;
+        let file = app.upload_file("socle.3mf", MODEL).await;
 
         create(&app, &json!({ "reference": "ORIGINAL", "file_id": file })).await;
 
         for (target, previous) in [("piece", &Value::Null), ("piece", &file), ("version", &file)] {
             let piece = create(&app, &json!({ "reference": target, "file_id": previous })).await;
             let version = &piece["current_version"]["id"];
-            let replacement = upload(&app, "replacement.3mf", b"v2").await;
+            let replacement = app.upload_file("replacement.3mf", b"v2").await;
             let mut transaction = pool.begin().await.unwrap();
 
             sqlx::query("UPDATE printed_piece_versions SET file_id = $1 WHERE id = $2")

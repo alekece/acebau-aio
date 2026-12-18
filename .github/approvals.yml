@@ -1,9 +1,5 @@
 # The approval policy, read by the approvals skill from the default branch. Path rules settle their files; the files
 # no rule matches are application code, classified as a whole diff into the highest tier that fits.
-#
-# Observe mode: the approvals report says which pull requests would merge without a person, but nothing merges on
-# its own. Remove the `mode` line to merge them automatically once reviewed and green.
-mode: observe
 approvers: [alekece]
 rules:
   - description: "Ordinary documentation, translations and static images need no review."

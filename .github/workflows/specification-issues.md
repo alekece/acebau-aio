@@ -3,7 +3,7 @@ name: Specification issues
 description: Turns what the specification gained since the last run into issues for the requirements nothing covers.
 on:
   schedule:
-    - cron: "0 7 * * 1"
+    - cron: "59 7 * * 1"
       timezone: Europe/Paris
   workflow_dispatch:
 if: github.ref == 'refs/heads/main' && needs.changes.outputs.needed == 'true'

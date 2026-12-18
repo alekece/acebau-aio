@@ -3,7 +3,7 @@ name: Nits cleanup
 description: Groups the Nits that code review deferred on merged pull requests and fixes the ones main still has.
 on:
   schedule:
-    - cron: "0 7 * * *"
+    - cron: "53 7 * * *"
       timezone: Europe/Paris
   workflow_dispatch:
     inputs:
