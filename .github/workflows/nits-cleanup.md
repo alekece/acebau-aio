@@ -35,6 +35,7 @@ tools:
     branch-name: memory/nits-cleanup
     description: "The merge time of the last pull request collected, and each Nit with its outcome"
     file-glob: ["nits.json"]
+    max-file-size: 524288
     max-patch-size: 102400
     validation:
       json-schemas:
@@ -54,6 +55,7 @@ tools:
                     id: { type: string }
                     state: { enum: [pending, proposed, fixed, rejected, duplicate] }
                     ref: { type: string }
+                    settled: { type: string }
 jobs:
   collect:
     if: github.ref == 'refs/heads/main'
