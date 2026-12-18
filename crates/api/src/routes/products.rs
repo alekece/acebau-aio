@@ -2097,6 +2097,26 @@ mod tests {
             "a file is reached only through its own product's version"
         );
 
+        let (status, error) = app.delete(&elsewhere).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error["code"], "not_found", "{error}");
+
+        let (_, files) = app.get(&format!("{v1_uri}/files")).await;
+
+        assert_eq!(
+            files[0]["id"], notice["id"],
+            "a file is removed only through its own product's version"
+        );
+
+        let (status, untyped) = app.json("PATCH", &notice_uri, &json!({})).await;
+
+        assert_eq!(status, StatusCode::OK, "{untyped}");
+        assert_eq!(
+            untyped["file_type_id"], notice["file_type_id"],
+            "a patch without a type keeps it"
+        );
+
         let (status, retyped) = app
             .json("PATCH", &notice_uri, &json!({ "file_type": { "name": "Visuel" } }))
             .await;
