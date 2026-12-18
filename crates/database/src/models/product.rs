@@ -114,6 +114,24 @@ impl Entity for Product {
     type Context = ();
     type New = NewProduct;
     type Effect = ();
+
+    fn validate(self, (): &()) -> Result<Validated<Self>, Error> {
+        if self.name.is_some() != self.code.is_some() {
+            return Err(Error::InvalidValue(
+                "a product name and its SKU code must be present together".into(),
+            ));
+        }
+        if self.last_version_number.is_none() && self.current_version_id.is_some() {
+            return Err(Error::ForeignKeyViolation);
+        }
+        if self.last_version_number.is_some() && self.current_version_id.is_none() {
+            return Err(Error::InvalidValue(
+                "a versioned product must have a current version".into(),
+            ));
+        }
+
+        Ok(Validated::new(self))
+    }
 }
 
 impl Product {
@@ -407,6 +425,44 @@ mod tests {
             assert_deletion_impact_contract, assert_repository_contract, name, product, store_catalogue, touched,
         },
     };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn whole_product_writes_keep_the_name_code_pair_and_current_version(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let unnamed = Product {
+            name: None,
+            ..desk.data.clone()
+        };
+        let uncoded = Product {
+            code: None,
+            ..desk.data
+        };
+        for invalid in [unnamed, uncoded] {
+            assert!(matches!(invalid.validate(&()), Err(Error::InvalidValue(_))));
+        }
+
+        let workshop = crate::testing::store_environment(&mut database, "Workshop").await;
+        database
+            .repository::<crate::models::ProductVersion>()
+            .insert(&(desk.id, crate::testing::first_version(workshop)))
+            .await
+            .unwrap();
+        let existing = database.repository::<Product>().fetch_by_id(desk.id).await.unwrap();
+        let mut replacement = existing.data.clone();
+        replacement.current_version_id = None;
+        assert!(matches!(replacement.clone().validate(&()), Err(Error::InvalidValue(_))));
+        replacement.last_version_number = None;
+        let result = database
+            .repository::<Product>()
+            .update(desk.id, replacement.validate(&()).unwrap())
+            .await;
+        assert!(matches!(result, Err(Error::InvalidValue(_))));
+        assert_eq!(
+            database.repository::<Product>().fetch_by_id(desk.id).await.unwrap(),
+            existing
+        );
+    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
