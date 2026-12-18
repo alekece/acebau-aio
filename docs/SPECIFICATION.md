@@ -316,7 +316,7 @@ its own page under it.
   materials, packaging and labour) and both margins. Its photo shows next to its SKU and changes with a click.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
-  filament, offering first those of the variant's colours, and is used in one of its versions, its current one by default, so a new product version can move to a
+  filament and is used in one of its versions, its current one by default, so a new product version can move to a
   new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows
   its cost as soon as it is complete. The table sorts by any column and otherwise keeps the order of the groups.
 
