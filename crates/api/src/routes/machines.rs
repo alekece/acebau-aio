@@ -326,17 +326,17 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn machines_cost_their_electricity_amortization_and_share_of_fixed_costs(pool: PgPool) {
         let app = TestApp::new(pool);
-        let mut p1s = machine_model("P1S");
-        let mut lorient = environment("Local Lorient");
+        let mut model = machine_model("Model");
+        let mut place = environment("Place");
 
-        p1s["power_consumption"] = json!("110");
-        p1s["maintenance_cost"] = json!("55");
-        lorient["electricity_price"] = json!("0.21");
-        lorient["fixed_costs"] = json!("5400");
+        model["power_consumption"] = json!("110");
+        model["maintenance_cost"] = json!("55");
+        place["electricity_price"] = json!("0.21");
+        place["fixed_costs"] = json!("5400");
 
-        let machine_model_id = create(&app, "/api/machine-models", &p1s).await["id"].clone();
-        let environment = create(&app, "/api/environments", &lorient).await;
-        let mut bought = machine("Bambi", &machine_model_id, &environment["id"]);
+        let machine_model_id = create(&app, "/api/machine-models", &model).await["id"].clone();
+        let environment = create(&app, "/api/environments", &place).await;
+        let mut bought = machine("First", &machine_model_id, &environment["id"]);
 
         bought["additional_parts"] = json!("45");
 
@@ -345,7 +345,7 @@ mod tests {
 
         assert_eq!(first["hourly_cost"], "1.8498630072");
 
-        bought["nickname"] = json!("Bambo");
+        bought["nickname"] = json!("Second");
 
         let second = create(&app, "/api/machines", &bought).await;
 
@@ -354,6 +354,89 @@ mod tests {
         let (_, read) = app.get(&first_uri).await;
 
         assert_eq!(read["hourly_cost"], "0.9692367841", "both share the fixed costs");
+        let shared_hourly_cost = read["hourly_cost"].clone();
+
+        let piece = create(&app, "/api/printed-pieces", &json!({ "reference": "PIECE" })).await;
+        let piece_version = &piece["current_version"];
+        let profiles_uri = format!(
+            "/api/printed-pieces/{}/versions/{}/profiles",
+            piece["id"], piece_version["id"]
+        );
+
+        create(
+            &app,
+            &profiles_uri,
+            &json!({
+                "machine_model_id": machine_model_id,
+                "nozzle_diameter": "400",
+                "printing_time": "3600",
+                "filament_mass": "1",
+                "quality": 3,
+            }),
+        )
+        .await;
+
+        let filament = create(
+            &app,
+            "/api/filaments",
+            &json!({
+                "brand": "Maker",
+                "kind": { "name": "PLA" },
+                "colour": "Neutral",
+                "shade": "#aaaaaa",
+            }),
+        )
+        .await;
+        let supplier = create(&app, "/api/suppliers", &json!({ "name": "Supplier" })).await;
+
+        create(
+            &app,
+            &format!("/api/filaments/{}/offers", filament["id"]),
+            &json!({ "supplier_id": supplier["id"], "lot_price": "20" }),
+        )
+        .await;
+
+        let (variant_uri, [product, version, _]) = app.create_variant("Product").await;
+        let version_uri = format!("/api/products/{}/versions/{}", product["id"], version["id"]);
+        let (status, changed) = app
+            .json("PATCH", &version_uri, &json!({ "environment_id": environment["id"] }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        create(
+            &app,
+            &format!("{variant_uri}/recipe-lines"),
+            &json!({
+                "kind": "printed_piece",
+                "printed_piece_id": piece["id"],
+                "filament_id": filament["id"],
+                "count": 1,
+            }),
+        )
+        .await;
+
+        let cost_uri = format!("{variant_uri}/cost");
+        let (status, cost) = app.get(&cost_uri).await;
+
+        assert_eq!(status, StatusCode::OK, "{cost}");
+
+        let second_uri = format!("/api/machines/{}", second["id"]);
+
+        for state in ["maintenance", "broken"] {
+            let (status, changed) = app.json("PATCH", &second_uri, &json!({ "state": state })).await;
+
+            assert_eq!(status, StatusCode::OK, "{changed}");
+            assert_eq!(
+                app.get(&first_uri).await.1["hourly_cost"],
+                shared_hourly_cost,
+                "a {state} machine still shares fixed costs"
+            );
+            assert_eq!(
+                app.get(&cost_uri).await.1,
+                cost,
+                "a {state} machine still shares fixed costs with a variant's printer"
+            );
+        }
 
         let uri = format!("/api/environments/{}", environment["id"]);
         let (status, _) = app.json("PATCH", &uri, &json!({ "fixed_costs": null })).await;
