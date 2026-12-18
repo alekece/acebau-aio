@@ -9,9 +9,11 @@ one line each. -->
 
 ## Verification
 
-<!-- How you exercised the issue's scenario and what you saw, such as the headless Playwright test that
-covers it. Include a screenshot only when the screen has a design to compare against. Add what you could not
-verify, and what a simplify or security pass changed or found. Leave out the checks CI runs on this PR. -->
+<!-- What you verified and what you saw, in text, and the revision you tested. For a visual or interaction
+change, link the evidence artifact recorded for that revision and describe the state before in words; for a
+calculation, give the business examples you measured. Add what you could not verify, and what a simplify or
+security pass changed or found. Leave out the checks CI runs on this PR. After each push, update the revision and
+link, or mark the evidence as stale. -->
 
 ## Risk
 

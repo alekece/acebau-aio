@@ -27,7 +27,17 @@ touches the database. They need PostgreSQL (`docker compose up -d --wait databas
    verify a change. If another worktree holds a port, pick another with the API's `serve --port` flag, and Vite's
    `--port` with `API_URL` pointing at the API.
 2. Drive the issue's scenario with a headless Playwright script against the web app, and check how the interface
-   responds. Keep a scenario that covers lasting behavior as an end-to-end test.
-3. Take a screenshot only when a step fails, or when the screen has a design to compare against.
+   responds. Keep a scenario that covers lasting behavior as an end-to-end test: on the pull request, the evidence
+   workflow runs the end-to-end tests it changes and records their screenshots, videos and traces as an artifact
+   for that commit.
+3. Take a screenshot locally only to understand a failing step.
 
 Stop the processes you started when you are done.
+
+## Evidence in the pull request
+
+The description's Verification section summarizes in text what you verified and what you saw, names the revision
+you tested, and lists what you could not verify. For a visual or interaction change, it links the evidence artifact
+recorded for that revision, found in the evidence run's summary; it shows the state after the change, and describes
+the state before in words. For a calculation, it gives the business examples you measured as text, with no
+artifact. After each push, update the revision and the link, or mark the evidence as stale.
