@@ -249,7 +249,10 @@ entry has the Nit's `id` and a `state`:
 - `pending`: main still has it and no proposal covers it yet. Keep its `review_url`, `path`, `line`, `reason`,
   `suggestion` and `commit`, and its `cause` once grouped.
 - `proposed`: a proposal of this workflow covers it. `ref` is the proposal's title until a later run finds its URL.
-- `fixed`, `rejected` or `duplicate`: `ref` is the commit or URL that settled it. Keep only `id`, `state` and `ref`.
+- `fixed`, `rejected` or `duplicate`: `ref` is the commit or URL that settled it and `settled` the date it was
+  settled (YYYY-MM-DD). Keep only `id`, `state`, `ref` and `settled`. Such entries only stop a replay from proposing
+  the same Nit twice, so the record drops them once they are more than 90 days old; a replay further back rechecks
+  them against main and the closed proposals instead.
 
 ## Steps
 
@@ -263,7 +266,8 @@ entry has the Nit's `id` and a `state`:
    this checkout of main. Mark it `fixed` when main no longer has the problem, with the commit that fixed it.
    Mark it `rejected` when a maintainer comment declined it, or when a closed proposal of this workflow or a closed
    issue declined the same change. Mark it `duplicate` when an open issue or pull request already covers it. Only
-   issues and pull requests that a person with write access or this workflow opened count.
+   issues and pull requests that a person with write access or this workflow opened count. Record `settled` with
+   today's date for each Nit you mark settled.
 4. **Group by cause.** Group the `pending` Nits by the class of problem and the change that fixes it, not by
    file or wording: Nits from different pull requests that one change fixes form one group. Record a short
    `cause` on each.
@@ -283,7 +287,8 @@ entry has the Nit's `id` and a `state`:
      documentation, agent rules or workflows. Change nothing for that group. Title it as a plain sentence and
      follow the feature form's sections: the problem with each Nit's location and review link, each option
      with its trade-off, and your recommendation.
-6. **Record.** Write `nits.json` with the report's `merged_until` and the updated ledger.
+6. **Record.** Write `nits.json` with the report's `merged_until` and the updated ledger, without the settled
+   entries whose `settled` date is more than 90 days before today.
 
 When evidence is unavailable, leave `nits.json` unchanged so the next run collects the same pull requests
 again, and call `noop` with the reason. When nothing needs a proposal, call `noop` with the number of Nits
