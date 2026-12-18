@@ -258,11 +258,12 @@ jobs:
           RUN: ${{ github.run_id }}
         run: |
           # A run from a fork names no pull request: its head repository identifies it instead. A rerun keeps its
-          # creation time, so the newest verdict is the one updated last.
+          # creation time, so the newest verdict is the one updated last. Only earlier runs count: a later edit takes
+          # its own verdict, and waiting on it would deadlock both.
           for attempt in $(seq 60); do
             runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD&event=pull_request&per_page=100" |
               jq --argjson run "$RUN" --argjson pr "$PR" --arg base "$BASE_REF" --arg fork "$HEAD_REPO" '[.workflow_runs[]
-                | select(.id != $run)
+                | select(.id < $run)
                 | select(any(.pull_requests[]; .number == $pr and .base.ref == $base)
                   or (.pull_requests == [] and .head_repository.full_name == $fork))]')
 
