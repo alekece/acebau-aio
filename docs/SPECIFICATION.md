@@ -324,7 +324,8 @@ its own page under it.
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
   new version of a piece while the previous one keeps its own. The quantity is in the element's unit. A line shows
-  « — » when it has no cost, with the reason on hover. The table sorts by any column and otherwise keeps the order of the groups.
+  its cost before confirmation, or « — » with the reason on hover when it has no cost. The table sorts by any column
+  and otherwise keeps the order of the groups.
 
 ### Acceptance
 

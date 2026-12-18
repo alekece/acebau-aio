@@ -308,6 +308,9 @@ export class FakeApi {
 	readonly recipeLines: RecipeLine[] = [];
 	readonly variantFigures = new Map<number, VariantFigures>();
 	readonly variantCosts = new Map<number, VariantCost>();
+	recipeCostPreview: components['schemas']['RecipeCostPreview'] = {
+		missing: 'material_without_offer'
+	};
 	/** The print profiles of the piece versions, from the oldest. */
 	readonly printProfiles: PrintProfile[] = [];
 	/** Every request body sent to create or change a print profile, in order. */
@@ -1231,6 +1234,8 @@ export class FakeApi {
 			last_version_number: product.last_version_number
 		});
 
+		if (path.endsWith('/recipe-cost-preview'))
+			return route.fulfill({ json: this.recipeCostPreview });
 		if (path === '/api/products/current-version-figures') {
 			return route.fulfill({
 				json: this.products.flatMap((product) => {

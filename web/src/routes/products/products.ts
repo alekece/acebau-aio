@@ -577,6 +577,22 @@ function recipeLineBody(form: RecipeLineForm): NewRecipeLine {
 		: { kind: form.kind, material_id: form.elementId!, quantity: form.quantity };
 }
 
+/** What a complete draft line would cost in this version, without saving it. */
+export async function previewRecipeCost(id: number, version: number, form: RecipeLineForm) {
+	const line = recipeLineBody(form);
+	if (line.kind === 'printed_piece' && !line.printed_piece_version_id) return;
+	const body: components['schemas']['RecipeElement'] =
+		line.kind === 'material'
+			? line
+			: { ...line, printed_piece_version_id: line.printed_piece_version_id! };
+	return ApiError.unwrap(
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/recipe-cost-preview', {
+			params: { path: { product_id: id, product_version_id: version } },
+			body
+		})
+	);
+}
+
 /** The path of the recipe line `line` of the variant `variant` of the version `version` of the product `id`. */
 function recipeLinePath(id: number, version: number, variant: number, line: number) {
 	return {

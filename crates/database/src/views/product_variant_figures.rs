@@ -55,6 +55,8 @@ pub struct ProductVariantFigures {
 /// Which variants' figures to find: every variant's, or only those of a version, of a variant, or both.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ProductVariantFiguresFilter {
+    /// Only variants of current versions.
+    pub current: bool,
     /// Only the figures of the variant with this identifier.
     pub product_variant: Option<ProductVariantId>,
     /// Only the figures of the variants of the version with this identifier.
@@ -139,6 +141,7 @@ impl<C: Connection> View<ProductVariantFigures> for C {
         let settings = transaction.singleton::<Settings>().fetch().await?;
 
         let cost_filter = ProductVariantCostFilter {
+            current: filter.current,
             product_variant: filter.product_variant,
             product_version: filter.product_version,
         };

@@ -67,6 +67,15 @@ pub struct RecipeLineCost {
     pub missing: Option<MissingCost>,
 }
 
+/// What a proposed recipe element would cost, without adding it to a recipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
+pub enum RecipeCostPreview {
+    Cost(ManufacturingCost),
+    Missing(MissingCost),
+}
+
 /// What a variant costs to make, excluding VAT.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
@@ -89,6 +98,8 @@ pub struct ProductVariantCost {
 /// Which variants' costs to find: every variant's, or only those of a version, of a variant, or both.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ProductVariantCostFilter {
+    /// Only variants of current versions.
+    pub current: bool,
     /// Only the cost of the variant with this identifier.
     pub product_variant: Option<ProductVariantId>,
     /// Only the costs of the variants of the version with this identifier.
@@ -430,6 +441,31 @@ impl<C: Connection> View<ProductVariantCost> for C {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
+    /// What `element` would cost in `environment_id`, using the settings, machines and offers from one snapshot.
+    pub async fn preview(
+        mut self,
+        element: RecipeElement,
+        environment_id: EnvironmentId,
+    ) -> Result<RecipeCostPreview, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let settings = transaction.singleton::<Settings>().fetch().await?;
+        let basis = transaction
+            .view::<ProductVariantCost>()
+            .basis_for(&[element], &settings)
+            .await?;
+        transaction.commit().await?;
+
+        Ok(
+            match basis
+                .element_cost(&element, Some(environment_id))
+                .and_then(|cost| cost.carried().map_err(|_| MissingCost::TooLarge))
+            {
+                Ok(cost) => RecipeCostPreview::Cost(cost),
+                Err(reason) => RecipeCostPreview::Missing(reason),
+            },
+        )
+    }
+
     /// The variants `filter` keeps, in their order, and what their costs are calculated from with `settings`. Read
     /// them in one repeatable-read transaction so they agree.
     pub(crate) async fn costed_variants(
@@ -438,10 +474,11 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
         settings: &Settings,
     ) -> Result<(Vec<Record<ProductVariant>>, CostBasis), Error> {
         let variants = match filter.product_variant {
-            Some(id) => self.repository::<ProductVariant>().fetch_many(&[id]).await?,
-            None => {
+            Some(id) if !filter.current => self.repository::<ProductVariant>().fetch_many(&[id]).await?,
+            _ => {
                 self.repository::<ProductVariant>()
                     .find(ProductVariantFilter {
+                        current: filter.current,
                         product_version: filter.product_version,
                         ..ProductVariantFilter::default()
                     })
@@ -451,6 +488,7 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
 
         let variants: Vec<Record<ProductVariant>> = variants
             .into_iter()
+            .filter(|variant| filter.product_variant.is_none_or(|id| variant.id == id))
             .filter(|variant| filter.product_version.is_none_or(|id| variant.product_version_id == id))
             .collect();
 
@@ -464,17 +502,37 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
         let lines = self
             .repository::<RecipeLine>()
             .find(RecipeLineFilter {
+                current: filter.current,
                 product_variant: filter.product_variant,
                 product_version: filter.product_version,
             })
             .await?;
 
+        let elements: Vec<_> = lines.iter().map(|line| line.element).collect();
+        let mut basis = self.basis_for(&elements, settings).await?;
+
+        for version in versions {
+            basis.productions.insert(
+                version.id,
+                Production {
+                    environment_id: version.entity.environment_id,
+                    labour_cost: version.labour_cost(),
+                },
+            );
+        }
+        for line in lines {
+            basis.recipes.entry(line.product_variant_id).or_default().push(line);
+        }
+        Ok((variants, basis))
+    }
+
+    async fn basis_for(mut self, elements: &[RecipeElement], settings: &Settings) -> Result<CostBasis, Error> {
         let mut profiles = HashMap::new();
         let mut filament_ids = Vec::new();
         let mut material_ids = Vec::new();
 
-        for line in &lines {
-            match line.element {
+        for &element in elements {
+            match element {
                 RecipeElement::PrintedPiece {
                     printed_piece_version_id,
                     filament_id,
@@ -527,35 +585,15 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             })
             .collect();
 
-        let productions = versions
-            .iter()
-            .map(|version| {
-                let production = Production {
-                    environment_id: version.entity.environment_id,
-                    labour_cost: version.labour_cost(),
-                };
-
-                (version.id, production)
-            })
-            .collect();
-
-        let mut recipes: HashMap<ProductVariantId, Vec<Record<RecipeLine>>> = HashMap::new();
-
-        for line in lines {
-            recipes.entry(line.product_variant_id).or_default().push(line);
-        }
-
-        let basis = CostBasis {
-            recipes,
+        Ok(CostBasis {
+            recipes: HashMap::new(),
             loss_rate: settings.loss_rate,
             machines,
             profiles,
             filament_prices,
             material_prices,
-            productions,
-        };
-
-        Ok((variants, basis))
+            productions: HashMap::new(),
+        })
     }
 }
 

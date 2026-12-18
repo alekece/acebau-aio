@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { ApiError } from '#lib/api/errors.js';
+	import { toast } from 'svelte-sonner';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import FilePicker from '#lib/components/FilePicker.svelte';
@@ -81,6 +82,7 @@
 		type RecipeLine,
 		type RecipeLineForm,
 		type RecipeLinePatch,
+		previewRecipeCost,
 		type VariantForm,
 		type VariantOption
 	} from '../../../../../products.js';
@@ -150,6 +152,26 @@
 	let skuPreview = $state<SkuPreview>();
 
 	let newLine = $state<RecipeLineForm | null>(null);
+	let preview = $state<Awaited<ReturnType<typeof previewRecipeCost>>>();
+	let previewError = $state<string>();
+	$effect(() => {
+		const line = newLine;
+		preview = undefined;
+		previewError = undefined;
+		if (!line || !recipeLineReady(line)) return;
+		let current = true;
+		void previewRecipeCost(address.id, address.version, line).then(
+			(value) => {
+				if (current) preview = value;
+			},
+			(error: unknown) => {
+				if (current) previewError = ApiError.message(error);
+			}
+		);
+		return () => {
+			current = false;
+		};
+	});
 	/** The new line being saved, which a second confirmation must not send again. */
 	let savingLine: RecipeLineForm | null = null;
 	// Why the API refused the last change of a line, shown on its row until the line is changed again.
@@ -192,8 +214,12 @@
 	}
 
 	async function refreshPricing(target: typeof address) {
-		const pricing = await readPricing(target);
-		if (shown && resource(target) === resource(address)) shown.pricing = pricing;
+		try {
+			const pricing = await readPricing(target);
+			if (shown && resource(target) === resource(address)) shown.pricing = pricing;
+		} catch (error) {
+			toast.error(ApiError.message(error));
+		}
 	}
 
 	async function readShown({ id, version, variant }: typeof address): Promise<ShownVariant> {
@@ -300,12 +326,11 @@
 
 		return autosave.save(async () => {
 			const updated = await changeVariant(target.id, target.version, target.variant, await body());
-			await refreshPricing(target);
-
 			if (shown && resource(target) === resource(address)) {
 				shown.variant = updated;
 				saved = variantForm(updated);
 			}
+			await refreshPricing(target);
 		}, resource(target));
 	}
 
@@ -331,9 +356,9 @@
 
 	/** Saves the field as it is when it is left. */
 	function saveField(field: keyof VariantForm) {
-		const value = form[field];
+		const value = form[field] ?? '';
 
-		if (!saved || value === saved[field]) return;
+		if (!saved || (value === saved[field] && autosave.status !== 'saving')) return;
 
 		void change(() => ({ [field]: optional(value) }));
 	}
@@ -460,6 +485,8 @@
 	const ordered = $derived(
 		groups.flatMap(({ group }) => shown?.recipe.filter((line) => groupOf(line) === group) ?? [])
 	);
+	const costOf = (id: number) =>
+		shown?.pricing.cost.recipe_lines.find((line) => line.recipe_line_id === id);
 
 	// Sorted on demand, otherwise in the order of its groups; a recipe is short enough for a single page.
 	const recipeView = new TableView(
@@ -467,7 +494,9 @@
 		{
 			element: (line) => elementOf(line)?.name ?? '',
 			filament: (line) => filamentText(line),
-			quantity: (line) => new Big(line.quantity || 0)
+			quantity: (line) => new Big(line.quantity || 0),
+			cost: (line) =>
+				new Big((display.shown_cost && costOf(line.id)?.cost?.[display.shown_cost]) ?? -1)
 		},
 		'whole'
 	);
@@ -731,7 +760,7 @@
 								label={m.recipe_quantity()}
 								class="w-40 min-w-40"
 							/>
-							<Table.Head class="text-right">{m.recipe_cost()}</Table.Head>
+							<SortableHead view={recipeView} column="cost" label={m.recipe_cost()} end />
 							<Table.Head class="w-28 min-w-28">
 								<span class="sr-only">{m.row_actions()}</span>
 							</Table.Head>
@@ -759,12 +788,11 @@
 
 {#snippet recipeRow(line: RecipeLineForm, id: string, pending: boolean)}
 	{@const element = elementOf(line)}
-	{@const cost = shown?.pricing.cost.recipe_lines.find(
-		(item) => item.recipe_line_id === (line as SavedLine).id
-	)}
+	{@const cost = pending ? preview : costOf((line as SavedLine).id)}
+	{@const missing = cost && 'missing' in cost && cost.missing}
 	{@const versions = versionsOf(line)}
 	{@const filament = filamentOf(line)}
-	{@const error = pending ? newLineError : lineErrors[(line as SavedLine).id]}
+	{@const error = pending ? (newLineError ?? previewError) : lineErrors[(line as SavedLine).id]}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<!-- A printed piece is used in one of its versions, so a new product version can move to a new one. -->
@@ -853,15 +881,19 @@
 			{/key}
 		</Table.Cell>
 		<Table.Cell class="text-right">
-			{#if cost?.missing}
+			{#if missing}
 				<Tooltip.Provider delayDuration={300}>
 					<Tooltip.Root>
 						<Tooltip.Trigger type="button" aria-label={m.recipe_cost()}>
 							—
-						</Tooltip.Trigger><Tooltip.Content>{m[`figure_${cost.missing}`]()}</Tooltip.Content>
+						</Tooltip.Trigger><Tooltip.Content>{m[`figure_${missing}`]()}</Tooltip.Content>
 					</Tooltip.Root>
 				</Tooltip.Provider>
-			{:else}<FigureValue value={display.shown_cost && cost?.cost?.[display.shown_cost]} />{/if}
+			{:else}<FigureValue
+					value={display.shown_cost && cost && 'cost' in cost
+						? cost.cost?.[display.shown_cost]
+						: null}
+				/>{/if}
 		</Table.Cell>
 		<Table.Cell>
 			<RowEditActions

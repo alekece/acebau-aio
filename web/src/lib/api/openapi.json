@@ -5192,6 +5192,87 @@
         }
       }
     },
+    "/api/products/{product_id}/versions/{product_version_id}/recipe-cost-preview": {
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Prices a proposed recipe element in the version's environment without saving it.",
+        "operationId": "preview_recipe_cost",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeElement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the element costs or why it has no cost",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeCostPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The version does not belong to this product or a referenced element does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The recipe element is malformed or its quantity is not positive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}/versions/{product_version_id}/variants": {
       "get": {
         "tags": [
@@ -10961,6 +11042,33 @@
         "description": "A quality rating from 1 to 5 stars.",
         "maximum": 5,
         "minimum": 1
+      },
+      "RecipeCostPreview": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "cost"
+            ],
+            "properties": {
+              "cost": {
+                "$ref": "#/components/schemas/ManufacturingCost"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "missing"
+            ],
+            "properties": {
+              "missing": {
+                "$ref": "#/components/schemas/MissingCost"
+              }
+            }
+          }
+        ],
+        "description": "What a proposed recipe element would cost, without adding it to a recipe."
       },
       "RecipeElement": {
         "oneOf": [

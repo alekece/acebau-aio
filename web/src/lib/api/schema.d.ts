@@ -932,6 +932,23 @@ export interface paths {
 		patch: operations['update_product_version_option'];
 		trace?: never;
 	};
+	'/api/products/{product_id}/versions/{product_version_id}/recipe-cost-preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Prices a proposed recipe element in the version's environment without saving it. */
+		post: operations['preview_recipe_cost'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/products/{product_id}/versions/{product_version_id}/variants': {
 		parameters: {
 			query?: never;
@@ -2479,6 +2496,14 @@ export interface components {
 		 * @description A quality rating from 1 to 5 stars.
 		 */
 		Rating: number;
+		/** @description What a proposed recipe element would cost, without adding it to a recipe. */
+		RecipeCostPreview:
+			| {
+					cost: components['schemas']['ManufacturingCost'];
+			  }
+			| {
+					missing: components['schemas']['MissingCost'];
+			  };
 		/** @description What a recipe line uses, and how much of it. */
 		RecipeElement:
 			| {
@@ -6755,6 +6780,62 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_recipe_cost: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecipeElement'];
+			};
+		};
+		responses: {
+			/** @description What the element costs or why it has no cost */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecipeCostPreview'];
+				};
+			};
+			/** @description The version does not belong to this product or a referenced element does not exist */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The recipe element is malformed or its quantity is not positive */
 			422: {
 				headers: {
 					[name: string]: unknown;

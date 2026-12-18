@@ -393,7 +393,10 @@
 				})
 			);
 
-			const figures = await readVersionFigures(id, updated.id);
+			const figures = await readVersionFigures(id, updated.id).catch((error: unknown) => {
+				toast.error(ApiError.message(error));
+				return null;
+			});
 
 			if (shown?.id === id) {
 				shown.versions = shown.versions.map((item) => (item.id === updated.id ? updated : item));

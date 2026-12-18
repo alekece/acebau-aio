@@ -2,20 +2,20 @@
 //! recipes, what they cost to make and the margins they leave.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
+    ChildRepository, Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
-        FileId, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile, NewProductVersionOption,
-        NewRecipeLine, Product, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
-        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile,
-        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
-        ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionOptionsExt, ProductVersionPatch, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
-        SkuPreview, SkuPreviewRequest,
+        Filament, FileId, Material, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
+        NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductId, ProductPatch, ProductVariant,
+        ProductVariantCopy, ProductVariantError, ProductVariantFilter, ProductVariantId, ProductVariantPatch,
+        ProductVersion, ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter,
+        ProductVersionId, ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId,
+        ProductVersionOptionPatch, ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine,
+        RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview, SkuPreviewRequest,
     },
     types::SkuBuilder,
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
-        ProductVersionFigures, ProductVersionFiguresFilter, SkuSpec, SkuSpecFilter,
+        ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -29,6 +29,54 @@ type ProductVersionFileRecord = Record<ProductVersionFile>;
 type ProductVersionOptionRecord = Record<ProductVersionOption>;
 type ProductVariantRecord = Record<ProductVariant>;
 type RecipeLineRecord = Record<RecipeLine>;
+
+/// Prices a proposed recipe element in the version's environment without saving it.
+#[utoipa::path(
+    post, path = "/api/products/{product_id}/versions/{product_version_id}/recipe-cost-preview", tag = "products",
+    params(("product_id" = ProductId, Path, description = "The product's identifier"), ("product_version_id" = ProductVersionId, Path, description = "The version's identifier")),
+    request_body = RecipeElement,
+    responses(
+        (status = OK, description = "What the element costs or why it has no cost", body = RecipeCostPreview),
+        (status = NOT_FOUND, description = "The version does not belong to this product or a referenced element does not exist", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The recipe element is malformed or its quantity is not positive", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    )
+)]
+pub async fn preview_recipe_cost(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Json(element): Json<RecipeElement>,
+) -> Result<Json<RecipeCostPreview>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+    let version = transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, version_id)
+        .await?;
+    match element {
+        RecipeElement::Material { material_id, .. } => {
+            transaction.repository::<Material>().ensure_exists(material_id).await?
+        }
+        RecipeElement::PrintedPiece {
+            printed_piece_id,
+            printed_piece_version_id,
+            filament_id,
+            ..
+        } => {
+            transaction
+                .repository::<PrintedPieceVersion>()
+                .of(printed_piece_id)
+                .fetch_by_id(printed_piece_version_id)
+                .await?;
+            transaction.repository::<Filament>().ensure_exists(filament_id).await?;
+        }
+    }
+    let preview = transaction
+        .view::<ProductVariantCost>()
+        .preview(element, version.environment_id)
+        .await?;
+    transaction.commit().await?;
+    Ok(Json(preview))
+}
 
 /// Lists every product, or a page of them with how many there are, ordered by category, collection then name.
 #[utoipa::path(
@@ -5065,6 +5113,24 @@ mod tests {
         );
 
         let material = |material: &Value, quantity: &str| json!({ "kind": "material", "material_id": material["id"], "quantity": quantity });
+        let preview = format!("{version_uri}/recipe-cost-preview");
+        let piece = json!({"kind":"printed_piece", "printed_piece_id":elements.piece["id"], "printed_piece_version_id":elements.versions[0]["id"], "filament_id":elements.filament["id"], "count":2});
+        assert_eq!(
+            app.json("POST", &preview, &piece).await,
+            (StatusCode::OK, json!({"missing":"filament_without_offer"}))
+        );
+        assert_eq!(
+            app.json("POST", &preview, &material(&elements.cable, "1.5")).await,
+            (
+                StatusCode::OK,
+                json!({"cost": {"best_price":"1.935","best_quality":"1.935"}})
+            )
+        );
+        assert_eq!(
+            app.get(&figures_uri).await.1,
+            empty,
+            "a preview adds no line or variant"
+        );
 
         // At the version's price of 120 €: 1.5 m of cable, a box and 30 min of labour at 20 €/h.
         let (moka, moka_uri) =

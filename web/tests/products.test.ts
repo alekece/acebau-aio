@@ -112,6 +112,41 @@ test('lists products with their current version and its price, and opens one', a
 	await expect(page.locator('#product-price')).toHaveValue('157.5');
 });
 
+test('a failed figures refresh does not lose a later edit back to the original price', async ({
+	page
+}) => {
+	const api = withLamp([['M', 'Café']]);
+	await open(page, api, '/products/1');
+	const product = page.locator('#product-price');
+	await expect(product).toHaveValue('157.5');
+	await page.route(
+		'**/versions/2/figures',
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	await product.fill('170');
+	await product.press('Tab');
+	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('170');
+	await product.fill('157.5');
+	await product.press('Tab');
+	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('157.5');
+
+	await page.getByRole('link', { name: 'NUV-LAM-M-CA' }).click();
+	const variant = page.locator('#variant-price');
+	await expect(variant).toHaveValue('');
+	await page.route(
+		'**/variants/1/figures',
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	await variant.fill('170');
+	await variant.press('Tab');
+	await expect.poll(() => api.variants[0].price).toBe('170');
+	await variant.fill('');
+	await variant.press('Tab');
+	await expect.poll(() => api.variants[0].price).toBeNull();
+});
+
 test('creates Lampe Ondra with its model and notice, adds a version keeping them, then makes v1 current again', async ({
 	page
 }) => {
@@ -786,9 +821,12 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	await expect(block('Marge revendeur').locator('.text-warning')).toHaveCount(0);
 	await block('Prix HT').getByRole('button').hover();
 	await expect(tooltip).toContainText('54,00 €');
-	await page.getByRole('row').getByRole('button', { name: 'Coût', exact: true }).hover();
+	await page.getByRole('cell').getByRole('button', { name: 'Coût', exact: true }).hover();
 	await expect(tooltip).toContainText('aucune offre');
 	await expect(page.getByRole('row').filter({ hasText: 'Boîte kraft' })).toContainText('0,40 €');
+	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
+	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
+	await expect(recipeElements(page)).toHaveText(['Boîte kraft', 'Câble textile']);
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
@@ -1044,6 +1082,20 @@ async function addRecipeLine(page: Page, element: string, quantity: string, fila
 	await page.getByRole('button', { name: 'Valider la ligne' }).click();
 	await expect(page.locator('#line-new-element')).toHaveCount(0);
 }
+
+test('previews the cost of a complete recipe line without saving it', async ({ page }) => {
+	const api = withLamp([['M', 'Café']]);
+	api.recipeCostPreview = { cost: { best_price: '1.21', best_quality: '1.98' } };
+	await open(page, api, '/products/1/versions/2/variants/1');
+	await page.getByRole('button', { name: 'Nouvel élément' }).click();
+	await page.locator('#line-new-element').click();
+	await page.getByRole('option', { name: 'Câble textile', exact: true }).click();
+	await page.locator('#line-new-quantity').fill('150');
+	await expect(
+		page.getByRole('row').filter({ has: page.locator('#line-new-element') })
+	).toContainText('1,98 €');
+	expect(api.recipeLines).toHaveLength(0);
+});
 
 /** The elements of the recipe shown, in the order of its rows. */
 function recipeElements(page: Page) {
