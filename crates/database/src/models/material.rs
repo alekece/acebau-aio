@@ -4,12 +4,12 @@ use std::num::NonZeroUsize;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
     ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
-    impact::{ItemRow, with_impact_items},
+    impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
 };
@@ -352,15 +352,15 @@ impl<C: Connection> Repository<Material> for C {
 
         transaction.repository::<Material>().ensure_exists(id).await?;
 
-        let rows = sqlx::query_as(with_impact_items(
-            "SELECT items.*, 'deleted' AS effect, NULL AS field \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field \
              FROM impact_items AS items JOIN offers ON items.kind = 'offer' AND items.id = offers.id \
              WHERE offers.material_id = $1 \
              UNION ALL SELECT items.*, 'deleted', 'material_id' FROM impact_items AS items \
              JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
              WHERE lines.material_id = $1 \
              ORDER BY kind, label, id",
-        ))
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;
@@ -381,13 +381,13 @@ impl<C: Connection> Repository<Material> for C {
             .replacement(id, replacement_id)
             .await?;
 
-        let rows: Vec<ItemRow> = sqlx::query_as(with_impact_items(
-            "SELECT items.* FROM impact_items AS items \
+        let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
              JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
              WHERE lines.material_id = $1 \
              AND lines.material_unit IS DISTINCT FROM (SELECT unit FROM materials WHERE id = $2) \
              ORDER BY label, id",
-        ))
+        )))
         .bind(id)
         .bind(replacement_id)
         .fetch_all(transaction.executor())
@@ -402,15 +402,15 @@ impl<C: Connection> Repository<Material> for C {
         replacement
             .refuse_duplicates(
                 transaction.executor(),
-                with_impact_items(
-                    "SELECT items.* FROM impact_items AS items \
+                AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
                      JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
                      WHERE lines.material_id = $1 AND EXISTS ( \
                          SELECT FROM recipe_lines AS kept WHERE kept.product_variant_id = lines.product_variant_id \
                          AND kept.material_id = $2 \
                      ) \
                      ORDER BY label, id",
-                ),
+                )),
             )
             .await?;
 

@@ -8,7 +8,7 @@ use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    Decode, Encode, FromRow, Postgres, Row, Type,
+    AssertSqlSafe, Decode, Encode, FromRow, Postgres, Row, Type,
     encode::IsNull,
     error::BoxDynError,
     postgres::{PgArgumentBuffer, PgArguments, PgHasArrayType, PgRow, PgTypeInfo, PgValueRef},
@@ -19,7 +19,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    impact::with_impact_items,
+    impact::IMPACT_ITEMS_SQL,
     models::{
         Builtin, Product, ProductId, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape,
     },
@@ -502,8 +502,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         replacement
             .refuse_duplicates(
                 self.executor(),
-                with_impact_items(
-                    ", variant_values AS ( \
+                AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} , variant_values AS ( \
                          SELECT variants.id, variants.product_version_id, bool_or(entry_id = $1) AS takes_entry, \
                          array_agg(option_id ORDER BY option_id) AS options, \
                          array_agg(CASE entry_id WHEN $1 THEN $2 ELSE entry_id END ORDER BY option_id) AS entries \
@@ -532,7 +532,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                          AND kept.id <> moved.id AND kept.options = moved.options AND kept.entries = moved.entries \
                      ) \
                      ORDER BY kind, label, id",
-                ),
+                )),
             )
             .await?;
 
@@ -570,8 +570,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             .ensure_of(referential_id, id)
             .await?;
 
-        let rows = sqlx::query_as(with_impact_items(
-            ", touched_products AS ( \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} , touched_products AS ( \
                  SELECT id, CASE category_id WHEN $1 THEN 'category_id' ELSE 'collection_id' END AS field \
                  FROM products WHERE $1 IN (category_id, collection_id) \
              ) \
@@ -602,7 +602,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                  SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = $1 \
              ) \
              ORDER BY kind, label, id",
-        ))
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;

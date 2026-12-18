@@ -5,12 +5,13 @@ use std::num::NonZeroUsize;
 use acebau_unit::{Power, PricePerPeriod, Time};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
-    impact::with_impact_items,
+    impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -192,15 +193,15 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         transaction.repository::<MachineModel>().ensure_exists(id).await?;
 
-        let rows = sqlx::query_as(with_impact_items(
-            "SELECT items.*, 'deleted' AS effect, 'machine_model_id' AS field \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, 'machine_model_id' AS field \
              FROM impact_items AS items JOIN machines ON items.kind = 'machine' AND items.id = machines.id \
              WHERE machines.machine_model_id = $1 \
              UNION ALL SELECT items.*, 'deleted', 'machine_model_id' FROM impact_items AS items \
              JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
              WHERE profiles.machine_model_id = $1 \
              ORDER BY kind, label, id",
-        ))
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;
@@ -224,8 +225,8 @@ impl<C: Connection> Repository<MachineModel> for C {
         replacement
             .refuse_duplicates(
                 transaction.executor(),
-                with_impact_items(
-                    "SELECT items.* FROM impact_items AS items \
+                AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
                      JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
                      WHERE profiles.machine_model_id = $1 AND EXISTS ( \
                          SELECT FROM print_profiles AS kept WHERE kept.machine_model_id = $2 \
@@ -233,7 +234,7 @@ impl<C: Connection> Repository<MachineModel> for C {
                          AND kept.nozzle_diameter = profiles.nozzle_diameter \
                      ) \
                      ORDER BY label, id",
-                ),
+                )),
             )
             .await?;
 

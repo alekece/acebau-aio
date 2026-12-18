@@ -4,13 +4,13 @@ use std::num::NonZeroUsize;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
+use sqlx::{AssertSqlSafe, FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    impact::with_impact_items,
+    impact::IMPACT_ITEMS_SQL,
     models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
     types::{NonBlank, Positive},
 };
@@ -286,8 +286,8 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
         transaction.repository::<PrintedPiece>().ensure_exists(id).await?;
 
-        let rows = sqlx::query_as(with_impact_items(
-            "SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
              FROM impact_items AS items \
              JOIN printed_piece_versions AS versions ON items.kind = 'printed_piece_version' AND items.id = versions.id \
              WHERE versions.printed_piece_id = $1 \
@@ -300,7 +300,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
              JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
              WHERE lines.printed_piece_id = $1 \
              ORDER BY kind, label, id",
-        ))
+        )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;
