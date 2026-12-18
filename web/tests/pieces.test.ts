@@ -580,7 +580,13 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	page,
 	api
 }) => {
-	await seedProfiled(api, [{ reference: 'TEST-SOCLE-M' }]);
+	await seedProfiled(api, [
+		{
+			reference: 'TEST-SOCLE-M',
+			description: 'Base lestée de la lampe Ondra.',
+			files: [{ name: 'socle-v1.3mf', content: 'v1' }]
+		}
+	]);
 	const saved = savedProfiles(page);
 
 	await page.goto('/components/pieces/1');
@@ -611,6 +617,8 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
 	await expect(page.locator('#profile-0-time')).toHaveValue('84');
 	await expect(page.locator('#profile-1-grams')).toHaveValue('75');
+	await expect(page.locator('#piece-description')).toHaveValue('Base lestée de la lampe Ondra.');
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 
 	await profileRows(page).nth(1).getByRole('button', { name: 'Retirer' }).click();
 
@@ -625,6 +633,10 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	await addVersion(page, { profiles: true });
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
 	await expect(page.locator('#profile-0-time')).toHaveValue('84');
+	await expect(page.locator('#piece-description')).toHaveValue('');
+	await expect(page.getByLabel(VERSION_FILE, { exact: true })).toBeVisible();
+	await expect(page.getByText('socle-v1.3mf')).toHaveCount(0);
+	expect(await current(api)).toMatchObject({ description: null, file_id: null });
 	expect(await profiles(api, 1, 3)).toHaveLength(1);
 
 	await addVersion(page);
