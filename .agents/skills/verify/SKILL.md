@@ -36,7 +36,7 @@ Stop the processes you started when you are done.
 
 ## Evidence in the pull request
 
-The description's Verification section summarizes in text what you verified and what you saw, names the revision
+For a feature or a fix, the description's Verification section summarizes in text what you verified and what you saw, names the revision
 you tested, and lists what you could not verify. For a visual or interaction change, it links the evidence artifact
 recorded for that revision, found in the evidence run's summary; it shows the state after the change, and describes
 the state before in words. For a calculation, it gives the business examples you measured as text, with no

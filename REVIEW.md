@@ -25,9 +25,9 @@ Other style and naming are Nit at most.
 
 - A behavior change comes with a test that fails without it, and a bug fix addresses the root cause with a
   regression test. Docs, configuration and purely visual changes are exempt.
-- The Verification section names the revision it tested, which is the latest one or is marked stale. A visual or
-  interaction change links the evidence artifact recorded for that revision; a calculation gives its measured
-  examples in text.
+- For a feature or a fix, the Verification section names the revision it tested, which is the latest one or is
+  marked stale. A visual or interaction change links the evidence artifact recorded for that revision; a
+  calculation gives its measured examples in text.
 - The principles of the [repository](AGENTS.md#principles) and of the area it touches,
   [Rust](crates/AGENTS.md#principles) or [web](web/AGENTS.md#conventions): rules on the server, units in types,
   exact storage, transactions.
