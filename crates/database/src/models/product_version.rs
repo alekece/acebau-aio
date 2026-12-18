@@ -2,16 +2,20 @@
 
 use std::{num::NonZeroUsize, str::FromStr};
 
-use acebau_unit::{Decimal, Price, Time};
+use acebau_unit::{Decimal, Exact, Price, Time};
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{
+    FromRow, Postgres, Row,
+    postgres::{PgArguments, PgRow},
+    query::QueryAs,
+};
 use thiserror::Error;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    ReplacementError, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
     impact::ItemRow,
     models::{
@@ -173,6 +177,12 @@ pub struct ProductVersionPatch {
     pub model_file_id: Option<Option<FileId>>,
 }
 
+/// What a version's figures need beside it: the environment its variants are made in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductVersionMetadata {
+    pub environment: Environment,
+}
+
 /// Which product versions to find: every one, or only those of a product.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ProductVersionFilter {
@@ -225,6 +235,10 @@ impl Entity for ProductVersion {
     type Patch = ProductVersionPatch;
 }
 
+impl Expandable for ProductVersion {
+    type Metadata = ProductVersionMetadata;
+}
+
 impl ProductVersion {
     /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by product then number,
     /// from `offset`, at most `limit`.
@@ -243,6 +257,49 @@ impl ProductVersion {
         .bind(ids)
         .bind(limit.map(|limit| limit.get().to_sql()))
         .bind(offset.to_sql())
+    }
+}
+
+impl Expanded<ProductVersion> {
+    /// What its variants' labour costs: its labour time at its environment's labour rate.
+    pub fn labour_cost(&self) -> Exact<Price> {
+        Exact::from(*self.metadata.environment.labour_rate).times(Exact::from(*self.entity.labour_time))
+    }
+
+    /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by product then number,
+    /// from `offset`, at most `limit`, expanded.
+    fn query<'q>(
+        filter: ProductVersionFilter,
+        ids: Option<&'q [ProductVersionId]>,
+        offset: usize,
+        limit: Option<NonZeroUsize>,
+    ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
+        sqlx::query_as(
+            "SELECT product_versions.*, environments.name AS environment_name, environments.electricity_price, \
+             environments.usage, environments.fixed_costs, environments.labour_rate \
+             FROM product_versions JOIN environments ON environments.id = product_versions.environment_id \
+             WHERE ($1::bigint IS NULL OR product_versions.product_id = $1) \
+             AND ($2::bigint[] IS NULL OR product_versions.id = ANY($2)) \
+             ORDER BY product_versions.product_id, product_versions.number LIMIT $3 OFFSET $4",
+        )
+        .bind(filter.product)
+        .bind(ids)
+        .bind(limit.map(|limit| limit.get().to_sql()))
+        .bind(offset.to_sql())
+    }
+}
+
+impl FromRow<'_, PgRow> for ProductVersionMetadata {
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            environment: Environment {
+                name: row.try_get("environment_name")?,
+                electricity_price: row.try_get("electricity_price")?,
+                usage: row.try_get("usage")?,
+                fixed_costs: row.try_get("fixed_costs")?,
+                labour_rate: row.try_get("labour_rate")?,
+            },
+        })
     }
 }
 
@@ -311,6 +368,47 @@ impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<ProductVersion>>, Error> {
         Ok(
             ProductVersion::query(ProductVersionFilter::default(), None, offset, Some(size))
+                .fetch_all(self.executor())
+                .await?,
+        )
+    }
+}
+
+impl<C: Connection> ReadOnlyRepository<Expanded<ProductVersion>> for C {
+    type Filter = ProductVersionFilter;
+
+    async fn find(&mut self, filter: ProductVersionFilter) -> Result<Vec<Record<Expanded<ProductVersion>>>, Error> {
+        Ok(Expanded::<ProductVersion>::query(filter, None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
+    }
+
+    async fn fetch_by_id(&mut self, id: ProductVersionId) -> Result<Record<Expanded<ProductVersion>>, Error> {
+        Expanded::<ProductVersion>::query(ProductVersionFilter::default(), Some(&[id]), 0, None)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    async fn fetch_many(&mut self, ids: &[ProductVersionId]) -> Result<Vec<Record<Expanded<ProductVersion>>>, Error> {
+        Ok(
+            Expanded::<ProductVersion>::query(ProductVersionFilter::default(), Some(ids), 0, None)
+                .fetch_all(self.executor())
+                .await?,
+        )
+    }
+
+    async fn count(&mut self) -> Result<usize, Error> {
+        self.repository::<ProductVersion>().count().await
+    }
+
+    async fn fetch_scan(
+        &mut self,
+        offset: usize,
+        size: NonZeroUsize,
+    ) -> Result<Vec<Record<Expanded<ProductVersion>>>, Error> {
+        Ok(
+            Expanded::<ProductVersion>::query(ProductVersionFilter::default(), None, offset, Some(size))
                 .fetch_all(self.executor())
                 .await?,
         )

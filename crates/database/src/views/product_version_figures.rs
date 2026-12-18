@@ -2,15 +2,13 @@
 
 use std::collections::HashMap;
 
-use acebau_unit::{Exact, Price};
+use acebau_unit::Price;
 #[cfg(feature = "serde")]
 use serde::Serialize;
 
 use crate::{
-    Connection, Error, IsolationLevel, Record, View,
-    models::{
-        Environment, Product, ProductVariant, ProductVariantFilter, ProductVariantId, ProductVersion, ProductVersionId,
-    },
+    Connection, Error, Expanded, IsolationLevel, Record, View,
+    models::{Product, ProductVariant, ProductVariantFilter, ProductVariantId, ProductVersion, ProductVersionId},
     views::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
 };
 
@@ -84,11 +82,9 @@ impl<T: Copy + Ord> Span<T> {
 }
 
 impl ProductVersionFigures {
-    /// The figures of the version `version` made in `environment`, whose variants are `variants`, each with its
-    /// figures.
+    /// The figures of the version `version`, whose variants are `variants`, each with its figures.
     fn new(
-        version: &Record<ProductVersion>,
-        environment: &Environment,
+        version: &Record<Expanded<ProductVersion>>,
         variants: Vec<(&Record<ProductVariant>, ProductVariantFigures)>,
     ) -> Self {
         let active: Vec<&ProductVariantFigures> = variants
@@ -99,10 +95,7 @@ impl ProductVersionFigures {
 
         Self {
             product_version_id: version.id,
-            labour_cost: Exact::from(*environment.labour_rate)
-                .times(Exact::from(*version.labour_time))
-                .carried()
-                .ok(),
+            labour_cost: version.labour_cost().carried().ok(),
             price: Span::new(active.iter().map(|figures| figures.price)),
             reseller_price: Span::new(active.iter().map(|figures| figures.reseller_price)),
             manufacturing_cost: Span::new(
@@ -146,8 +139,13 @@ impl<C: Connection> View<ProductVersionFigures> for C {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
         let versions = match filter.product_version {
-            Some(id) => transaction.repository::<ProductVersion>().fetch_many(&[id]).await?,
-            None => transaction.repository::<ProductVersion>().fetch_all().await?,
+            Some(id) => {
+                transaction
+                    .repository::<Expanded<ProductVersion>>()
+                    .fetch_many(&[id])
+                    .await?
+            }
+            None => transaction.repository::<Expanded<ProductVersion>>().fetch_all().await?,
         };
 
         let current_version_ids: Vec<ProductVersionId> = if filter.current {
@@ -161,16 +159,6 @@ impl<C: Connection> View<ProductVersionFigures> for C {
         } else {
             Vec::new()
         };
-
-        let environment_ids: Vec<_> = versions.iter().map(|version| version.environment_id).collect();
-
-        let environments_by_id: HashMap<_, _> = transaction
-            .repository::<Environment>()
-            .fetch_many(&environment_ids)
-            .await?
-            .into_iter()
-            .map(|environment| (environment.id, environment.data))
-            .collect();
 
         let variants = transaction
             .repository::<ProductVariant>()
@@ -208,14 +196,8 @@ impl<C: Connection> View<ProductVersionFigures> for C {
         Ok(versions
             .iter()
             .filter(|version| !filter.current || current_version_ids.contains(&version.id))
-            .filter_map(|version| {
-                let environment = environments_by_id.get(&version.environment_id)?;
-
-                Some(ProductVersionFigures::new(
-                    version,
-                    environment,
-                    variants_by_version.remove(&version.id).unwrap_or_default(),
-                ))
+            .map(|version| {
+                ProductVersionFigures::new(version, variants_by_version.remove(&version.id).unwrap_or_default())
             })
             .collect())
     }
