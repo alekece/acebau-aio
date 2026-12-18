@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"fd858d302655cc628c1db3c98f9c49ab7181c17d5637f17a3de34b031c53cc05","body_hash":"32df419b691042f7cca98117a3c2c932e6344fc80d80eb9d2060153277a06111","compiler_version":"v1.4.8","strict":true,"agent_id":"copilot","agent_model":"claude-opus-5.5","engine_versions":{"copilot":"1.0.115"}}
-# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_CI_TRIGGER_TOKEN","GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"9000827ccba6bdab643e8b6fd33ac0654aef8333"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"github/gh-aw-actions/setup","sha":"77d9990c6365a3aec005be071518ac236abafce5","version":"v1.4.8"},{"repo":"pnpm/action-setup","sha":"73e46992e05b19abd31f2f3c20e0e7370d762115","version":"73e46992e05b19abd31f2f3c20e0e7370d762115"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23","digest":"sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23@sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23","digest":"sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23@sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23","digest":"sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23@sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.17","digest":"sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.17@sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"},{"image":"ghcr.io/github/github-mcp-server:v2.3.0","digest":"sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6","pinned_image":"ghcr.io/github/github-mcp-server:v2.3.0@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6"}],"memory_validation_scripts":[{"memory":"repo-memory:default","json_schemas_sha256":"e404865ec06ec9494160c1c30f96d3d5237c7fc19b1b98a550a7d2946781e4dc"}],"mcp_servers":[{"name":"github","tools":["get_pull_request","get_pull_request_comments","get_pull_request_diff","get_pull_request_files","get_pull_request_review_comments","get_pull_request_reviews","get_pull_request_status","issue_read","list_issue_types","list_issues","list_pull_requests","pull_request_read","search_issues","search_pull_requests"]},{"name":"safeoutputs","tools":["create_issue","create_pull_request","noop","report_incomplete","report_missing_data","report_missing_tool"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{}}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"6a43f2c40ae9e0dcff127d673eb719e946dc7005bf3c2f43dfeec79acdf379a0","body_hash":"43800d536a1131b8359a9ded069b90adb15fb04565baa5d7872b343a5667a481","compiler_version":"v1.4.8","strict":true,"agent_id":"copilot","agent_model":"claude-opus-5.5","engine_versions":{"copilot":"1.0.115"}}
+# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_CI_TRIGGER_TOKEN","GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"9000827ccba6bdab643e8b6fd33ac0654aef8333"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"github/gh-aw-actions/setup","sha":"77d9990c6365a3aec005be071518ac236abafce5","version":"v1.4.8"},{"repo":"pnpm/action-setup","sha":"73e46992e05b19abd31f2f3c20e0e7370d762115","version":"73e46992e05b19abd31f2f3c20e0e7370d762115"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23","digest":"sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23@sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23","digest":"sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23@sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23","digest":"sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23@sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.17","digest":"sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.17@sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"},{"image":"ghcr.io/github/github-mcp-server:v2.3.0","digest":"sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6","pinned_image":"ghcr.io/github/github-mcp-server:v2.3.0@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6"}],"memory_validation_scripts":[{"memory":"repo-memory:default","json_schemas_sha256":"d3af6e9b130d18a3f2a962d87d94459bcf8549fe1a46136c0a7e7820adf49994"}],"mcp_servers":[{"name":"github","tools":["get_pull_request","get_pull_request_comments","get_pull_request_diff","get_pull_request_files","get_pull_request_review_comments","get_pull_request_reviews","get_pull_request_status","issue_read","list_issue_types","list_issues","list_pull_requests","pull_request_read","search_issues","search_pull_requests"]},{"name":"safeoutputs","tools":["create_issue","create_pull_request","noop","report_incomplete","report_missing_data","report_missing_tool"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{}}
 # This file was automatically generated by gh-aw (v1.4.8). DO NOT EDIT. To debug this workflow, load the skill at https://github.com/github/gh-aw/blob/main/debug.md
 #
 #    ___                   _   _
@@ -55,7 +55,7 @@
 #   - ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f
 #   - ghcr.io/github/github-mcp-server:v2.3.0@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6
 
-name: "Deferred findings"
+name: "Nits cleanup"
 on:
   schedule:
     - cron: "0 7 * * *"
@@ -77,17 +77,17 @@ permissions: {}
 
 concurrency:
   cancel-in-progress: false
-  group: deferred-findings
+  group: nits-cleanup
 
-run-name: "Deferred findings"
+run-name: "Nits cleanup"
 
 env:
   DATABASE_URL: postgres://acebau:acebau-ci-only@host.docker.internal:5432/acebau
   OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.GH_AW_DEFAULT_OTLP_ENDPOINT || vars.GH_AW_DEFAULT_OTLP_ENDPOINT }}
   OTEL_EXPORTER_OTLP_PROTOCOL: ${{ vars.OTEL_EXPORTER_OTLP_PROTOCOL }}
   GH_AW_OTEL_METRICS: ${{ vars.GH_AW_OTEL_METRICS || 'true' }}
-  OTEL_SERVICE_NAME: gh-aw.deferred-findings
-  OTEL_RESOURCE_ATTRIBUTES: 'gh-aw.workflow.name=Deferred%20findings,gh-aw.repository=${{ github.repository }},gh-aw.run.id=${{ github.run_id }},github.run_id=${{ github.run_id }},gh-aw.engine.id=copilot'
+  OTEL_SERVICE_NAME: gh-aw.nits-cleanup
+  OTEL_RESOURCE_ATTRIBUTES: 'gh-aw.workflow.name=Nits%20cleanup,gh-aw.repository=${{ github.repository }},gh-aw.run.id=${{ github.run_id }},github.run_id=${{ github.run_id }},gh-aw.engine.id=copilot'
   OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.GH_AW_DEFAULT_OTLP_HEADERS }}
   GH_AW_OTLP_LOGS_ENABLED: ${{ vars.GH_AW_OTLP_LOGS_ENABLED }}
   GH_AW_OTLP_LOGS_MAX_BYTES: ${{ vars.GH_AW_OTLP_LOGS_MAX_BYTES }}
@@ -134,8 +134,8 @@ jobs:
           job-name: ${{ github.job }}
           safe-output-artifact-client: ${{ env.GH_AW_MAX_DAILY_AI_CREDITS != '' }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/deferred-findings.lock.yml@${{ github.ref }}
+          GH_AW_SETUP_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/nits-cleanup.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
           GH_AW_INFO_ENGINE_ID: "copilot"
@@ -151,7 +151,7 @@ jobs:
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AGENT_VERSION: "1.0.115"
           GH_AW_INFO_CLI_VERSION: "v1.4.8"
-          GH_AW_INFO_WORKFLOW_NAME: "Deferred findings"
+          GH_AW_INFO_WORKFLOW_NAME: "Nits cleanup"
           GH_AW_INFO_WORKFLOW_ID: ${{ job.workflow_ref }}
           GH_AW_INFO_WORKFLOW_SHA: ${{ job.workflow_sha }}
           GH_AW_INFO_EXPERIMENTAL: "false"
@@ -197,8 +197,8 @@ jobs:
         if: ${{ env.GH_AW_ADMISSION_RESULT != 'admitted' && env.GH_AW_MAX_DAILY_AI_CREDITS != '' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_WORKFLOW_ID: "deferred-findings"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_WORKFLOW_ID: "nits-cleanup"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_WORKFLOW_DISPATCH_AW_CONTEXT: ${{ github.event.inputs.aw_context || '' }}
           GH_AW_HAS_SLASH_COMMAND: "false"
@@ -253,7 +253,7 @@ jobs:
         if: steps.daily-ai-credits-workflow-guardrail.outputs.daily_ai_credits_guardrail_status != 'quota_blocked'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          GH_AW_WORKFLOW_FILE: "deferred-findings.lock.yml"
+          GH_AW_WORKFLOW_FILE: "nits-cleanup.lock.yml"
           GH_AW_CONTEXT_WORKFLOW_REF: "${{ github.workflow_ref }}"
         with:
           script: |
@@ -270,7 +270,7 @@ jobs:
           GH_AW_COMPILED_VERSION: "v1.4.8"
           GH_AW_HAS_SAFE_OUTPUTS: "true"
           GH_AW_BLOCKED_VERSION_REPORT_AS_ISSUE: "false"
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
         with:
           script: |
             const path = require('path');
@@ -309,7 +309,7 @@ jobs:
           GH_AW_OTLP_LOGS_ENABLED: ""
           GH_AW_OTLP_LOGS_MAX_BYTES: ""
           GH_AW_PROMPT: ${{ runner.temp }}/gh-aw/aw-prompts/prompt.txt
-          GH_AW_PROMPT_CONFIG: "{\"items\":[{\"content_env\":\"GH_AW_PROMPT_CONTENT_0000\"},{\"file\":\"xpia.md\"},{\"file\":\"temp_folder_prompt.md\"},{\"file\":\"markdown.md\"},{\"file\":\"repo_memory_prompt.md\"},{\"file\":\"safe_outputs_mcp_transport_prompt.md\"},{\"file\":\"safe_outputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0001\"},{\"file\":\"safe_outputs_create_pull_request.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0002\"},{\"file\":\"mcp_cli_tools_with_safeoutputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0003\"},{\"file\":\"github_mcp_tools_with_safeoutputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0004\"},{\"author_file\":\".github/workflows/deferred-findings.md\"}],\"system_item_count\":14}"
+          GH_AW_PROMPT_CONFIG: "{\"items\":[{\"content_env\":\"GH_AW_PROMPT_CONTENT_0000\"},{\"file\":\"xpia.md\"},{\"file\":\"temp_folder_prompt.md\"},{\"file\":\"markdown.md\"},{\"file\":\"repo_memory_prompt.md\"},{\"file\":\"safe_outputs_mcp_transport_prompt.md\"},{\"file\":\"safe_outputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0001\"},{\"file\":\"safe_outputs_create_pull_request.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0002\"},{\"file\":\"mcp_cli_tools_with_safeoutputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0003\"},{\"file\":\"github_mcp_tools_with_safeoutputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0004\"},{\"author_file\":\".github/workflows/nits-cleanup.md\"}],\"system_item_count\":14}"
           GH_AW_PROMPT_CONTENT_0000: |
             <system>
           GH_AW_PROMPT_CONTENT_0001: |
@@ -352,17 +352,17 @@ jobs:
           GH_AW_MCP_CLI_SERVERS_LIST: |-
             - `github` — run `github --help` to see available tools
             - `safeoutputs` — run `safeoutputs --help` to see available tools
-          GH_AW_MEMORY_BRANCH_NAME: memory/deferred-findings
+          GH_AW_MEMORY_BRANCH_NAME: memory/nits-cleanup
           GH_AW_MEMORY_CONSTRAINTS: |
 
 
             **Constraints:**
-            - **Allowed Files**: Only files matching patterns: findings.json
+            - **Allowed Files**: Only files matching patterns: nits.json
             - **Max File Size**: 102400 bytes (0.10 MB) per file
             - **Max File Count**: 100 files per commit
             - **Max Patch Size**: 102400 bytes (100 KB) total per push (max: 1024 KB)
 
-          GH_AW_MEMORY_DESCRIPTION: " The merge time of the last pull request collected, and each deferred finding with its outcome"
+          GH_AW_MEMORY_DESCRIPTION: " The merge time of the last pull request collected, and each Nit with its outcome"
           GH_AW_MEMORY_DIR: /tmp/gh-aw/repo-memory/default/
           GH_AW_MEMORY_TARGET_REPO: " of the current repository"
           GH_AW_OTEL_METRICS: ""
@@ -429,17 +429,17 @@ jobs:
           GH_AW_MCP_CLI_SERVERS_LIST: |-
             - `github` — run `github --help` to see available tools
             - `safeoutputs` — run `safeoutputs --help` to see available tools
-          GH_AW_MEMORY_BRANCH_NAME: memory/deferred-findings
+          GH_AW_MEMORY_BRANCH_NAME: memory/nits-cleanup
           GH_AW_MEMORY_CONSTRAINTS: |
 
 
             **Constraints:**
-            - **Allowed Files**: Only files matching patterns: findings.json
+            - **Allowed Files**: Only files matching patterns: nits.json
             - **Max File Size**: 102400 bytes (0.10 MB) per file
             - **Max File Count**: 100 files per commit
             - **Max Patch Size**: 102400 bytes (100 KB) total per push (max: 1024 KB)
 
-          GH_AW_MEMORY_DESCRIPTION: " The merge time of the last pull request collected, and each deferred finding with its outcome"
+          GH_AW_MEMORY_DESCRIPTION: " The merge time of the last pull request collected, and each Nit with its outcome"
           GH_AW_MEMORY_DIR: /tmp/gh-aw/repo-memory/default/
           GH_AW_MEMORY_TARGET_REPO: " of the current repository"
           GH_AW_OTEL_METRICS: ""
@@ -582,7 +582,7 @@ jobs:
       GH_AW_PR_HEAD_REPO: ""
       GH_AW_RUNTIME_FEATURES: ${{ vars.GH_AW_RUNTIME_FEATURES }}
       GH_AW_TARGET_REPO_SLUG: ""
-      GH_AW_WORKFLOW_ID_SANITIZED: deferredfindings
+      GH_AW_WORKFLOW_ID_SANITIZED: nitscleanup
     outputs:
       agentic_engine_timeout: ${{ steps.detect-agent-errors.outputs.agentic_engine_timeout || 'false' }}
       ai_credits_rate_limit_error: ${{ steps.parse-mcp-gateway.outputs.ai_credits_rate_limit_error || 'false' }}
@@ -619,8 +619,8 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/deferred-findings.lock.yml@${{ github.ref }}
+          GH_AW_SETUP_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/nits-cleanup.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
           GH_AW_INFO_ENGINE_ID: "copilot"
@@ -675,7 +675,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
-          BRANCH_NAME: memory/deferred-findings
+          BRANCH_NAME: memory/nits-cleanup
           TARGET_REPO: ${{ github.repository }}
           MEMORY_DIR: /tmp/gh-aw/repo-memory/default
           CREATE_ORPHAN: true
@@ -685,7 +685,7 @@ jobs:
         env:
           MEMORY_DIR: /tmp/gh-aw/repo-memory/default
           MEMORY_ID: default
-          MEMORY_JSON_SCHEMAS_B64: W3siZmlsZSI6ImZpbmRpbmdzLmpzb24iLCJzY2hlbWEiOnsiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlLCJwcm9wZXJ0aWVzIjp7ImZpbmRpbmdzIjp7Iml0ZW1zIjp7InByb3BlcnRpZXMiOnsiaWQiOnsidHlwZSI6InN0cmluZyJ9LCJyZWYiOnsidHlwZSI6InN0cmluZyJ9LCJzdGF0ZSI6eyJlbnVtIjpbInBlbmRpbmciLCJwcm9wb3NlZCIsImZpeGVkIiwicmVqZWN0ZWQiLCJkdXBsaWNhdGUiXX19LCJyZXF1aXJlZCI6WyJpZCIsInN0YXRlIl0sInR5cGUiOiJvYmplY3QifSwidHlwZSI6ImFycmF5In0sIm1lcmdlZF91bnRpbCI6eyJ0eXBlIjoic3RyaW5nIn19LCJyZXF1aXJlZCI6WyJtZXJnZWRfdW50aWwiLCJmaW5kaW5ncyJdLCJ0eXBlIjoib2JqZWN0In19XQ==
+          MEMORY_JSON_SCHEMAS_B64: W3siZmlsZSI6Im5pdHMuanNvbiIsInNjaGVtYSI6eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsibWVyZ2VkX3VudGlsIjp7InR5cGUiOiJzdHJpbmcifSwibml0cyI6eyJpdGVtcyI6eyJwcm9wZXJ0aWVzIjp7ImlkIjp7InR5cGUiOiJzdHJpbmcifSwicmVmIjp7InR5cGUiOiJzdHJpbmcifSwic3RhdGUiOnsiZW51bSI6WyJwZW5kaW5nIiwicHJvcG9zZWQiLCJmaXhlZCIsInJlamVjdGVkIiwiZHVwbGljYXRlIl19fSwicmVxdWlyZWQiOlsiaWQiLCJzdGF0ZSJdLCJ0eXBlIjoib2JqZWN0In0sInR5cGUiOiJhcnJheSJ9fSwicmVxdWlyZWQiOlsibWVyZ2VkX3VudGlsIiwibml0cyJdLCJ0eXBlIjoib2JqZWN0In19XQ==
           MEMORY_JSON_SCHEMAS_REQUIRED: 'true'
           VALIDATION_TIMEOUT_SECONDS: 60
         with:
@@ -696,8 +696,8 @@ jobs:
             validateRepoMemoryBaseline(core);
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: deferred-findings
-          path: /tmp/gh-aw/agent/deferred-findings
+          name: nits-cleanup
+          path: /tmp/gh-aw/agent/nits-cleanup
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           package_json_file: web/package.json
@@ -775,7 +775,7 @@ jobs:
         env:
           GH_AW_FILE_ROOT: "${{ runner.temp }}/gh-aw"
           GH_AW_FILE_CONFIG: "{\"files\":[{\"path\":\"safeoutputs/config.json\",\"content_env\":\"GH_AW_SAFE_OUTPUTS_CONFIG\"}]}"
-          GH_AW_SAFE_OUTPUTS_CONFIG: "{\"create_issue\":{\"labels\":[\"enhancement\",\"deferred-findings\"],\"max\":2,\"max_issue_artifact_size\":1048576,\"max_issue_artifacts\":10},\"create_pull_request\":{\"allowed_files\":[\"crates/*/src/*.rs\",\"crates/*/src/**/*.rs\",\"crates/*/tests/*.rs\",\"crates/*/tests/**/*.rs\",\"web/src/**\",\"web/tests/**\",\"web/messages/*.json\"],\"branch_prefix\":\"chore/deferred-findings/\",\"draft\":false,\"fallback_as_issue\":false,\"labels\":[\"deferred-findings\"],\"max\":2,\"max_patch_files\":100,\"max_patch_size\":4096,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_policy\":\"request-review\"},\"create_report_incomplete_issue\":{},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"push_repo_memory\":{\"memories\":[{\"dir\":\"/tmp/gh-aw/repo-memory/default\",\"file_glob\":\"findings.json\",\"id\":\"default\",\"max_file_count\":100,\"max_file_size\":102400,\"max_patch_size\":102400,\"validation\":{\"json_schemas\":[{\"file\":\"findings.json\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"findings\":{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"},\"state\":{\"enum\":[\"pending\",\"proposed\",\"fixed\",\"rejected\",\"duplicate\"]}},\"required\":[\"id\",\"state\"],\"type\":\"object\"},\"type\":\"array\"},\"merged_until\":{\"type\":\"string\"}},\"required\":[\"merged_until\",\"findings\"],\"type\":\"object\"}}],\"json_schemas_required\":true,\"timeout\":60}}]},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
+          GH_AW_SAFE_OUTPUTS_CONFIG: "{\"create_issue\":{\"labels\":[\"enhancement\",\"nits-cleanup\"],\"max\":2,\"max_issue_artifact_size\":1048576,\"max_issue_artifacts\":10},\"create_pull_request\":{\"allowed_files\":[\"crates/*/src/*.rs\",\"crates/*/src/**/*.rs\",\"crates/*/tests/*.rs\",\"crates/*/tests/**/*.rs\",\"web/src/**\",\"web/tests/**\",\"web/messages/*.json\"],\"branch_prefix\":\"chore/nits-cleanup/\",\"draft\":false,\"fallback_as_issue\":false,\"labels\":[\"nits-cleanup\"],\"max\":2,\"max_patch_files\":100,\"max_patch_size\":4096,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_policy\":\"request-review\"},\"create_report_incomplete_issue\":{},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"push_repo_memory\":{\"memories\":[{\"dir\":\"/tmp/gh-aw/repo-memory/default\",\"file_glob\":\"nits.json\",\"id\":\"default\",\"max_file_count\":100,\"max_file_size\":102400,\"max_patch_size\":102400,\"validation\":{\"json_schemas\":[{\"file\":\"nits.json\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"merged_until\":{\"type\":\"string\"},\"nits\":{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"},\"state\":{\"enum\":[\"pending\",\"proposed\",\"fixed\",\"rejected\",\"duplicate\"]}},\"required\":[\"id\",\"state\"],\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"merged_until\",\"nits\"],\"type\":\"object\"}}],\"json_schemas_required\":true,\"timeout\":60}}]},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
         with:
           script: |
             const path = require('path');
@@ -789,8 +789,8 @@ jobs:
           GH_AW_TOOLS_META_JSON: |
             {
               "description_suffixes": {
-                "create_issue": " CONSTRAINTS: Maximum 2 issue(s) can be created. Labels [\"enhancement\" \"deferred-findings\"] will be automatically added. Maximum 10 artifact(s) can be attached per issue. Maximum artifact body size: 1048576 UTF-8 bytes.",
-                "create_pull_request": " CONSTRAINTS: Maximum 2 pull request(s) can be created. Branch name will be prefixed with \"chore/deferred-findings/\". Labels [\"deferred-findings\"] will be automatically added."
+                "create_issue": " CONSTRAINTS: Maximum 2 issue(s) can be created. Labels [\"enhancement\" \"nits-cleanup\"] will be automatically added. Maximum 10 artifact(s) can be attached per issue. Maximum artifact body size: 1048576 UTF-8 bytes.",
+                "create_pull_request": " CONSTRAINTS: Maximum 2 pull request(s) can be created. Branch name will be prefixed with \"chore/nits-cleanup/\". Labels [\"nits-cleanup\"] will be automatically added."
               },
               "repo_params": {},
               "dynamic_tools": []
@@ -1492,7 +1492,7 @@ jobs:
         env:
           MEMORY_DIR: /tmp/gh-aw/repo-memory/default
           ALLOWED_EXTENSIONS: '[]'
-          FILE_GLOB_FILTER: "findings.json"
+          FILE_GLOB_FILTER: "nits.json"
         with:
           script: |
             const path = require('path');
@@ -1508,7 +1508,7 @@ jobs:
         env:
           MEMORY_DIR: /tmp/gh-aw/repo-memory/default
           MEMORY_ID: default
-          MEMORY_JSON_SCHEMAS_B64: W3siZmlsZSI6ImZpbmRpbmdzLmpzb24iLCJzY2hlbWEiOnsiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlLCJwcm9wZXJ0aWVzIjp7ImZpbmRpbmdzIjp7Iml0ZW1zIjp7InByb3BlcnRpZXMiOnsiaWQiOnsidHlwZSI6InN0cmluZyJ9LCJyZWYiOnsidHlwZSI6InN0cmluZyJ9LCJzdGF0ZSI6eyJlbnVtIjpbInBlbmRpbmciLCJwcm9wb3NlZCIsImZpeGVkIiwicmVqZWN0ZWQiLCJkdXBsaWNhdGUiXX19LCJyZXF1aXJlZCI6WyJpZCIsInN0YXRlIl0sInR5cGUiOiJvYmplY3QifSwidHlwZSI6ImFycmF5In0sIm1lcmdlZF91bnRpbCI6eyJ0eXBlIjoic3RyaW5nIn19LCJyZXF1aXJlZCI6WyJtZXJnZWRfdW50aWwiLCJmaW5kaW5ncyJdLCJ0eXBlIjoib2JqZWN0In19XQ==
+          MEMORY_JSON_SCHEMAS_B64: W3siZmlsZSI6Im5pdHMuanNvbiIsInNjaGVtYSI6eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsibWVyZ2VkX3VudGlsIjp7InR5cGUiOiJzdHJpbmcifSwibml0cyI6eyJpdGVtcyI6eyJwcm9wZXJ0aWVzIjp7ImlkIjp7InR5cGUiOiJzdHJpbmcifSwicmVmIjp7InR5cGUiOiJzdHJpbmcifSwic3RhdGUiOnsiZW51bSI6WyJwZW5kaW5nIiwicHJvcG9zZWQiLCJmaXhlZCIsInJlamVjdGVkIiwiZHVwbGljYXRlIl19fSwicmVxdWlyZWQiOlsiaWQiLCJzdGF0ZSJdLCJ0eXBlIjoib2JqZWN0In0sInR5cGUiOiJhcnJheSJ9fSwicmVxdWlyZWQiOlsibWVyZ2VkX3VudGlsIiwibml0cyJdLCJ0eXBlIjoib2JqZWN0In19XQ==
           MEMORY_JSON_SCHEMAS_REQUIRED: 'true'
           VALIDATION_TIMEOUT_SECONDS: 60
         with:
@@ -1662,7 +1662,7 @@ jobs:
           GH_HOST="${GITHUB_SERVER_URL#https://}"
           GH_HOST="${GH_HOST#http://}"
           echo "GH_HOST=${GH_HOST}" >> "$GITHUB_ENV"
-      - name: Collect the deferred findings of the pull requests merged since the last run
+      - name: Collect the Nits of the pull requests merged since the last run
         id: collect
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -1673,10 +1673,10 @@ jobs:
             const path = require('node:path');
             const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
-            let ledger = { merged_until: null, findings: [] };
+            let ledger = { merged_until: null, nits: [] };
             try {
               const { data } = await github.rest.repos.getContent({
-                ...context.repo, path: 'findings.json', ref: 'memory/deferred-findings',
+                ...context.repo, path: 'nits.json', ref: 'memory/nits-cleanup',
               });
               ledger = JSON.parse(Buffer.from(data.content, 'base64').toString());
             } catch (error) {
@@ -1714,56 +1714,56 @@ jobs:
               for (const pr of search.nodes) {
                 const mergedAt = pr.mergedAt.replace(/\.\d+Z$/, 'Z');
                 if (mergedAt > mergedUntil) mergedUntil = mergedAt;
-                const findings = [];
+                const nits = [];
                 for (const review of pr.reviews.nodes.filter(trusted)) {
                   const section = review.body.includes('<!-- review-skill sha=') && review.body.match(deferred);
                   if (!section) continue;
-                  let nits;
+                  let listed;
                   try {
-                    nits = JSON.parse(section[1]);
+                    listed = JSON.parse(section[1]);
                   } catch {
                     core.warning(`Unreadable Deferred Nits in ${review.url}`);
                     continue;
                   }
-                  for (const [index, nit] of (Array.isArray(nits) ? nits : []).entries()) {
+                  for (const [index, nit] of (Array.isArray(listed) ? listed : []).entries()) {
                     if (typeof nit?.path !== 'string' || !Number.isInteger(nit.line) ||
                       typeof nit.reason !== 'string' || typeof nit.suggestion !== 'string' ||
                       !/^[0-9a-f]{40}$/.test(nit.commit)) {
                       core.warning(`Skipped malformed Nit ${index} in ${review.url}`);
                       continue;
                     }
-                    findings.push({
+                    nits.push({
                       id: `${pr.number}-${review.databaseId}-${index}`, review_url: review.url,
                       path: nit.path, line: nit.line, reason: nit.reason, suggestion: nit.suggestion,
                       commit: nit.commit,
                     });
                   }
                 }
-                if (!findings.length) continue;
+                if (!nits.length) continue;
                 const threads = pr.reviewThreads.nodes.flatMap(thread => thread.comments.nodes);
                 const comments = [...pr.comments.nodes, ...threads]
                   .filter(comment => maintainer(comment) && !comment.body.includes('<!--'))
                   .map(({ url, body }) => ({ url, body }));
-                pulls.push({ number: pr.number, title: pr.title, url: pr.url, merged_at: mergedAt, findings,
+                pulls.push({ number: pr.number, title: pr.title, url: pr.url, merged_at: mergedAt, nits,
                   maintainer_comments: comments });
               }
               after = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : null;
             } while (after);
 
-            const open = (ledger.findings ?? []).filter(finding => ['pending', 'proposed'].includes(finding.state));
-            const count = pulls.reduce((sum, pr) => sum + pr.findings.length, 0);
-            const directory = path.join(process.env.RUNNER_TEMP, 'deferred-findings');
+            const open = (ledger.nits ?? []).filter(nit => ['pending', 'proposed'].includes(nit.state));
+            const count = pulls.reduce((sum, pr) => sum + pr.nits.length, 0);
+            const directory = path.join(process.env.RUNNER_TEMP, 'nits-cleanup');
             fs.mkdirSync(directory, { recursive: true });
             fs.writeFileSync(path.join(directory, 'report.json'),
               JSON.stringify({ merged_after: since, merged_until: mergedUntil, pull_requests: pulls }, null, 2));
             core.setOutput('needed', count > 0 || open.length > 0 || context.eventName === 'workflow_dispatch');
-            await core.summary.addRaw(`${count} new deferred findings since ${since}, ${open.length} still open.`)
+            await core.summary.addRaw(`${count} new Nits since ${since}, ${open.length} still open.`)
               .write();
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           if-no-files-found: error
-          name: deferred-findings
-          path: ${{ runner.temp }}/deferred-findings/report.json
+          name: nits-cleanup
+          path: ${{ runner.temp }}/nits-cleanup/report.json
           retention-days: ${{ vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '7' }}
 
   conclusion:
@@ -1791,7 +1791,7 @@ jobs:
       issues: write # Enabled by issue reporting, safe outputs, steering, work queues, reaction cleanup, or explicit job permissions.
       pull-requests: write # Create or update pull requests and review comments.
     concurrency:
-      group: "gh-aw-conclusion-deferred-findings"
+      group: "gh-aw-conclusion-nits-cleanup"
       cancel-in-progress: false
       queue: max
     env:
@@ -1816,8 +1816,8 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/deferred-findings.lock.yml@${{ github.ref }}
+          GH_AW_SETUP_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/nits-cleanup.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
           GH_AW_INFO_ENGINE_ID: "copilot"
@@ -1892,8 +1892,8 @@ jobs:
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
           GH_AW_NOOP_MAX: "2"
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/deferred-findings.md"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/nits-cleanup.md"
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_ENGINE_MODEL: "claude-opus-5.5"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -1902,7 +1902,7 @@ jobs:
           GH_AW_AIC: ${{ needs.agent.outputs.aic }}
           GH_AW_THREAT_DETECTION_AIC: ${{ needs.detection.outputs.aic }}
           GH_AW_AMBIENT_CONTEXT: ${{ needs.agent.outputs.ambient_context }}
-          GH_AW_WORKFLOW_ID: "deferred-findings"
+          GH_AW_WORKFLOW_ID: "nits-cleanup"
         with:
           github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
@@ -1917,8 +1917,8 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/deferred-findings.md"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/nits-cleanup.md"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_DETECTION_CONCLUSION: ${{ needs.detection.outputs.detection_conclusion }}
           GH_AW_DETECTION_REASON: ${{ needs.detection.outputs.detection_reason }}
@@ -1941,8 +1941,8 @@ jobs:
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
           GH_AW_MISSING_TOOL_CREATE_ISSUE: "true"
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/deferred-findings.md"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/nits-cleanup.md"
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_ENGINE_MODEL: "claude-opus-5.5"
         with:
@@ -1960,8 +1960,8 @@ jobs:
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
           GH_AW_REPORT_INCOMPLETE_CREATE_ISSUE: "true"
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/deferred-findings.md"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/nits-cleanup.md"
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_ENGINE_MODEL: "claude-opus-5.5"
         with:
@@ -1979,12 +1979,12 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/deferred-findings.md"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/nits-cleanup.md"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_AGENT_CONCLUSION: ${{ needs.agent.result }}
           GH_AW_ACTIVATION_RESULT: ${{ needs.activation.result }}
-          GH_AW_WORKFLOW_ID: "deferred-findings"
+          GH_AW_WORKFLOW_ID: "nits-cleanup"
           GH_AW_ACTION_FAILURE_ISSUE_EXPIRES_HOURS: "0"
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_SECRET_VERIFICATION_RESULT: ${{ needs.activation.outputs.secret_verification_result }}
@@ -2051,8 +2051,8 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/deferred-findings.md"
+          GH_AW_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/nits-cleanup.md"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_REPORT_FAILED_JOBS: "true"
         with:
@@ -2201,8 +2201,8 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/deferred-findings.lock.yml@${{ github.ref }}
+          GH_AW_SETUP_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/nits-cleanup.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
           GH_AW_INFO_ENGINE_ID: "copilot"
@@ -2339,7 +2339,7 @@ jobs:
           GIT_COMMITTER_NAME: github-actions[bot]
           RUNNER_TEMP: ${{ runner.temp }}
           TRACEPARENT: ${{ env.GITHUB_AW_OTEL_TRACE_ID != '' && env.GITHUB_AW_OTEL_PARENT_SPAN_ID != '' && format('00-{0}-{1}-01', env.GITHUB_AW_OTEL_TRACE_ID, env.GITHUB_AW_OTEL_PARENT_SPAN_ID) || '' }}
-          WORKFLOW_NAME: "Deferred findings"
+          WORKFLOW_NAME: "Nits cleanup"
           WORKFLOW_DESCRIPTION: "Groups the Nits that code review deferred on merged pull requests and fixes the ones main still has."
           HAS_PATCH: ${{ needs.agent.outputs.has_patch }}
           GH_AW_DETECTION_CONTINUE_ON_ERROR: "true"
@@ -2543,8 +2543,8 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/deferred-findings.lock.yml@${{ github.ref }}
+          GH_AW_SETUP_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/nits-cleanup.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
           GH_AW_INFO_ENGINE_ID: "copilot"
@@ -2585,13 +2585,13 @@ jobs:
           ARTIFACT_DIR: /tmp/gh-aw/repo-memory/default
           MEMORY_ID: default
           TARGET_REPO: ${{ github.repository }}
-          BRANCH_NAME: memory/deferred-findings
+          BRANCH_NAME: memory/nits-cleanup
           MAX_FILE_SIZE: 102400
           MAX_FILE_COUNT: 100
           MAX_PATCH_SIZE: 102400
           ALLOWED_EXTENSIONS: '[]'
-          FILE_GLOB_FILTER: "findings.json"
-          MEMORY_JSON_SCHEMAS_B64: W3siZmlsZSI6ImZpbmRpbmdzLmpzb24iLCJzY2hlbWEiOnsiYWRkaXRpb25hbFByb3BlcnRpZXMiOmZhbHNlLCJwcm9wZXJ0aWVzIjp7ImZpbmRpbmdzIjp7Iml0ZW1zIjp7InByb3BlcnRpZXMiOnsiaWQiOnsidHlwZSI6InN0cmluZyJ9LCJyZWYiOnsidHlwZSI6InN0cmluZyJ9LCJzdGF0ZSI6eyJlbnVtIjpbInBlbmRpbmciLCJwcm9wb3NlZCIsImZpeGVkIiwicmVqZWN0ZWQiLCJkdXBsaWNhdGUiXX19LCJyZXF1aXJlZCI6WyJpZCIsInN0YXRlIl0sInR5cGUiOiJvYmplY3QifSwidHlwZSI6ImFycmF5In0sIm1lcmdlZF91bnRpbCI6eyJ0eXBlIjoic3RyaW5nIn19LCJyZXF1aXJlZCI6WyJtZXJnZWRfdW50aWwiLCJmaW5kaW5ncyJdLCJ0eXBlIjoib2JqZWN0In19XQ==
+          FILE_GLOB_FILTER: "nits.json"
+          MEMORY_JSON_SCHEMAS_B64: W3siZmlsZSI6Im5pdHMuanNvbiIsInNjaGVtYSI6eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInByb3BlcnRpZXMiOnsibWVyZ2VkX3VudGlsIjp7InR5cGUiOiJzdHJpbmcifSwibml0cyI6eyJpdGVtcyI6eyJwcm9wZXJ0aWVzIjp7ImlkIjp7InR5cGUiOiJzdHJpbmcifSwicmVmIjp7InR5cGUiOiJzdHJpbmcifSwic3RhdGUiOnsiZW51bSI6WyJwZW5kaW5nIiwicHJvcG9zZWQiLCJmaXhlZCIsInJlamVjdGVkIiwiZHVwbGljYXRlIl19fSwicmVxdWlyZWQiOlsiaWQiLCJzdGF0ZSJdLCJ0eXBlIjoib2JqZWN0In0sInR5cGUiOiJhcnJheSJ9fSwicmVxdWlyZWQiOlsibWVyZ2VkX3VudGlsIiwibml0cyJdLCJ0eXBlIjoib2JqZWN0In19XQ==
           MEMORY_JSON_SCHEMAS_REQUIRED: 'true'
           VALIDATION_TIMEOUT_SECONDS: 60
         with:
@@ -2622,7 +2622,7 @@ jobs:
       GH_AW_AGENT_AIC: ${{ needs.agent.outputs.aic }}
       GH_AW_AIC: ${{ needs.agent.outputs.aic }}
       GH_AW_AMBIENT_CONTEXT: ${{ needs.agent.outputs.ambient_context }}
-      GH_AW_CALLER_WORKFLOW_ID: "${{ github.repository }}/deferred-findings"
+      GH_AW_CALLER_WORKFLOW_ID: "${{ github.repository }}/nits-cleanup"
       GH_AW_DETECTION_CONCLUSION: ${{ needs.detection.outputs.detection_conclusion }}
       GH_AW_DETECTION_MODELS: ${{ needs.detection.outputs.detection_models || '[]' }}
       GH_AW_DETECTION_MODEL_NAMES_UNAVAILABLE: ${{ needs.detection.outputs.detection_model_names_unavailable || 'false' }}
@@ -2637,9 +2637,9 @@ jobs:
       GH_AW_RUNTIME_FEATURES: ${{ vars.GH_AW_RUNTIME_FEATURES }}
       GH_AW_RUN_DETECTION: ${{ needs.detection.outputs.run_detection }}
       GH_AW_THREAT_DETECTION_AIC: ${{ needs.detection.outputs.aic }}
-      GH_AW_WORKFLOW_ID: "deferred-findings"
-      GH_AW_WORKFLOW_NAME: "Deferred findings"
-      GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/deferred-findings.md"
+      GH_AW_WORKFLOW_ID: "nits-cleanup"
+      GH_AW_WORKFLOW_NAME: "Nits cleanup"
+      GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/nits-cleanup.md"
     outputs:
       activation_comment_links: ${{ steps.process_safe_outputs.outputs.activation_comment_links }}
       code_push_failure_count: ${{ steps.process_safe_outputs.outputs.code_push_failure_count }}
@@ -2669,8 +2669,8 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "Deferred findings"
-          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/deferred-findings.lock.yml@${{ github.ref }}
+          GH_AW_SETUP_WORKFLOW_NAME: "Nits cleanup"
+          GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/nits-cleanup.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
           GH_AW_INFO_ENGINE_ID: "copilot"
@@ -2734,7 +2734,7 @@ jobs:
           GH_AW_ALLOWED_DOMAINS: "*.githubusercontent.com,api.npms.io,archive.ubuntu.com,azure.archive.ubuntu.com,bun.sh,cdn.jsdelivr.net,codeload.github.com,crates.io,crl.geotrust.com,crl.globalsign.com,crl.identrust.com,crl.sectigo.com,crl.thawte.com,crl.usertrust.com,crl.verisign.com,crl3.digicert.com,crl4.digicert.com,crls.ssl.com,deb.nodesource.com,deno.land,docs.github.com,esm.sh,get.pnpm.io,github-cloud.githubusercontent.com,github-cloud.s3.amazonaws.com,github.blog,github.com,github.githubassets.com,googleapis.deno.dev,googlechromelabs.github.io,index.crates.io,json-schema.org,json.schemastore.org,jsr.io,keyserver.ubuntu.com,lfs.github.com,nodejs.org,npm.pkg.github.com,npmjs.com,npmjs.org,objects.githubusercontent.com,ocsp.digicert.com,ocsp.geotrust.com,ocsp.globalsign.com,ocsp.identrust.com,ocsp.sectigo.com,ocsp.ssl.com,ocsp.thawte.com,ocsp.usertrust.com,ocsp.verisign.com,packagefeedproxy.microsoft.io,patch-diff.githubusercontent.com,patchdiff.githubusercontent.com,raw.githubusercontent.com,registry.bower.io,registry.npmjs.com,registry.npmjs.org,registry.yarnpkg.com,repo.yarnpkg.com,s.symcb.com,s.symcd.com,security.ubuntu.com,sh.rustup.rs,skimdb.npmjs.com,static.crates.io,static.rust-lang.org,storage.googleapis.com,ts-crl.ws.symantec.com,ts-ocsp.ws.symantec.com,www.npmjs.com,www.npmjs.org,yarnpkg.com"
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_API_URL: ${{ github.api_url }}
-          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"create_issue\":{\"labels\":[\"enhancement\",\"deferred-findings\"],\"max\":2,\"max_issue_artifact_size\":1048576,\"max_issue_artifacts\":10},\"create_pull_request\":{\"allowed_files\":[\"crates/*/src/*.rs\",\"crates/*/src/**/*.rs\",\"crates/*/tests/*.rs\",\"crates/*/tests/**/*.rs\",\"web/src/**\",\"web/tests/**\",\"web/messages/*.json\"],\"branch_prefix\":\"chore/deferred-findings/\",\"draft\":false,\"fallback_as_issue\":false,\"labels\":[\"deferred-findings\"],\"max\":2,\"max_patch_files\":100,\"max_patch_size\":4096,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_policy\":\"request-review\"},\"create_report_incomplete_issue\":{},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
+          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"create_issue\":{\"labels\":[\"enhancement\",\"nits-cleanup\"],\"max\":2,\"max_issue_artifact_size\":1048576,\"max_issue_artifacts\":10},\"create_pull_request\":{\"allowed_files\":[\"crates/*/src/*.rs\",\"crates/*/src/**/*.rs\",\"crates/*/tests/*.rs\",\"crates/*/tests/**/*.rs\",\"web/src/**\",\"web/tests/**\",\"web/messages/*.json\"],\"branch_prefix\":\"chore/nits-cleanup/\",\"draft\":false,\"fallback_as_issue\":false,\"labels\":[\"nits-cleanup\"],\"max\":2,\"max_patch_files\":100,\"max_patch_size\":4096,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_policy\":\"request-review\"},\"create_report_incomplete_issue\":{},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
           GH_AW_CI_TRIGGER_TOKEN: ${{ secrets.GH_AW_CI_TRIGGER_TOKEN }}
           GH_AW_GITHUB_TOKEN_SOURCE: ${{ secrets.GH_AW_GITHUB_TOKEN != '' && 'pat' || 'github_actions' }}
         with:
