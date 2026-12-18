@@ -16,11 +16,12 @@ on:
 permissions:
   contents: read
 
-# A description edit runs nothing, so it keeps its own group rather than cancel the run of the same commit.
+# A description edit runs nothing, so it keeps its own group rather than cancel the run of the same commit; a later
+# edit cancels it.
 concurrency:
   group: >-
     ci-${{ github.workflow }}-${{ github.ref }}${{
-    github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
+    github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -236,13 +237,42 @@ jobs:
           cache-to: type=gha,scope=web,mode=max
 
   required-checks:
-    # A description edit leaves the verdict of the run it follows in place: under another name, this job cannot pass
-    # for that verdict. It runs anyway, since GitHub names a skipped job after the unevaluated expression.
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Description edit' || 'Required checks' }}
+    name: Required checks
     if: always() && !inputs.coverage_only
     needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
+    permissions:
+      checks: read
     steps:
+      # A description edit runs no check: it takes the verdict of the other runs on the same commit, since GitHub reads
+      # `Required checks` from the newest one.
+      - name: Keep the verdict of the commit's checks
+        if: github.event.action == 'edited' && !github.event.changes.base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          RUN: ${{ github.run_id }}
+        run: |
+          for attempt in $(seq 60); do
+            others=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=Required%20checks&filter=all" \
+              --jq "[.check_runs[] | select(.details_url | contains(\"/runs/$RUN/\") | not)]")
+
+            if [[ $(jq 'any(.status != "completed")' <<< "$others") == false ]]; then
+              verdict=$(jq -r '
+                map(select(.conclusion != "cancelled" and .conclusion != "skipped"))
+                | sort_by(.completed_at) | last | .conclusion // "none"
+              ' <<< "$others")
+              echo "Verdict of the commit's checks: $verdict"
+              test "$verdict" = success
+              exit
+            fi
+
+            sleep 30
+          done
+
+          echo 'The commit is still being checked after 30 minutes.'
+          exit 1
       - name: Require the expected CI results
         if: github.event.action != 'edited' || github.event.changes.base
         env:
