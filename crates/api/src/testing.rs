@@ -79,6 +79,15 @@ impl TestApp {
         (status, body)
     }
 
+    /// Uploads a file named `name` holding `content`, checking it is received, and returns its identifier.
+    pub async fn upload_file(&self, name: &str, content: &[u8]) -> Value {
+        let (status, file) = self.upload("POST", "/api/files", name, content).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{file}");
+
+        file["id"].clone()
+    }
+
     /// A request sending `content` as a file named `name` in a multipart form with `method`.
     pub fn upload_request(method: &str, uri: &str, name: &str, content: &[u8]) -> Request<Body> {
         let boundary = "acebau-test-boundary";

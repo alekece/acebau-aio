@@ -197,19 +197,10 @@ mod tests {
         json!({ "name": name, "electricity_price": "0.2016", "usage": "0.35", "labour_rate": "20" })
     }
 
-    /// Creates the record `body` at `uri`, checking it is created, and returns it.
-    async fn create(app: &TestApp, uri: &str, body: &Value) -> Value {
-        let (status, created) = app.json("POST", uri, body).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-
-        created
-    }
-
     /// Creates a machine model and an environment named `name`, and returns their identifiers.
     async fn create_machine_model_and_environment(app: &TestApp, name: &str) -> (Value, Value) {
-        let machine_model = create(app, "/api/machine-models", &machine_model(name)).await;
-        let environment = create(app, "/api/environments", &environment(name)).await;
+        let machine_model = app.create("/api/machine-models", &machine_model(name)).await;
+        let environment = app.create("/api/environments", &environment(name)).await;
 
         (machine_model["id"].clone(), environment["id"].clone())
     }
@@ -233,7 +224,7 @@ mod tests {
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
         let (other_machine_model_id, other_environment_id) = create_machine_model_and_environment(&app, "B").await;
         let bambi = machine(" Bambi ", &machine_model_id, &environment_id);
-        let created = create(&app, "/api/machines", &bambi).await;
+        let created = app.create("/api/machines", &bambi).await;
 
         assert_eq!(created["nickname"], "Bambi");
         assert_eq!(created["machine_model_id"], machine_model_id);
@@ -253,7 +244,7 @@ mod tests {
             machine("Krakken", &other_machine_model_id, &environment_id),
             machine("Vieille", &machine_model_id, &other_environment_id),
         ] {
-            create(&app, "/api/machines", &body).await;
+            app.create("/api/machines", &body).await;
         }
 
         assert_eq!(nicknames(&app, "/api/machines").await, ["Bambi", "Krakken", "Vieille"]);
@@ -334,20 +325,20 @@ mod tests {
         place["electricity_price"] = json!("0.21");
         place["fixed_costs"] = json!("5400");
 
-        let machine_model_id = create(&app, "/api/machine-models", &model).await["id"].clone();
-        let environment = create(&app, "/api/environments", &place).await;
+        let machine_model_id = app.create("/api/machine-models", &model).await["id"].clone();
+        let environment = app.create("/api/environments", &place).await;
         let mut bought = machine("First", &machine_model_id, &environment["id"]);
 
         bought["additional_parts"] = json!("45");
 
-        let first = create(&app, "/api/machines", &bought).await;
+        let first = app.create("/api/machines", &bought).await;
         let first_uri = format!("/api/machines/{}", first["id"]);
 
         assert_eq!(first["hourly_cost"], "1.8498630072");
 
         bought["nickname"] = json!("Second");
 
-        let second = create(&app, "/api/machines", &bought).await;
+        let second = app.create("/api/machines", &bought).await;
 
         assert_eq!(second["hourly_cost"], "0.9692367841");
 
@@ -356,15 +347,16 @@ mod tests {
         assert_eq!(read["hourly_cost"], "0.9692367841", "both share the fixed costs");
         let shared_hourly_cost = read["hourly_cost"].clone();
 
-        let piece = create(&app, "/api/printed-pieces", &json!({ "reference": "PIECE" })).await;
+        let piece = app
+            .create("/api/printed-pieces", &json!({ "reference": "PIECE" }))
+            .await;
         let piece_version = &piece["current_version"];
         let profiles_uri = format!(
             "/api/printed-pieces/{}/versions/{}/profiles",
             piece["id"], piece_version["id"]
         );
 
-        create(
-            &app,
+        app.create(
             &profiles_uri,
             &json!({
                 "machine_model_id": machine_model_id,
@@ -376,21 +368,20 @@ mod tests {
         )
         .await;
 
-        let filament = create(
-            &app,
-            "/api/filaments",
-            &json!({
-                "brand": "Maker",
-                "kind": { "name": "PLA" },
-                "colour": "Neutral",
-                "shade": "#aaaaaa",
-            }),
-        )
-        .await;
-        let supplier = create(&app, "/api/suppliers", &json!({ "name": "Supplier" })).await;
+        let filament = app
+            .create(
+                "/api/filaments",
+                &json!({
+                    "brand": "Maker",
+                    "kind": { "name": "PLA" },
+                    "colour": "Neutral",
+                    "shade": "#aaaaaa",
+                }),
+            )
+            .await;
+        let supplier = app.create("/api/suppliers", &json!({ "name": "Supplier" })).await;
 
-        create(
-            &app,
+        app.create(
             &format!("/api/filaments/{}/offers", filament["id"]),
             &json!({ "supplier_id": supplier["id"], "lot_price": "20" }),
         )
@@ -403,8 +394,7 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::OK, "{changed}");
-        create(
-            &app,
+        app.create(
             &format!("{variant_uri}/recipe-lines"),
             &json!({
                 "kind": "printed_piece",
@@ -473,8 +463,8 @@ mod tests {
         cheap["average_lifetime"] = json!("1000");
         free["electricity_price"] = json!("0.5");
 
-        let machine_model_id = create(&app, "/api/machine-models", &cheap).await["id"].clone();
-        let environment_id = create(&app, "/api/environments", &free).await["id"].clone();
+        let machine_model_id = app.create("/api/machine-models", &cheap).await["id"].clone();
+        let environment_id = app.create("/api/environments", &free).await["id"].clone();
         let mut used = machine("Used", &machine_model_id, &environment_id);
 
         used["purchase_price"] = json!("0");
@@ -488,7 +478,7 @@ mod tests {
             used["nickname"] = json!(format!("Used {printed}"));
             used["printed_time"] = json!(printed);
 
-            let created = create(&app, "/api/machines", &used).await;
+            let created = app.create("/api/machines", &used).await;
 
             // 1 kW at 0.5 €/kWh, increased by 100 %.
             assert_eq!(created["hourly_cost"], "1", "{printed}");
@@ -505,7 +495,7 @@ mod tests {
 
         bambi["state"] = json!("maintenance");
 
-        let created = create(&app, "/api/machines", &bambi).await;
+        let created = app.create("/api/machines", &bambi).await;
         let uri = format!("/api/machines/{}", created["id"]);
 
         assert_eq!(created["state"], "maintenance");
@@ -570,12 +560,9 @@ mod tests {
 
         assert!(nicknames(&app, "/api/machines").await.is_empty());
 
-        let created = create(
-            &app,
-            "/api/machines",
-            &machine("Bambi", &machine_model_id, &environment_id),
-        )
-        .await;
+        let created = app
+            .create("/api/machines", &machine("Bambi", &machine_model_id, &environment_id))
+            .await;
         let uri = format!("/api/machines/{}", created["id"]);
 
         for (field, value, code) in
@@ -626,12 +613,9 @@ mod tests {
 
         assert_eq!(machines, 0, "nothing is created");
 
-        let created = create(
-            &app,
-            "/api/machines",
-            &machine("Bambi", &machine_model_id, &environment_id),
-        )
-        .await;
+        let created = app
+            .create("/api/machines", &machine("Bambi", &machine_model_id, &environment_id))
+            .await;
         let uri = format!("/api/machines/{}", created["id"]);
         let (status, _) = app.json("PATCH", &uri, &json!({ "environment_id": unreadable })).await;
 
@@ -646,18 +630,12 @@ mod tests {
     async fn machine_nicknames_are_unique(pool: PgPool) {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
-        let created = create(
-            &app,
-            "/api/machines",
-            &machine("Bambi", &machine_model_id, &environment_id),
-        )
-        .await;
-        let other = create(
-            &app,
-            "/api/machines",
-            &machine("Krakken", &machine_model_id, &environment_id),
-        )
-        .await;
+        let created = app
+            .create("/api/machines", &machine("Bambi", &machine_model_id, &environment_id))
+            .await;
+        let other = app
+            .create("/api/machines", &machine("Krakken", &machine_model_id, &environment_id))
+            .await;
 
         let spaced_bambi = machine(" Bambi ", &machine_model_id, &environment_id);
         let (status, error) = app.json("POST", "/api/machines", &spaced_bambi).await;
@@ -692,7 +670,7 @@ mod tests {
             machine("Of model A in B", &machine_model_id, &other_environment_id),
             machine("Of model B in B", &other_machine_model_id, &other_environment_id),
         ] {
-            create(&app, "/api/machines", &body).await;
+            app.create("/api/machines", &body).await;
         }
 
         let (status, _) = app.delete(&format!("/api/machine-models/{machine_model_id}")).await;

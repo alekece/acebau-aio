@@ -45,19 +45,10 @@ pub async fn update_settings(
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
-    use serde_json::{Value, json};
+    use serde_json::json;
     use sqlx::PgPool;
 
     use crate::testing::TestApp;
-
-    /// Creates the record `body` at `uri`, checking it is created, and returns it.
-    async fn create(app: &TestApp, uri: &str, body: &Value) -> Value {
-        let (status, created) = app.json("POST", uri, body).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-
-        created
-    }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn settings_start_from_their_defaults(pool: PgPool) {
@@ -92,8 +83,8 @@ mod tests {
         let model =
             json!({ "brand": "Brand", "name": "A", "power_consumption": "1000", "average_lifetime": "3600000" });
         let place = json!({ "name": "A", "electricity_price": "0.5", "usage": "0.35", "labour_rate": "20" });
-        let model_id = create(&app, "/api/machine-models", &model).await["id"].clone();
-        let place_id = create(&app, "/api/environments", &place).await["id"].clone();
+        let model_id = app.create("/api/machine-models", &model).await["id"].clone();
+        let place_id = app.create("/api/environments", &place).await["id"].clone();
 
         let machine = json!({
             "nickname": "Bambi",
@@ -104,7 +95,7 @@ mod tests {
             "printed_time": "0",
         });
 
-        let uri = format!("/api/machines/{}", create(&app, "/api/machines", &machine).await["id"]);
+        let uri = format!("/api/machines/{}", app.create("/api/machines", &machine).await["id"]);
 
         // 1 kW at 0.5 €/kWh, increased by the overhead rate.
         assert_eq!(app.get(&uri).await.1["hourly_cost"], "0.65");

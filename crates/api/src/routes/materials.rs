@@ -340,11 +340,7 @@ mod tests {
 
     /// Creates `material`, checking it is created, and returns it.
     async fn create(app: &TestApp, material: Value) -> Value {
-        let (status, created) = app.json("POST", "/api/materials", &material).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-
-        created
+        app.create("/api/materials", &material).await
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

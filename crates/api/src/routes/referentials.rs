@@ -476,11 +476,7 @@ mod tests {
 
     /// Adds `entry` to the referential at `referential`, checking it is created, and returns it.
     async fn create(app: &TestApp, referential: &str, entry: Value) -> Value {
-        let (status, created) = app.json("POST", &format!("{referential}/entries"), &entry).await;
-
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-
-        created
+        app.create(&format!("{referential}/entries"), &entry).await
     }
 
     /// The names and codes of the entries of the referential at `referential`, in order.
